@@ -2,6 +2,8 @@
 record: dualmesh.open-questions
 review_state: inspected; human review pending
 
+Current blockers: v170 deployed identity and pip installation not returned; provider permission and actual account quotas unknown; private out-of-source candidate/build directory and worker lifetime unverified; Python/SDK compatibility and genuine target compilation not established. See [progress](progress.uai#current-root-milestone) and [next actions](next-actions.uai#current-maintenance-priority).
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
 G0: real native ESP-IDF 5.5.6 and retained Arduino 3.3.0 builds/receipts absent; compatibility of later vendor library SDK unresolved. G1: exact physical SKU/PCB, charger default and safe initialization/readback, power rails, schematic, region, recovery image and partition layout unverified. G3+: UI driver set, actual runtime, BLE sleep and wake semantics, protocol licenses and ACK behavior unknown. Host: live TLS/status, app root and current Passenger fix unknown; MySQL untested, remote commit message observed, full tree unverified. [Evidence conflicts](../docs/long-term-memory/research/pager-evidence-review.md#evidence-conflicts).

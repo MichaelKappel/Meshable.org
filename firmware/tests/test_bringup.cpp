@@ -16,7 +16,7 @@ int main() {
     CHECK(Wire.addresses.empty() && Wire.commands.empty());
     fake_millis += 1999; loop(); CHECK(Serial.lines.empty());
     ++fake_millis; loop(); CHECK(Serial.lines.size() == 1);
-    CHECK(Serial.lines.front().find("MESHABLE BRINGUP 0.1.163") != std::string::npos);
+    CHECK(Serial.lines.front().find("MESHABLE BRINGUP 0.1.170") != std::string::npos);
     CHECK(Serial.lines.front().find("RF DISABLED") != std::string::npos);
     CHECK(Serial.lines.front().find("INTEGRATION SELF-TEST PASS") != std::string::npos);
     core_ok = false; // Force failure display without touching hardware.

@@ -14,7 +14,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.168"
+SOURCE_VERSION = "0.1.170"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
     ('getting-started', 'Getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
@@ -84,7 +84,7 @@ class Portal:
             return raw
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('installer.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')]}
+                       for name, kind in [('site.css', 'text/css'), ('installer.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
                          for name in ('install', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
@@ -299,7 +299,7 @@ class Portal:
             from app.application.diagnostic_report import smoke
             status, content_type, data, extra = handle(environ, lambda: smoke(self, SOURCE_VERSION, ROOT.parent, delegated_env=environ), accepted=self.diagnostics_accepted)
             headers = [(key, val) for key, val in headers if key != 'Content-Security-Policy']
-            headers.append(('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"))
+            headers.append(('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" + ("; script-src 'self'; connect-src 'self'" if content_type.startswith('text/html') else '')))
             headers.extend(extra)
         elif path == '/admin/setup' and method in ('GET', 'HEAD'):
             from app.interfaces.diagnostics import SETUP_MESSAGES

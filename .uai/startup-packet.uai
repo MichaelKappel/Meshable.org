@@ -2,6 +2,10 @@
 record: dualmesh.startup-packet
 review_state: inspected; human review pending
 
+Current owner policy: [context integrity and purpose-bound retention](memory-maintenance.uai#owner-directed-context-integrity-and-purpose-bound-retention) governs memory. Obsolete instructions must not be loaded or automatically archived; older guidance is nonauthoritative.
+
+Current pickup: same-host Build Center is the owner-approved direction, not an executed installation. Read [current priority](next-actions.uai#current-maintenance-priority), [decision](decisions.uai#current-owner-approved-build-direction), [current progress](progress.uai#current-root-milestone) and [acceptance plan](test-plan.uai#same-host-build-acceptance-pending) before any new work. Pre-handoff closure itself authorizes no new development.
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
 Retained bounded record validation and archive verification ownership: [implementation and limits](../docs/long-term-memory/reports/bounded-record-validation-proof.md#implemented-contract). Canonical two-pass decode, direct history-only archive encoding, bounded scans, exact host-owned verification scratch, read-only semantic recovery; no schema or hardware change.

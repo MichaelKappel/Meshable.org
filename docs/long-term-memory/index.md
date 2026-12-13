@@ -365,3 +365,8 @@ Back: [pointer ledger](../../.uai/long-term-memory.uai).
 - [Deployment repair guidance](reports/deployment-repair-guidance-proof.md#implemented-contract)
 
 - [Automatic owner access](reports/automatic-owner-access-proof.md#implemented-contract)
+
+- [Automatic delegated access](reports/automatic-delegated-access-proof.md#implemented-contract)
+
+- [Hosting panel prerequisites](reports/hosting-panel-prerequisites-proof.md#implemented-contract)
+- [Owner-returned v169 hosting evidence](reports/v169-live-hosting-acceptance.md)

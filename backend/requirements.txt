@@ -1,1 +1,5 @@
-# No third-party Python dependencies for the development preview.
+# Hosting control panel: Run Pip Install -> requirements.txt
+# Build prerequisites only; WSGI uses the Python standard library.
+# The pinned ESP-IDF installer manages the separate SDK tool environment.
+cmake>=3.24,<4
+ninja>=1.11,<2

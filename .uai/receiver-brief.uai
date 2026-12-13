@@ -2,9 +2,13 @@
 record: dualmesh.receiver-brief
 review_state: inspected; human review pending
 
+Current owner policy: [context integrity and purpose-bound retention](memory-maintenance.uai#owner-directed-context-integrity-and-purpose-bound-retention) governs memory. Obsolete instructions must not be loaded or automatically archived; older guidance is nonauthoritative.
+
+Current pickup: same-host Build Center is the owner-approved direction, not an executed installation. Read [current priority](next-actions.uai#current-maintenance-priority), [decision](decisions.uai#current-owner-approved-build-direction), [current progress](progress.uai#current-root-milestone) and [acceptance plan](test-plan.uai#same-host-build-acceptance-pending) before any new work. Pre-handoff closure itself authorizes no new development.
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
-Source and diagnostic 0.1.163; portal 0.1.163. Follow [startup](startup-packet.uai), live intake and [memory hygiene](memory-maintenance.uai). Inspect current source and [progress](progress.uai), [architecture](architecture.uai), [constraints](constraints.uai) and task-relevant [durable evidence](long-term-memory.uai). G0 actual compilation and G1 board-specific safety/recovery open; earlier receipts cannot validate changed sources. No physical mount, formatting, flashing, publishing or deployment authority.
+Source and diagnostic 0.1.170; portal 0.1.170. Follow [startup](startup-packet.uai), live intake and [memory hygiene](memory-maintenance.uai). Inspect current source and [progress](progress.uai), [architecture](architecture.uai), [constraints](constraints.uai) and task-relevant [durable evidence](long-term-memory.uai). G0 actual compilation and G1 board-specific safety/recovery open; earlier receipts cannot validate changed sources. No physical mount, formatting, flashing, publishing or deployment authority.
 
 All retained research corpora preserved; [research routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry) and owning records guide task-specific review. Semantic review incomplete. All eight independent reports received; focused review routed, full adjudication pending. [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes). [Next actions](next-actions.uai).
 

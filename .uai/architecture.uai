@@ -2,6 +2,10 @@
 record: dualmesh.architecture
 review_state: inspected; human review pending
 
+## Planned same-host Build Center boundary
+
+Apply the [owner-approved decision](decisions.uai#current-owner-approved-build-direction). Isolate persistent account-owned SDK, evidence, job state, logs and private candidates from the served root and diagnostic-token directory. Use a fixed Python-managed worker separate from Passenger request lifetime; freeze/verify source revision per job, serialize jobs, bound resources and process trees, and expose only redacted status. Reuse the existing pinned workshop after adapting its host assumptions; no arbitrary command endpoint. This is a proposed architecture, not implemented worker or verified host capacity. See [owner-returned v169 report](../docs/long-term-memory/reports/v169-live-hosting-acceptance.md).
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
 Current bounded record validation and archive verification ownership: [implementation and limits](../docs/long-term-memory/reports/bounded-record-validation-proof.md#implemented-contract). Canonical two-pass decode, direct history-only archive encoding, bounded scans, exact host-owned verification scratch, read-only semantic recovery; no schema or hardware change.

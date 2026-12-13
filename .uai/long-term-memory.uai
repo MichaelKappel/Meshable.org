@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.168 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.170 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -2180,3 +2180,33 @@ authority: local source and tests
 truth_boundary: no live or native acceptance
 review_status: human review pending
 source_identity: Meshable 0.1.168 unpublished checkpoint
+
+stable_id: dualmesh.automatic-delegated-access-proof
+path: docs/long-term-memory/reports/automatic-delegated-access-proof.md
+sha256: d21c8a2af557b33e937d2def4ce1f36db19a1f63d0ed81714f6ac5463116bb3e
+label: [Automatic delegated access](../docs/long-term-memory/reports/automatic-delegated-access-proof.md#implemented-contract)
+routing_summary: marker-free delegated fragment POST, distinct owner scope and legacy query review
+authority: local source and tests
+truth_boundary: live and native acceptance unverified
+review_status: human review pending
+source_identity: Meshable 0.1.169 unpublished checkpoint
+
+stable_id: dualmesh.hosting-panel-prerequisites-proof
+path: docs/long-term-memory/reports/hosting-panel-prerequisites-proof.md
+sha256: 9e05b3624a2540e87206cd486793b49b5d3ea0212685775f4dbb7ab74f74f39d
+label: [Hosting panel prerequisites](../docs/long-term-memory/reports/hosting-panel-prerequisites-proof.md#implemented-contract)
+routing_summary: same-host build prerequisites and live observations
+authority: source and owner-returned report
+truth_boundary: no actual SDK build or physical acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.170 unpublished checkpoint
+
+stable_id: dualmesh.v169-live-hosting-acceptance
+path: docs/long-term-memory/reports/v169-live-hosting-acceptance.md
+sha256: 20bca30380133753126273698a82381e2519f2b94808ba8d5c29aeaf3f483773
+label: [Owner-returned v169 hosting evidence](../docs/long-term-memory/reports/v169-live-hosting-acceptance.md)
+routing_summary: same-host build prerequisites and live observations
+authority: source and owner-returned report
+truth_boundary: no actual SDK build or physical acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.170 unpublished checkpoint

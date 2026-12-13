@@ -48,7 +48,7 @@ class DiagnosticsTests(unittest.TestCase):
         child = patch('app.application.build_host_report._child', return_value='observed'); child.start(); self.addCleanup(child.stop)
 
     def query(self):
-        return self.file.read_text().splitlines()[1].split('?',1)[1]
+        return self.file.read_text().splitlines()[1].split('#',1)[1]
 
     def request(self, query='', path=access.PATH, method='GET', scheme='https', host='meshable.org', owner=False, **extra):
         env={}; setup_testing_defaults(env)
@@ -154,9 +154,9 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_unauthorized_does_not_rotate(self):
         good=self.query(); original=self.file.read_bytes()
-        for bad in ('', 'token='+'0'*64, good+'&token='+'0'*64, good+'&x=1', good.replace('token','%74oken'),good.upper(),good+'%00'):
+        for bad in ('token='+'0'*64, good+'&token='+'0'*64, good+'&x=1', good.replace('token','%74oken'),good.upper(),good+'%00'):
             self.assertEqual(self.request(bad)[0],'403 Forbidden')
-        for method in ('HEAD','POST','OPTIONS'):
+        for method in ('HEAD','OPTIONS'):
             self.assertEqual(self.request(good,method=method)[0],'405 Method Not Allowed')
         for host in ('evil.example','meshable.org:443','www.meshable.org'):
             self.assertEqual(self.request(good,host=host)[0],'403 Forbidden')
@@ -362,7 +362,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
         return response[0], response[1], body
 
     def issue(self):
-        return self.file.read_text().splitlines()[1].split('?',1)[1]
+        return self.file.read_text().splitlines()[1].split('#',1)[1]
 
     def review(self):
         self.marker.write_bytes(access.REVIEW_CONTENT); self.marker.chmod(0o600)
@@ -370,7 +370,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
     def test_zero_command_first_visit_and_gate(self):
         self.assertFalse(self.base.exists())
         status, headers, body=self.request()
-        self.assertEqual(status,'200 OK'); self.assertEqual(headers['X-Meshable-Diagnostics-Setup'],'review_required')
+        self.assertEqual(status,'200 OK'); self.assertEqual(headers['X-Meshable-Diagnostics-Setup'],'ready')
         self.assertEqual(self.base.stat().st_mode&0o777,0o700)
         self.assertEqual(self.file.stat().st_mode&0o777,0o600)
         token=self.issue(); original=self.file.read_bytes()
@@ -389,6 +389,32 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
         self.marker.unlink()
         self.assertEqual(self.request(access.PATH,self.issue())[0],'503 Service Unavailable')
 
+    def test_marker_free_fragment_diagnostic_and_migration(self):
+        self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'], 'ready')
+        token = self.issue()
+        self.assertFalse(self.marker.exists())
+        self.file.write_text(self.file.read_text().replace('#token=', '?token='))
+        self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'], 'ready')
+        new = self.issue(); self.assertNotEqual(token, new)
+        status, headers, body = self.request(access.PATH)
+        self.assertEqual(status, '200 OK'); self.assertIn(b'diagnostic-access.js', body)
+        self.assertIn("script-src 'self'", headers['Content-Security-Policy'])
+        self.assertEqual(self.issue(), new)
+        def post(q, **extra):
+            fields = dict(REQUEST_METHOD='POST', HTTP_ORIGIN=access.ORIGIN,
+                HTTP_X_MESHABLE_ADMIN='diagnostic-access-v1', CONTENT_TYPE='application/octet-stream',
+                CONTENT_LENGTH='64', **{'wsgi.input':io.BytesIO(q[6:].encode())})
+            fields.update(extra)
+            return self.request(access.PATH, **fields)
+        self.assertEqual(post(new, HTTP_ORIGIN='https://other.test')[0], '403 Forbidden')
+        self.assertEqual(post(token)[0], '403 Forbidden')
+        self.assertEqual(self.issue(), new)
+        status, headers, body = post(new)
+        self.assertEqual(status, '200 OK'); self.assertNotIn('Set-Cookie',headers)
+        self.assertTrue(json.loads(body)['all_local_checks_pass'])
+        self.assertNotIn(new[6:].encode(),body)
+        self.assertEqual(post(new)[0], '403 Forbidden')
+
     def test_review_marker_line_endings_and_rejection(self):
         self.request()
         for valid in access.REVIEW_VARIANTS:
@@ -403,7 +429,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
                         b'\xef\xbb\xbf' + access.REVIEW_CONTENT, access.REVIEW_CONTENT + b'\x00'):
             with self.subTest(invalid=invalid):
                 self.marker.write_bytes(invalid)
-                self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'], 'review_required')
+                self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'], 'ready')
                 old = self.issue()
                 self.assertEqual(self.request(access.PATH,old)[0], '503 Service Unavailable')
                 self.assertEqual(self.issue(),old)
@@ -431,7 +457,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
             self.assertFalse(self.base.exists())
             self.assertEqual(self.request(access.PATH, 'token='+'0'*64)[0], '503 Service Unavailable')
         self.assertEqual(sentinel.read_text(), 'untouched external data')
-        self.assertEqual(self.request(query='utm_source=chatgpt.com', DOCUMENT_ROOT='/untrusted')[1]['X-Meshable-Diagnostics-Setup'], 'review_required')
+        self.assertEqual(self.request(query='utm_source=chatgpt.com', DOCUMENT_ROOT='/untrusted')[1]['X-Meshable-Diagnostics-Setup'], 'ready')
         self.assertTrue(self.file.exists())
         self.assertFalse((self.home/access.AUTO_DIRECTORY).exists())
 
@@ -473,7 +499,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
             self.assertEqual(probe.call_count, 3)
             before = self.file.stat(); old = self.issue()
             for _ in range(10):
-                self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'], 'review_required')
+                self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'], 'ready')
             self.assertEqual(probe.call_count, 3)
             self.assertEqual(self.file.stat().st_ino, before.st_ino)
             self.assertEqual(self.file.stat().st_mtime_ns, before.st_mtime_ns)
@@ -508,7 +534,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
             self.assertEqual(probe.call_count,1)
             self.assertFalse(self.file.exists())
         self.elapse_retry()
-        self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'],'review_required')
+        self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'],'ready')
         self.assertTrue(self.file.exists())
 
     def test_denial_gate_and_visible_failure(self):
@@ -533,7 +559,7 @@ class AutomaticDiagnosticsTests(unittest.TestCase):
             self.assertNotIn(b'private details',body)
         self.assertFalse(self.file.exists())
         self.elapse_retry()
-        self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'],'review_required')
+        self.assertEqual(self.request()[1]['X-Meshable-Diagnostics-Setup'],'ready')
         self.assertTrue(self.file.exists())
 
     def test_protection_rechecked_before_rotation(self):

@@ -8,10 +8,11 @@ import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 
 TOOLS = ('git', 'cmake', 'ninja', 'bash', 'make', 'gcc', 'g++', 'python3',
-         'xtensa-esp32s3-elf-gcc', 'idf.py')
+         'xtensa-esp32s3-elf-gcc', 'xtensa-esp-elf-gcc', 'xtensa-esp-elf-g++', 'idf.py')
 HOSTS = ('github.com', 'dl.espressif.com')
 TLS_PROBE = """import http.client, sys
 c = http.client.HTTPSConnection(sys.argv[1], timeout=2)
@@ -22,6 +23,13 @@ try:
 finally:
     c.close()
 """
+
+
+def python_tool_observations():
+    """Report discovery in the active Python scripts directory, not execution."""
+    scripts = sysconfig.get_path('scripts')
+    return {tool: bool(scripts and Path(scripts).is_absolute() and
+                       shutil.which(tool, path=scripts)) for tool in ('cmake', 'ninja')}
 
 
 def passive(root):
@@ -51,6 +59,7 @@ def passive(root):
             'unprivileged': hasattr(os, 'geteuid') and os.geteuid() != 0,
             'python': '.'.join(map(str, sys.version_info[:3])),
             'tools_on_path': {tool: shutil.which(tool) is not None for tool in TOOLS},
+            'tools_in_python_scripts': python_tool_observations(),
             'sdk_export_hint': sdk_hint, 'source_filesystem_free_mib': free_mib,
             'process_soft_limits': limits,
             'limitations': ['PATH discovery is not executable or SDK identity verification.',

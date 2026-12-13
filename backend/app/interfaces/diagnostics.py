@@ -1,6 +1,6 @@
 """Single-use diagnostic capability. Never grants candidate or release authority.
 
-POSIX local filesystem only. Hosting must separately protect URL query logs,
+POSIX local filesystem only. Hosting must separately protect request body logs, legacy URL query logs,
 private directory reachability, TLS, caching, rate limits and clock accuracy.
 """
 from contextlib import contextmanager
@@ -35,7 +35,12 @@ REVIEW_CONTENT = b'meshable-diagnostics-query-reviewed-v1'
 REVIEW_VARIANTS = (REVIEW_CONTENT, REVIEW_CONTENT + b'\n', REVIEW_CONTENT + b'\r\n')
 REVIEW_MAX = len(REVIEW_CONTENT) + 2
 TOKEN = re.compile(r'[0-9a-f]{64}')
-STATE = re.compile(r'Meshable read-only diagnostics\nURL: https://meshable\.org/admin/access\?token=([0-9a-f]{64})\nIssued: ([0-9]{1,12})\nExpires: ([0-9]{1,12})\nExpires UTC: ([^\n]{1,40})\n')
+STATE = re.compile(r'Meshable read-only diagnostics\nURL: https://meshable\.org/admin/access#token=([0-9a-f]{64})\nIssued: ([0-9]{1,12})\nExpires: ([0-9]{1,12})\nExpires UTC: ([^\n]{1,40})\n')
+
+LEGACY_DIAGNOSTIC_STATE = re.compile(STATE.pattern.replace('#token=', r'\?token='))
+
+class LegacyDiagnosticState(ValueError):
+    """Old query-bearing diagnostic link must be replaced before use."""
 
 
 class LegacyOwnerState(ValueError):
@@ -197,7 +202,7 @@ SETUP_MESSAGES = {
     'http_probe_unavailable': 'The server could not complete its own HTTPS protection probe. No credentials generated or rotated; any previous token is suspended.',
     'unavailable': 'Private storage, clock, permissions, locking or fixture cleanup failed. Reload or ask the hosting administrator.',
     'review_required': 'Last HTTP protection checks passed. Owner access is ready in File Manager without a review marker. Only delegated query-link sharing requires the separate query-log review. Fresh protection is checked at redemption.',
-    'ready': 'Last HTTP protection checks passed and owner review is recorded. Retrieve the current access file using the file manager. Fresh protection is checked at redemption.',
+    'ready': 'Last HTTP protection checks passed. Both private access files are ready without a manual review marker. Open the current links from File Manager. Fresh protection is checked at redemption.',
     'retry_later': 'Previous protection attempt was interrupted or failed; tokens remain suspended. Automatic retry is limited to once every 30 seconds. Reload after the retry interval.',
     'busy': 'Another request is checking protection or rotating access. Refresh the page; no additional probe was started.',
     'review_disabled': 'Owner access is ready in File Manager. Delegated diagnostic redemption is disabled by the hosting review setting.',
@@ -234,7 +239,7 @@ def automatic_refresh(env, *, accepted=None):
                     return 'retry_later'
             try:
                 _, issued, expires = read_state(fd)
-            except FileNotFoundError:
+            except (FileNotFoundError, LegacyDiagnosticState):
                 needs_proof = True
             else:
                 now = int(time.time())
@@ -259,7 +264,7 @@ def automatic_refresh(env, *, accepted=None):
             enabled = os.environ.get('MESHABLE_DIAGNOSTICS_QUERY_REVIEWED')
             if enabled not in (None, '1'):
                 return 'review_disabled'
-            return 'ready' if enabled == '1' or (enabled is None and reviewed_file(fd)) else 'review_required'
+            return 'ready'
     except BlockingIOError:
         return 'busy'
     except SetupBlocked as exc:
@@ -307,6 +312,8 @@ def read_state(fd, name=NAME):
     match = (OWNER_STATE if name == OWNER_NAME else STATE).fullmatch(text)
     if name == OWNER_NAME and not match and LEGACY_OWNER_STATE.fullmatch(text):
         raise LegacyOwnerState('Legacy query-bearing owner link')
+    if name != OWNER_NAME and not match and LEGACY_DIAGNOSTIC_STATE.fullmatch(text):
+        raise LegacyDiagnosticState('Legacy query-bearing diagnostic link')
     if not match:
         raise ValueError('Private diagnostics state invalid')
     token, issued, expires, label = match.groups()
@@ -320,7 +327,7 @@ def replace(fd, path, now, name=NAME):
     token = secrets.token_hex(32)
     expires = now + TTL
     label, route = ('Meshable owner access', OWNER_PATH) if name == OWNER_NAME else ('Meshable read-only diagnostics', PATH)
-    separator = '#' if name == OWNER_NAME else '?'
+    separator = '#'
     text = (f'{label}\nURL: {ORIGIN}{route}{separator}token={token}\n'
             f'Issued: {now}\nExpires: {expires}\nExpires UTC: {utc(expires)}\n')
     temp = '.access-' + secrets.token_hex(16) + '.private'
@@ -406,13 +413,15 @@ def provision_locked(fd, path, *, rotate=False, refresh_expired=False, accepted=
     now = int(time.time())
     try:
         read_state(fd, LEGACY_NAME)
+    except LegacyDiagnosticState:
+        legacy = True
     except FileNotFoundError:
         legacy = False
     else:
         legacy = True
     try:
         _, issued, expires = read_state(fd)
-    except FileNotFoundError:
+    except (FileNotFoundError, LegacyDiagnosticState):
         changed = True
     else:
         if now < issued:
@@ -478,17 +487,40 @@ def redeem(value, supplied, *, require_review=False, accepted=None):
 def handle(env, report, *, accepted=None):
     def result(status, obj, extra=()):
         return status, 'application/json; charset=utf-8', json.dumps(obj, sort_keys=True).encode(), list(extra)
-    # Only the canonical HTTPS origin. No forwarded-header trust or local HTTP
-    # bypass. The response has no cookies, redirects, scripts, or subresources.
-    if env.get('REQUEST_METHOD') != 'GET':
-        return result('405 Method Not Allowed', {'error':'get_required'}, [('Allow','GET')])
+    # Browser fragment is never sent in the request target. Legacy query
+    # clients retain their explicit review requirement; no implicit bypass.
+    method = env.get('REQUEST_METHOD')
+    query = env.get('QUERY_STRING', '')
+    if method not in ('GET', 'POST'):
+        return result('405 Method Not Allowed', {'error':'get_or_post_required'}, [('Allow','GET, POST')])
     if not canonical(env):
         return result('403 Forbidden', {'error':'canonical_https_required'})
     if env.get('HTTP_SEC_PURPOSE') or env.get('HTTP_PURPOSE') or env.get('HTTP_X_MOZ'):
         return result('403 Forbidden', {'error':'prefetch_not_allowed'})
     review = os.environ.get('MESHABLE_DIAGNOSTICS_QUERY_REVIEWED')
     if os.environ.get('MESHABLE_DIAGNOSTICS_AUTO') == '0' or review not in (None, '1'):
-        return result('503 Service Unavailable', {'error':'diagnostics_not_enabled'})
+        return result('503 Service Unavailable', {'error':'diagnostics_not_enabled', 'message':'An explicit hosting configuration disables delegated access. Check setup.', 'setup':'/admin/setup'})
+    if method == 'GET' and not query:
+        page = b'<!doctype html><html lang="en"><meta charset="utf-8"><title>Meshable diagnostics</title><h1>Meshable diagnostics</h1><p id="diagnostic-access-status">Opening the private diagnostic report. JavaScript is required.</p><pre id="diagnostic-access-report"></pre><p><a href="/admin/setup">Return to setup</a></p><script src="/static/diagnostic-access.js" defer></script></html>'
+        return '200 OK', 'text/html; charset=utf-8', page, []
+    if method == 'POST':
+        if (query or env.get('HTTP_ORIGIN') != ORIGIN
+                or env.get('HTTP_X_MESHABLE_ADMIN') != 'diagnostic-access-v1'
+                or env.get('CONTENT_TYPE') != 'application/octet-stream'
+                or env.get('CONTENT_LENGTH') != '64'):
+            return result('403 Forbidden', {'error':'explicit_navigation_required'})
+        try:
+            supplied = env['wsgi.input'].read(64).decode('ascii')
+        except (KeyError, OSError, UnicodeError):
+            return result('403 Forbidden', {'error':'invalid_or_expired_access'})
+        require_review = False
+    else:
+        if len(query) != 70 or not query.startswith('token='):
+            return result('403 Forbidden', {'error':'invalid_or_expired_access'})
+        supplied = query[6:]
+        require_review = review is None
+    if not TOKEN.fullmatch(supplied):
+        return result('403 Forbidden', {'error':'invalid_or_expired_access'})
     try:
         require_accepted(accepted)
         value = str(automatic_path(env))
@@ -496,18 +528,15 @@ def handle(env, report, *, accepted=None):
         return result('503 Service Unavailable', {'error': 'deployment_identity_mismatch' if str(exc) == 'deployment_identity_mismatch' else 'diagnostics_unavailable'})
     except (OSError, ValueError, UnicodeError, OverflowError, KeyError, ImportError, RuntimeError, TypeError):
         return result('503 Service Unavailable', {'error':'diagnostics_unavailable'})
-    require_review = review is None
-    # Exact raw query grammar; no duplicate or encoded aliases, no token echo.
-    query = env.get('QUERY_STRING','')
-    if len(query) != 70 or not query.startswith('token=') or not TOKEN.fullmatch(query[6:]):
-        return result('403 Forbidden', {'error':'invalid_or_expired_access'})
     try:
-        if not redeem(value, query[6:], require_review=require_review, accepted=accepted):
+        if not redeem(value, supplied, require_review=require_review, accepted=accepted):
             return result('403 Forbidden', {'error':'invalid_or_expired_access'})
     except SetupBlocked as exc:
         return result('503 Service Unavailable', {'error': 'deployment_identity_mismatch' if str(exc) == 'deployment_identity_mismatch' else 'diagnostics_unavailable'})
     except PermissionError:
-        return result('503 Service Unavailable', {'error':'diagnostics_not_enabled'})
+        return result('503 Service Unavailable', {'error':'legacy_query_review_required', 'message':'Refresh setup and open the new fragment-based link from admin-access.private. No manual marker is needed for that link.', 'setup':'/admin/setup'})
+    except LegacyDiagnosticState:
+        return result('503 Service Unavailable', {'error':'legacy_diagnostic_link', 'message':'Refresh setup and reopen admin-access.private to obtain a replacement link.', 'setup':'/admin/setup'})
     except (FileNotFoundError, ValueError, UnicodeError, OverflowError, OSError, RuntimeError):
         return result('503 Service Unavailable', {'error':'diagnostics_unavailable'})
     try:

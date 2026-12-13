@@ -2,6 +2,10 @@
 record: dualmesh.test-plan
 review_state: inspected; human review pending
 
+## Same-host build acceptance (pending)
+
+Verify v170 deployment identity and both PATH and active Python scripts-directory tool discovery, then actual CMake/Ninja execution and versions under the intended isolated environment. Provider permission, account quota, executable private workspace, GET/HEAD and alias denial, bounded worker survival across requests, single-job exclusion, cancellation and recovery, source snapshot, minimal environment, private logs and redacted stage reports must be tested before SDK acquisition. Test owner-only action authorization and delegated rejection. Then pinned SDK/preflight, two genuine target builds and offline receipts; G1 and release approval remain separate. See [owner-returned v169 report](../docs/long-term-memory/reports/v169-live-hosting-acceptance.md) and [planned boundary](architecture.uai#planned-same-host-build-center-boundary). No new execution evidence in this plan.
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
 Current bounded record validation and archive verification ownership: [implementation and limits](../docs/long-term-memory/reports/bounded-record-validation-proof.md#implemented-contract). Canonical two-pass decode, direct history-only archive encoding, bounded scans, exact host-owned verification scratch, read-only semantic recovery; no schema or hardware change.

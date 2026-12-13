@@ -260,20 +260,19 @@ DocumentRoot "{root}"
             runtime=root/access.AUTO_DIRECTORY; self.assertFalse(runtime.exists())
             self.assertEqual(request('/admin')[0],200)
             self.assertTrue((runtime/access.NAME).is_file())
-            marker=runtime/access.REVIEW_NAME; marker.write_bytes(access.REVIEW_CONTENT); marker.chmod(0o600)
-            query=(runtime/access.NAME).read_text().splitlines()[1].split('?',1)[1]
+            query=(runtime/access.NAME).read_text().splitlines()[1].split('#',1)[1]
             self.assertEqual(request('/admin/api/candidates')[0],503)
             for path in ('/backend/app/interfaces/http.py','/.uai/index.uai','/meshable-diagnostics/admin-access.private','/CMakeLists.txt'):
                 self.assertEqual(request(path)[0],403,path)
-            status, headers, body=request('/admin/access?'+query)
+            diag_headers={'Origin':access.ORIGIN,'X-Meshable-Admin':'diagnostic-access-v1','Content-Type':'application/octet-stream'}
+            status, headers, body=request('/admin/access','POST',diag_headers,query[6:].encode('ascii'))
             self.assertEqual(status,200); report=json.loads(body); self.assertTrue(report['all_local_checks_pass'])
             self.assertFalse(report['flashing_enabled']); self.assertNotIn(query.encode(),body)
-            self.assertEqual(request('/admin/access?'+query)[0],403)
+            self.assertEqual(request('/admin/access','POST',diag_headers,query[6:].encode('ascii'))[0],403)
             self.assertNotIn(query,(runtime/access.NAME).read_text())
             # Owner login and logout through real Apache, with canonical HTTPS
             # metadata simulated by the test worker (not a browser or TLS test).
             owner_query=(runtime/access.OWNER_NAME).read_text().splitlines()[1].split('#',1)[1]
-            marker.unlink()
             owner_headers={'Origin':access.ORIGIN,'X-Meshable-Admin':'owner-access-v1','Content-Type':'application/octet-stream'}
             self.assertEqual(request('/admin/owner-access')[0],200)
             self.assertEqual(request('/meshable-diagnostics/owner-access.private')[0],403)
@@ -293,9 +292,9 @@ DocumentRoot "{root}"
             self.assertFalse(json.loads(request('/api/v1/deployment/acceptance')[2])['detail']['root_loader_matches'])
             self.assertIn(b'Package mismatch',request('/deployment')[2])
             token_before=(runtime/access.NAME).read_bytes()
-            next_query=token_before.decode().splitlines()[1].split('?',1)[1]
+            next_query=token_before.decode().splitlines()[1].split('#',1)[1]
             self.assertIn(b'Setup is suspended',request('/admin/setup')[2])
-            self.assertEqual(request('/admin/access?'+next_query)[0],503)
+            self.assertEqual(request('/admin/access','POST',diag_headers,next_query[6:].encode('ascii'))[0],503)
             self.assertEqual((runtime/access.NAME).read_bytes(),token_before)
             entry.write_bytes(original)
             self.assertEqual(request('/health/ready')[0],200)

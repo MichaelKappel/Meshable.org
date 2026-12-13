@@ -2,6 +2,8 @@
 record: dualmesh.risk-register
 review_state: inspected; human review pending
 
+Same-host build risks (open): host permission, account-specific disk/RAM/process/time quotas, Python 3.13 SDK compatibility, PATH versus executable discovery, source changes while compiling, worker termination, private candidate exposure and response/request-body logging. Reported v169 subprocess/TLS response and site-private write observations are encouraging but not proof of downloads, sustained execution, build workspace privacy or capacity. See [owner-returned v169 report](../docs/long-term-memory/reports/v169-live-hosting-acceptance.md) and [acceptance plan](test-plan.uai#same-host-build-acceptance-pending).
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
 P0: charger default 2 A if uninitialized (manufacturer recommends <=750 mA); existing sketch does not configure PMIC; forbid physical boot until safe board bootstrap reviewed. Wrong SKU, image layout, recovery and regional profile also block flashing. [Hardware safety](../docs/long-term-memory/research/pager-evidence-review.md#hardware-safety).

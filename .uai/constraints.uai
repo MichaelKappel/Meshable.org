@@ -2,6 +2,8 @@
 record: dualmesh.constraints
 review_state: inspected; human review pending
 
+Same-host integration is an approved design direction only: [decision](decisions.uai#current-owner-approved-build-direction) and [planned boundary](architecture.uai#planned-same-host-build-center-boundary). No SDK installation or long-running compilation in HTTP requests; require actual provider approval, quotas, isolated workspace and worker verification plus explicit owner job authorization. Delegated diagnostics can run only fixed bounded observations and cannot acquire owner/build/release authority. Retain all G0/G1, privacy, deployment identity and installer locks.
+
 Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
 
 Current checked storage publication and terminal media retirement: [implementation and limits](../docs/long-term-memory/reports/media-completion-retirement-proof.md#implemented-contract). Fresh idle identity/release before delayed completion, terminal ticket retirement and controller/UI blocking, RAM and mandatory services retained; no physical eject, rollback, remount or target acceptance.

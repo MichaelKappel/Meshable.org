@@ -94,6 +94,19 @@ class AdminTests(unittest.TestCase):
             self.assertIn('build_host_observations',json.loads(body))
             self.assertEqual(child.call_count,3)
 
+    def test_python_scripts_tool_discovery_separate_from_path(self):
+        from app.application import build_host_report as host
+        with patch.object(host.sysconfig, 'get_path', return_value=str(self.base)):
+            with patch.dict(os.environ, {'PATH': ''}):
+                tool = self.base / 'cmake'; tool.write_text('#!/bin/sh\nexit 0\n'); tool.chmod(0o700)
+                data = host.passive(self.base)
+                self.assertFalse(data['tools_on_path']['cmake'])
+                self.assertTrue(data['tools_in_python_scripts']['cmake'])
+                self.assertFalse(data['tools_in_python_scripts']['ninja'])
+                self.assertIn('xtensa-esp-elf-gcc', data['tools_on_path'])
+                self.assertIn('xtensa-esp-elf-g++', data['tools_on_path'])
+                self.assertNotIn(str(self.base), json.dumps(data))
+
     def test_same_host_probe_failed_child_no_network_or_source_write(self):
         from app.application import build_host_report as host
         with patch.object(host,'_child',return_value='timed_out') as child:
