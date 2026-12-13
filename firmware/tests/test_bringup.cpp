@@ -16,13 +16,11 @@ int main() {
     CHECK(Wire.addresses.empty() && Wire.commands.empty());
     fake_millis += 1999; loop(); CHECK(Serial.lines.empty());
     ++fake_millis; loop(); CHECK(Serial.lines.size() == 1);
-    CHECK(Serial.lines.front().find("MESHABLE BRINGUP 0.1.170") != std::string::npos);
-    CHECK(Serial.lines.front().find("RF DISABLED") != std::string::npos);
-    CHECK(Serial.lines.front().find("INTEGRATION SELF-TEST PASS") != std::string::npos);
+    CHECK(Serial.lines.front() == "MESHABLE BRINGUP " MESHABLE_EXPECTED_VERSION " | INTEGRATION SELF-TEST PASS | RF DISABLED");
     core_ok = false; // Force failure display without touching hardware.
     loop(); CHECK(Serial.lines.size() == 1);
     fake_millis += 10000; loop(); CHECK(Serial.lines.size() == 2);
-    CHECK(Serial.lines.back().find("INTEGRATION SELF-TEST FAIL") != std::string::npos);
+    CHECK(Serial.lines.back() == "MESHABLE BRINGUP " MESHABLE_EXPECTED_VERSION " | INTEGRATION SELF-TEST FAIL | RF DISABLED");
     loop(); CHECK(Serial.lines.size() == 2);
     return EXIT_SUCCESS;
 }

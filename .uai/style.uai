@@ -2,7 +2,7 @@
 record: dualmesh.style
 review_state: inspected; human review pending
 
-Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
+Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
 Observed portal uses simple responsive HTML/CSS, Meshable branding (A Built to Resist project), development labels with shared layout, dedicated installer/recovery/release content and plain JavaScript; keep honest status, semantic HTML, keyboard accessibility and no JavaScript build. Preserve existing CSS and template unless task requires changes. Tagline: Different networks. One connection. No finalized visual identity or official brand guide, localization or accessibility audit exists.
 
@@ -58,8 +58,6 @@ Reviewed sections without a curated-topic route; evidence and uncertainty remain
 - Section **R01-S014** (accepted development direction): 480 by 222 landscape geometry informs interim renderer; calculated aspect 2.162 and pitch about 0.112 mm using reported diagonal. Requirement: Dedicated requirement extraction pending; see knowledge/disposition [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Handheld%20UI%20Design.md#3-visual-design-for-480--222-ultra-wide-non-touch-ips).
 - Section **R01-S015** (accepted development direction): Figure 2 cap-height model at 0.72 ratio and 0.1119 mm pitch gives 18 px about 16.6 arcmin at 30 cm; 24 px about 16.6 at 40 cm. Requirement: Dedicated requirement extraction pending; see knowledge/disposition [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Handheld%20UI%20Design.md#font-sizes-typography-and-the-iso-9241-303-legibility-envelope).
 - Section **R01-S020** (accepted constraint): Reuse logical input and controller seams without reducing flagship capabilities; design-unit templates and capability-specific haptic/map/NFC UI remain goals. Requirement: Dedicated requirement extraction pending; see knowledge/disposition [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Handheld%20UI%20Design.md#4-hardware-portability-without-compromising-the-flagship-pager).
-
-Prior H10 regional admission evidence: [regional admission proof](../docs/long-term-memory/reports/regional-admission-proof.md#implemented-contracts). Synthetic host contract only; unresolved national rules, exact RF hardware, pinned protocol behavior and physical acceptance remain TX blockers.
 
 Regional status UI remains future: distinguish expired/stale/denied TX from RX status and do not silently reauthorize or migrate. [Current airtime-window proof](../docs/long-term-memory/reports/airtime-window-proof.md#implemented-contract).
 
@@ -127,5 +125,3 @@ Diagnostic status must distinguish scheduled, awaiting fixture routing, matched 
 Home unread MT/MC counts and inbox explicit local triage, unread-only filter, exact selected message preview, Keep default, archive unaffected, empty-filter exit. Existing physical key map is unverified; no claim of full Hub or typography. [Inbox triage and reviewed local removal](../docs/long-term-memory/reports/inbox-triage-review-proof.md#implemented-contract).
 
 Home Resume row takes precedence over standard footer while draft paused; Keep-first preview, stale review cancellation and editor focus continuity. [Draft continuity](../docs/long-term-memory/reports/draft-continuity-proof.md#implemented-contract).
-
-Current inbox capacity milestone: [Reviewed read-match cleanup](../docs/long-term-memory/reports/inbox-read-cleanup-proof.md#implemented-contract). Single-owner exact bounded ID set, Keep-first review, preserve unread and out-of-scope records, no archive/TX/missed-counter mutation, no physical keymap. Historical manual/recording evidence is in that proof; current counts are in progress. Actual SDK/physical gates remain open.

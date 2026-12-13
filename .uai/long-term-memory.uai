@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.170 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.189 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -528,7 +528,7 @@ supersedes: per-slot lease description for current implementation; historical re
 
 stable_id: dualmesh.eight-report-intake
 path: docs/long-term-memory/research/eight-report-intake.md
-sha256: bfeaf42ef4d91743703767b8fbae31bd36c840e7a5ba09ff009b199792aa8f05
+sha256: 7a02ca6ed388b97c8b278325d78c669956d806ebc9b1304d30ed253853e9f3da
 label: [Eight-report intake](../docs/long-term-memory/research/eight-report-intake.md#inventory-and-intake-status)
 routing_summary: Owner-ready eight-report inventory, independent evidence review and mandatory recursive handoff
 authority: owner directive and received attachment inventory; first-pass synthesis
@@ -629,14 +629,14 @@ supersedes: current status only; historical evidence preserved
 
 stable_id: dualmesh.owner-continuity-protocol
 path: docs/long-term-memory/research/owner-continuity-protocol.md
-sha256: 0e4bc8ac70a4ac496653eca5c9160761c33974868ef9e53c76d90194b2e4674b
+sha256: cb5cdfe2bdd4dbe56c920de74551a30d58ad82ccdd718a725d5d3b6a0bb4f5ef
 label: [owner-continuity-protocol](../docs/long-term-memory/research/owner-continuity-protocol.md#1-mandatory-startup-and-authority)
-routing_summary: Owner procedural requirements, prior baseline historical; private-only and dual-root packaging clauses superseded by current decisions and operations
+routing_summary: Current applicability guide; original historical instruction identity retained, not a verbatim body
 authority: owner instructions or inspected local evidence as identified in document
 truth_boundary: no target or physical approval; incomplete semantic audit
 review_status: human review pending
 source_identity: meshable-os 0.1.24
-supersedes: current status only; original evidence preserved
+supersedes: historical instruction body; original identity and immutable incoming archive retained
 
 stable_id: dualmesh.section-coverage-ledger
 path: docs/long-term-memory/research/section-coverage-ledger.md
@@ -734,7 +734,7 @@ supersedes: current status only; prior evidence retained
 
 stable_id: dualmesh.execution-log-inventory
 path: docs/long-term-memory/reports/evidence/README.md
-sha256: c97db057b8684205947ca1ebcec901fe699ea51278d2774bed20f76eeaa5e591
+sha256: 8c04ac3b77eeac44c5afd8eb3a011b5a973566ce758abc8407dc8ba39c1678b0
 label: [Exact historical execution logs](../docs/long-term-memory/reports/evidence/README.md#exact-log-inventory)
 routing_summary: Byte-preserved prior and current pre-package execution logs; fresh extraction log resides in outer handoff until next round
 authority: verified incoming manifests and actual current executions
@@ -922,7 +922,7 @@ source_identity: meshable-os 0.1.44
 
 stable_id: dualmesh.regional-admission-proof
 path: docs/long-term-memory/reports/regional-admission-proof.md
-sha256: 913b8ee8cfc8cf115dba8d000907ca44ba28eb06988c22401cadda36013633ba
+sha256: e319fbc27be2b453f5120387d92f78d86c8ceb5428090d01ec69d1cb00c8b9cd
 label: [Regional radio admission and H10 evidence](../docs/long-term-memory/reports/regional-admission-proof.md#scope-and-authority)
 routing_summary: H10 research adjudication, synthetic regional gate and volatile TX epoch
 authority: local source and bounded primary-source review
@@ -1236,7 +1236,7 @@ review_status: human review pending
 
 stable_id: dualmesh.typed-ingress-provenance-proof
 path: docs/long-term-memory/reports/typed-ingress-provenance-proof.md
-sha256: ae36cc4c928351cc834f35dcde2dd9561da615bf22244e93c8fe84dfe729b685
+sha256: 23408226d6c9a712dd28f5540881dcfb3ceb70bbfe30b998a4d902d9eb1e5011
 label: [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract)
 routing_summary: Shared ingress origin, runtime, canonical archive v1/v2, UI reply isolation and exact restart/backup
 authority: local source and exact execution evidence
@@ -1245,7 +1245,7 @@ review_status: human review pending
 
 stable_id: dualmesh.native-repeat-build-workflow-proof
 path: docs/long-term-memory/reports/native-repeat-build-workflow-proof.md
-sha256: df0ba7a22ccdc36f85b3263b8bd8d6ee12b11578f77c0522f73d54eb71eceed3
+sha256: f041dc8a7ce03a175711e65e9700f72049281fbe292c4c11cb786d99409b2ab4
 label: [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract)
 routing_summary: Native exact entry and config gates, selected tool and SDK evidence, repeat-build comparison and private staging; provider integrity
 authority: local source and exact execution evidence, referenced upstream documentation
@@ -1254,7 +1254,7 @@ review_status: human review pending
 
 stable_id: dualmesh.storage-worker-and-schema-proof
 path: docs/long-term-memory/reports/storage-worker-and-schema-proof.md
-sha256: 3ae1fcab66532c7f587d326928ffffa09a8bbc751409510da0d8db08f4db6bfb
+sha256: c3a7b2e915c7a775aa9bae8602c62378ab516abfdc6a72af9907bdda1099c30d
 label: [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract)
 routing_summary: Common storage request/dispatch/publication, stale settings and workspace completion, unknown intact schema, native detached shape
 authority: local source and exact execution evidence
@@ -2210,3 +2210,230 @@ authority: source and owner-returned report
 truth_boundary: no actual SDK build or physical acceptance
 review_status: human review pending
 source_identity: Meshable 0.1.170 unpublished checkpoint
+
+stable_id: dualmesh.access-script-recovery-proof
+path: docs/long-term-memory/reports/access-script-recovery-proof.md
+sha256: e7499a4d8dfcfd9f8124c30038ee8ab87ffe1c45a22bb96bc8abb699998858a1
+label: [Access-script deployment recovery](../docs/long-term-memory/reports/access-script-recovery-proof.md#implemented-contract)
+routing_summary: reviewed public file repair guidance, current same-host blocker and version evidence
+authority: local source and tests; pending owner review
+truth_boundary: local preview only; no live, native or physical acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.171 unpublished checkpoint
+
+stable_id: dualmesh.root-local-hosting-storage-proof
+path: docs/long-term-memory/reports/root-local-hosting-storage-proof.md
+sha256: 22bb6a60ce0e303013de0086824696bab8476fdd6947a0808dd4595ed8d9b039
+label: [Root-local hosting storage](../docs/long-term-memory/reports/root-local-hosting-storage-proof.md#implemented-contract)
+routing_summary: protected Taboo amendment, owner initialization and Apache denial
+authority: explicit owner instruction and local tests
+truth_boundary: no live current-version privacy, native or physical acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.172 unpublished checkpoint
+
+stable_id: dualmesh.v172-verification-refresh
+path: docs/long-term-memory/reports/v172-verification-refresh.md
+sha256: 84a8ff5c3b6cebb9086857a5a4a676f2bea1450d3238d3f589a699ac1d5fa7e4
+label: [v172 verification refresh](../docs/long-term-memory/reports/v172-verification-refresh.md#current-evidence)
+routing_summary: verified current portal and tooling regression, exact split manifest recovery and current host blockers
+authority: fresh local tests and scoped owner-returned predecessor observations
+truth_boundary: no current live, native, physical or comprehensive privacy acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.172 verification refresh
+
+
+stable_id: dualmesh.v172-bringup-version-contract
+path: docs/long-term-memory/reports/v172-bringup-version-contract.md
+sha256: 4c8804c99819337fcffaff9a1e8ffb0aef18982b43e2a86a08608847a4cf0b2b
+label: [v172 bring-up version contract](../docs/long-term-memory/reports/v172-bringup-version-contract.md#current-evidence)
+routing_summary: fresh selected ASan run, stale test expectation repair, live host gate
+authority: inspected test source and fresh local execution
+truth_boundary: selected host tests only; no native, live or release acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.172 test-only correction
+
+stable_id: dualmesh.v173-host-tool-verification
+path: docs/long-term-memory/reports/v173-host-tool-verification.md
+sha256: c1939700f3e256c7587f684efe23b4d7603644e3066c7b7a24fa73ffd9bcd21c
+label: [Owner-returned root-local acceptance and v173 tool verification](../docs/long-term-memory/reports/v173-host-tool-verification.md#current-evidence)
+routing_summary: owner-returned root-local storage evidence, executable observations, proposed worker contract
+authority: owner-returned redacted JSON and inspected source/local tests
+truth_boundary: bounded observation only; no live v173 identity, provider, native or release acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.173
+
+stable_id: dualmesh.v174-job-ledger-proof
+path: docs/long-term-memory/reports/v174-job-ledger-proof.md
+sha256: 82db732026eb380e74008e24ecb851de9650675a90c42679b7a9741829d794fd
+label: [v174 private job ledger proof](../docs/long-term-memory/reports/v174-job-ledger-proof.md#implemented-contract)
+routing_summary: root-local single-job ledger, immutable source identity, exclusion, cancellation and interruption, owner read-only status
+authority: inspected source and local tests
+truth_boundary: state metadata only; no live supervisor, SDK/native compile, hardware or release proof
+review_status: human review pending
+source_identity: Meshable 0.1.174
+
+stable_id: dualmesh.v175-worker-supervisor-proof
+path: docs/long-term-memory/reports/v175-worker-supervisor-proof.md
+sha256: 25147bb1643885d6e19d4e446ea0f30fd4e21e5e3062a00808a03a675f09b529
+label: [v175 supervisor proof](../docs/long-term-memory/reports/v175-worker-supervisor-proof.md#implemented-contract)
+routing_summary: fixed local supervisor, source identity, exclusive log, cancellation and direct-child observations
+authority: inspected source and fresh local tests
+truth_boundary: local harmless process only, no full process-tree proof, hosted worker, SDK/native or release acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.175
+
+stable_id: dualmesh.v176-containment-observations
+path: docs/long-term-memory/reports/v176-containment-observations.md
+sha256: 3b90655f8697ff6076c5d2c9e40e7c7287c399cd25b3eb6ec5120b0c29364810
+label: [v176 containment observations](../docs/long-term-memory/reports/v176-containment-observations.md#implemented-contract)
+routing_summary: read-only cgroup v2 capability and resource observations, bounded launcher cleanup and exact log leaf check
+authority: inspected source and fresh local tests
+truth_boundary: current-group hints only; no delegated containment, hosted worker, SDK/native or release acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.176
+
+stable_id: dualmesh.v177-sdk-tracked-identity
+path: docs/long-term-memory/reports/v177-sdk-tracked-identity.md
+sha256: 240f0148bf4fdef394832c71ba6b54bdcf37b3f0feb7151a7120dccc6e6d6734
+label: [v177 SDK tracked identity](../docs/long-term-memory/reports/v177-sdk-tracked-identity.md#implemented-contract)
+routing_summary: raw tracked SDK identity, recursive gitlinks and pre-export verification
+authority: inspected source and fresh actual Git fixture tests
+truth_boundary: not actual ESP-IDF, toolchain, hosted worker or native acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.177
+
+stable_id: dualmesh.v178-tool-selection-contract
+path: docs/long-term-memory/reports/v178-tool-selection-contract.md
+sha256: e35ac5a52648892eae7f863d5837897a401b98140f0ffd5c70843832531e59a6
+label: [v178 tool selection contract](../docs/long-term-memory/reports/v178-tool-selection-contract.md#implemented-contract)
+routing_summary: exported/selected tool checks and workshop preflight identity before configuration and through both repeats
+authority: inspected source, local executable and synthetic orchestration tests
+truth_boundary: not actual ESP-IDF, dependency attestation, hosted worker or native acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.178
+
+stable_id: dualmesh.v179-host-ninja-membership
+path: docs/long-term-memory/reports/v179-host-ninja-membership.md
+sha256: 61d24e4e05b117eabe378688814fd91f1a6e31fccb4d09799b4413e63d1d359e
+label: [v179 hosting correction](../docs/long-term-memory/reports/v179-host-ninja-membership.md#implemented-contract)
+routing_summary: owner-returned exact live identity, Ninja parser root cause and read-only membership classification
+authority: owner-returned redacted reports and inspected source with focused local tests
+truth_boundary: not corrected hosted execution, dedicated containment, provider permission or native acceptance
+review_status: human review pending
+source_identity: Meshable 0.1.179
+
+
+stable_id: dualmesh.v180-attached-panel-probe
+path: docs/long-term-memory/reports/v180-attached-panel-probe.md
+sha256: 406a4ea05d7753c0f24436cd3eeb44df7102c74c9fb31c81843e2833637c4e78
+label: [Attached controller proof](../docs/long-term-memory/reports/v180-attached-panel-probe.md#implemented-contract)
+routing_summary: foreground fixed owner panel probe, source-bound private receipt and live tool evidence
+authority: owner direction, inspected source and bounded local tests
+truth_boundary: not actual hosted probe, aggregate quota, full process-tree containment, SDK or build
+review_status: human review pending
+source_identity: Meshable 0.1.180
+
+
+stable_id: dualmesh.v181-attached-descendant-supervision
+path: docs/long-term-memory/reports/v181-attached-descendant-supervision.md
+sha256: 564b57882a3c4ad02db03588ae2185ddbd651668e5aba62700c61b150ee6747f
+label: [v181 descendant supervision](../docs/long-term-memory/reports/v181-attached-descendant-supervision.md#implemented-contract)
+routing_summary: accepted v180 attached receipt, local descendant supervision, sampled budgets and parent-death counterexample
+authority: redacted owner evidence and real local fixed fixtures
+truth_boundary: not hosted tree containment, aggregate compliance or native build
+review_status: human review pending
+source_identity: Meshable 0.1.181
+
+
+stable_id: dualmesh.v182-hosted-native-controller
+path: docs/long-term-memory/reports/v182-hosted-native-controller.md
+sha256: 7ae42dd311824cb279e9a3d5999983934270daedda70c3148668c936baa28c7f
+label: [Foreground native controller](../docs/long-term-memory/reports/v182-hosted-native-controller.md#implemented-contract)
+routing_summary: fixed owner setup and repeat compile-only operation, root-local privacy, status and local fixtures
+authority: inspected implementation and controlled local observations
+review_evidence: [validation](../docs/long-term-memory/reports/v182-hosted-native-controller.md#validation)
+truth_boundary: local fixture proof; actual SDK, native compile and deployment unverified
+review_status: pending human review
+source_identity: meshable-os 0.1.182 workspace
+supersedes: predecessor next-step implementation plan only
+
+
+stable_id: dualmesh.v183-hosted-verifier-correction
+path: docs/long-term-memory/reports/v183-hosted-verifier-correction.md
+sha256: 496fe298c5824b2b687098d2ff844751b1928d82a75f74000cf75b26bc04a438
+label: [Hosted deployment verifier correction](../docs/long-term-memory/reports/v183-hosted-verifier-correction.md#implemented-contract)
+routing_summary: strict archive and hosted live verification modes, owner-returned overlay failure
+authority: owner-returned observations and local regression
+review_evidence: [validation](../docs/long-term-memory/reports/v183-hosted-verifier-correction.md#validation)
+truth_boundary: no live served identity, effective access denial, native build or release proof
+review_status: pending human review
+source_identity: meshable-os 0.1.183 workspace
+
+
+stable_id: dualmesh.v184-hosted-sdk-recovery
+path: docs/long-term-memory/reports/v184-hosted-sdk-recovery.md
+sha256: 78293bfb2b7c2eaa6d0c83d7fee60a1bbfc6a14090b8ee57344e7851d50b243a
+label: [Hosted SDK setup recovery](../docs/long-term-memory/reports/v184-hosted-sdk-recovery.md#implemented-contract)
+routing_summary: verified prior failure, base interpreter, explicit one-time recovery of existing pinned SDK and tools
+authority: owner-returned observation and local fixtures
+review_evidence: [validation](../docs/long-term-memory/reports/v184-hosted-sdk-recovery.md#validation)
+truth_boundary: no successful live recovery, native build, hardware or release proof
+review_status: pending human review
+source_identity: meshable-os 0.1.184 workspace
+
+
+stable_id: dualmesh.v185-owner-operations
+path: docs/long-term-memory/reports/v185-owner-operations.md
+sha256: 2c9cfc00e308fbb982131b2bd778bbddac2d5b0baf359e8e6a70487d334d694a
+label: [Owner operations console](../docs/long-term-memory/reports/v185-owner-operations.md#implemented-contract)
+routing_summary: fixed panel entries, owner console, redacted saved progress
+authority: owner decision and local fixtures
+review_evidence: [validation](../docs/long-term-memory/reports/v185-owner-operations.md#validation)
+truth_boundary: no live panel or native execution proof
+review_status: pending human review
+source_identity: meshable-os 0.1.185 workspace
+
+
+stable_id: dualmesh.v186-compiler-selection-recovery
+path: docs/long-term-memory/reports/v186-compiler-selection-recovery.md
+sha256: a5b59307a2ebb47896725caa5650fb5cdbfdd456c96ab85eec06d1872a84847e
+label: [Compiler selection and recovery](../docs/long-term-memory/reports/v186-compiler-selection-recovery.md#implemented-contract)
+routing_summary: actual first build configure failure; generated compiler identity and fresh explicit recovery
+authority: owner returned evidence and local fixtures
+review_evidence: [validation](../docs/long-term-memory/reports/v186-compiler-selection-recovery.md#validation)
+truth_boundary: no main native build or hardware acceptance
+review_status: pending human review
+source_identity: meshable-os 0.1.186 workspace
+
+stable_id: dualmesh.v187-inspection-recovery
+path: docs/long-term-memory/reports/v187-inspection-recovery.md
+sha256: f2d5bd9981f17d3494f0d2f0eb3056bbe439faf5b4d0eb30ef62230fe1bc9b81
+label: [Inspection recovery and persistent operations](../docs/long-term-memory/reports/v187-inspection-recovery.md#implemented-contract)
+routing_summary: owner-recorded repeat compile, exact historical receipt pair, private inspection recovery and persistent status
+authority: owner returned evidence and local fixtures
+review_evidence: [validation](../docs/long-term-memory/reports/v187-inspection-recovery.md#validation)
+truth_boundary: live inspection and physical/release acceptance pending; synthetic local tests only
+review_status: pending human review
+source_identity: meshable-os 0.1.187 workspace
+
+stable_id: dualmesh.v188-owner-evidence-review
+path: docs/long-term-memory/reports/v188-owner-evidence-review.md
+sha256: 5df7d4052ac965edffb294a21d220eaa5c0be378e00f83fe1864ebf43faf4ef1
+label: [Owner evidence review and inspection diagnostics](../docs/long-term-memory/reports/v188-owner-evidence-review.md#implemented-contract)
+routing_summary: fixed inspection substeps, allowlisted failures, saved digest readback and bounded candidate review
+authority: local implementation and synthetic tests, owner-recorded historical pair only
+review_evidence: [validation](../docs/long-term-memory/reports/v188-owner-evidence-review.md#validation)
+truth_boundary: no live recovery or hardware/release acceptance
+review_status: pending human review
+source_identity: meshable-os 0.1.188 workspace
+
+stable_id: dualmesh.v189-candidate-linkage-review
+path: docs/long-term-memory/reports/v189-candidate-linkage-review.md
+sha256: 0d64e676bba95a937df44aa41032369f6a64a970d16375c4fb99f91037480046
+label: [Candidate linkage review](../docs/long-term-memory/reports/v189-candidate-linkage-review.md#implemented-contract)
+routing_summary: exact historical completion continuity and read-only ELF and candidate review
+authority: local implementation and synthetic tests; owner-returned v188 completion
+review_evidence: [validation](../docs/long-term-memory/reports/v189-candidate-linkage-review.md#validation)
+truth_boundary: hosted review and G0/G1 pending
+review_status: pending human review
+source_identity: meshable-os 0.1.189 workspace

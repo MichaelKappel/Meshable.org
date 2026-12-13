@@ -4,9 +4,11 @@ const DeploymentCheck = (() => {
   const limit = 131072;
   const hex = /^[a-f0-9]{64}$/;
   const version = /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
-  const fixed = ['.htaccess','DEPLOY.md','START-HERE.md','passenger_wsgi.py','requirements.txt','review_candidate.py','run.py','setup_admin.py','setup_diagnostics.py','verify_deployment.py','source_bootstrap.py'];
+  const fixed = ['.htaccess','DEPLOY.md','START-HERE.md','passenger_wsgi.py','requirements.txt','review_candidate.py','run.py','setup_admin.py','setup_diagnostics.py','verify_deployment.py','source_bootstrap.py','run_attached_probe.py','run_hosted_native.py'];
+  const panelEntries = ['run_sdk_setup.py', 'run_sdk_recovery.py', 'run_firmware_build.py', 'run_verify_site.py'];
+  const inspectionEntries = ['run_inspection_recovery.py'];
   const brandAssets = ['app/static/meshable-logo.png','app/static/favicon-16.png','app/static/favicon-32.png','app/static/meshable-hero.webp'];
-  const required = [...fixed.filter(name=>name!=='source_bootstrap.py'),'app/interfaces/http.py'];
+  const required = [...fixed.filter(name=>name!=='source_bootstrap.py'&&name!=='run_attached_probe.py'&&name!=='run_hosted_native.py'),'app/interfaces/http.py'];
   function object(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function keys(v, names) { return object(v) && Object.keys(v).sort().join('|') === names.slice().sort().join('|'); }
   function parse(text) {
@@ -21,9 +23,15 @@ const DeploymentCheck = (() => {
     const names = Object.keys(expected.files).sort();
     const [major,minor,patch] = expected.project_version.split('.').map(Number);
     const requiresBootstrap = major > 0 || minor > 1 || (minor === 1 && patch >= 160);
-    if (names.length > 512 || !required.every(name => Object.hasOwn(expected.files,name)) || (requiresBootstrap && !Object.hasOwn(expected.files,'source_bootstrap.py'))) throw new Error('Expected manifest file inventory is incomplete or too large.');
+    const requiresAttached = major > 0 || minor > 1 || (minor === 1 && patch >= 180);
+    const requiresHosted = major > 0 || minor > 1 || (minor === 1 && patch >= 182);
+    const requiresPanel = major > 0 || minor > 1 || (minor === 1 && patch >= 185);
+    const requiresInspection = major > 0 || minor > 1 || (minor === 1 && patch >= 187);
+    if (requiresInspection && !inspectionEntries.every(name => Object.hasOwn(expected.files,name))) throw new Error('Expected manifest file inventory is incomplete for inspection recovery.');
+    if (requiresPanel && !panelEntries.every(name => Object.hasOwn(expected.files,name))) throw new Error('Expected manifest file inventory is incomplete for panel entries.');
+    if ((requiresHosted && !Object.hasOwn(expected.files,'run_hosted_native.py')) || (requiresAttached && !Object.hasOwn(expected.files,'run_attached_probe.py')) || names.length > 512 || !required.every(name => Object.hasOwn(expected.files,name)) || (requiresBootstrap && !Object.hasOwn(expected.files,'source_bootstrap.py'))) throw new Error('Expected manifest file inventory is incomplete or too large.');
     for (const name of names) {
-      const safe = name.length <= 240 && (fixed.includes(name) || brandAssets.includes(name) || /^app\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(py|html|css|js)$/.test(name));
+      const safe = name.length <= 240 && (fixed.includes(name) || panelEntries.includes(name) || inspectionEntries.includes(name) || brandAssets.includes(name) || /^app\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(py|html|css|js)$/.test(name));
       if (!safe || !validHash(expected.files[name])) throw new Error('Expected manifest contains an invalid path or hash.');
     }
     // ASCII path allowlist makes Python sort_keys compact serialization byte-identical.

@@ -37,6 +37,9 @@ class ApacheProtectionTests(unittest.TestCase):
             project = Path(__file__).resolve().parents[2]
             if full:
                 shutil.copytree(project, root, ignore=shutil.ignore_patterns('.git','__pycache__','.pytest_cache'))
+                # The original handoff root can be mode 700. Make only this
+                # disposable public test document root traversable by www-data.
+                root.chmod(0o755)
                 (root/'.htaccess').unlink()
                 # Simulate the stale root website left by prior overlay deployments.
                 (root/'app').mkdir(exist_ok=True)
@@ -70,10 +73,10 @@ DocumentRoot "{root}"
 </Directory>
 ''')
             server = subprocess.Popen([apache, '-f', str(config), '-DFOREGROUND'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            def probe(url):
+            def probe(url, *, method='GET'):
                 conn = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
                 try:
-                    conn.request('GET', url)
+                    conn.request(method, url)
                     with conn.getresponse() as response:
                         return response.status, response.read(4097)
                 finally:
@@ -114,6 +117,37 @@ DocumentRoot "{root}"
                         for url in ('/CMakeLists.txt','/.uai/index.uai','/backend/app/interfaces/http.py','/docs/long-term-memory/index.md','/app/__init__.py','/meshable-diagnostics/admin-access.private'):
                             self.assertEqual(probe(url)[0],403,url)
                         self.assertFalse((root/'backend'/access.AUTO_DIRECTORY).exists())
+                    from app.interfaces import admin
+                    with patch.object(admin,'candidate_root',return_value=root):
+                        candidate=admin.configured_dir(create=True)
+                        self.assertEqual(candidate,root/'meshable-private')
+                        self.assertTrue(admin.candidate_protection(candidate))
+                        self.assertFalse(list(candidate.glob('meshable-probe-*')))
+                        # Harmless ordinary file, directory, case and query variants.
+                        fixture=candidate/'sample.txt'; fixture.write_text('harmless candidate fixture'); fixture.chmod(0o644)
+                        for url in ('/meshable-private','/meshable-private/','/meshable-private/sample.txt','/meshable-private/sample.txt?download=1'):
+                            for method in ('GET','HEAD'):
+                                status,body=probe(url,method=method)
+                                self.assertEqual(status,403,(url,method)); self.assertNotIn(b'harmless candidate fixture',body)
+                        # Test the Apache guard independently of mode 700. Only a
+                        # disposable harmless fixture is ever present here.
+                        candidate.chmod(0o755)
+                        ledger = candidate/'build-jobs'; ledger.mkdir(mode=0o755)
+                        state = ledger/'state.json'; state.write_text('harmless job ledger fixture'); state.chmod(0o644)
+                        log = ledger/'preflight.log'; log.write_text('harmless private log fixture'); log.chmod(0o644)
+                        for method in ('GET','HEAD'):
+                            self.assertEqual(probe('/meshable-private/sample.txt',method=method)[0],403)
+                            for url in ('/meshable-private/build-jobs/state.json', '/meshable-private/build-jobs/state.json?download=1', '/meshable-private/build-jobs/preflight.log', '/meshable-private/build-jobs/preflight.log?download=1'):
+                                status, body = probe(url,method=method)
+                                self.assertEqual(status,403); self.assertNotIn(b'harmless job ledger fixture',body); self.assertNotIn(b'harmless private log fixture',body)
+                        (root/'.htaccess').unlink()
+                        self.assertEqual(probe('/meshable-private/sample.txt'),(200,b'harmless candidate fixture'))
+                        self.assertEqual(probe('/meshable-private/build-jobs/state.json'),(200,b'harmless job ledger fixture'))
+                        self.assertEqual(probe('/meshable-private/build-jobs/preflight.log'),(200,b'harmless private log fixture'))
+                        log.unlink(); state.unlink(); ledger.rmdir()
+                        shutil.copyfile(rule,root/'.htaccess')
+                        candidate.chmod(0o700); fixture.unlink()
+                        self.assertTrue(admin.candidate_protection(candidate))
                     with access.locked(runtime) as fd:
                         old,_,_ = access.read_state(fd)
                     self.assertFalse(list(root.glob('meshable-probe-*')))
@@ -161,6 +195,8 @@ DocumentRoot "{root}"
             base = Path(directory); base.chmod(0o755)
             root = base/'site'
             shutil.copytree(project, root, ignore=shutil.ignore_patterns('.git','__pycache__','.pytest_cache'))
+            # Same isolated public-site precondition as the Apache-only test.
+            root.chmod(0o755)
             for guard in (root/'.htaccess', root/'backend/.htaccess'):
                 with guard.open('ab') as stream:
                     stream.write(b'\n# Synthetic host-managed overlay (no paths or credentials)\n')
@@ -262,8 +298,16 @@ DocumentRoot "{root}"
             self.assertTrue((runtime/access.NAME).is_file())
             query=(runtime/access.NAME).read_text().splitlines()[1].split('#',1)[1]
             self.assertEqual(request('/admin/api/candidates')[0],503)
-            for path in ('/backend/app/interfaces/http.py','/.uai/index.uai','/meshable-diagnostics/admin-access.private','/CMakeLists.txt'):
-                self.assertEqual(request(path)[0],403,path)
+            for path in ('/backend/app/interfaces/http.py','/.uai/index.uai',
+                         '/meshable-diagnostics/admin-access.private',
+                         '/meshable-diagnostics/admin-access.private?download=1',
+                         '/meshable-diagnostics/owner-access.private','/CMakeLists.txt'):
+                for method in ('GET', 'HEAD'):
+                    status, _, body = request(path, method=method)
+                    self.assertEqual(status, 403, (path, method))
+                    self.assertNotIn(query.encode(), body)
+                    if method == 'HEAD':
+                        self.assertEqual(body, b'')
             diag_headers={'Origin':access.ORIGIN,'X-Meshable-Admin':'diagnostic-access-v1','Content-Type':'application/octet-stream'}
             status, headers, body=request('/admin/access','POST',diag_headers,query[6:].encode('ascii'))
             self.assertEqual(status,200); report=json.loads(body); self.assertTrue(report['all_local_checks_pass'])
@@ -280,7 +324,12 @@ DocumentRoot "{root}"
             status,headers,body=request('/admin/owner-access','POST',owner_headers,owner_query[6:].encode('ascii'))
             self.assertEqual((status,headers['Location'],body),(303,'/admin',b''))
             owner_cookie=headers['Set-Cookie'].split(';')[0]
-            self.assertEqual(request('/meshable-diagnostics/owner-session.private')[0],403)
+            for method in ('GET', 'HEAD'):
+                status, _, body = request('/meshable-diagnostics/owner-session.private', method=method)
+                self.assertEqual(status, 403)
+                self.assertNotIn(owner_cookie.encode(), body)
+                if method == 'HEAD':
+                    self.assertEqual(body, b'')
             self.assertEqual(request('/admin/owner-access','POST',owner_headers,owner_query[6:].encode('ascii'))[0],403)
             self.assertIn(b'Meshable Admin Control Center',request('/admin',headers={'Cookie':owner_cookie})[2])
             self.assertEqual(request('/admin/api/candidates',headers={'Cookie':owner_cookie})[0],503)
@@ -301,4 +350,18 @@ DocumentRoot "{root}"
             asset=root/'backend/app/static/site.css'; original=asset.read_bytes(); asset.write_bytes(original+b'\n/* mixed */\n')
             self.assertEqual(request('/health/ready')[0],503); self.assertEqual(request('/static/site.css')[2],original)
             asset.write_bytes(original); self.assertEqual(request('/health/ready')[0],200)
+            # The actual public acceptance route must name both reviewed assets
+            # and readiness must fail closed until the exact bytes are restored.
+            for relative in ('backend/app/static/diagnostic-access.js', 'backend/app/static/owner-access.js'):
+                asset = root / relative; original = asset.read_bytes()
+                asset.unlink()
+                self.assertEqual(request('/health/ready')[0],503)
+                report = json.loads(request('/api/v1/deployment/acceptance')[2])
+                self.assertIn(relative, report['detail']['file_repairs']['missing_files'])
+                asset.write_bytes(original+b'\n/* changed fixture */\n')
+                self.assertEqual(request('/health/ready')[0],503)
+                report = json.loads(request('/api/v1/deployment/acceptance')[2])
+                self.assertIn(relative, report['detail']['file_repairs']['changed_files'])
+                asset.write_bytes(original)
+                self.assertEqual(request('/health/ready')[0],200)
             self.assertEqual(json.loads(request('/api/v1/releases')[2]),{'releases':[],'flashing_enabled':False})

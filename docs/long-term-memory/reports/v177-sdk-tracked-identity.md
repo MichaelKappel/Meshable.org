@@ -1,0 +1,15 @@
+# v177 pinned SDK tracked-byte identity
+
+[Durable memory ledger](../../../.uai/long-term-memory.uai).
+
+## Implemented contract
+
+Reproduced a concrete gap in the old native SDK check with actual local Git repositories: setting assume-unchanged on export.sh and modifying it still passed the old HEAD/status/submodule check. The new `sdk_observation` validates each SHA-1 Git tree's exact raw tracked file contents against pinned blob object IDs, tracked modes, symlink payloads, stage-zero index equality and recursive gitlink commit identity, including independent submodule roots. It rejects unsafe parent paths, wrong modes, corrupted/missing or changed tracked bytes, malformed tree/index entries and inherited Git selectors/config injection. Git replacement objects are disabled; filesystem metadata is checked around reads. Bounds on tree size, total entries, tracked bytes and depth apply. This assumes a reviewed Git installation, canonical Linux checkout and exclusive owner; no adversarial race-free snapshot, ignored-extra scan, upstream authenticity, symlink target security or installed-toolchain attestation is established. SHA-1 is the upstream Git object identity, not a signature. The existing clean-status and submodule checks remain. The receipt schema is unchanged; the current source-inventory hash binds the revised verifier. The native workshop revalidates the SDK before every export script invocation, in addition to its pre-install, post-install and final consistency gates. A failure blocks the next stage, without producing a successful receipt/candidate. No live integration, arbitrary command route or change to offline execution guards.
+
+## Current evidence
+
+Actual local Git fixtures (synthetic commits, not Espressif SDK) reproduced the old false acceptance and validate clean root/submodule trees, paths with spaces, binary files, tracked symlink payload, hidden script and submodule modifications, mode and symlink drift, inherited Git selectors, untracked files and wrong gitlink. Six new tree tests passed alongside three existing native-build tests. Seven workshop tests passed, including new drift-before-export rejection. No live deployment/acceptance retrieval was possible; no new hosted compatibility report. Prior bounded root-local storage proof and [v176 containment observations](v176-containment-observations.md#implemented-contract) remain scoped evidence. Actual pinned ESP-IDF checkout, ignored dependencies, executable toolchain, provider permission, quotas, dedicated worker lifetime and containment are not established. No installation, SDK acquisition, hosted worker launch, native compilation, deployment, publication or hardware operation performed.
+
+## Verification
+
+Fresh full local suites: 154 tooling tests, 191 enabled portal tests (3 opt-in Apache cases skipped), all three separate Apache tests and ten Node suites passed. See current progress and delivery verification for exact package results. Full startup semantic/research-rights review, real browser, firmware matrix and actual SDK/native/physical acceptance remain incomplete.

@@ -8,7 +8,7 @@ Options -Indexes
 # Protect the full project and a standalone backend document root.
 # Public virtual URLs belong to WSGI, not to an Apache source-file handler.
 RewriteEngine On
-RewriteRule ^(?:\.|backend(?:/|$)|app(?:/|$)|firmware(?:/|$)|simulator(?:/|$)|agent-file-handoff(?:/|$)|meshable-diagnostics(?:/|$)|tests(?:/|$)|tools(?:/[^/]+\.(?:py|txt)$)|docs/long-term-memory(?:/|$)) - [F,L,NC]
+RewriteRule ^(?:\.|backend(?:/|$)|app(?:/|$)|firmware(?:/|$)|simulator(?:/|$)|agent-file-handoff(?:/|$)|meshable-diagnostics(?:/|$)|meshable-private(?:/|$)|tests(?:/|$)|tools(?:/[^/]+\.(?:py|txt)$)|docs/long-term-memory(?:/|$)) - [F,L,NC]
 # Only a harmless, random mapping fixture may be served as a raw file.
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteCond %{REQUEST_URI} !^/meshable-probe-[0-9a-f]{32}\.txt$

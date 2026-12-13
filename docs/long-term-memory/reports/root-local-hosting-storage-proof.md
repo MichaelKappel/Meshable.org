@@ -1,0 +1,13 @@
+# Owner-required root-local hosting storage
+
+Back: [durable ledger](../../../.uai/long-term-memory.uai).
+
+## Implemented contract
+
+Owner explicitly amended `.uai/taboo.uai`: Meshable-managed hosted storage must remain within the canonical project root; no outside-root storage advice or workaround. The fixed directory `meshable-private/` is created only by an authenticated explicit owner compatibility POST on accepted deployment. No external override or symlink is accepted. Mode 700, same effective owner, canonical root identity, root and backend Apache deny rules, and fresh harmless public mapping plus private ordinary-file GET/HEAD denial gate candidate use. No private candidate bytes enter the probe. Existing `meshable-diagnostics/` and independent owner/delegated scopes remain separate. Existing externally configured candidate files are not moved automatically. Runtime is excluded from public delivery/Git; canonical packaging rejects runtime paths. The old outside-source observation remains false for compatibility; new inside-root and HTTP-denial fields distinguish actual observations. This is candidate storage, not a native build worker.
+
+Owner-returned predecessor evidence: matching v171 identity and ten in-process checks, Python scripts-directory CMake and Ninja discovery, unprivileged Python child and private diagnostic write/readback, fixed HTTPS responses. Owner compatibility test worked after retry; candidate storage not configured. No root-external directory is acceptable. No SDK, executable identity, actual downloads, quotas, provider permission or worker lifetime proved. Current version requires live owner return; no private account paths, secrets or raw hosting resource report retained.
+
+## Validation
+
+Fresh local: 16 admin and 40 diagnostic unit/integration tests passed, including owner-only initialization, rejected external overrides and symlinks, no delegated creation, positive/negative harmless fixture checks and denial of candidate access when protection fails. Three Apache integration cases passed. The first Apache negative test assumed mode 700 denial proved the guard; corrected the disposable test to demonstrate denial with readable harmless files and actual exposure of only the harmless file when the guard was absent, then restored mode 700 and guard. Local HTTP surrogate, not live TLS or comprehensive external privacy. Full portal run timed out. Firmware, native, physical and browser acceptance not rerun. No installation, deployment, remote writes or release. Totem and Talisman unchanged; only explicitly authorized Taboo amended. Preserve root and backend host-managed overlays when deploying.

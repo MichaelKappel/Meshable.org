@@ -2,11 +2,11 @@
 record: dualmesh.open-questions
 review_state: inspected; human review pending
 
-Current blockers: v170 deployed identity and pip installation not returned; provider permission and actual account quotas unknown; private out-of-source candidate/build directory and worker lifetime unverified; Python/SDK compatibility and genuine target compilation not established. See [progress](progress.uai#current-root-milestone) and [next actions](next-actions.uai#current-maintenance-priority).
+Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
+Current authority: [current progress](progress.uai#current-root-milestone) and [current priority](next-actions.uai#current-maintenance-priority) supersede any historical dependency on initial SDK acquisition, first repeat compilation or initial inspection recovery. Historical test evidence remains historical; no repeat solely for a prior plan.
 
-G0: real native ESP-IDF 5.5.6 and retained Arduino 3.3.0 builds/receipts absent; compatibility of later vendor library SDK unresolved. G1: exact physical SKU/PCB, charger default and safe initialization/readback, power rails, schematic, region, recovery image and partition layout unverified. G3+: UI driver set, actual runtime, BLE sleep and wake semantics, protocol licenses and ACK behavior unknown. Host: live TLS/status, app root and current Passenger fix unknown; MySQL untested, remote commit message observed, full tree unverified. [Evidence conflicts](../docs/long-term-memory/research/pager-evidence-review.md#evidence-conflicts).
+G0: owner-recorded real ESP-IDF 5.5.6 repeat build and candidate inspection complete; independent artifact review and separate Arduino evidence remain open. G1 exact physical SKU/PCB, charger preboot, rails, schematic, region, recovery and physical layout unverified. See [current progress](progress.uai#current-root-milestone).
 
 Need exact board CE wiring, pre-host boot state, current limit across reset/watchdog, thermal/voltage protection and recovery proof. [Remaining gate](../docs/long-term-memory/architecture/charger-bootstrap.md#remaining-physical-safety-gate).
 
@@ -27,8 +27,6 @@ Native SDK candidate, PSRAM and source-level expander mapping selected; verify a
 ## Hardware research-backed guidance
 - **H10-S004** (requires independent verification): Japan/Korea LBT, Australia exclusion, Brazil split band, China and Philippines exceptions need local evidence Requirement: Leave each national rule disabled pending primary regulator and equipment review [Original section](../docs/long-term-memory/research/raw-hardware/LoRa%20Regional%20Frequency%20Plans.md#navigating-asia-pacific-latin-america-and-country-level-exceptions).
 - **H10-S018** (requires independent verification): Reference 61 is an unknown URL; many vendor and community references remain unchecked Requirement: Retain original; track unavailable and outdated evidence; independently verify technical and legal claims [Original section](../docs/long-term-memory/research/raw-hardware/LoRa%20Regional%20Frequency%20Plans.md#works-cited).
-
-Prior H10 regional admission evidence: [regional admission proof](../docs/long-term-memory/reports/regional-admission-proof.md#implemented-contracts). Synthetic host contract only; unresolved national rules, exact RF hardware, pinned protocol behavior and physical acceptance remain TX blockers.
 
 Native exact-frame reservation/submit transaction, clock provenance, completion/abort and reboot-continuity evidence remain open. Confirm GitHub privacy and full remote tree before authorized upload. [Current airtime-window proof](../docs/long-term-memory/reports/airtime-window-proof.md#implemented-contract).
 
@@ -102,9 +100,6 @@ Actual native FatFs mutation timing and callback behavior, target ABI and contin
 G0 unchanged: actual SDK/provider access and real repeat builds remain required; optional preflight and repeat recovery only remove manual workflow steps. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
 
 ## December source/physical uncertainties
+## Returned research unresolved choices
 
-[December native research intake](../docs/long-term-memory/research/native-research-intake.md#exact-original-inventory); [focused reconciliation](../docs/long-term-memory/research/native-research-reconciliation.md#critical-findings); [checked presentation and keyboard proof](../docs/long-term-memory/reports/checked-presentation-keyboard-proof.md#implemented-contract).
-
-Current checked shared SPI completion: [Checked native SPI completion and display concealment](../docs/long-term-memory/reports/checked-spi-completion-proof.md#implemented-contract). No native or physical acceptance.
-
-Current LR1121 identification candidate: [checked read-only two-phase SPI ownership](../docs/long-term-memory/reports/lr1121-identification-proof.md#implemented-contract). One-shot prepared owner/generation, exclusive radio reservation, checked BUSY and absolute deadline, exact descriptor drain, no automatic reset/wake/update or RF; no genuine SDK or physical proof.
+SEC-01 (restricted original in owner-held local-review patch): actual GCM alternate linkage/ELF remains unverified. SEC-03 (restricted original in owner-held local-review patch): production custody/recovery choice, entropy scheduling, anti-rollback threat scope, NVS/secure element compatibility and endurance remain pending; no owner decision inferred. HW-01 (restricted original in owner-held local-review patch): exact board/preboot evidence remains missing; HW-03 (restricted original in owner-held local-review patch): exact driver and protocol licenses, revisions and interop remain unverified. HW-04 (restricted original in owner-held local-review patch): wake/latency and power measurements blocked on authorized physical tests.

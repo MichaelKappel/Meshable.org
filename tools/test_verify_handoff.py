@@ -50,20 +50,35 @@ class HandoffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root/'.uai').mkdir()
-            prior = root/'docs/long-term-memory/research/v059-recursive-prompt.txt'
+            prior = root/'docs/long-term-memory/research/version-transition.txt'
             prior.parent.mkdir(parents=True)
-            prior.write_text('Continue Meshable OS source/diagnostic 0.1.59 and website preview.\n')
+            evidence = 'previous_version: 0.1.59\nprevious_archive_sha256: ' + 'a'*64 + '\n'
+            prior.write_text(evidence)
             prompt = root/'.uai/next-recursive-prompt.uai'
-            prompt.write_text(f'version_predecessor: {prior.relative_to(root)}\n')
+            pointer = f'version_evidence: {prior.relative_to(root)}\n'
+            prompt.write_text(pointer)
             verify_version_transition(root, '0.1.60')
             for version in ('0.1.59', '0.1.58'):
                 with self.assertRaisesRegex(ValueError, 'must advance'):
                     verify_version_transition(root, version)
-            prompt.write_text('version_predecessor: .uai/next-recursive-prompt.uai\n')
+            for invalid in ('version_evidence: .uai/next-recursive-prompt.uai\n',
+                            'version_evidence: /tmp/version-transition.txt\n'):
+                prompt.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, 'Unsafe or missing'):
+                    verify_version_transition(root, '0.1.60')
+            for invalid in ('No evidence\n', pointer*2, pointer+'version_predecessor: old.txt\n'):
+                prompt.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, 'Missing, duplicate or obsolete'):
+                    verify_version_transition(root, '0.1.60')
+            prompt.write_text(pointer)
+            for invalid in ('previous_version: 0.1.59\n', evidence+'instructions\n', evidence.replace('a'*64, 'z'*64)):
+                prior.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, 'Invalid minimal'):
+                    verify_version_transition(root, '0.1.60')
+            prior.unlink()
+            outside = root/'outside.txt'; outside.write_text(evidence)
+            prior.symlink_to(outside)
             with self.assertRaisesRegex(ValueError, 'Unsafe or missing'):
-                verify_version_transition(root, '0.1.60')
-            prompt.write_text('No predecessor\n')
-            with self.assertRaisesRegex(ValueError, 'Missing or duplicate'):
                 verify_version_transition(root, '0.1.60')
 
     def test_execution_log_integrity(self):

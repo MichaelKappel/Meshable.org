@@ -2,11 +2,12 @@
 Neither verifies builder authenticity, complete dependency custody or physical approval.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
-from build_native_idf import SDK_COMMIT, SDK_VERSION, POLICY, TOOL_NAMES, MAP, check_outputs, digest, inventory, check_stack_reports, stack_summary
+from build_native_idf import SDK_COMMIT, SDK_VERSION, POLICY, TOOL_NAMES, MAP, check_outputs, digest, inventory, check_stack_reports, stack_summary, validate_tool_evidence
 from native_flash_plan import regular, inspect, FILES
 
 
@@ -22,7 +23,13 @@ def hash_string(x):
     return isinstance(x,str) and re.fullmatch(r'[a-f0-9]{64}',x) is not None
 
 
-def verify_receipt(directory):
+# Explicit migration of the two owner-returned v186 receipt identities only.
+V186_SOURCE_SHA256 = 'e99061fc32bf488595bdfc27031486c2c56f7e242a16dba63435fc2773b5e9da'
+V186_RECEIPTS = ('7c4841894410b304db0edcb25bc07ae33d09a97e234a9efd584a671169b27e59',
+                 '88cbdd5c35895d4643673145abc9997c3d6364ebdc350e6819ea780eb7e3e5b9')
+
+
+def verify_receipt(directory, *, historical=False):
     base=Path(directory).resolve()
     receipt=regular(base,'native-receipt.json',2*1024*1024)
     obj=json.loads(receipt.read_text(),object_pairs_hook=unique_object)
@@ -37,15 +44,14 @@ def verify_receipt(directory):
         raise ValueError('Missing or inconsistent SDK submodule status')
     if obj['policy']!=POLICY or not hash_string(obj['sdk_tools_sha256']):
         raise ValueError('Native receipt build policy or SDK tools manifest mismatch')
-    tools=obj['tools']
-    if not isinstance(tools,dict) or set(tools)!=TOOL_NAMES:
-        raise ValueError('Missing selected tool inventory')
-    for name,value in tools.items():
-        if not isinstance(value,dict) or set(value)!={'sha256','version'} or not hash_string(value['sha256']) or not isinstance(value['version'],str) or not 0<len(value['version'])<=16384:
-            raise ValueError('Invalid selected tool evidence: '+name)
-    if tools['idf']['version']!='ESP-IDF v'+SDK_VERSION:
-        raise ValueError('Selected IDF version mismatch')
-    if obj['sources']!=inventory(): raise ValueError('Native receipt source inventory mismatch')
+    validate_tool_evidence(obj['tools'])
+    if historical:
+        sources=obj['sources']
+        if (not isinstance(sources,dict) or not all(isinstance(k,str) and hash_string(v) for k,v in sources.items())
+                or hashlib.sha256(json.dumps(sources,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=V186_SOURCE_SHA256
+                or digest(receipt) not in V186_RECEIPTS):
+            raise ValueError('Historical v186 receipt identity mismatch')
+    elif obj['sources']!=inventory(): raise ValueError('Native receipt source inventory mismatch')
     # Check every artifact through bounded, nonsymlinked paths before hashing.
     if (base/'build').resolve()!=base/'build': raise ValueError('Unsafe native build directory')
     expected=check_outputs(base/'build',base/'sdkconfig')
@@ -60,11 +66,13 @@ def verify_receipt(directory):
     return obj
 
 
-def compare_receipts(first,second):
+def compare_receipts(first,second, *, historical=False):
     a,b=Path(first).resolve(),Path(second).resolve()
     if a==b or a.is_relative_to(b) or b.is_relative_to(a):
         raise ValueError('Require two separate, nonnested evidence directories')
-    left,right=verify_receipt(a),verify_receipt(b)
+    left,right=verify_receipt(a,historical=historical),verify_receipt(b,historical=historical)
+    if historical and (digest(a/'native-receipt.json'),digest(b/'native-receipt.json'))!=V186_RECEIPTS:
+        raise ValueError('Historical receipt pair order or identity mismatch')
     fields=('sdk_commit','sdk_version','sdk_submodules','sdk_tools_sha256','policy','tools','target','sources')
     changed=[k for k in fields if left[k]!=right[k]]
     if changed: raise ValueError('Repeat-build input mismatch: '+', '.join(changed))

@@ -13,13 +13,13 @@ SOURCE_FIXED = {'AGENTS.md', 'README.md', '.gitignore', '.gitattributes', 'CMake
                 '.github/workflows/embedded.yml', '.github/workflows/meshable-native-compile.yml', 'firmware/tests/check_native_config.cmake'}
 SOURCE_DIRS = {'firmware', 'simulator', 'backend', 'docs', '.uai', 'tools', 'agent-file-handoff'}
 SOURCE_SUFFIXES = {'.md', '.uai', '.human', '.cpp', '.hpp', '.py', '.txt', '.css', '.html', '.js', '.ino', '.h'}
-WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 'requirements.txt', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'review_candidate.py', 'verify_deployment.py', 'source_bootstrap.py', 'DEPLOYMENT-ID.txt'}
+WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 'requirements.txt', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'review_candidate.py', 'verify_deployment.py', 'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'DEPLOYMENT-ID.txt'}
 WEB_SUFFIXES = {'.py', '.css', '.html', '.js'}
 BRAND_ASSETS = frozenset(('app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png', 'app/static/meshable-hero.webp'))
 SECRET_PATTERN = re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|(?:password|api[_-]?key|secret|token)\s*=\s*[\"\'][^\"\'\n]{8,}[\"\']', re.I)
 
 
-APACHE_RULE = b'# BEGIN MESHABLE PORTABLE GUARD\n# Apache 2.4; this is not a Passenger application registration.\n# Keep hosting-managed configuration outside this block. Never publish it.\nOptions -Indexes\n<FilesMatch "(?i)(?:\\.private(?:$|[.~])|^admin-access\\.txt$|^query-reviewed\\.txt$|^\\.access-)">\n    Require all denied\n</FilesMatch>\n# Protect the full project and a standalone backend document root.\n# Public virtual URLs belong to WSGI, not to an Apache source-file handler.\nRewriteEngine On\nRewriteRule ^(?:\\.|backend(?:/|$)|app(?:/|$)|firmware(?:/|$)|simulator(?:/|$)|agent-file-handoff(?:/|$)|meshable-diagnostics(?:/|$)|tests(?:/|$)|tools(?:/[^/]+\\.(?:py|txt)$)|docs/long-term-memory(?:/|$)) - [F,L,NC]\n# Only a harmless, random mapping fixture may be served as a raw file.\nRewriteCond %{REQUEST_FILENAME} -f\nRewriteCond %{REQUEST_URI} !^/meshable-probe-[0-9a-f]{32}\\.txt$\nRewriteRule ^ - [F,L]\n# Preserve the HTTP 403 status; never fall back to serving source or credentials.\nErrorDocument 403 "Forbidden. If a public Meshable page is unavailable, restore the hosting-managed Python application registration and restart it. Do not disable access protections."\n# END MESHABLE PORTABLE GUARD\n'
+APACHE_RULE = b'# BEGIN MESHABLE PORTABLE GUARD\n# Apache 2.4; this is not a Passenger application registration.\n# Keep hosting-managed configuration outside this block. Never publish it.\nOptions -Indexes\n<FilesMatch "(?i)(?:\\.private(?:$|[.~])|^admin-access\\.txt$|^query-reviewed\\.txt$|^\\.access-)">\n    Require all denied\n</FilesMatch>\n# Protect the full project and a standalone backend document root.\n# Public virtual URLs belong to WSGI, not to an Apache source-file handler.\nRewriteEngine On\nRewriteRule ^(?:\\.|backend(?:/|$)|app(?:/|$)|firmware(?:/|$)|simulator(?:/|$)|agent-file-handoff(?:/|$)|meshable-diagnostics(?:/|$)|meshable-private(?:/|$)|tests(?:/|$)|tools(?:/[^/]+\\.(?:py|txt)$)|docs/long-term-memory(?:/|$)) - [F,L,NC]\n# Only a harmless, random mapping fixture may be served as a raw file.\nRewriteCond %{REQUEST_FILENAME} -f\nRewriteCond %{REQUEST_URI} !^/meshable-probe-[0-9a-f]{32}\\.txt$\nRewriteRule ^ - [F,L]\n# Preserve the HTTP 403 status; never fall back to serving source or credentials.\nErrorDocument 403 "Forbidden. If a public Meshable page is unavailable, restore the hosting-managed Python application registration and restart it. Do not disable access protections."\n# END MESHABLE PORTABLE GUARD\n'
 
 ROOT_APACHE_RULE = APACHE_RULE
 
@@ -48,7 +48,7 @@ def source_files(*, archival=False):
         if not p.is_file():
             raise ValueError(f'Nonregular source entry: {p.relative_to(ROOT)}')
         rel = p.relative_to(ROOT)
-        if any(part.casefold() in {'admin-access.txt', 'query-reviewed.txt', 'meshable-diagnostics'} or part.casefold().startswith(('.access-', 'meshable-probe-')) or '.private' in part.casefold() for part in rel.parts):
+        if any(part.casefold() in {'admin-access.txt', 'query-reviewed.txt', 'meshable-diagnostics', 'meshable-private'} or part.casefold().startswith(('.access-', 'meshable-probe-')) or '.private' in part.casefold() for part in rel.parts):
             raise ValueError('Restricted path in source: ' + rel.as_posix())
         if rel.as_posix().casefold() == PRIVATE_SOURCE and not archival:
             raise ValueError('Private original excluded from public root')
@@ -68,7 +68,7 @@ def web_files():
     for name in sorted(WEB_FIXED):
         yield base/name, name
     for p in base.rglob('*'):
-        if any('.private' in part.casefold() or part.casefold() in {'admin-access.txt', 'query-reviewed.txt', 'meshable-diagnostics'} or part.casefold().startswith(('.access-', 'meshable-probe-')) for part in p.relative_to(base).parts):
+        if any('.private' in part.casefold() or part.casefold() in {'admin-access.txt', 'query-reviewed.txt', 'meshable-diagnostics', 'meshable-private'} or part.casefold().startswith(('.access-', 'meshable-probe-')) for part in p.relative_to(base).parts):
             raise ValueError('Restricted path in website: ' + p.relative_to(base).as_posix())
     for p in (base/'app').rglob('*'):
         if p.is_file() and (p.suffix in WEB_SUFFIXES or p.relative_to(base).as_posix() in BRAND_ASSETS) and '__pycache__' not in p.parts:

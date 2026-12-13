@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 FIXED = ('.htaccess', 'DEPLOY.md', 'START-HERE.md', 'passenger_wsgi.py', 'requirements.txt',
-         'source_bootstrap.py', 'review_candidate.py', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'verify_deployment.py')
+         'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'review_candidate.py', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'verify_deployment.py')
 SUFFIXES = frozenset(('.py', '.html', '.css', '.js'))
 BRAND_ASSETS = frozenset(('app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png', 'app/static/meshable-hero.webp'))
 MANIFEST = 'DEPLOYMENT-ID.txt'
@@ -21,7 +21,11 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'START-HERE.md',
     'app/__init__.py',
     'app/application/__init__.py',
+    'app/application/attached_probe.py',
+    'app/application/hosted_native_status.py',
     'app/application/build_host_report.py',
+    'app/application/build_jobs.py',
+    'app/application/build_supervisor.py',
     'app/application/capabilities.py',
     'app/application/catalog.py',
     'app/application/diagnostic_report.py',
@@ -40,6 +44,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/interfaces/owner_access.py',
     'app/static/admin.js',
     'app/static/deployment-check.js',
+    'app/static/diagnostic-access.js',
     'app/static/favicon-16.png',
     'app/static/favicon-32.png',
     'app/static/file-check.js',
@@ -47,6 +52,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/static/installer.js',
     'app/static/learn.js',
     'app/static/manual.js',
+    'app/static/owner-access.js',
     'app/static/meshable-hero.webp',
     'app/static/meshable-logo.png',
     'app/static/site.css',
@@ -82,6 +88,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'requirements.txt',
     'review_candidate.py',
     'run.py',
+    'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py',
     'setup_admin.py',
     'setup_diagnostics.py',
     'source_bootstrap.py',
@@ -190,13 +197,18 @@ def read_expected(root):
         return None
 
 
-def verify(root, version=None, *, isolated_preview=False):
-    actual = manifest(root)
+def verify(root, version=None, *, isolated_preview=False, host_overlay=False):
+    """Strict archive verification by default; explicit hosted guard mode for live checks."""
+    if isolated_preview and host_overlay:
+        raise ValueError('Hosted verification requires the complete project')
+    actual = manifest(root, host_overlay=host_overlay)
     if actual != read_expected(root) or (version is not None and actual['project_version'] != version):
-        raise ValueError('Website package identity mismatch; regenerate manifest from canonical source before packaging')
-    controls = root_controls(Path(root), actual['files']['.htaccess'], exact=True, isolated_preview=isolated_preview)
-    if controls['layout'] == 'complete_project' and not (controls['layout_requirements_match'] and controls['root_loader_matches'] and controls['root_guard_matches']):
-        raise ValueError('Root deployment controls differ from canonical source')
+        raise ValueError('Website package identity mismatch; restore verified source before retrying')
+    controls = root_controls(Path(root), actual['files']['.htaccess'], exact=not host_overlay, isolated_preview=isolated_preview)
+    if controls['layout'] == 'complete_project':
+        failed = [key for key in ('layout_requirements_match', 'root_loader_matches', 'root_guard_matches') if controls[key] is not True]
+        if failed:
+            raise ValueError('Root deployment controls differ from canonical source: ' + ', '.join(failed))
     return actual
 
 

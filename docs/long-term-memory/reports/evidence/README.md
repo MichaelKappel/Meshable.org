@@ -4,6 +4,8 @@
 
 ## Exact log inventory
 
+This table covers retained exact logs only. Reviewed retired transport-only listings are identified separately below; they are not retrievable from this handoff. Historical observations are not current verification.
+
 Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43 after checking every incoming manifest entry and archive CRC; logs are historical claims/evidence, not independently rerun. No earlier raw logs were present in the available outer archives. Current pre-package logs are copied byte-identically from local execution. Fresh extraction logs are generated after source packaging and therefore reside in the outer package until the next round; do not create a circular self-reference. Check hashes on pickup. No target or physical proof.
 
 | Version | Log | SHA-256 | Source |
@@ -189,7 +191,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.45 | [FRESH-REGRESSION-LOG.txt](v0.1.45/FRESH-REGRESSION-LOG.txt) | d60114da5b1aee6968fb08ae33f162a2f6940c03d1d8e78acd5e01173e6793ce | Verified prior outer handoff, byte-preserved |
 | 0.1.45 | [PACKAGE-FINAL-LOG.txt](v0.1.45/PACKAGE-FINAL-LOG.txt) | f948356c2cba2ef1841b55854e23695b5e1a6696954b55894912857517152e12 | Verified prior outer handoff, byte-preserved |
 | 0.1.45 | [GITHUB-IMPORT-REGRESSION-LOG.txt](v0.1.45/GITHUB-IMPORT-REGRESSION-LOG.txt) | 12ab59724d2df3b0ffdb4503a820494d89ac960831b0838295245b43339071b2 | Verified prior GitHub import, byte-preserved |
-| 0.1.46 | [INCOMING-CHECKSUMS.txt](v0.1.46/INCOMING-CHECKSUMS.txt) | 4a9bccbdfdd70f5ff936157b1cbb7105eebc0ca77a0547969f529510564e9d7d | Actual receiving environment |
 | 0.1.46 | [BASELINE-VERIFICATION.txt](v0.1.46/BASELINE-VERIFICATION.txt) | 1afaefb9bd7f71d15e5e1ffdf5f0f4b248d769b421c9e75d4f6c896ac72ca2bb | Actual receiving environment |
 | 0.1.46 | [NATIVE-BEFORE.txt](v0.1.46/NATIVE-BEFORE.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual receiving environment |
 | 0.1.46 | [ARDUINO-CONSOLIDATED-BEFORE.txt](v0.1.46/ARDUINO-CONSOLIDATED-BEFORE.txt) | e79b79685699822575606789cf7ca266af1862d9b261f2f0a4c4d1d8a1bbbea1 | Actual receiving environment |
@@ -312,7 +313,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.52 | [COVERAGE-LOG.txt](v0.1.52/COVERAGE-LOG.txt) | f78af0a0a9f781d7b651518c80917c764a72eeb46d333df7f8e9d3e8778357ac | Actual local execution; inspect exact result |
 | 0.1.52 | [FUZZ-LOG.txt](v0.1.52/FUZZ-LOG.txt) | 5a9540b908cbb83d4c5068b411df3c580b5574cf20207f0daeb5eeab3ef11e83 | Actual local execution; inspect exact result |
 | 0.1.52 | [GCC-LOG.txt](v0.1.52/GCC-LOG.txt) | e687782961258ea92b4426777e0f8317936fbe8456e11efd8894431255da180c | Actual local execution; inspect exact result |
-| 0.1.52 | [INCOMING-LOG.txt](v0.1.52/INCOMING-LOG.txt) | 57b187578298ed8f38a990461c6d4012a15aff7703878649c4b27e2f2f13d602 | Actual local execution; inspect exact result |
 | 0.1.52 | [NATIVE-BEFORE-LOG.txt](v0.1.52/NATIVE-BEFORE-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.52 | [NATIVE-FINAL-LOG.txt](v0.1.52/NATIVE-FINAL-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.52 | [RELEASE-LOG.txt](v0.1.52/RELEASE-LOG.txt) | a38622aee97dbf2779cf79e9b07d616323e4ff1c1d8e08767529b9d0781ff26e | Actual local execution; inspect exact result |
@@ -325,7 +325,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.52 | [FRESH-CHECKSUMS-LOG.txt](v0.1.52/FRESH-CHECKSUMS-LOG.txt) | 1847b663f0b1096cd370e6cea9d35b47d53d9838c1a1c2e047aa8cb6c0788a3b | Actual local or preserved prior outer execution; inspect exact result |
 | 0.1.52 | [FRESH-REGRESSION-LOG.txt](v0.1.52/FRESH-REGRESSION-LOG.txt) | d1e1447bd1838a3ff735ca891ab707230f815830c6ddf4803bbecaa9dc42bd21 | Actual local or preserved prior outer execution; inspect exact result |
 | 0.1.53 | [ARDUINO-BEFORE-LOG.txt](v0.1.53/ARDUINO-BEFORE-LOG.txt) | 13c6040423d8ae7e5737709a21e4f8e90f805514e8427684a8e90e867298e43e | Actual local or preserved prior outer execution; inspect exact result |
-| 0.1.53 | [INCOMING-LOG.txt](v0.1.53/INCOMING-LOG.txt) | 7d6414401eca79915695a698fdf8b3807747b1d3046d65fcadb8f34c0115328d | Actual local or preserved prior outer execution; inspect exact result |
 | 0.1.53 | [NATIVE-BEFORE-LOG.txt](v0.1.53/NATIVE-BEFORE-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local or preserved prior outer execution; inspect exact result |
 | 0.1.53 | [SDK-NETWORK-LOG.txt](v0.1.53/SDK-NETWORK-LOG.txt) | 225672de161c98a962b8a4ddb84bf5b79e22fedf4a5fed3f3bfd837de94f3853 | Actual local or preserved prior outer execution; inspect exact result |
 | 0.1.53 | [TARGETED-LOG.txt](v0.1.53/TARGETED-LOG.txt) | d53c1a6fbc7c8ed9eecac51fc1939f67526b7b1921477c3aa2fcacf5fe841cdb | Actual local or preserved prior outer execution; inspect exact result |
@@ -353,7 +352,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.54 | [UBSAN-LOG.txt](v0.1.54/UBSAN-LOG.txt) | bc970a2a4a4ace3238599d59f277bfacc2090e8d1a8f9d31a56d3aa2da7cdd0f | Actual local or preserved prior outer execution; inspect exact result |
 | 0.1.54 | [ARDUINO-FINAL-LOG.txt](v0.1.54/ARDUINO-FINAL-LOG.txt) | 13c6040423d8ae7e5737709a21e4f8e90f805514e8427684a8e90e867298e43e | Actual local execution; inspect exact result |
 | 0.1.54 | [COVERAGE-CONSOLIDATED-LOG.txt](v0.1.54/COVERAGE-CONSOLIDATED-LOG.txt) | 442610a0a6450d577e3651cfefd91f4564ea13cf07c1c1bbe41fe33835d954d1 | Actual local execution; inspect exact result |
-| 0.1.54 | [INCOMING-LOG.txt](v0.1.54/INCOMING-LOG.txt) | 7ab781a47e1670c99746c0cef1ea1d3eb0352616280b42416c3c774735b4fb07 | Actual local execution; inspect exact result |
 | 0.1.54 | [NATIVE-FINAL-LOG.txt](v0.1.54/NATIVE-FINAL-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.54 | [RELEASE-CONSOLIDATED-LOG.txt](v0.1.54/RELEASE-CONSOLIDATED-LOG.txt) | 74424e254a95165a2c5bd297fd4f33ed9bf1b01b325c95d4c6bf773eccb5c72c | Actual local execution; inspect exact result |
 | 0.1.54 | [DRAFT-PACKAGE-LOG.txt](v0.1.54/DRAFT-PACKAGE-LOG.txt) | 86b6a93c5d2e19d44c89c63bd59c836450758543eaeed826ca4dca72db552722 | Preserved prior outer execution |
@@ -366,7 +364,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.55 | [CLANG-LOG.txt](v0.1.55/CLANG-LOG.txt) | e07c4031e6075d32c6bb2d50ec81feb24c8e48df11c39f9db6b160199fec5159 | Actual local execution; inspect exact result |
 | 0.1.55 | [COVERAGE-CONSOLIDATED-LOG.txt](v0.1.55/COVERAGE-CONSOLIDATED-LOG.txt) | 7192650d2ac48461f2fafec24dc005d5650ef159440d979ae4b5d4049ad421a0 | Actual local execution; inspect exact result |
 | 0.1.55 | [FUZZ-LOG.txt](v0.1.55/FUZZ-LOG.txt) | 0f6d0bf300c391f944ded2e38ea03f00ac20159e2c075eb6e18e2fe311b3ce92 | Actual local execution; inspect exact result |
-| 0.1.55 | [INCOMING-LOG.txt](v0.1.55/INCOMING-LOG.txt) | 88323d0d6baae614b540c6f1bd3d7ad3f9df283b3a64d7c2cf5ff07509f53456 | Actual local execution; inspect exact result |
 | 0.1.55 | [NATIVE-BEFORE-LOG.txt](v0.1.55/NATIVE-BEFORE-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.55 | [NATIVE-FINAL-LOG.txt](v0.1.55/NATIVE-FINAL-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.55 | [RELEASE-CONSOLIDATED-LOG.txt](v0.1.55/RELEASE-CONSOLIDATED-LOG.txt) | 5ee828c88f7ff0c77533c0e56e3b76f285210bf309bd2f2d87a33bc93311037e | Actual local execution; inspect exact result |
@@ -387,7 +384,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.56 | [CLANG-LOG.txt](v0.1.56/CLANG-LOG.txt) | 0203d75014a1a9eaa8a7f0204cffef079be0673ad98cd5d5af4024d8b27c84c6 | Actual local execution; inspect exact result |
 | 0.1.56 | [COVERAGE-CONSOLIDATED-LOG.txt](v0.1.56/COVERAGE-CONSOLIDATED-LOG.txt) | b9ae928dbe472d02c87fc8f02f83cb74cf7a37987103576dfbbd2be017b1fc19 | Actual local execution; inspect exact result |
 | 0.1.56 | [FUZZ-LOG.txt](v0.1.56/FUZZ-LOG.txt) | 94c1ab089f71a813c29dfafb097c6348855fb3fc3c79f682463e0a786724e737 | Actual local execution; inspect exact result |
-| 0.1.56 | [INCOMING-LOG.txt](v0.1.56/INCOMING-LOG.txt) | e57038ccbb28bb6ea41e761faf4fbd35343ae45476aa9e89fb931b40ff09b227 | Actual local execution; inspect exact result |
 | 0.1.56 | [NATIVE-BEFORE-LOG.txt](v0.1.56/NATIVE-BEFORE-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.56 | [NATIVE-FINAL-LOG.txt](v0.1.56/NATIVE-FINAL-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.56 | [QUADRATURE-ORACLE-LOG.txt](v0.1.56/QUADRATURE-ORACLE-LOG.txt) | 07b0fc5a9a273c5b1f86cc8d2ce8c5590cf7c155c0753fe187050468e2607e0c | Actual local execution; inspect exact result |
@@ -405,7 +401,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.57 | [COVERAGE-CONSOLIDATED-LOG.txt](v0.1.57/COVERAGE-CONSOLIDATED-LOG.txt) | 6a89f400b98ba29165bb9bc0825114de6a3ff69c25cad6477b6b7cfbc8ed8547 | Actual local execution; inspect exact result |
 | 0.1.57 | [COVERAGE-INTERRUPTED-LOG.txt](v0.1.57/COVERAGE-INTERRUPTED-LOG.txt) | 37eed592531df43ad26e9dd4f897e5dd47ac72c552d80a7b5db927ff504dc33e | Actual local execution; inspect exact result |
 | 0.1.57 | [FUZZ-LOG.txt](v0.1.57/FUZZ-LOG.txt) | 768acd1c7e702161f65ce5bf85b0da165e5e312d74ddb5929bb56e14d9855bf4 | Actual local execution; inspect exact result |
-| 0.1.57 | [INCOMING-LOG.txt](v0.1.57/INCOMING-LOG.txt) | 29b2638432adcac1666981e67e135e5c1bbeca6137445408bb43d2d110fcb887 | Actual local execution; inspect exact result |
 | 0.1.57 | [NATIVE-BEFORE-LOG.txt](v0.1.57/NATIVE-BEFORE-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.57 | [NATIVE-FINAL-LOG.txt](v0.1.57/NATIVE-FINAL-LOG.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Actual local execution; inspect exact result |
 | 0.1.57 | [RELEASE-CONSOLIDATED-LOG.txt](v0.1.57/RELEASE-CONSOLIDATED-LOG.txt) | c4d59f31abed9be53ac05e5074a878a530a58ad52d5525eb6251545676ff9adc | Actual local execution; inspect exact result |
@@ -424,7 +419,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.58 | [CONSOLIDATED.txt](v0.1.58/CONSOLIDATED.txt) | dab3316d79946aa16e69721d4fd32abc60e4aef32393eefff7ebef428fa6cb38 | Exact current local execution; inspect result |
 | 0.1.58 | [COVERAGE.txt](v0.1.58/COVERAGE.txt) | 624525e8a81de2f7464b05f37dde2ebb1a614a8567939102c4ed1491f7f3ddfa | Exact current local execution; inspect result |
 | 0.1.58 | [FUZZ.txt](v0.1.58/FUZZ.txt) | 607c9bf190e81fdf3926b62b3db55660ab06b08e5bcca17b3d49fc791a949266 | Exact current local execution; inspect result |
-| 0.1.58 | [INCOMING.txt](v0.1.58/INCOMING.txt) | d0abd7281013a7faf4a8524c82831fc2b19fd3e1046f15448b8dc447bc0a292b | Exact current local execution; inspect result |
 | 0.1.58 | [NATIVE-BEFORE.txt](v0.1.58/NATIVE-BEFORE.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Exact current local execution; inspect result |
 | 0.1.58 | [NATIVE-FINAL.txt](v0.1.58/NATIVE-FINAL.txt) | 38186d1633f95c25171f83e394b52b47cabd7e0bc76ef018c7f5882e1ed48c47 | Exact current local execution; inspect result |
 | 0.1.58 | [RELEASE.txt](v0.1.58/RELEASE.txt) | 3490e3a4e1772f2f543781a7a8363b1fb487e5625ba04f0358939c1d8d5fd560 | Exact current local execution; inspect result |
@@ -482,7 +476,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.59 | [COMPOSER-GCC-RELEASE.txt](v0.1.59/COMPOSER-GCC-RELEASE.txt) | c8a2f5b60bb672bd6fd5d32849aced8a518c94cfff0da6bd2d63153d84bef280 | Fresh private composer-budget round |
 | 0.1.59 | [COMPOSER-GCC-UBSAN.txt](v0.1.59/COMPOSER-GCC-UBSAN.txt) | 8b180e3477cf8c3b7e23d76071885981a21a73c581fc71b717666bbbad74b032 | Fresh private composer-budget round |
 | 0.1.59 | [COMPOSER-INCOMING-AUDIT.txt](v0.1.59/COMPOSER-INCOMING-AUDIT.txt) | 46586c3048c70f960d80cea696ca1a54d0664f7b0aed61925b892f9e095a0a0c | Fresh private composer-budget round |
-| 0.1.59 | [COMPOSER-INCOMING-CHECKSUMS.txt](v0.1.59/COMPOSER-INCOMING-CHECKSUMS.txt) | 91c21a3f8202f562d771a0fb5abac9c68b30efca2c9ee82d0c09a67882c6b08a | Fresh private composer-budget round |
 | 0.1.59 | [COMPOSER-JAVASCRIPT.txt](v0.1.59/COMPOSER-JAVASCRIPT.txt) | cd9cf9979fe74ebc74a1b4c5cc6e9376bba3e7105d9ba03eed3e86c9252c0ded | Fresh private composer-budget round |
 | 0.1.59 | [COMPOSER-NATIVE.txt](v0.1.59/COMPOSER-NATIVE.txt) | 8f7b6c600ec0d35aa37159f60a27de106451b5f063cbf585ca4f40a2b61f15a2 | Fresh private composer-budget round |
 | 0.1.59 | [COMPOSER-PORTAL.txt](v0.1.59/COMPOSER-PORTAL.txt) | e30902d32bbcf5aff87f476ae7fa12c919f25cd265ceb435e325c8ca786b59a6 | Fresh private composer-budget round |
@@ -507,7 +500,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.60 | [VERSION-COVERAGE.txt](v0.1.60/VERSION-COVERAGE.txt) | b62518e0a76972b9ac7d4bedf43ad87b7b39284c76ac9341341952ec8b678e1f | Version-alignment round local execution |
 | 0.1.60 | [VERSION-FUZZ.txt](v0.1.60/VERSION-FUZZ.txt) | 1ab8450e94bdc2588c546e2080fa028e4a17e67fba43b425821f48dfd6cc7909 | Version-alignment round local execution |
 | 0.1.60 | [VERSION-GCC.txt](v0.1.60/VERSION-GCC.txt) | b2159ecea3791ea4a8b58a436158268de42c0765fee69a9a4ed9d85a3750cd25 | Version-alignment round local execution |
-| 0.1.60 | [VERSION-INCOMING.txt](v0.1.60/VERSION-INCOMING.txt) | 43e15b4c5e6a561f099a901a43d0f063d1c144f04b4b3b627d2abbd6109d97ea | Version-alignment round local execution |
 | 0.1.60 | [VERSION-JS.txt](v0.1.60/VERSION-JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | Version-alignment round local execution |
 | 0.1.60 | [VERSION-MEMORY.txt](v0.1.60/VERSION-MEMORY.txt) | 54230d38ee7f7a426205fe75086ac16ef98c33c111c6b3c97babd5d1c51dfe08 | Version-alignment round local execution |
 | 0.1.60 | [VERSION-NATIVE.txt](v0.1.60/VERSION-NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | Version-alignment round local execution |
@@ -535,7 +527,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.62 | [VIEW-COVERAGE.txt](v0.1.62/VIEW-COVERAGE.txt) | cc0697e71c167df9c6a7b90e97f00fd5eabd2228471328d101f79d5278022155 | Fresh private bounded-view round |
 | 0.1.62 | [VIEW-FUZZ.txt](v0.1.62/VIEW-FUZZ.txt) | aa87f4dc5bb827c2f7e9d0dc9eac32bd787b46f59f81804e3e7e08f3a4b8112d | Fresh private bounded-view round |
 | 0.1.62 | [VIEW-GCC.txt](v0.1.62/VIEW-GCC.txt) | 907b0a18a1d56b8036a8eb3e55b5f29e372331ca77ae42b9cf13791e3599592c | Fresh private bounded-view round |
-| 0.1.62 | [VIEW-INCOMING.txt](v0.1.62/VIEW-INCOMING.txt) | fe2b81464295bde0d428ced8b7b028b5eb68825b3456cc3b5b0c602611604278 | Fresh private bounded-view round |
 | 0.1.62 | [VIEW-JS.txt](v0.1.62/VIEW-JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | Fresh private bounded-view round |
 | 0.1.62 | [VIEW-NATIVE.txt](v0.1.62/VIEW-NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | Fresh private bounded-view round |
 | 0.1.62 | [VIEW-PORTAL.txt](v0.1.62/VIEW-PORTAL.txt) | bd0eed16bb6ac9c5668259b89ac851ae1699f21ef8ff5a84c011f67fd91b3d5b | Fresh private bounded-view round |
@@ -564,7 +555,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.64 | [FUZZ.txt](v0.1.64/FUZZ.txt) | 729791041792187d95182e31d54cf65ac43908ad0f0110902a8f7742ded5274f | Fresh private workspace semantic parity round |
 | 0.1.64 | [GCC-RECHECK.txt](v0.1.64/GCC-RECHECK.txt) | 7bdb3336654bc1e364dbb2276b1e6ee686fce68a5ee7caf742a97978b2f8897e | Fresh private workspace semantic parity round |
 | 0.1.64 | [GCC.txt](v0.1.64/GCC.txt) | 4bb1f46835218cd2b707226c55b711db47e8ad61f24a44ca400b0f08a6251ff8 | Fresh private workspace semantic parity round |
-| 0.1.64 | [INCOMING.txt](v0.1.64/INCOMING.txt) | ef43ffb2b8dea9c7169a65c08887cf67e1ce598a149f29ddb749781701ce8808 | Fresh private workspace semantic parity round |
 | 0.1.64 | [INITIAL-CLANG.txt](v0.1.64/INITIAL-CLANG.txt) | 9cccad6fc982d929cf8d5ee1ade9e0913e11b47432f90a80bb1aa32c952f3222 | Fresh private workspace semantic parity round |
 | 0.1.64 | [INITIAL-GCC-RECHECK.txt](v0.1.64/INITIAL-GCC-RECHECK.txt) | 8d7363ff9d6b219efd7a10fbb2756b2ed5d646be9ce7b2fb684804ea4571ec84 | Fresh private workspace semantic parity round |
 | 0.1.64 | [INITIAL-GCC.txt](v0.1.64/INITIAL-GCC.txt) | 4bb1f46835218cd2b707226c55b711db47e8ad61f24a44ca400b0f08a6251ff8 | Fresh private workspace semantic parity round |
@@ -581,7 +571,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.65 | [SLOT-FUZZ.txt](v0.1.65/SLOT-FUZZ.txt) | 35b3d8d98db01fdfc089e37994f0f633f1c66e800e8b613f96e162f352a9fcd2 | Fresh private slot-state uncertainty round |
 | 0.1.65 | [SLOT-GCC.txt](v0.1.65/SLOT-GCC.txt) | 115595b4ac8865c08654ec17ea353116b0aa37ae4988fb810d247e440c29a106 | Fresh private slot-state uncertainty round |
 | 0.1.65 | [SLOT-HISTORICAL.txt](v0.1.65/SLOT-HISTORICAL.txt) | db08231e7b42efc098ac2e0137cb20636c2ded0ec3dd132c09649630b9804bb0 | Fresh private slot-state uncertainty round |
-| 0.1.65 | [SLOT-INCOMING.txt](v0.1.65/SLOT-INCOMING.txt) | 291ed65c753f88ec849b98aa6d90bf677c713b02b04b00b8bfba4060d218e03d | Fresh private slot-state uncertainty round |
 | 0.1.65 | [SLOT-JS.txt](v0.1.65/SLOT-JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | Fresh private slot-state uncertainty round |
 | 0.1.65 | [SLOT-MEMORY-PRE.txt](v0.1.65/SLOT-MEMORY-PRE.txt) | d3ee1a52bb254ded42680439bc39296eb75b52f82eedbfd7f30013381e573668 | Fresh private slot-state uncertainty round |
 | 0.1.65 | [SLOT-NATIVE.txt](v0.1.65/SLOT-NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | Fresh private slot-state uncertainty round |
@@ -600,7 +589,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.66 | [WORKSPACE-GCC-PRELIMINARY.txt](v0.1.66/WORKSPACE-GCC-PRELIMINARY.txt) | 92b76022d9ff2d8d8770610c72c28b846b1f6d07c5b87dbbae2214c9b17553c1 | Fresh private workspace lifecycle round |
 | 0.1.66 | [WORKSPACE-GCC.txt](v0.1.66/WORKSPACE-GCC.txt) | c703a699ec4808d877a1f459cd0d91bb42782eebc3a59b85c6136d6e48c87623 | Fresh private workspace lifecycle round |
 | 0.1.66 | [WORKSPACE-HISTORICAL.txt](v0.1.66/WORKSPACE-HISTORICAL.txt) | e2a4f1f8dfe25ce9d1f6df775fa677b4a10f5dd016b4d713cd487b25b1640ca5 | Fresh private workspace lifecycle round |
-| 0.1.66 | [WORKSPACE-INCOMING.txt](v0.1.66/WORKSPACE-INCOMING.txt) | 1031e7ab4b32d4c9578ff619dfbebf1731ad2c5ddd73e2e56c4004266807baa4 | Fresh private workspace lifecycle round |
 | 0.1.66 | [WORKSPACE-JS.txt](v0.1.66/WORKSPACE-JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | Fresh private workspace lifecycle round |
 | 0.1.66 | [WORKSPACE-MEMORY-PRE.txt](v0.1.66/WORKSPACE-MEMORY-PRE.txt) | 277f2f9450775734a3eba3a14a653259e5db010056079dd4fc5965c949031c32 | Fresh private workspace lifecycle round |
 | 0.1.66 | [WORKSPACE-MODEL-TARGET.txt](v0.1.66/WORKSPACE-MODEL-TARGET.txt) | a98d97a7fbf7972aa8cf58d33b8d9b6b5851187f453dfe222573b3ebc47b35da | Fresh private workspace lifecycle round |
@@ -677,7 +665,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.70 | [FUZZ.txt](v0.1.70/FUZZ.txt) | 04ef49e818f02ac44d84923bec1a6176bfd9a7939064e68e04865fbab28a1cf1 | current local execution |
 | 0.1.70 | [GCC-INITIAL.txt](v0.1.70/GCC-INITIAL.txt) | df327244518fca85caef7e10a22455f0b50890c490cbdbcf8c5de9c67ae5c3ca | current local execution |
 | 0.1.70 | [GCC.txt](v0.1.70/GCC.txt) | 1db89cb0852f0efe08580b988265bc96c0415458fa5505091d36583756ae3548 | current local execution |
-| 0.1.70 | [INCOMING.txt](v0.1.70/INCOMING.txt) | 6f0d018592cc454fc46de4d786b3af2c4082ab39e7592539ae04f1b800e59dbd | current local execution |
 | 0.1.70 | [JS.txt](v0.1.70/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.70 | [NATIVE.txt](v0.1.70/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.70 | [PLAIN-ROUTING-TARGETED.txt](v0.1.70/PLAIN-ROUTING-TARGETED.txt) | 2d44433a9f91cad4f46033da876275bcba19f8bb9d48da5764c4765e86285e26 | current local execution |
@@ -714,7 +701,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.72 | [FINAL-SIM.txt](v0.1.72/FINAL-SIM.txt) | 9342c7782684124c37575265f24fd2d86d9b4c228397d36f6af9d337c5c8ed77 | current local execution |
 | 0.1.72 | [FUZZ.txt](v0.1.72/FUZZ.txt) | 8336d250b50575d7ad89d03dbd9ba1c5547b6a93560337c304381707eb2d5f22 | current local execution |
 | 0.1.72 | [GCC.txt](v0.1.72/GCC.txt) | f7fadb29f30c5dec36f9ffafb0892ca01c1212988b4ba2de1d98bd06c557e97e | current local execution |
-| 0.1.72 | [INCOMING.txt](v0.1.72/INCOMING.txt) | c38e20fa339a8f6dd7b0008371ebdf409a83ab4ee0d4c841b845345424f5f6a7 | current local execution |
 | 0.1.72 | [JS.txt](v0.1.72/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.72 | [NATIVE.txt](v0.1.72/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.72 | [PKI-ORACLE.txt](v0.1.72/PKI-ORACLE.txt) | ffc885b1d4b91b35e38142d347f57afc833f807f6e98ff13f91aa491f77fc77e | current local execution |
@@ -740,7 +726,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.73 | [FUZZ.txt](v0.1.73/FUZZ.txt) | 543c802c662bf871a4040058856310762f27104cd9868a267daf253ab1503a3a | current local execution |
 | 0.1.73 | [GCC-INTERRUPTED.txt](v0.1.73/GCC-INTERRUPTED.txt) | be6e5640c76ff2370d334f25a1448f8099053b030032958798e97a86d41f0f0c | current local execution |
 | 0.1.73 | [GCC.txt](v0.1.73/GCC.txt) | 4f21aa96c6e50469f9ef614fa58eedf14904266560d652b3347e09ba02e644b5 | current local execution |
-| 0.1.73 | [INCOMING.txt](v0.1.73/INCOMING.txt) | b7c621c48415f6ae8d00f7e3da38d39f06ae853a028d167ae1cd263ac688dd4f | current local execution |
 | 0.1.73 | [JS.txt](v0.1.73/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.73 | [NATIVE.txt](v0.1.73/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.73 | [PKI-ORACLE.txt](v0.1.73/PKI-ORACLE.txt) | ffc885b1d4b91b35e38142d347f57afc833f807f6e98ff13f91aa491f77fc77e | current local execution |
@@ -765,7 +750,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.74 | [COVERAGE.txt](v0.1.74/COVERAGE.txt) | cc76291b327911e49af2a196c85bcbe81e19a75897ceb7ed81651ce94a2004d7 | current local execution |
 | 0.1.74 | [FUZZ.txt](v0.1.74/FUZZ.txt) | 3fbc3efda30091087e2e0260fa92919b968940de527c2f5fee5d516696e7553b | current local execution |
 | 0.1.74 | [GCC.txt](v0.1.74/GCC.txt) | 66a66aecd199909154a9d70b0187f2c504617ca2ced201e37941c5ad73e3dfe9 | current local execution |
-| 0.1.74 | [INCOMING.txt](v0.1.74/INCOMING.txt) | f90877b719e3b9df429e5ff6cbc762a20670abd75c6fdfcff3aebe242bdf63c4 | current local execution |
 | 0.1.74 | [JS.txt](v0.1.74/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.74 | [MC-GROUP-ORACLE.txt](v0.1.74/MC-GROUP-ORACLE.txt) | e1606c7f8e06da0f38361bfee499b158b3aa0e86574f61798700ab6e77f166ee | current local execution |
 | 0.1.74 | [NATIVE.txt](v0.1.74/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
@@ -799,7 +783,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.76 | [GROUP-ORACLE.txt](v0.1.76/GROUP-ORACLE.txt) | e1606c7f8e06da0f38361bfee499b158b3aa0e86574f61798700ab6e77f166ee | current local execution |
 | 0.1.76 | [HANDOFF-PRELIMINARY.txt](v0.1.76/HANDOFF-PRELIMINARY.txt) | 83473a28031c23e1c8fa4d2e617f476c86f8273bd141672b49315b2bed800b82 | current local execution |
 | 0.1.76 | [HISTORICAL.txt](v0.1.76/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.76 | [INCOMING.txt](v0.1.76/INCOMING.txt) | f7b485d771d1b2534322445b7438895ae7da0537a056bef19965923b83d9c673 | current local execution |
 | 0.1.76 | [JS.txt](v0.1.76/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.76 | [NATIVE.txt](v0.1.76/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.76 | [PKI-ORACLE.txt](v0.1.76/PKI-ORACLE.txt) | ffc885b1d4b91b35e38142d347f57afc833f807f6e98ff13f91aa491f77fc77e | current local execution |
@@ -826,7 +809,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.77 | [GROUP-ORACLE.txt](v0.1.77/GROUP-ORACLE.txt) | e1606c7f8e06da0f38361bfee499b158b3aa0e86574f61798700ab6e77f166ee | current local execution |
 | 0.1.77 | [HANDOFF-PRELIMINARY.txt](v0.1.77/HANDOFF-PRELIMINARY.txt) | f5094a09bf5787bfdfddd2f77e65f1bc04c816b1ee5ff785f6a7add7b4bfae92 | current local execution |
 | 0.1.77 | [HISTORICAL.txt](v0.1.77/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.77 | [INCOMING.txt](v0.1.77/INCOMING.txt) | ec6ad7e4f01e4cfa0dd1e4e40a0f30a8279ef717b43da6cf0b28a6b008fe62d5 | current local execution |
 | 0.1.77 | [JS.txt](v0.1.77/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.77 | [NATIVE-FINAL.txt](v0.1.77/NATIVE-FINAL.txt) | 931ca56cb5bdd0520871bef9802d564d801eafbabde29ca754cc0a5705a85c5c | current local execution |
 | 0.1.77 | [NATIVE-TOOL-CONFIG.txt](v0.1.77/NATIVE-TOOL-CONFIG.txt) | 5ed36c3d13cc96fa85433d63bc4f3fed1ab734bf4029d438981f446d1e8b6b09 | current local execution |
@@ -864,7 +846,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.78 | [HANDOFF-INITIAL.txt](v0.1.78/HANDOFF-INITIAL.txt) | 206c17963f05a763630448470f388ec79d54479e9a27ad9088c3f1ea750309b6 | current local execution |
 | 0.1.78 | [HANDOFF-PRELIMINARY.txt](v0.1.78/HANDOFF-PRELIMINARY.txt) | 3fa42cd6efb4be265026ba629393294e7f03326bce74be4d897ac4176290d5bd | current local execution |
 | 0.1.78 | [HISTORICAL.txt](v0.1.78/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.78 | [INCOMING.txt](v0.1.78/INCOMING.txt) | 2c2149632ee7c94fe6d28102409704a8bbf4a0c85aa062fba0e099a4a6853e29 | current local execution |
 | 0.1.78 | [JS.txt](v0.1.78/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.78 | [NATIVE.txt](v0.1.78/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.78 | [PACKAGE-PRELIMINARY.txt](v0.1.78/PACKAGE-PRELIMINARY.txt) | 2e1a2b4d25adc92dfc4193e82132aba98218634207d18af77c0ebf4131e5c2af | current local execution |
@@ -895,7 +876,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.79 | [HANDOFF-INITIAL.txt](v0.1.79/HANDOFF-INITIAL.txt) | 8bb1b85a43249c0c89125a9a292c620b457fc5fb04e1af39907c425371a9b5a9 | current local execution |
 | 0.1.79 | [HANDOFF-PRELIMINARY.txt](v0.1.79/HANDOFF-PRELIMINARY.txt) | 248c11b2bf6b47eb275b6772c80bbd2490bca583255d8e33c802e854a58d6c4e | current local execution |
 | 0.1.79 | [HISTORICAL.txt](v0.1.79/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.79 | [INCOMING.txt](v0.1.79/INCOMING.txt) | 5743aa0c2684ae1841cb46969f3b0df0cff10a62507ab3c40a2a0db2033c1111 | current local execution |
 | 0.1.79 | [JS.txt](v0.1.79/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.79 | [NATIVE.txt](v0.1.79/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.79 | [PKI-ORACLE.txt](v0.1.79/PKI-ORACLE.txt) | ffc885b1d4b91b35e38142d347f57afc833f807f6e98ff13f91aa491f77fc77e | current local execution |
@@ -927,7 +907,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.80 | [HANDOFF-FINAL.txt](v0.1.80/HANDOFF-FINAL.txt) | cc8f2010ad84ceb15a65c6c0d7afda1f9e41622286b93dc9beac45b25e34b59d | current local execution |
 | 0.1.80 | [HANDOFF-PRELIMINARY.txt](v0.1.80/HANDOFF-PRELIMINARY.txt) | 6264eeef4f46427b751330f281fbfaa58bd00d52ce9c43da37e07d91557528ae | current local execution |
 | 0.1.80 | [HISTORICAL.txt](v0.1.80/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.80 | [INCOMING.txt](v0.1.80/INCOMING.txt) | 3950aa2290ee689ebefb09b97032597cb9690623027e3723d100bc2146557ab0 | current local execution |
 | 0.1.80 | [JS.txt](v0.1.80/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.80 | [NATIVE.txt](v0.1.80/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.80 | [PKI-ORACLE.txt](v0.1.80/PKI-ORACLE.txt) | ffc885b1d4b91b35e38142d347f57afc833f807f6e98ff13f91aa491f77fc77e | current local execution |
@@ -961,7 +940,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.81 | [GCC.txt](v0.1.81/GCC.txt) | bb354266bc7976c0e14127c665d4faecaf4821d623d34a038e1f4a0e0978a38c | current local execution |
 | 0.1.81 | [GROUP-ORACLE.txt](v0.1.81/GROUP-ORACLE.txt) | e1606c7f8e06da0f38361bfee499b158b3aa0e86574f61798700ab6e77f166ee | current local execution |
 | 0.1.81 | [HISTORICAL.txt](v0.1.81/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.81 | [INCOMING.txt](v0.1.81/INCOMING.txt) | 26762bf560881c10e4eedbe6dc8384f2e8f57f00370654a1b65fd6e122b0ba0a | current local execution |
 | 0.1.81 | [JS.txt](v0.1.81/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.81 | [MEMORY-INDEX-FAILURE.txt](v0.1.81/MEMORY-INDEX-FAILURE.txt) | 14695e9b65cc7a8240b1022adfb713a5211bd12a5939c664e17375770fffabd8 | current local execution |
 | 0.1.81 | [MEMORY-NAME-FAILURE.txt](v0.1.81/MEMORY-NAME-FAILURE.txt) | 14695e9b65cc7a8240b1022adfb713a5211bd12a5939c664e17375770fffabd8 | current local execution |
@@ -1037,7 +1015,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.83 | [GCC.txt](v0.1.83/GCC.txt) | b223cffe9ff88c3fe34462c6cc3f2c3492482d6fff1de82696ceb0f5fbe1ea7e | current local execution |
 | 0.1.83 | [GROUP-ORACLE.txt](v0.1.83/GROUP-ORACLE.txt) | e1606c7f8e06da0f38361bfee499b158b3aa0e86574f61798700ab6e77f166ee | current local execution |
 | 0.1.83 | [HISTORICAL.txt](v0.1.83/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.83 | [INCOMING.txt](v0.1.83/INCOMING.txt) | 7cdd2476f981ab86ceaf36ab45d10d32cd31cf9d545a87aaf126357f0dd0fb0a | current local execution |
 | 0.1.83 | [JS.txt](v0.1.83/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.83 | [MEMORY-INITIAL-FAILURE.txt](v0.1.83/MEMORY-INITIAL-FAILURE.txt) | fdb4bac826721bf799e26723babda7fd46baae0ec9dd65f735b3eef250e6d96d | current local execution |
 | 0.1.83 | [MEMORY-PRELIMINARY.txt](v0.1.83/MEMORY-PRELIMINARY.txt) | 665d93ab6758dd5f70c6c5a8d56830a423ae160bee129f60fd00b8d5ed2d3fff | current local execution |
@@ -1069,7 +1046,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.84 | [FUZZ.txt](v0.1.84/FUZZ.txt) | 56699d8ebe77d0b90e1e7cd0d9297f638339aa3dd5892b18ed60df8ab25f2c06 | current local execution |
 | 0.1.84 | [GCC.txt](v0.1.84/GCC.txt) | 4a7b9f839e2b047a76551fa5bde219a7d2bbfa35ce0a82fab9f48120a45854d2 | current local execution |
 | 0.1.84 | [HISTORICAL.txt](v0.1.84/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.84 | [INCOMING.txt](v0.1.84/INCOMING.txt) | 00942d1567803906577a8333d44d5f0bf61def606755d6231c3c37cd2e0cc144 | current local execution |
 | 0.1.84 | [JS.txt](v0.1.84/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.84 | [MC-GROUP-ORACLE.txt](v0.1.84/MC-GROUP-ORACLE.txt) | e1606c7f8e06da0f38361bfee499b158b3aa0e86574f61798700ab6e77f166ee | current local execution |
 | 0.1.84 | [MEMORY.txt](v0.1.84/MEMORY.txt) | 4c8c1e9e9684688252020788e1842a16498391b4043f6aa4607c982a4d8d230b | current local execution |
@@ -1109,7 +1085,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.85 | [GCC.txt](v0.1.85/GCC.txt) | 024c68a7c22e9b44c3600f38413b08b35501ad9ab405dd246fe7db5b4ba392da | current local execution |
 | 0.1.85 | [HISTORICAL.txt](v0.1.85/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
 | 0.1.85 | [INCOMING-CRC.txt](v0.1.85/INCOMING-CRC.txt) | 2e55d5c8bc43396a03fe7f590f01fb3b6cb56f5732727bbe25a2031698b5bf26 | current local execution |
-| 0.1.85 | [INCOMING-HASHES.txt](v0.1.85/INCOMING-HASHES.txt) | d3cdf211638b763b6f498708a22806351d6985a5a7b26e30a7abb1d6c901a4c8 | current local execution |
 | 0.1.85 | [JS.txt](v0.1.85/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.85 | [MEMORY-FINAL-CHECK.txt](v0.1.85/MEMORY-FINAL-CHECK.txt) | c19877f00427603970bb042c013ebd63538cf38af01f90b031668f68200a222a | current local execution |
 | 0.1.85 | [MEMORY-PRELIM-2.txt](v0.1.85/MEMORY-PRELIM-2.txt) | 842fc598bc7489d3ba06c24bdc566a7565b2a956576b63f9bd63765e40b25162 | current local execution |
@@ -1149,7 +1124,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.86 | [GCC.txt](v0.1.86/GCC.txt) | f6490a22c9ea5d3313c46621351a8b1074c2ed72816b4ffea5a32d72b66079a7 | current local execution |
 | 0.1.86 | [HISTORICAL.txt](v0.1.86/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
 | 0.1.86 | [INCOMING-CRC.txt](v0.1.86/INCOMING-CRC.txt) | b8cc2e0db584f5bafece57ab41f526e6954a119373a40417edab14655177e81b | current local execution |
-| 0.1.86 | [INCOMING-HASH.txt](v0.1.86/INCOMING-HASH.txt) | d7b2ef9333472197e6cad11ec04b851a7e5b1936e7f4dc0d366136dfc1c1ec54 | current local execution |
 | 0.1.86 | [JS.txt](v0.1.86/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.86 | [MEMORY-PRELIMINARY.txt](v0.1.86/MEMORY-PRELIMINARY.txt) | 8bfbc675994f1ecae04eaa55418e6870c0ee64741546bd3eaa90237a1d0c3a16 | current local execution |
 | 0.1.86 | [MEMORY-RECONCILED.txt](v0.1.86/MEMORY-RECONCILED.txt) | a8b65a36678b8babf582477fd64837e42f34a034ece80104f0adddeb2421578a | current local execution |
@@ -1224,7 +1198,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.88 | [FUZZ.txt](v0.1.88/FUZZ.txt) | ce32e0427a33b8d889fabbe63edd618d47e2a5b48b286323fe830502485ade75 | current local execution |
 | 0.1.88 | [GCC.txt](v0.1.88/GCC.txt) | b83713fc438ca6e5587c8284376ce786e85d3d3e457abada11adf3e9b94eb638 | current local execution |
 | 0.1.88 | [HISTORICAL.txt](v0.1.88/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.88 | [INCOMING.txt](v0.1.88/INCOMING.txt) | 89e1f4b51d7a1457d518b93b85f9d06e0ddc5b0126bafbf2f2251224aac88952 | current local execution |
 | 0.1.88 | [JS.txt](v0.1.88/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.88 | [MEMORY-PRE.txt](v0.1.88/MEMORY-PRE.txt) | 858f888e151154a0cae4fece0257bcb07650b9b644a6dcbff4c5d5f961a4b81c | current local execution |
 | 0.1.88 | [NATIVE.txt](v0.1.88/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
@@ -1259,7 +1232,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.89 | [FUZZ.txt](v0.1.89/FUZZ.txt) | 842134542e6fc70fbfdd8a1efc1fc30656c9959fe5d57e70c364b547b9bd6132 | current local execution |
 | 0.1.89 | [GCC.txt](v0.1.89/GCC.txt) | 2cc9fae44e59b19ce8992c97e1255247dc5203e7ca46c5afe5cc57f25170b8e7 | current local execution |
 | 0.1.89 | [HISTORICAL.txt](v0.1.89/HISTORICAL.txt) | e12485cffc482a572f66a65d04b7c065cd38ea622c8f29a3c86d4a5df1cb854e | current local execution |
-| 0.1.89 | [INCOMING.txt](v0.1.89/INCOMING.txt) | 0a56573f88c5a60e45e9d68dc19d320e4e189b32f56d757ab20d07f937136311 | current local execution |
 | 0.1.89 | [JS.txt](v0.1.89/JS.txt) | 2ad46cd37a121c3c3e0854f3a186e6ba9fda362521ab0a247d588c375bad8e5c | current local execution |
 | 0.1.89 | [MEMORY-PRELIM.txt](v0.1.89/MEMORY-PRELIM.txt) | a89f9f292a276558b3e8685867ee5739dd52b966ca7a31afca89abbce55c1be7 | current local execution |
 | 0.1.89 | [NATIVE.txt](v0.1.89/NATIVE.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
@@ -1533,7 +1505,6 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.101 | [GCC-UBSAN.txt](v0.1.101/GCC-UBSAN.txt) | 6924635007a9be62d4d5269075189adf6f82b1e2b6b61cade6ac1cbf0c81fd3f | current local execution |
 | 0.1.101 | [HANDOFF-FINAL.txt](v0.1.101/HANDOFF-FINAL.txt) | 6c41a257b0d020d8511e3c5a9f43fdd8d59607cd66ca25cfc07aed4a24f8c2d6 | current local execution |
 | 0.1.101 | [HANDOFF-INITIAL.txt](v0.1.101/HANDOFF-INITIAL.txt) | bf0f16ce90c200f7b0e6c7a5c15f7055a06ef216480ebd37a541ed567a130320 | current local execution |
-| 0.1.101 | [INCOMING.txt](v0.1.101/INCOMING.txt) | 1964b97103ead123bc313aa6057de9fd760a642270e8629b53a60507378dc7e2 | current local execution |
 | 0.1.101 | [JS.txt](v0.1.101/JS.txt) | 38e5356a3675c3856173653d9adf92921ed9db088304e514879c828dba304fbc | current local execution |
 | 0.1.101 | [NATIVE-PREFLIGHT.txt](v0.1.101/NATIVE-PREFLIGHT.txt) | 33e3fd6f51ad679f66e68f64b67a1201cec56af211f907df253c70e4936edeb6 | current local execution |
 | 0.1.101 | [ORACLE-DIRECT-FIXTURE.txt](v0.1.101/ORACLE-DIRECT-FIXTURE.txt) | 21c3d9d51ee934288cae7302c25e198d510b73615ddfa6f1797852bad32ff5c6 | current local execution |
@@ -2431,3 +2402,41 @@ Preserved prior outer-package execution logs from versions 0.1.24 through 0.1.43
 | 0.1.162 | [FUZZ-STORAGE.txt](v0.1.162/FUZZ-STORAGE.txt) | e80a02d1d1a72cdf6f3a431600ca0f85d0487ae8d67a1a55926c8a1b1d4d434d | Current local v162 execution |
 | 0.1.162 | [FUZZ-WIRE.txt](v0.1.162/FUZZ-WIRE.txt) | 5c621df1d6a3a267ae2745a6bd89d26c37c7cb591b7cbe04c8546a4a86b48501 | Current local v162 execution |
 | 0.1.162 | [TOOLING-SUMMARY.txt](v0.1.162/TOOLING-SUMMARY.txt) | 9260f8a9f9e057d989803f98c24a4daf7b34df021a4dc191a6bbcb6036848cce | Exact unittest result excerpt |
+
+## Retired repetitive transport listings
+
+Purpose-bound cleanup at unchanged v181: these incoming verification transcripts contained only per-path checksum OK lines and, where indicated, a successful CRC trailer. No compiler, firmware, test, failure or safety finding was removed. Dependency review found that references outside this inventory are exclusively historical per-path checksum-success, SHA-256 manifest or ZIP-member CRC listing lines from their original snapshots, not current retrieval links, source requirements or executable dependencies. Those historical manifests remain unchanged and are not current inventories. Original incoming split archives remain unmodified; these minimal identities are not a new archive or proof of current retrievability. Retain nonselected evidence byte-exact. Do not recreate retired bodies because a historical manifest names them.
+
+| Former path (not a link) | Original bytes | SHA-256 | OK lines | CRC trailer | Historical source |
+|---|---:|---|---:|---|---|
+| `v0.1.101/INCOMING.txt` | 159695 | `1964b97103ead123bc313aa6057de9fd760a642270e8629b53a60507378dc7e2` | 2231 | observed success | current local execution |
+| `v0.1.46/INCOMING-CHECKSUMS.txt` | 33477 | `4a9bccbdfdd70f5ff936157b1cbb7105eebc0ca77a0547969f529510564e9d7d` | 518 | not stated in listing | Actual receiving environment |
+| `v0.1.52/INCOMING-LOG.txt` | 48204 | `57b187578298ed8f38a990461c6d4012a15aff7703878649c4b27e2f2f13d602` | 726 | not stated in listing | Actual local execution; inspect exact result |
+| `v0.1.53/INCOMING-LOG.txt` | 50048 | `7d6414401eca79915695a698fdf8b3807747b1d3046d65fcadb8f34c0115328d` | 750 | not stated in listing | Actual local or preserved prior outer execution; inspect exact result |
+| `v0.1.54/INCOMING-LOG.txt` | 52098 | `7ab781a47e1670c99746c0cef1ea1d3eb0352616280b42416c3c774735b4fb07` | 777 | observed success | Actual local execution; inspect exact result |
+| `v0.1.55/INCOMING-LOG.txt` | 54043 | `88323d0d6baae614b540c6f1bd3d7ad3f9df283b3a64d7c2cf5ff07509f53456` | 803 | not stated in listing | Actual local execution; inspect exact result |
+| `v0.1.56/INCOMING-LOG.txt` | 55922 | `e57038ccbb28bb6ea41e761faf4fbd35343ae45476aa9e89fb931b40ff09b227` | 827 | not stated in listing | Actual local execution; inspect exact result |
+| `v0.1.57/INCOMING-LOG.txt` | 57853 | `29b2638432adcac1666981e67e135e5c1bbeca6137445408bb43d2d110fcb887` | 852 | not stated in listing | Actual local execution; inspect exact result |
+| `v0.1.58/INCOMING.txt` | 59955 | `d0abd7281013a7faf4a8524c82831fc2b19fd3e1046f15448b8dc447bc0a292b` | 879 | not stated in listing | Exact current local execution; inspect result |
+| `v0.1.59/COMPOSER-INCOMING-CHECKSUMS.txt` | 69179 | `91c21a3f8202f562d771a0fb5abac9c68b30efca2c9ee82d0c09a67882c6b08a` | 998 | not stated in listing | Fresh private composer-budget round |
+| `v0.1.60/VERSION-INCOMING.txt` | 71765 | `43e15b4c5e6a561f099a901a43d0f063d1c144f04b4b3b627d2abbd6109d97ea` | 1030 | not stated in listing | Version-alignment round local execution |
+| `v0.1.62/VIEW-INCOMING.txt` | 74226 | `fe2b81464295bde0d428ced8b7b028b5eb68825b3456cc3b5b0c602611604278` | 1062 | not stated in listing | Fresh private bounded-view round |
+| `v0.1.64/INCOMING.txt` | 76491 | `ef43ffb2b8dea9c7169a65c08887cf67e1ce598a149f29ddb749781701ce8808` | 1093 | not stated in listing | Fresh private workspace semantic parity round |
+| `v0.1.65/SLOT-INCOMING.txt` | 77989 | `291ed65c753f88ec849b98aa6d90bf677c713b02b04b00b8bfba4060d218e03d` | 1113 | observed success | Fresh private slot-state uncertainty round |
+| `v0.1.66/WORKSPACE-INCOMING.txt` | 79233 | `1031e7ab4b32d4c9578ff619dfbebf1731ad2c5ddd73e2e56c4004266807baa4` | 1130 | not stated in listing | Fresh private workspace lifecycle round |
+| `v0.1.70/INCOMING.txt` | 86163 | `6f0d018592cc454fc46de4d786b3af2c4082ab39e7592539ae04f1b800e59dbd` | 1223 | not stated in listing | current local execution |
+| `v0.1.72/INCOMING.txt` | 89856 | `c38e20fa339a8f6dd7b0008371ebdf409a83ab4ee0d4c841b845345424f5f6a7` | 1276 | not stated in listing | current local execution |
+| `v0.1.73/INCOMING.txt` | 91715 | `b7c621c48415f6ae8d00f7e3da38d39f06ae853a028d167ae1cd263ac688dd4f` | 1302 | not stated in listing | current local execution |
+| `v0.1.74/INCOMING.txt` | 94465 | `f90877b719e3b9df429e5ff6cbc762a20670abd75c6fdfcff3aebe242bdf63c4` | 1341 | not stated in listing | current local execution |
+| `v0.1.76/INCOMING.txt` | 97504 | `f7b485d771d1b2534322445b7438895ae7da0537a056bef19965923b83d9c673` | 1384 | not stated in listing | current local execution |
+| `v0.1.77/INCOMING.txt` | 99629 | `ec6ad7e4f01e4cfa0dd1e4e40a0f30a8279ef717b43da6cf0b28a6b008fe62d5` | 1413 | not stated in listing | current local execution |
+| `v0.1.78/INCOMING.txt` | 102865 | `2c2149632ee7c94fe6d28102409704a8bbf4a0c85aa062fba0e099a4a6853e29` | 1458 | not stated in listing | current local execution |
+| `v0.1.79/INCOMING.txt` | 105408 | `5743aa0c2684ae1841cb46969f3b0df0cff10a62507ab3c40a2a0db2033c1111` | 1492 | not stated in listing | current local execution |
+| `v0.1.80/INCOMING.txt` | 107974 | `3950aa2290ee689ebefb09b97032597cb9690623027e3723d100bc2146557ab0` | 1527 | not stated in listing | current local execution |
+| `v0.1.81/INCOMING.txt` | 111125 | `26762bf560881c10e4eedbe6dc8384f2e8f57f00370654a1b65fd6e122b0ba0a` | 1568 | observed success | current local execution |
+| `v0.1.83/INCOMING.txt` | 117265 | `7cdd2476f981ab86ceaf36ab45d10d32cd31cf9d545a87aaf126357f0dd0fb0a` | 1652 | not stated in listing | current local execution |
+| `v0.1.84/INCOMING.txt` | 120017 | `00942d1567803906577a8333d44d5f0bf61def606755d6231c3c37cd2e0cc144` | 1688 | observed success | current local execution |
+| `v0.1.85/INCOMING-HASHES.txt` | 122414 | `d3cdf211638b763b6f498708a22806351d6985a5a7b26e30a7abb1d6c901a4c8` | 1722 | not stated in listing | current local execution |
+| `v0.1.86/INCOMING-HASH.txt` | 126406 | `d7b2ef9333472197e6cad11ec04b851a7e5b1936e7f4dc0d366136dfc1c1ec54` | 1775 | not stated in listing | current local execution |
+| `v0.1.88/INCOMING.txt` | 132086 | `89e1f4b51d7a1457d518b93b85f9d06e0ddc5b0126bafbf2f2251224aac88952` | 1851 | not stated in listing | current local execution |
+| `v0.1.89/INCOMING.txt` | 135215 | `0a56573f88c5a60e45e9d68dc19d320e4e189b32f56d757ab20d07f937136311` | 1893 | not stated in listing | current local execution |

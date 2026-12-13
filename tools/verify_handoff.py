@@ -32,18 +32,23 @@ def heading_slugs(text):
 
 
 def verify_version_transition(root, version):
-    """Require a real version advance over the explicitly archived predecessor."""
+    """Check minimal previous-version evidence; no historical prompt execution.
+
+    The digest identifies the incoming archive observed at handoff, not an
+    independent attestation of an archive that is not present in this root.
+    """
     prompt = (root/'.uai/next-recursive-prompt.uai').read_text()
-    paths = re.findall(r'^version_predecessor: (\S+)$', prompt, re.M)
-    require(len(paths) == 1, 'Missing or duplicate version predecessor')
-    rel = Path(paths[0])
-    base = root/'docs/long-term-memory/research'
-    previous = root/rel
-    require(not rel.is_absolute() and not previous.is_symlink()
-            and previous.is_file() and previous.resolve().is_relative_to(base.resolve())
-            and previous.name.endswith('-recursive-prompt.txt'), 'Unsafe or missing version predecessor')
-    match = re.search(r'^Continue Meshable OS source/diagnostic (\d+\.\d+\.\d+)\b', previous.read_text(), re.M)
-    require(match is not None, 'Missing predecessor source version')
+    paths = re.findall(r'^version_evidence: (\S+)$', prompt, re.M)
+    require(len(paths) == 1 and not re.search(r'^version_predecessor:', prompt, re.M),
+            'Missing, duplicate or obsolete version evidence')
+    relative = Path('docs/long-term-memory/research/version-transition.txt')
+    previous = root / relative
+    require(paths == [relative.as_posix()] and previous.is_file()
+            and not previous.is_symlink() and previous.resolve() == root.resolve() / relative,
+            'Unsafe or missing version evidence')
+    match = re.fullmatch(r'previous_version: ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\n'
+                         r'(?:previous_archive_sha256: [a-f0-9]{64}\n|previous_part_1_sha256: [a-f0-9]{64}\nprevious_part_2_sha256: [a-f0-9]{64}\nprevious_combined_manifest_sha256: [a-f0-9]{64}\n)', previous.read_text(encoding='utf-8'))
+    require(match is not None, 'Invalid minimal version evidence')
     require(tuple(map(int, version.split('.'))) > tuple(map(int, match.group(1).split('.'))),
             'Source version must advance over predecessor')
 

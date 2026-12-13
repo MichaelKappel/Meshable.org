@@ -2,7 +2,7 @@
 record: dualmesh.overview
 review_state: inspected; human review pending
 
-Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
+Shared knowledge: see [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
 Deliverables: portable messaging core, Pager application with host-rendered color pixels and PCM alerts, native simulator, SD-first preferences/workspace, private compile-only diagnostic and build tools, separate dependency-free portal with locked installer. Full flagship hardware and native multi-network operation are product goals; physical support is unverified. [Current state](progress.uai), [architecture](architecture.uai), [durable index](../docs/long-term-memory/index.md).
 

@@ -14,10 +14,10 @@ from verify_native_receipt import compare_receipts, verify_receipt
 from native_flash_plan import FILES
 
 
-def summarize(first, second):
+def summarize(first, second, *, historical=False):
     first, second = Path(first).resolve(), Path(second).resolve()
-    comparison = compare_receipts(first, second)
-    left, right = verify_receipt(first), verify_receipt(second)
+    comparison = compare_receipts(first, second,historical=historical)
+    left, right = verify_receipt(first,historical=historical), verify_receipt(second,historical=historical)
     hashes = [digest(p/'native-receipt.json') for p in (first, second)]
     if hashes != comparison['receipt_sha256']:
         raise ValueError('Receipt changed during summary')
@@ -32,7 +32,7 @@ def summarize(first, second):
                 for name in names}
     source_hash = hashlib.sha256(json.dumps(left['sources'], sort_keys=True,
                                             separators=(',', ':')).encode()).hexdigest()
-    return {'schema': 2, 'project_version': version.group(), 'sdk_version': SDK_VERSION,
+    return {'schema': 2, 'project_version': '0.1.186' if historical else version.group(), 'sdk_version': SDK_VERSION,
             'sdk_commit': SDK_COMMIT, 'target': 'esp32s3',
             'classification': 'Local receipt consistency only; not independent builder authentication, physical approval or release authorization.',
             'source_inventory_sha256': source_hash, 'receipt_sha256': hashes,

@@ -186,8 +186,8 @@ void loop() {
     if (now - last_heartbeat >= heartbeat_ms) {
         last_heartbeat = now;
         Serial.println(core_ok ?
-            "MESHABLE BRINGUP 0.1.170 | INTEGRATION SELF-TEST PASS | RF DISABLED" :
-            "MESHABLE BRINGUP 0.1.170 | INTEGRATION SELF-TEST FAIL | RF DISABLED");
+            "MESHABLE BRINGUP 0.1.189 | INTEGRATION SELF-TEST PASS | RF DISABLED" :
+            "MESHABLE BRINGUP 0.1.189 | INTEGRATION SELF-TEST FAIL | RF DISABLED");
     }
     delay(1); // Yield to the embedded runtime; no serial input is consumed.
 }

@@ -88,12 +88,12 @@ def automatic_path(env):
     return private_path(str(path))
 
 
-def probe_http(url_path):
+def probe_http(url_path, *, method='GET'):
     # Fixed canonical host, verified TLS, no proxy env, cookies, credentials,
     # redirects, user-supplied URL, or query string. The body is bounded.
     conn = http.client.HTTPSConnection('meshable.org', timeout=3)
     try:
-        conn.request('GET', url_path, headers={'Cache-Control': 'no-cache, no-store',
+        conn.request(method, url_path, headers={'Cache-Control': 'no-cache, no-store',
                                               'Accept-Encoding': 'identity'})
         with conn.getresponse() as response:
             return response.status, response.read(4097)

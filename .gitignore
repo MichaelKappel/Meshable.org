@@ -49,3 +49,6 @@ meshable-diagnostics/
 *.[pP][rR][iI][vV][aA][tT][eE]*
 
 meshable-probe-*
+
+# Owner-required root-local private candidate and build workspace
+meshable-private/

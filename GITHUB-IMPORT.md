@@ -1,6 +1,6 @@
-# Meshable v0.1.170 — unpublished local checkpoint
+# Meshable v0.1.189 — unpublished local checkpoint
 
-This unpublished continuation of v165 replaces the public credential generator with a separate private-file owner token and session, and adds active bounded hosting checks to delegated diagnostics. The retained source-only generation closes the reproduced stale-bytecode cache gap. Restart all workers and verify the actual served deployment. Prior read-only GitHub observations conflict on the exact remote version; privacy run 48466619846 failed and logs were unavailable. Remote cause and current identity remain unknown. One complete ZIP for owner production and public GitHub. No agent publication or live change. G0/G1 open; installer locked.
+This unpublished continuation of v165 replaces the public credential generator with a separate private-file owner token and session, and adds active bounded hosting checks to delegated diagnostics. The retained source-only generation closes the reproduced stale-bytecode cache gap. Restart all workers and verify the actual served deployment. Prior read-only GitHub observations conflict on the exact remote version; privacy run 48466619846 failed and logs were unavailable. Remote cause and current identity remain unknown. Two complementary root ZIPs for owner production and public GitHub; extract both before use. No agent publication or live change. G0/G1 open; installer locked.
 
 ## Replace the working tree safely
 

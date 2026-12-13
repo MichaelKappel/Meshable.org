@@ -22,7 +22,7 @@ class ResearchRoutesTests(unittest.TestCase):
             wrong_state = re.sub(r'\*\*R01-HUB\*\* \([^)]+\)', '**R01-HUB** (open)', line)
             if wrong_state == line:
                 wrong_state = line.replace('**R01-HUB** (open)', '**R01-HUB** (proposal)')
-            for edited in (source.replace(line, ''), source+line+'\n', source.replace('Meshable%20OS%20Handheld%20UI%20Design.md','Meshable%20OS%20Security%20Architecture.md'), source.replace('recommended-meshable-os-information-architecture','not-a-section'), source.replace(line, wrong_state)):
+            for edited in (source.replace(line, ''), source+'\n'+line+'\n', source.replace('Meshable%20OS%20Handheld%20UI%20Design.md','Meshable%20OS%20Security%20Architecture.md'), source.replace('recommended-meshable-os-information-architecture','not-a-section'), source.replace(line, wrong_state)):
                 self.assertNotEqual(edited, source, 'Fixture mutation must change source')
                 p.write_text(edited)
                 with self.assertRaises(ValueError):

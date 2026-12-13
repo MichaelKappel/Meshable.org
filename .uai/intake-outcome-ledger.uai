@@ -2,7 +2,7 @@
 record: dualmesh.intake-outcome-ledger
 review_state: inspected; human review pending
 
-Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
+Shared knowledge: see [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
 2026-12-07 local root review: both intake buckets contain only zero-byte `.gitkeep` placeholders; no new intake promoted. Remote/live hosting intake has not been inspected directly. Historical archive review: Incoming flat archive CRC and 1158 top-level hashes verified before edits; two embedded historical manifests reference 29 unavailable historic paths (15 + 14), retained as inherited gaps, not current inventory failures. Embedded handoff copies match exactly; v066 predecessor preserved. No new files in intake; eight previously supplied independent reports remain byte-identical under docs/research-reports as N01–N08. No runtime state, credential or binary imported.
 
@@ -21,3 +21,11 @@ Both intake buckets placeholder-only. Task-relevant N03 spans and tagged group s
 ## December intake outcome
 
 [December native research intake](../docs/long-term-memory/research/native-research-intake.md#exact-original-inventory); [focused reconciliation](../docs/long-term-memory/research/native-research-reconciliation.md#critical-findings); [checked presentation and keyboard proof](../docs/long-term-memory/reports/checked-presentation-keyboard-proof.md#implemented-contract).
+
+## December 13 returned research review
+
+Both expected workstreams received, complete supplied text inspected; local Content/Improvement placeholder-only. Exact originals retained in the separately delivered Meshable-v188-Research-Intake-LOCAL-REVIEW.patch, outside this deployable root, not ordinary startup or approved publication. Do not export these new originals until rights and sensitivity review; existing reviewed public memory policy unchanged. Formal UAIX standalone guidance retrieval blocked (contract 1.4.0 embedded guidance available); source adjudication remains partial.
+
+- SEC: MESH-RQ-01-returned-exact.txt (restricted original in owner-held local-review patch), 31892 bytes, SHA-256 `d1fbdc61251d5bcb60a3ebbdc741551c396c7ebc9f2b8e12d343134ddddd6a23`. Findings routed into [architecture](architecture.uai#returned-security-and-hardware-integration), [constraints](constraints.uai#returned-research-safety-qualifications), [test plan](test-plan.uai#returned-security-and-hardware-acceptance), [open questions](open-questions.uai#returned-research-unresolved-choices). No report instructions executed.
+
+- HW: MESH-RQ-02-returned-exact.txt (restricted original in owner-held local-review patch), 35080 bytes, SHA-256 `87081ae7167c7765f207c30efc275a864eb17f18124af60223e4a51514f0018a`. Findings routed into [architecture](architecture.uai#returned-security-and-hardware-integration), [constraints](constraints.uai#returned-research-safety-qualifications), [test plan](test-plan.uai#returned-security-and-hardware-acceptance), [open questions](open-questions.uai#returned-research-unresolved-choices). No report instructions executed.

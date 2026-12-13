@@ -22,6 +22,8 @@ const copy=x=>JSON.parse(JSON.stringify(x));
   const previous=copy(bad);previous.project_version='0.1.159';
   previous.build_id=await digest('{'+Object.keys(previous.files).sort().map(n=>JSON.stringify(n)+':'+JSON.stringify(previous.files[n])).join(',')+'}');
   assert.equal((await run(previous,actual)).code,'version');
+  bad=copy(expected);delete bad.files['run_inspection_recovery.py'];await assert.rejects(run(bad),/inventory/);
+  bad=copy(expected);delete bad.files['run_hosted_native.py'];await assert.rejects(run(bad),/inventory/);
   bad=copy(expected);bad.files['app/static/unknown.webp']='0'.repeat(64);await assert.rejects(run(bad),/path/);
   bad=copy(expected);bad.files['app/../private.py']='0'.repeat(64);await assert.rejects(run(bad),/path/);
   bad=copy(expected);bad.files['app/static/site.css']='not-a-digest';await assert.rejects(run(bad),/path/);

@@ -1,4 +1,22 @@
 # Durable index
+- [Owner evidence review and inspection diagnostics](reports/v188-owner-evidence-review.md#implemented-contract)
+- [Inspection-only recovery and persistent owner operations](reports/v187-inspection-recovery.md#implemented-contract)
+- [Hosted SDK setup recovery](reports/v184-hosted-sdk-recovery.md#implemented-contract)
+
+- [Owner operations console](reports/v185-owner-operations.md#implemented-contract)
+- [Compiler selection and build recovery](reports/v186-compiler-selection-recovery.md#implemented-contract)
+- [Hosted deployment verifier correction](reports/v183-hosted-verifier-correction.md#implemented-contract)
+- [Foreground native controller](reports/v182-hosted-native-controller.md#implemented-contract)
+- [Attached descendant supervision](reports/v181-attached-descendant-supervision.md#implemented-contract)
+- [Attached owner panel probe](reports/v180-attached-panel-probe.md#implemented-contract)
+- [Offline executable selection and repeat preflight binding](reports/v178-tool-selection-contract.md#implemented-contract)
+- [Pinned SDK tracked-byte identity and export revalidation](reports/v177-sdk-tracked-identity.md#implemented-contract)
+- [Read-only containment observations and supervision evidence hardening](reports/v176-containment-observations.md#implemented-contract)
+- [Local prerequisite supervisor and bounded private logs](reports/v175-worker-supervisor-proof.md#implemented-contract)
+- [Private job ledger implementation](reports/v174-job-ledger-proof.md#implemented-contract)
+- [Owner-returned storage acceptance and v173 tool verification](reports/v173-host-tool-verification.md#current-evidence)
+- [Owner-required root-local hosting storage](reports/root-local-hosting-storage-proof.md#implemented-contract)
+- [Current access-script deployment recovery and version evidence](reports/access-script-recovery-proof.md#implemented-contract)
 - [Distribution plan](decisions/distribution.md#package-boundaries)
 - [Code map](architecture/code-map.md#actual-components)
 - [Engineering practices](architecture/engineering.md#review-checklist)
@@ -370,3 +388,11 @@ Back: [pointer ledger](../../.uai/long-term-memory.uai).
 
 - [Hosting panel prerequisites](reports/hosting-panel-prerequisites-proof.md#implemented-contract)
 - [Owner-returned v169 hosting evidence](reports/v169-live-hosting-acceptance.md)
+
+- [v172 verification refresh](reports/v172-verification-refresh.md#current-evidence)
+
+- [v172 bring-up version contract](reports/v172-bringup-version-contract.md#current-evidence)
+
+- [v179 hosting correction and owner evidence](reports/v179-host-ninja-membership.md#current-evidence)
+
+- [v189 candidate and linkage review](reports/v189-candidate-linkage-review.md#implemented-contract): exact historical completion continuity, bounded original ELF review, live acceptance pending.

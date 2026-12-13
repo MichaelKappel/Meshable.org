@@ -94,7 +94,7 @@ class NativeStackTests(unittest.TestCase):
             root=Path(tmp); out=root/'out';out.mkdir(mode=0o700)
             # Mock only build machinery: the real collector must fail closed.
             with patch('build_native_idf.sdk_preflight', return_value=(root,root/'idf.py',{},{})), \
-                 patch('build_native_idf.run'), patch('build_native_idf.selected_tools',return_value={}), \
+                 patch('build_native_idf.run'), patch('build_native_idf.exported_tools',return_value={}), patch('build_native_idf.selected_tools',return_value={}), \
                  patch('build_native_idf.sdk_observation',return_value={}), \
                  patch('build_native_idf.check_outputs',return_value={}):
                 with self.assertRaisesRegex(ValueError,'stack-report component'):build_probe(out)

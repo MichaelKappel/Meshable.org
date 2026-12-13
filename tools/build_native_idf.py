@@ -10,8 +10,10 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import stat
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / 'firmware/native-idf'
@@ -38,6 +40,17 @@ def digest(p):
 
 def run(args, cwd=None, env=None, log=None):
     args = [str(x) for x in args]
+    if (env if env is not None else os.environ).get('MESHABLE_HOSTED_NATIVE') == '1':
+        from hosted_native_process import capture, append_log
+        append_log(log, ('\nCOMMAND '+json.dumps(args)+'\n').encode())
+        try:
+            result = capture(args, cwd=cwd, env=env)
+        except (ValueError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+            append_log(log, ('\nFAILED: '+type(exc).__name__+'\n').encode())
+            raise
+        append_log(log, result.stdout+b'\nSTDERR:\n'+result.stderr+b'\n')
+        result.check_returncode()
+        return result.stdout.decode(errors='replace').rstrip('\n')
     if log is not None:
         with log.open('a') as f:
             f.write('\nCOMMAND '+json.dumps(args)+'\n')
@@ -65,7 +78,12 @@ def inventory():
     paths += [ROOT / p for p in ('CMakeLists.txt','tools/build_native_idf.py','tools/verify_native_receipt.py',
               'tools/compile_probe.py','tools/native_flash_plan.py','tools/prepare_native_candidate.py',
               'tools/native_build_host.py','tools/inspect_native_artifacts.py','tools/public_native_summary.py',
-              'backend/app/domain/flash_validation.py','backend/app/domain/candidate_review.py')]
+              'backend/app/domain/flash_validation.py','backend/app/domain/candidate_review.py',
+              'tools/hosted_worker_preflight.py','backend/app/application/build_jobs.py',
+              'backend/app/application/build_supervisor.py','backend/app/application/attached_probe.py',
+              'backend/run_attached_probe.py','tools/attached_tree_supervisor.py',
+              'tools/review_native_linkage.py','tools/hosted_native_paths.py','tools/hosted_native_build.py','tools/hosted_native_process.py',
+              'backend/run_hosted_native.py','backend/run_inspection_recovery.py','backend/app/application/hosted_native_status.py')]
     for p in paths:
         if p.resolve() != p or not p.is_file():
             raise ValueError('Unsafe native source inventory path: '+str(p))
@@ -165,8 +183,141 @@ def stack_summary(reports):
     return {unit: {key: reports[unit][key] for key in ('counts', 'max_reported_bytes')}
             for unit in sorted(STACK_UNITS)}
 
+# Bounds for a reviewed, complete Linux checkout. No SDK scripts, filters or
+# generated binaries are used to compute the tracked-file identity.
+SDK_MAX_TREE_BYTES = 64 * 1024 * 1024
+SDK_MAX_ENTRIES = 250_000
+SDK_MAX_TRACKED_BYTES = 16 * 1024**3
+SDK_MAX_DEPTH = 16
+
+
+def sdk_git_env(env):
+    # Inherited Git selectors/config injection must not select a different
+    # object store, index, worktree or replacement ref namespace.
+    return {**{k:v for k,v in env.items() if not k.startswith('GIT_')},
+            'GIT_CONFIG_NOSYSTEM':'1', 'GIT_CONFIG_GLOBAL':os.devnull,
+            'GIT_OPTIONAL_LOCKS':'0', 'GIT_TERMINAL_PROMPT':'0'}
+
+
+def sdk_git_args(*args):
+    return ['git', '--no-replace-objects', '-c', 'core.fsmonitor=false',
+            '-c', 'core.untrackedCache=false', *args]
+
+
+def sdk_git_records(repo, env, *args):
+    if env.get('MESHABLE_HOSTED_NATIVE') == '1':
+        from hosted_native_process import capture
+        result=capture(sdk_git_args(*args), cwd=repo, env=env, timeout=120, limit=SDK_MAX_TREE_BYTES)
+        result.check_returncode(); data=result.stdout
+    else:
+        data = subprocess.run(sdk_git_args(*args), cwd=repo, env=env,
+                              check=True, capture_output=True, timeout=120).stdout
+    if len(data)>SDK_MAX_TREE_BYTES or not data.endswith(b'\0'):
+        raise ValueError('Invalid or oversized SDK Git inventory')
+    return data[:-1].split(b'\0')
+
+
+def sdk_leaf(repo, name):
+    # Git tree paths are byte strings. Preserve spelling and reject traversal,
+    # symlink ancestors and noncanonical locations before opening any leaf.
+    parts=name.split(b'/')
+    if any(part in (b'', b'.', b'..', b'.git') for part in parts):
+        raise ValueError('Unsafe SDK tracked path')
+    path=repo.joinpath(*(os.fsdecode(part) for part in parts))
+    if path.parent.resolve(strict=True)!=path.parent:
+        raise ValueError('Unsafe SDK tracked parent')
+    return path
+
+
+def sdk_stat_identity(info):
+    return (info.st_dev,info.st_ino,info.st_mode,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+
+
+def sdk_blob(path, mode, expected, budget):
+    info=path.lstat()
+    if mode==b'120000':
+        if not stat.S_ISLNK(info.st_mode):
+            raise ValueError('SDK tracked symlink changed')
+        data=os.fsencode(os.readlink(path))
+        budget[1]+=len(data)
+        if budget[1]>SDK_MAX_TRACKED_BYTES:
+            raise ValueError('SDK tracked byte limit exceeded')
+        actual=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+    elif mode in (b'100644', b'100755'):
+        if not stat.S_ISREG(info.st_mode) or bool(info.st_mode & stat.S_IXUSR)!=(mode==b'100755'):
+            raise ValueError('SDK tracked file type or mode changed')
+        budget[1]+=info.st_size
+        if budget[1]>SDK_MAX_TRACKED_BYTES:
+            raise ValueError('SDK tracked byte limit exceeded')
+        fd=os.open(path, os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as f:
+            opened=os.fstat(f.fileno())
+            if sdk_stat_identity(opened)!=sdk_stat_identity(info):
+                raise ValueError('SDK tracked file changed before read')
+            h=hashlib.sha1(b'blob '+str(info.st_size).encode()+b'\0')
+            left=info.st_size
+            while left:
+                data=f.read(min(left,1024*1024))
+                if not data: raise ValueError('SDK tracked file truncated')
+                h.update(data);left-=len(data)
+            if (f.read(1) or sdk_stat_identity(os.fstat(f.fileno()))!=sdk_stat_identity(opened)
+                    or sdk_stat_identity(path.lstat())!=sdk_stat_identity(info)):
+                raise ValueError('SDK tracked file changed during read')
+            actual=h.hexdigest()
+    else:
+        raise ValueError('Unsupported SDK tracked file mode')
+    # Git blob SHA-1 is the content identity of the pinned upstream tree, not
+    # an independent signature. Do not substitute a Git-filtered file hash.
+    if actual.encode()!=expected:
+        raise ValueError('SDK tracked bytes differ from pinned Git tree')
+
+
+def verify_sdk_tree(repo, commit, env, log, budget=None, depth=0):
+    """Check actual tracked bytes, modes, index and recursive gitlink pins.
+
+    Assumes a reviewed Git installation and exclusively owned checkout. This
+    does not authenticate the upstream, inspect ignored extras/tool caches or
+    establish a race-free snapshot against an adversarial concurrent writer.
+    """
+    if budget is None: budget=[0,0]
+    if depth>SDK_MAX_DEPTH or repo.resolve(strict=True)!=repo or not repo.is_dir():
+        raise ValueError('Unsafe SDK repository location or nesting')
+    def git(*args): return run(sdk_git_args(*args), repo, env, log)
+    if Path(git('rev-parse','--show-toplevel'))!=repo or git('rev-parse','--show-object-format')!='sha1':
+        raise ValueError('SDK repository root or object format mismatch')
+    if git('rev-parse','HEAD')!=commit:
+        raise ValueError('SDK checkout does not match pinned release commit or gitlink')
+    tree={}
+    for row in sdk_git_records(repo,env,'ls-tree','-r','-z','--full-tree',commit):
+        head,name=row.split(b'\t',1);mode,kind,oid=head.split(b' ')
+        if name in tree or not re.fullmatch(rb'[0-9a-f]{40}',oid) or (mode,kind) not in (
+                (b'100644',b'blob'),(b'100755',b'blob'),(b'120000',b'blob'),(b'160000',b'commit')):
+            raise ValueError('Invalid SDK pinned tree entry')
+        tree[name]=(mode,oid)
+        budget[0]+=1
+        if budget[0]>SDK_MAX_ENTRIES: raise ValueError('SDK tracked entry limit exceeded')
+    def index():
+        result={}
+        for row in sdk_git_records(repo,env,'ls-files','--stage','-z'):
+            head,name=row.split(b'\t',1);mode,oid,stage=head.split(b' ')
+            if stage!=b'0' or name in result: raise ValueError('Invalid SDK index entry')
+            result[name]=(mode,oid)
+        return result
+    if index()!=tree: raise ValueError('SDK index differs from pinned tree')
+    for name,(mode,oid) in tree.items():
+        path=sdk_leaf(repo,name)
+        if mode==b'160000':
+            verify_sdk_tree(path,oid.decode('ascii'),env,log,budget,depth+1)
+        else:
+            sdk_blob(path,mode,oid,budget)
+    if git('rev-parse','HEAD')!=commit or index()!=tree:
+        raise ValueError('SDK repository identity changed during verification')
+    return tuple(budget)
+
+
 def sdk_observation(sdk, env, log):
-    def git(*args): return run(['git',*args], sdk, env, log)
+    env=sdk_git_env(env)
+    def git(*args): return run(sdk_git_args(*args), sdk, env, log)
     if git('rev-parse','HEAD') != SDK_COMMIT:
         raise ValueError('SDK checkout does not match pinned release commit')
     if git('status','--porcelain','--untracked-files=all','--ignore-submodules=none'):
@@ -174,42 +325,152 @@ def sdk_observation(sdk, env, log):
     subs = git('submodule','status','--recursive')
     if not subs.strip() or any(not re.fullmatch(r' [a-f0-9]{40} .+', line) for line in subs.splitlines()):
         raise ValueError('SDK submodules missing or changed')
+    entries,tracked_bytes=verify_sdk_tree(sdk,SDK_COMMIT,env,log)
+    if git('status','--porcelain','--untracked-files=all','--ignore-submodules=none') or git('submodule','status','--recursive')!=subs:
+        raise ValueError('SDK checkout changed during tracked-byte verification')
     tools = sdk/'tools/tools.json'
     if not tools.is_file() or tools.resolve()!=tools:
         raise ValueError('Missing or unsafe SDK tools manifest')
+    if log is not None:
+        with log.open('a') as f: f.write(f'SDK TRACKED TREE CHECKED: {entries} entries, {tracked_bytes} bytes\n')
     return {'sdk_submodules':subs, 'sdk_tools_sha256':digest(tools)}
 
 
-def selected_tools(cache, idf, env, log):
-    """Record the *selected* CMake tools, not arbitrary same-named PATH tools."""
-    if cache.stat().st_size > 4*1024*1024 or cache.is_symlink():
-        raise ValueError('Unsafe or oversized CMake cache')
-    lines = cache.read_text().splitlines()
-    paths = {'python':Path(sys.executable), 'idf':idf}
+def selected_paths(cache, *, names=None):
+    """CMake records compiler paths in generated language metadata, not always cache."""
+    def text(path):
+        if path.resolve(strict=True)!=path or not path.is_file() or path.stat().st_size>4*1024*1024:
+            raise ValueError('Unsafe or oversized CMake metadata')
+        return path.read_text().splitlines()
+    lines=text(cache)
+    def values(key):
+        return [m[1] for line in lines if (m:=re.fullmatch(re.escape(key)+r':[^=]+=(.*)',line))]
+    paths={}
+    versions=[values('CMAKE_CACHE_'+part+'_VERSION') for part in ('MAJOR','MINOR','PATCH')]
+    metadata=None
+    if all(len(v)==1 and re.fullmatch(r'[0-9]+',v[0]) for v in versions):
+        metadata=cache.parent/'CMakeFiles'/'.'.join(v[0] for v in versions)
+    elif any(versions):
+        raise ValueError('Invalid CMake cache version')
+    if names is not None and not set(names)<=set(CACHE_TOOLS):
+        raise ValueError("Unknown CMake tool selection")
     for name,key in CACHE_TOOLS.items():
-        values=[m[1] for line in lines if (m:=re.fullmatch(re.escape(key)+r':[^=]+=(.+)',line))]
-        if len(values)!=1 or not Path(values[0]).is_absolute():
+        if names is not None and name not in names: continue
+        observed=values(key)
+        if len(observed)>1: raise ValueError('Ambiguous selected CMake tool: '+key)
+        if name in ('cc','cxx') and metadata is not None:
+            language='C' if name=='cc' else 'CXX'
+            path=metadata/f'CMake{language}Compiler.cmake'
+            if os.path.lexists(path):
+                matches=[m[1] for line in text(path) if (m:=re.fullmatch(r'set\('+key+r' "([^";\\$]+)"\)',line))]
+                if len(matches)!=1 or (observed and observed!=matches):
+                    raise ValueError('Conflicting or ambiguous CMake compiler metadata: '+key)
+                observed=matches
+        if len(observed)!=1 or not Path(observed[0]).is_absolute():
             raise ValueError('Missing or ambiguous selected CMake tool: '+key)
-        paths[name]=Path(values[0])
+        paths[name]=Path(observed[0])
+    return paths
+
+
+def selected_tools(cache, idf, env, log, *, expected=None):
+    paths=selected_paths(cache)
+    paths.update(python=Path(sys.executable),idf=idf)
+    return observe_tools(paths,env,log,expected=expected)
+
+
+EXPORTED_TOOLS = {'cc':'xtensa-esp32s3-elf-gcc', 'cxx':'xtensa-esp32s3-elf-g++',
+                  'cmake':'cmake', 'ninja':'ninja'}
+
+
+def cmake_executable(launcher,env,log):
+    # Pip/cPanel launchers may dispatch to an entirely different native binary.
+    # Ask the selected CMake itself, with a fixed private script, before configure.
+    with tempfile.TemporaryDirectory(prefix='cmake-identity-',dir=log.parent if log else None) as directory:
+        script=Path(directory)/'identity.cmake'
+        script.write_text('message(STATUS "MESHABLE_CMAKE_COMMAND=${CMAKE_COMMAND}")\n')
+        output=run([launcher,'-P',script],env=env,log=log)
+    values=[m[1] for line in output.splitlines() if (m:=re.fullmatch(r'-- MESHABLE_CMAKE_COMMAND=(.+)',line))]
+    if len(values)!=1 or not Path(values[0]).is_absolute():
+        raise ValueError('Cannot identify actual CMake executable')
+    actual=Path(values[0]).resolve(strict=True)
+    if not actual.is_file() or not os.access(actual,os.X_OK):
+        raise ValueError('Invalid actual CMake executable')
+    return actual
+
+
+def observe_tools(paths, env, log, *, expected=None):
+    """Observe the same six executable identities before and after each stage."""
+    if set(paths)!=TOOL_NAMES:
+        raise ValueError('Incomplete executable selection')
     tools={}
     for name,raw in paths.items():
+        raw=Path(raw)
+        if not raw.is_absolute(): raise ValueError('Nonabsolute selected tool: '+name)
         p=raw.resolve(strict=True)
         if not p.is_file(): raise ValueError('Missing selected tool: '+name)
         before=digest(p)
+        if expected is not None and before!=expected[name]['sha256']:
+            raise ValueError('Exported and selected tool identities differ or drifted: '+name)
         cmd=[sys.executable,p,'--version'] if name=='idf' else [p,'--version']
         version=run(cmd, env=env, log=log)
-        if not version or len(version)>16384 or before!=digest(p):
+        if name in ('cc','cxx') and run([p,'-dumpmachine'],env=env,log=log) not in ('xtensa-esp-elf','xtensa-esp32s3-elf'):
+            raise ValueError('Not an Xtensa selected compiler: '+name)
+        if not version or len(version)>16384 or raw.resolve(strict=True)!=p or before!=digest(p):
             raise ValueError('Selected tool changed or has invalid version: '+name)
         tools[name]={'sha256':before,'version':version}
     if tools['idf']['version']!='ESP-IDF v'+SDK_VERSION:
         raise ValueError('Unexpected SDK version')
-    for name in ('cc','cxx'):
-        if run([paths[name],'-dumpmachine'],env=env,log=log) not in ('xtensa-esp-elf','xtensa-esp32s3-elf'):
-            raise ValueError('Not an Xtensa selected compiler: '+name)
+    if expected is not None:
+        require_tool_match(expected,tools)
     return tools
 
 
-def private_evidence(out):
+def exported_tools(idf, env, log, *, expected=None):
+    """Resolve the reviewed SDK export's fixed tool names, not a user command."""
+    paths={'python':Path(sys.executable),'idf':idf}
+    for name, executable in EXPORTED_TOOLS.items():
+        found=shutil.which(executable,path=env.get('PATH',os.defpath))
+        if not found or not Path(found).is_absolute():
+            raise ValueError('Missing or relative exported tool: '+executable)
+        paths[name]=cmake_executable(Path(found),env,log) if name=='cmake' else Path(found)
+    return observe_tools(paths,env,log,expected=expected)
+
+
+def require_tool_match(expected, observed):
+    if expected!=observed:
+        raise ValueError('Exported and selected tool identities differ or drifted')
+
+
+def validate_tool_evidence(tools):
+    if not isinstance(tools,dict) or set(tools)!=TOOL_NAMES:
+        raise ValueError('Missing selected tool inventory')
+    for name,value in tools.items():
+        if (not isinstance(value,dict) or set(value)!={'sha256','version'} or
+                not isinstance(value['sha256'],str) or not re.fullmatch(r'[a-f0-9]{64}',value['sha256']) or
+                not isinstance(value['version'],str) or not 0<len(value['version'])<=16384):
+            raise ValueError('Invalid selected tool evidence: '+name)
+    if tools['idf']['version']!='ESP-IDF v'+SDK_VERSION:
+        raise ValueError('Selected IDF version mismatch')
+    return tools
+
+
+def read_preflight_tools(path, expected_sha256=None):
+    from native_flash_plan import regular, unique
+    path=Path(path).absolute()
+    data=regular(path.parent,path.name,256*1024).read_bytes()
+    actual=hashlib.sha256(data).hexdigest()
+    if len(data)>256*1024 or (expected_sha256 is not None and actual!=expected_sha256):
+        raise ValueError('Workshop preflight identity changed')
+    return validate_tool_evidence(json.loads(data,object_pairs_hook=unique)),actual
+
+
+def private_evidence(out, *, hosted=False):
+    if hosted:
+        from hosted_native_paths import hosted_work
+        out = hosted_work(ROOT, out, leaf=Path(out).name)
+        if any(out.iterdir()):
+            raise ValueError('Use empty hosted evidence')
+        return out
     out = Path(out).resolve()
     if not out.is_dir() or out.is_relative_to(ROOT) or any(out.iterdir()):
         raise ValueError('Use a new, empty private evidence directory outside the source tree')
@@ -232,26 +493,18 @@ def sdk_preflight(log):
     return sdk,idf,env,observation
 
 
-def preflight_only(out):
+def preflight_only(out, *, hosted=False):
     """Inspect exported local tools; never emit a build receipt."""
-    out=private_evidence(out)
+    out=private_evidence(out, hosted=hosted) if hosted else private_evidence(out)
     log=out/'preflight.log'
     try:
         sdk,idf,env,observation=sdk_preflight(log)
-        for name in ('cmake','ninja','xtensa-esp-elf-gcc','xtensa-esp-elf-g++'):
-            found=shutil.which(name)
-            if not found:
-                raise ValueError('Missing exported tool: '+name)
-            p=Path(found).resolve(strict=True)
-            before=digest(p)
-            version=run([p,'--version'],env=env,log=log)
-            if not version or before!=digest(p):
-                raise ValueError('Invalid or changed exported tool: '+name)
-            if name.startswith('xtensa-') and run([p,'-dumpmachine'],env=env,log=log) not in ('xtensa-esp-elf','xtensa-esp32s3-elf'):
-                raise ValueError('Not an Xtensa exported compiler: '+name)
-            with log.open('a') as f:f.write('TOOL '+name+' SHA256 '+before+'\n')
+        tools=exported_tools(idf,env,log)
         if observation!=sdk_observation(sdk,env,log):
             raise ValueError('SDK observation changed during preflight')
+        require_tool_match(tools,exported_tools(idf,env,log,expected=tools))
+        with (out/'preflight-tools.json').open('x') as f:
+            json.dump(tools,f,indent=2,sort_keys=True);f.write('\n')
         with log.open('a') as f:f.write('PREFLIGHT OBSERVED; no compile or physical approval\n')
     except Exception as exc:
         with log.open('a') as f:f.write('\nBLOCKED OR FAILED: '+str(exc)+'\n')
@@ -259,22 +512,46 @@ def preflight_only(out):
     print('Exported SDK preflight observed; still requires genuine builds and receipts.')
 
 
-def build_probe(out):
-    out=private_evidence(out)
+def build_probe(out, *, expected_tools=None, hosted=False):
+    out=private_evidence(out, hosted=hosted) if hosted else private_evidence(out)
     log=out/'build.log'
     try:
         sdk,idf,env,observation=sdk_preflight(log)
         before=inventory(); config=out/'sdkconfig'; build=out/'build'
         command=[sys.executable,idf,'-C',PROJECT,'-B',build,'-D','IDF_TARGET=esp32s3',
                  '-D',f'SDKCONFIG={config}','-D',f'SDKCONFIG_DEFAULTS={PROJECT / "sdkconfig.defaults"}']
-        run(command+['build'],env=env,log=log)
-        tools=selected_tools(build/'CMakeCache.txt',idf,env,log)
+        # IDF reconfigure may run compiler identification probes; check the
+        # exported tools before even configuring, then verify actual CMake
+        # selections before the main build. Do not trust a stale cache.
+        tools=exported_tools(idf,env,log,expected=expected_tools)
+        if expected_tools is not None:
+            require_tool_match(expected_tools,tools)
+        def revalidate(*, configured):
+            if before!=inventory() or observation!=sdk_observation(sdk,env,log):
+                raise ValueError('Source or SDK observation changed during build')
+            require_tool_match(tools,exported_tools(idf,env,log,expected=tools))
+            if configured:
+                require_tool_match(tools,selected_tools(build/'CMakeCache.txt',idf,env,log,expected=tools))
+        revalidate(configured=False)
+        run(command+['reconfigure'],env=env,log=log)
+        revalidate(configured=True)
+        if hosted:
+            # Use the already verified CMake selection, with explicit serial build.
+            cmake = selected_paths(build/'CMakeCache.txt')['cmake'].resolve(strict=True)
+            if digest(cmake) != tools['cmake']['sha256']:
+                raise ValueError('Hosted CMake identity changed')
+            run([cmake, '--build', build, '--parallel', '1'], env=env, log=log)
+        else:
+            run(command+['build'],env=env,log=log)
+        revalidate(configured=True)
         for action in ('size','size-components','size-files'):
-            run(command+[action],env=env,log=log)
-        if before!=inventory() or observation!=sdk_observation(sdk,env,log):
-            raise ValueError('Source or SDK observation changed during build')
-        if tools!=selected_tools(build/'CMakeCache.txt',idf,env,log):
-            raise ValueError('Selected tool observation changed during build')
+            if hosted:
+                if digest(cmake)!=tools['cmake']['sha256']:
+                    raise ValueError('Hosted CMake identity changed')
+                run([cmake,'--build',build,'--parallel','1','--target',action],env=env,log=log)
+            else:
+                run(command+[action],env=env,log=log)
+            revalidate(configured=True)
         receipt={'schema':3,'classification':'compile-only; no physical approval',
                  'sdk_version':SDK_VERSION,'sdk_commit':SDK_COMMIT,**observation,
                  'target':'esp32s3','policy':POLICY,'tools':tools,'sources':before,
@@ -293,9 +570,17 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence-dir',required=True,type=Path)
     parser.add_argument('--preflight-only',action='store_true',help='Inspect local exported tools; no build or receipt')
+    parser.add_argument('--expected-tools',type=Path,help='Private workshop preflight record')
+    parser.add_argument('--expected-tools-sha256',help='Exact workshop preflight record digest')
+    parser.add_argument('--hosted',action='store_true',help='Fixed root-local hosted evidence slot only')
     args=parser.parse_args()
+    if (args.expected_tools is None)!=(args.expected_tools_sha256 is None) or (args.preflight_only and args.expected_tools is not None):
+        parser.error('Use both expected tool record and digest, for a build only')
     try:
-        (preflight_only if args.preflight_only else build_probe)(args.evidence_dir)
+        if args.preflight_only: preflight_only(args.evidence_dir, hosted=True) if args.hosted else preflight_only(args.evidence_dir)
+        else:
+            expected=read_preflight_tools(args.expected_tools,args.expected_tools_sha256)[0] if args.expected_tools else None
+            build_probe(args.evidence_dir,expected_tools=expected,hosted=True) if args.hosted else build_probe(args.evidence_dir,expected_tools=expected)
         return 0
     except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError) as exc:
         print('Native compile failed or blocked:',exc,file=sys.stderr);return 1

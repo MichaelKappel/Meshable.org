@@ -1,4 +1,4 @@
-"""Create private admin credentials outside the application; never serve password file."""
+"""Legacy offline credential setup for fixed root-local storage; owner links preferred."""
 import argparse
 import json
 import os
@@ -15,13 +15,13 @@ if __name__ == "__main__":
     _source_namespace = {'__name__': '_meshable_source_bootstrap'}
     exec(compile(_source_raw, str(_source_bootstrap), 'exec', dont_inherit=True), _source_namespace)
     _source_namespace['install'](_source_root, _source_sha256(_source_raw).hexdigest())
-from app.interfaces.admin import APP_ROOT, verifier
+from app.interfaces.admin import candidate_root, PRIVATE_DIRECTORY, verifier
 
 
 def create(directory, password_file):
     directory=Path(directory).resolve(); password_file=Path(password_file).resolve()
-    if directory.is_relative_to(APP_ROOT) or APP_ROOT.is_relative_to(directory) or password_file.is_relative_to(APP_ROOT) or password_file.is_relative_to(directory):
-        raise ValueError('Use separate private locations outside application and document root')
+    if directory != candidate_root() / PRIVATE_DIRECTORY or password_file.is_relative_to(candidate_root()):
+        raise ValueError('Use the fixed root-local private directory; keep the legacy password on the offline owner computer')
     if password_file.exists() or directory.exists():
         raise ValueError('Choose new paths; never overwrite credentials')
     directory.mkdir(mode=0o700)
@@ -35,4 +35,4 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('private_directory'); parser.add_argument('password_file')
     args=parser.parse_args(); create(args.private_directory,args.password_file)
-    print('Created private verifier and separate password file. Set MESHABLE_ADMIN_DIR to the private directory and restart.')
+    print('Created private verifier and separate password file. Use only root-local meshable-private/; no external directory override.')

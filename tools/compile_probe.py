@@ -63,7 +63,7 @@ def stage_core(library):
         target.write_bytes(data)
         hashes[path.relative_to(ROOT).as_posix()] = hashlib.sha256(data).hexdigest()
     (library / 'library.properties').write_text(
-        'name=DualMeshCore\nversion=0.1.170\nauthor=Meshable project\n'
+        'name=DualMeshCore\nversion=0.1.189\nauthor=Meshable project\n'
         'maintainer=Meshable project\nsentence=Portable messaging core.\n'
         'paragraph=Local diagnostic build only.\ncategory=Communication\n'
         'url=https://meshable.org\narchitectures=esp32\nincludes=DualMeshCore.h,PagerApp.h\n', encoding='utf-8')

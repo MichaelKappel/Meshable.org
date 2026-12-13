@@ -1,0 +1,13 @@
+# v172 bring-up version contract repair
+
+Back: [durable ledger](../../../.uai/long-term-memory.uai).
+
+## Current evidence
+
+Incoming verified two-part v172 snapshot: both archives and combined manifest matched supplied SHA-256; 3,220 safe disjoint entries, CRC passed. Both File Handoff intake buckets contain only placeholders. Canonical website fingerprint remains `c8b813f53150df0117e25166cffafb68d584aebfa027c308b31c2f507bd872bd`. Live deployment and acceptance endpoints were inaccessible to the web retrieval tool; no v172 owner report received. Prior v171 hosting observations are bounded predecessor evidence. No remote action, SDK installation, native compilation or hardware execution.
+
+The fresh GCC 14.2.0 AddressSanitizer Release build timed out after 30 of 134 Ninja build steps. The already compiled objects for eight host tests were then linked. Seven passed; `bringup_host_contract` failed because `firmware/tests/test_bringup.cpp` expected the obsolete v171 heartbeat although the actual sketch emitted v172. This was an assertion failure, not a sanitizer finding. The host test now derives `MESHABLE_EXPECTED_VERSION` from CMake `PROJECT_VERSION` and compares both full PASS and FAIL heartbeat strings, including RF DISABLED. The board README now describes the canonical version rather than a stale literal. Runtime source, website and firmware version are unchanged. Rebuilt the bring-up target and reran the same eight selected ASan tests with halt_on_error and leak detection: 8/8 passed. Covered messaging, inbox, bring-up, charger probe, fuel gauge, power monitor, button debounce and quadrature host contracts. No ASan finding in those cases. Full ASan, UBSan, coverage, full firmware regression, real browser, native and physical acceptance were not completed in this round. Earlier portal and Apache evidence remains prior scoped evidence, not a fresh rerun. See [v172 verification refresh](v172-verification-refresh.md#current-evidence).
+
+## Next action
+
+The owner need not redeploy solely for this test-only correction. Deploy both current v172 ZIPs if not already deployed and return redacted owner hosting compatibility and deployment acceptance, including source_snapshot_matches_manifest, candidate_directory_inside_root, candidate_http_denial_verified and observed temporary_write_readback. Legacy outside-source field remains false. Never recommend or configure outside-root storage. Confirm provider permission, quotas and worker lifetime before adapting the existing workshop. No build or release authorization inferred. Finish the remaining instrumented firmware host matrix where feasible; it is not a substitute for actual native compilation. Full startup semantic and rights adjudication remain incomplete.

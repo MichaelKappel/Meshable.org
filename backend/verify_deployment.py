@@ -20,7 +20,7 @@ if __name__ == "__main__":
     _source_namespace = {'__name__': '_meshable_source_bootstrap'}
     exec(compile(_source_raw, str(_source_bootstrap), 'exec', dont_inherit=True), _source_namespace)
     _source_namespace['install'](_source_root, _source_sha256(_source_raw).hexdigest())
-from app.deployment import MANIFEST, manifest, verify
+from app.deployment import MANIFEST, manifest, verify, root_controls, guard_content
 from app import create_app
 from app.interfaces.http import PAGE_ROUTES
 
@@ -107,12 +107,12 @@ def check_live(expected, url):
     print('Served pages, assets, status and installer lock match', version, build_id)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url', help='Check served site after local package verification')
+    parser.add_argument('--url', help='Check served site; allow hosting overlays outside exact portable guards')
     parser.add_argument('--isolated-preview', action='store_true', help='Verify only an explicitly isolated local backend; no deployed URL or manifest write')
     parser.add_argument('--write-manifest', action='store_true', help='Development only: write canonical build identity')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         if args.isolated_preview and (args.url or args.write_manifest):
             raise ValueError('Isolated preview is a local verification mode only')
@@ -120,10 +120,15 @@ def main():
             if args.url:
                 raise ValueError('Manifest generation and live checking are separate')
             (ROOT / MANIFEST).write_text(json.dumps(manifest(ROOT), indent=2, sort_keys=True)+'\n', encoding='utf-8')
-        expected = verify(ROOT, isolated_preview=args.isolated_preview)
-        print('Extracted website matches', expected['project_version'], expected['build_id'])
+        expected = verify(ROOT, isolated_preview=args.isolated_preview, host_overlay=bool(args.url))
         if args.url:
+            controls = root_controls(ROOT, expected['files']['.htaccess'])
+            _, backend_overlay = guard_content(ROOT / '.htaccess')
+            print('Local hosted source and portable guards match', expected['project_version'], expected['build_id'])
+            print('Host overlays present: root=' + str(controls['root_host_overlay_present']) + ', backend=' + str(backend_overlay) + ' (effective protection requires separate HTTP denial checks)')
             check_live(expected, args.url)
+        else:
+            print('Extracted website matches', expected['project_version'], expected['build_id'])
     except (OSError, ValueError) as exc:
         parser.exit(1, f'Deployment verification FAILED: {exc}\n')
 

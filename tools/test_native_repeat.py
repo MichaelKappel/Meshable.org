@@ -100,7 +100,7 @@ class NativeRepeatTests(unittest.TestCase):
             cache=Path(d)/'CMakeCache.txt'
             for value in ('','CMAKE_C_COMPILER:FILEPATH=relative','CMAKE_C_COMPILER:FILEPATH=/a\nCMAKE_C_COMPILER:FILEPATH=/b'):
                 cache.write_text(value)
-                with self.assertRaisesRegex(ValueError,'Missing or ambiguous'):selected_tools(cache,Path('/missing'),{},None)
+                with self.assertRaisesRegex(ValueError,'Missing or ambiguous|Ambiguous selected'):selected_tools(cache,Path('/missing'),{},None)
 
     def test_default_prepare_runs_two_separate_builds(self):
         with tempfile.TemporaryDirectory() as d:
@@ -129,12 +129,13 @@ class NativeRepeatTests(unittest.TestCase):
     def test_preflight_checks_exported_tools_without_build(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);out=p/'out';out.mkdir(mode=0o700)
-            executable=p/'synthetic';executable.write_bytes(b'synthetic tool')
+            executable=p/'synthetic';executable.write_bytes(b'synthetic tool');executable.chmod(0o700)
             observation={'sdk_submodules':'synthetic'}
-            with patch('build_native_idf.sdk_preflight',return_value=(p,executable,{},observation)), patch('build_native_idf.sdk_observation',return_value=observation), patch('build_native_idf.shutil.which',return_value=str(executable)), patch('build_native_idf.run',side_effect=lambda args,**kw: 'xtensa-esp-elf' if args[-1]=='-dumpmachine' else 'synthetic version') as run_mock:
+            with patch('build_native_idf.sdk_preflight',return_value=(p,executable,{},observation)), patch('build_native_idf.sdk_observation',return_value=observation), patch('build_native_idf.shutil.which',return_value=str(executable)), patch('build_native_idf.run',side_effect=lambda args,**kw: '-- MESHABLE_CMAKE_COMMAND='+str(executable) if '-P' in args else 'xtensa-esp-elf' if args[-1]=='-dumpmachine' else 'ESP-IDF v'+SDK_VERSION if args[-1]=='--version' and len(args)==3 else 'synthetic version') as run_mock:
                 preflight_only(out)
-            self.assertEqual(len(run_mock.call_args_list),6)
-            self.assertEqual([x.name for x in out.iterdir()],['preflight.log'])
+            self.assertEqual(len(run_mock.call_args_list),18)
+            self.assertEqual(set(x.name for x in out.iterdir()),{'preflight.log','preflight-tools.json'})
+            self.assertEqual(set(json.loads((out/'preflight-tools.json').read_text())),TOOL_NAMES)
             self.assertIn('no compile',(out/'preflight.log').read_text())
 
     def test_complete_repeat_reuses_only_verified_first(self):
@@ -164,8 +165,8 @@ class NativeRepeatTests(unittest.TestCase):
         from native_flash_plan import stage
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);a=p/'first';synthetic(a);work=p/'work';work.mkdir(mode=0o700)
-            def change(evidence,files):
-                plan=stage(evidence,files)
+            def change(evidence,files,**kwargs):
+                plan=stage(evidence,files,**kwargs)
                 altered=json.loads((files/'flash-plan.json').read_text())
                 altered['settings']['flash_freq']='40m'
                 (files/'flash-plan.json').write_text(json.dumps(altered))
@@ -178,8 +179,8 @@ class NativeRepeatTests(unittest.TestCase):
         from native_flash_plan import stage
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);a=p/'first';obj=synthetic(a);work=p/'work';work.mkdir(mode=0o700)
-            def change(evidence,files):
-                plan=stage(evidence,files)
+            def change(evidence,files,**kwargs):
+                plan=stage(evidence,files,**kwargs)
                 (a/'build'/MAP).write_text('new synthetic map')
                 obj['artifacts']=check_outputs(a/'build',a/'sdkconfig');write(a,obj)
                 return plan

@@ -2,8 +2,8 @@
 record: dualmesh.memory
 review_state: inspected; human review pending
 
-Current truth routes: [progress](progress.uai), [architecture](architecture.uai), [constraints](constraints.uai), [decisions](decisions.uai), [risks](risk-register.uai), [test plan](test-plan.uai), [next actions](next-actions.uai). [Durable ledger](long-term-memory.uai) indexes full historical evidence and source reports. Historical findings are scoped to their original revision; use code/fresh tests to resolve contradictions. Protected product and energy principles: [Totem](totem.uai). Owner-directed SD persistence and initialization in constraints. Keep current facts in owning records, not cumulative release summaries.
+Shared knowledge: see [report-synthesis](report-synthesis.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Current returned independent research: [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes). Treat new corpus separately from R/H and preserve exact bytes, ordered span ledger and focused owner routes. `tools/returned_research.py` is a blocking structural check, not a semantic or physical proof.
+Current truth routes: [progress](progress.uai), [architecture](architecture.uai), [constraints](constraints.uai), [decisions](decisions.uai), [risks](risk-register.uai), [test plan](test-plan.uai), [next actions](next-actions.uai). [Durable ledger](long-term-memory.uai) indexes full historical evidence and source reports. Historical findings are scoped to their original revision; use code/fresh tests to resolve contradictions. Protected product and energy principles: [Totem](totem.uai). Owner-directed SD persistence and initialization in constraints. Keep current facts in owning records, not cumulative release summaries.
 
 Host public group and scheduler milestone; all production claims remain blocked by native and provenance gates. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).

@@ -26,11 +26,48 @@ def candidate():
     raw=json.dumps(plan).encode();return len(raw).to_bytes(4,'big')+raw+b''.join(files)
 
 
+class RootStorageTests(unittest.TestCase):
+    def test_fixed_root_storage_only(self):
+        from app.interfaces import admin
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'site'; root.mkdir(mode=0o700)
+            outside=Path(tmp)/'outside'; outside.mkdir(mode=0o700)
+            with patch.object(admin,'candidate_root',return_value=root), patch.dict(os.environ,{},clear=False):
+                os.environ.pop('MESHABLE_ADMIN_DIR',None)
+                self.assertIsNone(admin.configured_dir())
+                self.assertEqual(admin.configured_dir(create=True),root/'meshable-private')
+                self.assertEqual((root/'meshable-private').stat().st_mode&0o777,0o700)
+                with patch.dict(os.environ,{'MESHABLE_ADMIN_DIR':str(outside)}):
+                    self.assertIsNone(admin.configured_dir(create=True))
+                (root/'meshable-private').rmdir(); (root/'meshable-private').symlink_to(outside,target_is_directory=True)
+                self.assertIsNone(admin.configured_dir(create=True)); self.assertEqual(list(outside.iterdir()),[])
+                (root/'meshable-private').unlink(); (root/'meshable-private').mkdir(mode=0o755)
+                self.assertIsNone(admin.configured_dir(create=True))
+
+    def test_candidate_proof_requires_positive_and_get_head_denials(self):
+        from app.interfaces import admin, diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            with patch.object(admin,'candidate_root',return_value=root), patch.dict(os.environ,{},clear=False):
+                os.environ.pop('MESHABLE_ADMIN_DIR',None)
+                base=admin.configured_dir(create=True)
+                def probe(url, *, method='GET'):
+                    path=root/url.lstrip('/')
+                    return (403,b'' if method=='HEAD' else b'Forbidden') if path.parent==base else (200,path.read_bytes())
+                with patch.object(diagnostics,'probe_http',side_effect=probe) as p:
+                    self.assertTrue(admin.candidate_protection(base)); self.assertEqual(p.call_count,3)
+                with patch.object(diagnostics,'probe_http',side_effect=lambda url,**kw: (200,(root/url.lstrip('/')).read_bytes())):
+                    self.assertFalse(admin.candidate_protection(base))
+                self.assertEqual(list(base.iterdir()),[]); self.assertEqual(list(root.glob('meshable-probe-*')),[])
+
+
 class AdminTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        self.base=Path(self.tmp.name); self.value='x'*48
+        self.root=Path(self.tmp.name); self.base=self.root/'meshable-private'; self.base.mkdir(mode=0o700); self.value='x'*48
         file=self.base/'admin.json';file.write_text(json.dumps(dict(schema=1,salt='ab'*16,verifier=verifier(self.value,bytes.fromhex('ab'*16)))));file.chmod(0o600)
+        rootpatch=patch('app.interfaces.admin.candidate_root',return_value=self.root); rootpatch.start(); self.addCleanup(rootpatch.stop)
+        proof=patch('app.interfaces.admin.candidate_protection',return_value=True); proof.start(); self.addCleanup(proof.stop)
         self.env=patch.dict(os.environ,{'MESHABLE_ADMIN_DIR':str(self.base)});self.env.start();self.addCleanup(self.env.stop)
         self.app=create_app()
     def request(self,path,method='GET',auth=True,data=b'',origin='https://example.test',scheme='https',header=True,operation='candidate-v1'):
@@ -81,7 +118,7 @@ class AdminTests(unittest.TestCase):
             self.assertEqual(data['fixed_python_child'],'observed')
             self.assertEqual(set(data['direct_tls_http_response']),set(host.HOSTS))
             self.assertFalse(data['build_authorized']);self.assertFalse(data['flashing_enabled'])
-            self.assertTrue(data['candidate_directory_outside_source'])
+            self.assertFalse(data['candidate_directory_outside_source']); self.assertTrue(data['candidate_directory_inside_root']); self.assertTrue(data['candidate_http_denial_verified'])
             self.assertEqual(data['temporary_write_readback'],'observed')
             self.assertEqual(headers['Cache-Control'],'no-store')
             self.assertNotIn(str(self.base).encode(),body)

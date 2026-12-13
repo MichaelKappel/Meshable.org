@@ -2,7 +2,7 @@
 record: dualmesh.context
 review_state: inspected; human review pending
 
-Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
+Shared knowledge: see [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
 Standalone offline-first messaging for Meshtastic and MeshCore, with future boards via small replaceable adapters. First target: Pager LR1121. Meshable Flash distributes official releases eventually; not a cloud messaging service. Operator requires Spaceship/root WSGI/MySQL when justified, local development before GitHub, simple tooling. Research motivates battery/backlight/color UI and recovery; consult progress for actual host implementation and physical gaps. See [report synthesis](report-synthesis.uai), [roadmap](../docs/long-term-memory/architecture/pager-roadmap.md#stage-gates).
 

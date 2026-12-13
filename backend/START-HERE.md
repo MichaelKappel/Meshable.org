@@ -22,7 +22,7 @@ Read DEPLOY.md. Deploy the complete project ZIP to the configured project direct
 
 ## Private firmware admin
 
-On the verified hosted site, open `/admin/setup`. No review marker is needed for owner access. Open `meshable-diagnostics/owner-access.private` using File Manager; visit the single-use HTTPS link yourself. It creates a short owner session and redirects to `/admin`. No password or verifier is needed for this dashboard or hosting compatibility test. Sign out when finished. Only the separate `admin-access.private` diagnostic link is intended for sharing. Candidate uploads require a separately configured, reviewed directory outside the application and public document root (`MESHABLE_ADMIN_DIR`). Existing legacy password authentication and the offline `setup_admin.py` tool remain compatible for prior deployments and local tests. No release or device writes are enabled.
+On the verified hosted site, open `/admin/setup`. No review marker is needed for owner access. Open `meshable-diagnostics/owner-access.private` using File Manager; visit the single-use HTTPS link yourself. It creates a short owner session and redirects to `/admin`. No password or verifier is needed for this dashboard or hosting compatibility test. Sign out when finished. Only the separate `admin-access.private` diagnostic link is intended for sharing. Candidate uploads require the fixed root-local `meshable-private/` directory and fresh HTTP protection proof. Run the owner compatibility test to initialize it. No outside-root directory is supported. Existing legacy verifier authentication is supported only at the fixed location. No release or device writes are enabled.
 
 ## Inspect and optionally sign a candidate
 
@@ -37,7 +37,7 @@ The owner deploys this tree from the public repository. The canonical files are 
 
 ## Verify the deployed version, not just the filename
 
-Run `python verify_deployment.py` from the extracted website folder. The version and full build fingerprint must match `DEPLOYMENT-ID.txt`. After deploying and restarting Passenger, open https://meshable.org/deployment and run `python verify_deployment.py --url https://meshable.org` from the unchanged local extracted folder. If the check fails, do not treat the site as updated. Check the correct app path, restart and cache configuration; see DEPLOY.md. Never regenerate the manifest on the live host to silence a mismatch.
+Run `python verify_deployment.py` from the extracted website folder. The version and full build fingerprint must match `DEPLOYMENT-ID.txt`. After deploying and restarting Passenger, open https://meshable.org/deployment and run `python verify_deployment.py --url https://meshable.org` from the unchanged local extracted folder or the canonical deployed root using its existing Python environment. Live checking permits host-managed directives outside the exact portable guards; archive verification without `--url` remains strict. If the check fails, do not treat the site as updated. Check the correct app path, restart and cache configuration; see DEPLOY.md. Never regenerate the manifest on the live host to silence a mismatch.
 
 ## Share one read-only diagnostic report
 
@@ -50,3 +50,5 @@ For owner access, use the separate private owner URL described above; no browser
 ## Hosting panel build prerequisites
 
 In the existing Python application (root `meshable.org/backend`), select **Run Pip Install → requirements.txt**. The supplied manifest installs CMake 3.x and Ninja 1.x as build prerequisites. Do not edit the deployed manifest; it is part of deployment identity. Restart and return a new delegated diagnostics report. PATH and Python scripts-directory discovery are separate observations, not executable verification. The SDK and compiler still require the pinned vendor installation in a reviewed private workspace. The panel’s Execute python script control is a potential owner-operated route; no SDK or build execution through it is authorized or verified yet.
+
+Owner storage rule: run the owner hosting compatibility test to initialize the fixed project-root `meshable-private/` directory. Never use an outside-root location or publish its bytes. Candidate operations require fresh HTTP protection checks.

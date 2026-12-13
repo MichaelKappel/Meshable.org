@@ -7,10 +7,57 @@
     try{
       const r=await fetch('/admin/api/build-host',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/octet-stream','X-Meshable-Admin':'build-host-v1'},body:'check'});
       if(!r.ok)throw Error('Hosting test unavailable ('+r.status+'). Verify deployment and owner access.');
-      hostReport.textContent=JSON.stringify(await r.json(),null,2);
-      hostStatus.textContent='Observations returned. Build and flashing remain locked.';
+      const data=await r.json();
+      hostReport.textContent=JSON.stringify(data,null,2);
+      const tools=data.tool_executable_observations||{};
+      const summary=['cmake','ninja'].map(name=>{const t=tools[name];return name+': '+(t&&t.state==='version_observed'&&typeof t.version==='string'?t.version+(t.requirements_range_matches?' (range matches)':' (outside required range)'):(t&&t.state)||'not attempted');}).join('; ');
+      const ledger=data.private_job_ledger;
+      const states=['not_initialized','empty','queued','claimed','preflight','compiling-first','compiling-second','comparing','candidate-review-pending','failed','cancelled','interrupted','source_mismatch','unavailable','protection_unverified'];
+      const stage=ledger&&states.includes(ledger.state)?ledger.state:'not observed';
+      const containment=data.containment_observations;
+      const containmentStates=['observed','membership_observed','not_detected','mapping_unverified','membership_changed','unavailable','unsupported','not_attempted'];
+      const containmentStatus=containment&&containmentStates.includes(containment.state)?containment.state:'not observed';
+      const membership=containment&&['v1','v2','hybrid'].includes(containment.membership_kind)?' ['+containment.membership_kind+']':'';
+      const containmentHint=containmentStatus==='observed'?(containment.mount_read_only?' (read-only mount)':' (delegation unverified)'):'';
+      const attached=data.attached_panel_probe;
+      const attachedStates=['not_initialized','started','observed','failed','timed_out','output_limit','interrupted','identity_changed','exit_unconfirmed','source_mismatch','unavailable','protection_unverified'];
+      const attachedStage=attached&&attachedStates.includes(attached.state)?attached.state:'not observed';
+      hostStatus.textContent='Observations returned. '+summary+'. Private job ledger: '+stage+'. Containment: '+containmentStatus+membership+containmentHint+'. Attached panel probe: '+attachedStage+'. Build and flashing remain locked.';
     }catch(e){hostStatus.textContent=e.message;}finally{hostCheck.disabled=false;}
   });
+  const nativeRefresh=document.getElementById('hosted-native-refresh');
+  if(nativeRefresh){
+    const label=document.getElementById('hosted-native-status'), report=document.getElementById('hosted-native-report');
+    const inspection=document.getElementById('native-inspection'), detail=document.getElementById('native-inspection-detail'), review=document.getElementById('native-candidate-review'), lock=document.getElementById('native-operation-lock');
+    const setup=document.getElementById('native-setup'), build=document.getElementById('native-build'), next=document.getElementById('native-next'), entry=document.getElementById('native-entry');
+    const entries=['run_sdk_setup.py','run_sdk_recovery.py','run_firmware_build.py','run_firmware_build.py recover-build','run_inspection_recovery.py','run_inspection_recovery.py review'];
+    const states={'not_started':'Not started','recovery_required':'Recovery required','prior_setup_verified':'Prior setup receipt accepted; fresh SDK checks required','prior_repeat_recorded':'Two prior compile receipts recorded; inspection separate','setup-complete':'Setup receipt observed','candidate-review-pending':'Candidate review pending','active':'Foreground lock held','interrupted':'Interrupted or abandoned','failed':'Failed','source_mismatch':'Different source revision','unavailable':'Unavailable'};
+    const describe=row=>row&&Object.hasOwn(states,row.state)?states[row.state]+(row.stage?' — '+row.stage:'')+(Number.isInteger(row.exit_code)?' (exit '+row.exit_code+')':''):'Unknown';
+    async function nativeStatus(){
+      if(nativeRefresh.disabled)return;
+      nativeRefresh.disabled=true;label.textContent='Reading saved foreground status…';
+      report.textContent='';setup.textContent=build.textContent='Unknown';next.textContent='No operation selected.';entry.textContent='';
+      if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';
+      try{
+        const r=await fetch('/admin/api/hosted-native-status',{method:'GET',credentials:'same-origin',cache:'no-store'});
+        if(!r.ok)throw Error('Native status unavailable ('+r.status+'). Owner session required.');
+        const data=await r.json();report.textContent=JSON.stringify(data,null,2);
+        setup.textContent=describe(data.setup);build.textContent=describe(data.build);
+        if(inspection)inspection.textContent=data.inspection?describe(data.inspection):'No separate inspection recovery recorded';
+        if(lock)lock.textContent=({'held':'Held — do not start another operation','free_at_observation':'Free at observation (not proof all descendants exited)','not_observed':'Not observed'})[data.operation_lock]||'Unknown';
+        const i=data.inspection||{};
+        if(detail)detail.textContent=[i.inspection_step?'Last recorded substep: '+i.inspection_step:'',i.reason_hint||'',i.terminal_recorded_at_utc?'Terminal record: '+i.terminal_recorded_at_utc:''].filter(Boolean).join(' · ');
+        if(review&&i.candidate_review)review.textContent=JSON.stringify(i.candidate_review,null,2);
+        next.textContent=data.next_action||'No operation recommended. Preserve evidence.';
+        if(entries.includes(data.next_entry))entry.textContent='Execute Python Script: '+data.next_entry+(data.next_entry.includes(' ')?'':' (no arguments)');
+        label.textContent='Saved status refreshed. No build launched. Flashing remains locked.';
+      }catch(e){label.textContent=e.message+' Saved outcome not confirmed; do not replay.';if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';report.textContent='';entry.textContent='';}finally{nativeRefresh.disabled=false;}
+    }
+    nativeRefresh.addEventListener('click',nativeStatus);nativeStatus();
+    // Read-only polling; a hidden tab does not create or resume an operation.
+    setInterval(()=>{if(!document.hidden)nativeStatus();},15000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)nativeStatus();});
+  }
   const candidateControls=document.getElementById('candidate-controls');
   if (!candidateControls || candidateControls.hidden) return;
   const plan=document.getElementById('admin-plan'), bins=document.getElementById('admin-bins'), upload=document.getElementById('admin-upload'), status=document.getElementById('admin-status'), list=document.getElementById('admin-list');

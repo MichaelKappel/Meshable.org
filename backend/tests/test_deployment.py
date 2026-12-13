@@ -121,6 +121,33 @@ print(json.dumps([status[0],json.loads(body), 'backend/app/static/owner-setup.js
             stale.unlink(); unknown.unlink(); shutil.copyfile(ROOT/'app/static/site.css', changed)
             self.assertTrue(inspect_identity(dest, SOURCE_VERSION)[0]['package_match'])
 
+    def test_access_script_repair_reports_missing_changed_and_unsafe(self):
+        # Owner and delegated fragment flows both depend on these reviewed
+        # public assets. A valid manifest must never hide their repair names.
+        for relative in ('app/static/diagnostic-access.js', 'app/static/owner-access.js'):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory() as td:
+                dest = self.disposable_project(Path(td))
+                path = dest / relative
+                label = 'backend/' + relative
+                path.unlink()
+                identity, detail = inspect_identity(dest, SOURCE_VERSION)
+                self.assertFalse(identity['package_match'])
+                self.assertIn(label, detail['file_repairs']['missing_files'])
+                path.write_bytes(b'changed reviewed asset')
+                identity, detail = inspect_identity(dest, SOURCE_VERSION)
+                self.assertFalse(identity['package_match'])
+                self.assertIn(label, detail['file_repairs']['changed_files'])
+                path.unlink()
+                path.mkdir()
+                identity, detail = inspect_identity(dest, SOURCE_VERSION)
+                self.assertFalse(identity['package_match'])
+                self.assertIn(label, detail['file_repairs']['unsafe_files'])
+                path.rmdir()
+                shutil.copyfile(ROOT / relative, path)
+                identity, detail = inspect_identity(dest, SOURCE_VERSION)
+                self.assertTrue(identity['package_match'])
+                self.assertNotIn('file_repairs', detail)
+
     def test_host_overlays_and_root_controls_are_separate(self):
         with tempfile.TemporaryDirectory() as td:
             project = Path(td); dest = project/'backend'; dest.mkdir()
@@ -138,16 +165,39 @@ print(json.dumps([status[0],json.loads(body), 'backend/app/static/owner-setup.js
             self.assertTrue(identity['package_match']); self.assertEqual(identity['build_id'],self.expected['build_id'])
             self.assertTrue(detail['root_host_overlay_present']); self.assertTrue(detail['backend_host_overlay_present'])
             with self.assertRaises(ValueError): verify(dest) # archive still exact
+            self.assertEqual(verify(dest, host_overlay=True), self.expected)
+            with self.assertRaises(ValueError): verify(dest, isolated_preview=True, host_overlay=True)
             for invalid in (portable.replace(b'Options -Indexes',b'Options +Indexes'),portable+portable,b'# no guard\n'):
                 root_guard.write_bytes(invalid)
                 self.assertFalse(inspect_identity(dest,SOURCE_VERSION)[0]['package_match'])
+                with self.assertRaisesRegex(ValueError, 'root_guard_matches'): verify(dest, host_overlay=True)
             root_guard.write_bytes(portable); backend_guard.write_bytes(portable)
             loader=project/'passenger_wsgi.py'; loader.write_bytes(loader.read_bytes()+b'# drift\n')
             self.assertFalse(inspect_identity(dest,SOURCE_VERSION)[0]['package_match'])
             with self.assertRaisesRegex(ValueError,'Root deployment controls'): verify(dest)
+            with self.assertRaisesRegex(ValueError,'root_loader_matches'): verify(dest, host_overlay=True)
             shutil.copyfile(ROOT.parent/'passenger_wsgi.py',loader)
             backend_guard.write_bytes(portable+portable)
             self.assertFalse(inspect_identity(dest,SOURCE_VERSION)[0]['package_match'])
+            with self.assertRaises(ValueError): verify(dest, host_overlay=True)
+            backend_guard.write_bytes(portable)
+            (dest/'app/static/site.css').write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'identity mismatch'): verify(dest, host_overlay=True)
+
+    def test_cli_selects_host_overlay_only_for_live_verification(self):
+        from unittest.mock import patch
+        import verify_deployment as cli
+        import sys
+        with patch.object(cli, 'verify', return_value=self.expected) as verification, patch.object(cli, 'check_live') as live:
+            with patch.object(sys, 'argv', ['verify_deployment.py']), redirect_stdout(io.StringIO()):
+                cli.main()
+            verification.assert_called_once_with(ROOT, isolated_preview=False, host_overlay=False)
+            live.assert_not_called()
+            verification.reset_mock()
+            with patch.object(sys, 'argv', ['verify_deployment.py', '--url', 'https://example.invalid']), redirect_stdout(io.StringIO()):
+                cli.main()
+            verification.assert_called_once_with(ROOT, isolated_preview=False, host_overlay=True)
+            live.assert_called_once_with(self.expected, 'https://example.invalid')
 
     def disposable_project(self, project):
         dest = project/'backend'; dest.mkdir()

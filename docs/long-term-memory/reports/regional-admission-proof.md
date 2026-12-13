@@ -4,7 +4,7 @@
 
 ## Scope and authority
 
-Private source/diagnostic 0.1.45; website 0.1.11 unchanged. H10 is exact owner-supplied research, not a rule database or permission to transmit. The previous recursive prompt and the supplemental owner instructions are preserved byte-for-byte as [historical prompt](../research/v044-recursive-prompt.txt) and [owner instructions](../research/v045-owner-continuation-instructions.txt). Prior outer logs ingested without changing existing logs. No hardware, RF, deployment or flash activity. G0/G1 remain open. No private identities or firmware binaries created.
+Private source/diagnostic 0.1.45; website 0.1.11 unchanged. H10 is exact owner-supplied research, not a rule database or permission to transmit. Historical predecessor identity: v044, 15025 bytes, SHA-256 `87a461941f72ff6f4c2072fd9bb1af6804739b0e3428e4ba6c6b6a152cd02857`. Superseded prompt body retired during memory-only pre-handoff; identity evidence only, not current instructions. Supplemental v045 owner intake instructions: 32639 original bytes, SHA-256 `93045dc5fdb4fd71ceb37042aa9ead61c8cb4426d116303089543b8770eb83a9`. Superseded instruction body (including embedded v044 prompt) retired during authorized memory-only cleanup. Continuing purpose: exact H10 source preservation, section/figure and primary-source adjudication, typed ownership and synthetic-only regional gate; the original research, disposition ledger, current typed owners and this report retain those requirements and unresolved claims. Historical identity only, not current authority. Prior outer logs ingested without changing existing logs. No hardware, RF, deployment or flash activity. G0/G1 remain open. No private identities or firmware binaries created.
 
 ## Research dispositions
 

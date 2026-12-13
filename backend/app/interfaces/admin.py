@@ -23,16 +23,70 @@ def verifier(value, salt):
     return hashlib.pbkdf2_hmac('sha256',value.encode('ascii'),salt,ITERATIONS).hex()
 
 
-def configured_dir():
-    value = os.environ.get('MESHABLE_ADMIN_DIR')
-    if not value:
+PRIVATE_DIRECTORY = 'meshable-private'
+
+
+def candidate_root():
+    from app.interfaces.diagnostics import site_root
+    return site_root()
+
+
+def configured_dir(*, create=False):
+    """Only the fixed site-root private directory; never follow a legacy external path."""
+    try:
+        root = candidate_root()
+        p = root / PRIVATE_DIRECTORY
+        value = os.environ.get('MESHABLE_ADMIN_DIR')
+        if value is not None and value != str(p):
+            return None
+        if (os.name != 'posix' or root.resolve(strict=True) != root
+                or root.stat().st_uid != os.geteuid() or root.stat().st_mode & 0o022
+                or p.resolve() != p):
+            return None
+        if create:
+            p.mkdir(mode=0o700, exist_ok=True)
+        if not p.is_dir() or p.stat().st_uid != os.geteuid() or p.stat().st_mode & 0o777 != 0o700:
+            return None
+        return p
+    except (OSError, ValueError, RuntimeError):
         return None
-    p = Path(value)
-    if not p.is_absolute() or p.resolve()!=p or not p.is_dir() or p.is_relative_to(APP_ROOT) or APP_ROOT.is_relative_to(p):
-        return None
-    if os.name=='posix' and p.stat().st_mode & 0o077:
-        return None
-    return p
+
+
+def candidate_protection(base):
+    """Fresh harmless public control and private ordinary-file GET/HEAD denial.
+
+    No candidate data is sent, no redirect is accepted, no cached proof authorizes use.
+    """
+    from app.interfaces import diagnostics
+    try:
+        if base is None or configured_dir() != base:
+            return False
+        root = candidate_root()
+        with diagnostics.locked(base) as fd:
+            rootfd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            created = []
+            try:
+                name = 'meshable-probe-' + secrets.token_hex(16) + '.txt'
+                marker = ('Meshable harmless candidate protection fixture ' + name).encode('ascii')
+                for parent in (rootfd, fd):
+                    diagnostics.fixture(parent, name, marker)
+                    created.append(parent)
+                if diagnostics.probe_http('/' + name) != (200, marker):
+                    return False
+                for method in ('GET', 'HEAD'):
+                    status, body = diagnostics.probe_http('/' + PRIVATE_DIRECTORY + '/' + name, method=method)
+                    if status != 403 or marker in body or len(body) > 4096 or (method == 'HEAD' and body):
+                        return False
+                diagnostics.check_dir(fd, base)
+                return configured_dir() == base
+            finally:
+                try:
+                    for parent in created:
+                        os.unlink(name, dir_fd=parent)
+                finally:
+                    os.close(rootfd)
+    except (OSError, ValueError, RuntimeError, diagnostics.http.client.HTTPException):
+        return False
 
 
 def config(path):
@@ -198,25 +252,24 @@ def handle(env, page, report=None, *, setup_page=None, build_accepted=None, buil
             return unconfigured()
         if not authorized(env,obj):
             return result('401 Unauthorized',{'error':'authentication_required'},[('WWW-Authenticate','Basic realm="Meshable private admin", charset="UTF-8"')])
-    # Cookie sessions require canonical HTTPS and current deployment identity.
-    # Private candidate storage is independently configured and never moved
-    # into the served tree just to make the dashboard available.
-    if session and base is not None:
-        root = APP_ROOT.parent
-        try:
-            if base.is_relative_to(root) or root.is_relative_to(base) or base.stat().st_uid != os.geteuid():
-                base = None
-        except OSError:
-            base = None
     path, method=env.get('PATH_INFO'),env.get('REQUEST_METHOD')
     try:
         if path=='/admin' and method in ('GET','HEAD'):
-            return '200 OK','text/html; charset=utf-8',page.replace('<!-- CANDIDATE_BEGIN -->', '<div id="candidate-controls">' if base is not None else '<div id="candidate-controls" hidden>').replace('<!-- CANDIDATE_END -->', '</div>').replace('<!-- OWNER_SESSION_CONTROL -->', '<button id="owner-logout" type="button">Sign out</button>' if session else '<p>Legacy configured authentication.</p>').replace('<!-- CANDIDATE_STORAGE_STATE -->', 'Private candidate storage configured.' if base is not None else 'Candidate storage not configured. Build compatibility tests are available; candidate operations are disabled.').encode(),[]
+            return '200 OK','text/html; charset=utf-8',page.replace('<!-- CANDIDATE_BEGIN -->', '<div id="candidate-controls">' if base is not None else '<div id="candidate-controls" hidden>').replace('<!-- CANDIDATE_END -->', '</div>').replace('<!-- OWNER_SESSION_CONTROL -->', '<button id="owner-logout" type="button">Sign out</button>' if session else '<p>Legacy configured authentication.</p>').replace('<!-- CANDIDATE_STORAGE_STATE -->', 'Root-local candidate directory configured. Fresh external protection checks are required for candidate operations.' if base is not None else 'Private candidate storage is not ready. Run the owner hosting compatibility test to initialize the protected meshable-private/ directory inside this project root. Remove any obsolete MESHABLE_ADMIN_DIR override; never use an external directory.').encode(),[]
         if path=='/admin/api/diagnostics' and method=='GET' and report is not None:
             try:
                 return result('200 OK', report())
             except Exception:
                 return result('503 Service Unavailable', {'error':'report_unavailable'})
+        if path in ('/admin/api/hosted-native-status','/admin/api/hosted-native-report') and method in ('GET','HEAD'):
+            if not session:
+                return result('403 Forbidden',{'error':'owner_session_required'})
+            if build_accepted is None or not build_accepted():
+                return result('503 Service Unavailable',{'error':'deployment_not_accepted'})
+            from app.application.hosted_native_status import console_report
+            report=console_report(candidate_root(),build_id) if base is not None else {'setup':{'state':'unavailable'},'build':{'state':'unavailable'}}
+            return result('200 OK',dict(report,flashing_enabled=False,build_authorized=False),
+                          [('Cache-Control','no-store'),('Content-Disposition','attachment; filename=meshable-build-report.json')] if path.endswith('-report') else [('Cache-Control','no-store')])
         if path=='/admin/api/build-host' and method=='POST':
             if receive_bytes(env, 5, 'build-host-v1') != b'check':
                 raise ValueError('Unexpected probe request')
@@ -225,12 +278,30 @@ def handle(env, page, report=None, *, setup_page=None, build_accepted=None, buil
             from app.application.build_host_report import owner_probe
             if session:
                 from app.interfaces import diagnostics
-                return result('200 OK', owner_probe(APP_ROOT.parent, base, site_private=diagnostics.automatic_path(env)))
-            return result('200 OK', owner_probe(APP_ROOT.parent, base))
+                base = configured_dir(create=True)
+                probe = owner_probe(candidate_root(), base, site_private=diagnostics.automatic_path(env),
+                                    candidate_protected=candidate_protection(base), verify_tools=True)
+                from app.application.build_jobs import status as job_status
+                probe['private_job_ledger'] = (job_status(candidate_root(), build_id)
+                    if probe.get('candidate_http_denial_verified') and probe.get('temporary_write_readback') == 'observed'
+                    else {'state': 'protection_unverified'})
+                from app.application.attached_probe import status as attached_status
+                probe['attached_panel_probe'] = (attached_status(candidate_root(), build_id)
+                    if probe.get('candidate_http_denial_verified') and probe.get('temporary_write_readback') == 'observed'
+                    else {'state': 'protection_unverified'})
+                if not build_accepted():
+                    return result('503 Service Unavailable', {'error':'deployment_not_accepted'})
+                probe['deployment_build_id'] = build_id
+                return result('200 OK', probe)
+            return result('200 OK', owner_probe(candidate_root(), base, candidate_protected=candidate_protection(base)))
         if base is None:
             return result('503 Service Unavailable', {'error':'candidate_storage_not_configured'})
+        if (path.startswith('/admin/api/candidate') or path == '/admin/api/bundles' or path.startswith('/admin/download/')) and (build_accepted is None or not build_accepted() or not candidate_protection(base)):
+            return result('503 Service Unavailable',{'error':'candidate_http_denial_unverified'})
         if path=='/admin/api/candidates' and method in ('GET','HEAD'):
             return result('200 OK',{'candidates':list_candidates(base),'flashing_enabled':False})
+        if (path.startswith('/admin/api/candidate') or path == '/admin/api/bundles' or path.startswith('/admin/download/')) and (build_accepted is None or not build_accepted() or not candidate_protection(base)):
+            return result('503 Service Unavailable',{'error':'candidate_http_denial_unverified'})
         if path=='/admin/api/candidates' and method=='POST':
             plan, files=receive(env)
             name=store(base,plan,files)

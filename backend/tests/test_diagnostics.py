@@ -35,7 +35,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.base = self.root/access.AUTO_DIRECTORY
         for target, value in (('APP_ROOT', self.root), ('site_root', lambda: self.root), ('probe_http', lambda url: fake_probe(self.root, url))):
             change = patch.object(access, target, value); change.start(); self.addCleanup(change.stop)
-        self.admin = Path(self.tmp.name)/'owner'; self.admin.mkdir(mode=0o700)
+        self.admin = self.root/'meshable-private'; self.admin.mkdir(mode=0o700)
+        rootpatch=patch('app.interfaces.admin.candidate_root',return_value=self.root); rootpatch.start(); self.addCleanup(rootpatch.stop)
         self.value = 'x'*48
         cfg = self.admin/'admin.json'
         cfg.write_text(json.dumps(dict(schema=1,salt='ab'*16,verifier=verifier(self.value,bytes.fromhex('ab'*16)))))
@@ -136,6 +137,49 @@ class DiagnosticsTests(unittest.TestCase):
         with access.locked(self.base) as fd: access.begin_proof(fd)
         access.provision(str(self.base),refresh_expired=True)
         self.assertFalse(owner_access.authorized({'HTTP_COOKIE':cookie,'HTTP_HOST':'meshable.org','wsgi.url_scheme':'https'},self.app.diagnostics_accepted,self.app.build_id))
+
+    def test_owner_probe_initializes_only_fixed_root_private_storage(self):
+        from app.interfaces import admin
+        (self.admin/'admin.json').unlink(); self.admin.rmdir()
+        owner = (self.base/access.OWNER_NAME).read_text().splitlines()[1].split('#',1)[1]
+        with patch.dict(os.environ,{},clear=False):
+            os.environ.pop('MESHABLE_ADMIN_DIR',None)
+            self.assertEqual(self.request(self.query())[0],'200 OK')
+            self.assertFalse(self.admin.exists())
+            status,headers,_=self.owner_post(owner)
+            self.assertEqual(status,'303 See Other')
+            cookie=headers['Set-Cookie'].split(';')[0]
+            self.assertFalse(self.admin.exists())
+            def probe(url, *, method='GET'):
+                path=self.root/url.lstrip('/')
+                if path.parent == self.admin:
+                    return 403,b'' if method=='HEAD' else b'Forbidden'
+                return fake_probe(self.root,url)
+            with patch.object(access,'probe_http',side_effect=probe), patch('app.application.build_host_report.executable_observations', return_value={'cmake':{'state':'version_observed'},'ninja':{'state':'version_observed'}}) as tools, patch('app.application.build_host_report.containment_observations', return_value={'state':'observed','mount_read_only':True}) as containment:
+                status,_,body=self.request(path='/admin/api/build-host',method='POST',HTTP_COOKIE=cookie,
+                    HTTP_ORIGIN=access.ORIGIN,HTTP_X_MESHABLE_ADMIN='build-host-v1',CONTENT_TYPE='application/octet-stream',
+                    CONTENT_LENGTH='5',**{'wsgi.input':io.BytesIO(b'check')})
+                self.assertEqual(status,'200 OK',body)
+                data=json.loads(body)
+                self.assertTrue(data['candidate_directory_inside_root']); self.assertTrue(data['candidate_http_denial_verified'])
+                self.assertFalse(data['candidate_directory_outside_source']); self.assertFalse(data['build_authorized']); self.assertFalse(data['flashing_enabled'])
+                self.assertEqual(data['temporary_write_readback'],'observed')
+                self.assertEqual(data['deployment_build_id'],self.app.build_id)
+                self.assertEqual(data['private_job_ledger'],{'state':'not_initialized'})
+                self.assertEqual(data['attached_panel_probe']['state'],'not_initialized')
+                self.assertFalse(data['attached_panel_probe']['build_authorized'])
+                self.assertEqual(data['tool_executable_observations']['cmake']['state'],'version_observed')
+                tools.assert_called_once_with(self.admin)
+                containment.assert_called_once_with()
+                self.assertEqual(data['containment_observations'],{'state':'observed','mount_read_only':True})
+                self.assertEqual(list(self.admin.iterdir()),[])
+                self.assertEqual(self.request(path='/admin/api/candidates',HTTP_COOKIE=cookie)[0],'200 OK')
+                # The website cannot create or mutate the job ledger.
+                for method in ('GET','POST'):
+                    self.assertEqual(self.request(path='/admin/api/build-jobs',method=method,HTTP_COOKIE=cookie)[0],'404 Not Found')
+                self.assertFalse((self.admin/'build-jobs').exists())
+            with patch.object(admin,'candidate_protection',return_value=False):
+                self.assertEqual(self.request(path='/admin/api/candidates',HTTP_COOKIE=cookie)[0],'503 Service Unavailable')
 
     def test_legacy_owner_link_rotated_and_marker_not_required(self):
         owner = self.base/access.OWNER_NAME
