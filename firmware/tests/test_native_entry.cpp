@@ -1,6 +1,9 @@
 #include "driver/sdspi_host.h"
 #include "driver/i2c_master.h"
 #include "esp_vfs_fat.h"
+#include "nvs.h"
+#include "esp_random.h"
+#include "esp_hmac.h"
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -23,5 +26,6 @@ int main(int argc,char**){
     CHECK(sdk_bus_stub::starts==0&&sdk_bus_stub::frees==0);
     CHECK(sdk_sd_stub::host_starts==0&&sdk_sd_stub::host_stops==0&&sdk_sd_stub::attaches==0&&sdk_sd_stub::inits==0&&sdk_sd_stub::removes==0&&sdk_sd_stub::cid_reads==0);
     CHECK(sdk_fat_stub::drive_queries==0&&sdk_fat_stub::registers==0&&sdk_fat_stub::vfs_registers==0&&sdk_fat_stub::mounts==0&&sdk_fat_stub::unmounts==0&&sdk_raw_sd_stub::writes==0&&sdk_raw_sd_stub::statuses==0);
+    CHECK(sdk_nvs_stub::state.opens==0&&sdk_nvs_stub::state.sets==0&&sdk_nvs_stub::state.commits==0&&sdk_random_stub::calls==0&&sdk_hmac_stub::calls==0);
     return EXIT_SUCCESS;
 }

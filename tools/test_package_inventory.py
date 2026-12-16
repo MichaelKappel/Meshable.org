@@ -199,7 +199,7 @@ class RootDocumentationTests(unittest.TestCase):
         version, payload = public_review.payload()
         self.assertEqual({name: payload[name] for name in package.project_documents(version)}, package.project_documents(version))
         self.assertIn('SOURCE-REVIEW.md', payload)
-        for tool in ('native_build_host.py', 'inspect_native_artifacts.py', 'check_mbedcrypto_host_primitives.py', 'check_sealed_workspace_oracle.py', 'inspect_checkpoint.py', 'check_checkpoint_oracle.py'):
+        for tool in ('native_build_host.py', 'inspect_native_artifacts.py', 'check_mbedcrypto_host_primitives.py', 'check_sealed_workspace_oracle.py', 'inspect_checkpoint.py', 'check_checkpoint_oracle.py', 'review_native_linkage.py', 'hosted_update_preflight.py', 'package.py'):
             self.assertIn('Meshable/tools/'+tool, payload)
         self.assertNotIn('Meshable/.uai/totem.uai', payload)
 

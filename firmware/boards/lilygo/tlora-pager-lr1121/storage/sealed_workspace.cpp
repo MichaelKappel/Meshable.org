@@ -12,37 +12,43 @@ bool valid_plain(unsigned slot,const WorkspaceRecord& plain)noexcept{
     return slot<2&&validate_record(plain)&&((workspace_word(plain,8)-1u)&1u)==slot;
 }
 struct ScratchWipe {const Provider& provider;void* p;std::size_t n;~ScratchWipe(){provider.wipe(p,n);}};
-bool derive(const Provider& provider,const Key& master,const SealedRecord& r,Key& key)noexcept{
+}
+bool Cipher::derive_record(const SealedRecord& r,Key& key)const noexcept{
     std::array<std::uint8_t,sizeof(domain)-1+32> info{};
     std::copy_n(domain,sizeof(domain)-1,info.begin());std::copy_n(r.begin(),32,info.begin()+sizeof(domain)-1);
-    return provider.derive(master,r.data()+salt_pos,info.data(),info.size(),key);
-}
+    return owner_?owner_->derive(id_,r.data()+salt_pos,info.data(),info.size(),key):
+        provider_.derive(key_,r.data()+salt_pos,info.data(),info.size(),key);
 }
 Cipher::Cipher(const Key& key,const VaultId& id,const Provider& provider)noexcept:provider_(provider),key_(key),id_(id),ready_(nonzero(key)&&nonzero(id)){if(!ready_)retire();}
+Cipher::Cipher(VaultKeyOwner& owner,const VaultId& id,const Provider& provider)noexcept:
+    provider_(provider),key_{},id_(id),owner_(&owner),ready_(nonzero(id)&&owner.ready(id)){if(!ready_)retire();}
 Cipher::~Cipher(){retire();}
 void Cipher::retire()noexcept{ready_=false;provider_.wipe(key_.data(),key_.size());provider_.wipe(plain_.data(),plain_.size());provider_.wipe(staged_.data(),staged_.size());}
 bool Cipher::seal(unsigned slot,const WorkspaceRecord& plain,SealedRecord& out)const noexcept{
-    if(!ready_||!valid_plain(slot,plain))return false;
+    if(!ready()||!valid_plain(slot,plain))return false;
     auto& r=staged_;r.fill(0);ScratchWipe clear{provider_,r.data(),r.size()};
     std::copy(magic.begin(),magic.end(),r.begin());r[8]=static_cast<std::uint8_t>(slot);
     put32(r.data()+12,workspace_word(plain,8));std::copy(id_.begin(),id_.end(),r.begin()+16);
     if(!provider_.random(r.data()+salt_pos,44))return false;
     Key key{};ScratchWipe wipe{provider_,key.data(),key.size()};
-    if(!derive(provider_,key_,r,key)||!provider_.encrypt(key,plain,r))return false;
+    if(!derive_record(r,key)||!provider_.encrypt(key,plain,r))return false;
+    if(!ready())return false;
     out=r;return true;
 }
 bool Cipher::open(unsigned slot,const SealedRecord& r,WorkspaceRecord& out)const noexcept{
-    if(!ready_||slot>1||!std::equal(magic.begin(),magic.end(),r.begin())||r[8]!=slot||r[9]||r[10]||r[11]||
+    if(!ready()||slot>1||!std::equal(magic.begin(),magic.end(),r.begin())||r[8]!=slot||r[9]||r[10]||r[11]||
        !get32(r.data()+12)||!std::equal(id_.begin(),id_.end(),r.begin()+16))return false;
     Key key{};ScratchWipe wipe{provider_,key.data(),key.size()};
     auto& plain=plain_;ScratchWipe clear{provider_,plain.data(),plain.size()};
-    if(!derive(provider_,key_,r,key)||!provider_.decrypt(key,r,plain)||!valid_plain(slot,plain)||
+    if(!derive_record(r,key)||!provider_.decrypt(key,r,plain)||!valid_plain(slot,plain)||
        workspace_word(plain,8)!=get32(r.data()+12))return false;
+    if(!ready())return false;
     out=plain;return true;
 }
 bool Cipher::fingerprint(const SealedRecord& r,Digest& out)const noexcept{
     Digest value{};
-    if(!ready_||!provider_.fingerprint(r,value)||!nonzero(value))return false;
+    if(!ready()||!provider_.fingerprint(r,value)||!nonzero(value))return false;
+    if(!ready())return false;
     out=value;return true;
 }
 bool Slots::checkpoint(Checkpoint& out)const noexcept{

@@ -126,6 +126,17 @@ def verify_project_documents(payload, version):
                 raise ValueError('Missing root documentation destination: ' + target)
 
 
+def check_public_root_name(name):
+    """Additional name exclusions shared by public-root screening and update preflight."""
+    rel = Path(name)
+    # Do not admit runtime configuration merely because it uses an allowed suffix.
+    if (rel.parts[0] in {'Meshable', 'Meshable-Web', 'private', 'logs', 'sdk', 'backups'}
+            or name.casefold() == '.uai/deployment-local.uai'
+            or any(part.lower().startswith('.env') or part.lower() in {'credentials.json', 'admin.json', 'secrets.json'} or (part.lower() == '.htaccess' and name not in {'.htaccess', 'backend/.htaccess'}) for part in rel.parts)
+            or rel.name.lower().endswith(('.pem', '.key', '.p12', '.pfx', '.log'))):
+        raise ValueError('Restricted path in public root: ' + name)
+
+
 def public_root_entries(*, tracked=False):
     """Screen the complete root, not the intentionally narrower source review."""
     entries = [(p, name.removeprefix('meshable-os/')) for p, name in source_files()]
@@ -149,13 +160,7 @@ def public_root_entries(*, tracked=False):
     if not required <= set(names):
         raise ValueError('Missing required public-root files')
     for path, name in entries:
-        rel = Path(name)
-        # Do not admit runtime configuration merely because it uses an allowed suffix.
-        if (rel.parts[0] in {'Meshable', 'Meshable-Web', 'private', 'logs', 'sdk', 'backups'}
-                or name.casefold() == '.uai/deployment-local.uai'
-                or any(part.lower().startswith('.env') or part.lower() in {'credentials.json', 'admin.json', 'secrets.json'} or (part.lower() == '.htaccess' and name not in {'.htaccess', 'backend/.htaccess'}) for part in rel.parts)
-                or rel.name.lower().endswith(('.pem', '.key', '.p12', '.pfx', '.log'))):
-            raise ValueError('Restricted path in public root: ' + name)
+        check_public_root_name(name)
         data = check_file(path)
         if data.startswith((b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')):
             raise ValueError('Nested ZIP content prohibited: ' + name)

@@ -3,6 +3,7 @@ Run from any cwd: python tools/check_browser.py. No production dependency.
 """
 from pathlib import Path
 import sys
+import hashlib
 import os
 import shutil
 from threading import Thread
@@ -30,6 +31,22 @@ with make_server('127.0.0.1', 0, application) as server:
                         assert page.locator('meta[name=meshable-project-version]').get_attribute('content')
                         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     page.goto(f'http://127.0.0.1:{server.server_port}/tools/deployment-check')
+                    # Browser transport verification with synthetic bytes (not valid ZIPs;
+                    # archive semantics are separately checked in the panel preflight).
+                    prefix = 'Meshable-v0.1.192-'
+                    transport = {prefix+'Part-1-of-2.zip':b'first',prefix+'Part-2-of-2.zip':b'second',prefix+'Combined-File-Manifest.tsv':b'fixture manifest'}
+                    checksums = ''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name,data in transport.items()).encode()
+                    def selected(name, data):
+                        return {'name':name,'mimeType':'application/octet-stream','buffer':data}
+                    page.locator('#pair-checksums').set_input_files(selected('SHA256SUMS.txt',checksums))
+                    page.locator('#pair-archives').set_input_files([selected('renamed (2).zip',b'second'),selected('renamed (1).zip',b'first')])
+                    page.locator('#pair-manifest').set_input_files(selected('Combined-File-Manifest.tsv',b'fixture manifest'))
+                    page.click('#pair-verify')
+                    page.wait_for_function('document.getElementById("pair-result").textContent.includes("both distinct ZIPs")')
+                    assert 'update-preflight 0.1.192' in page.locator('#pair-result').inner_text()
+                    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                    page.click('#pair-clear')
+                    assert 'Not verified' in page.locator('#pair-result').inner_text()
                     manifest = Path(__file__).resolve().parents[1] / 'backend/DEPLOYMENT-ID.txt'
                     page.locator('#expected-file').set_input_files(str(manifest))
                     page.wait_for_function('document.getElementById("expected-identity").value.length > 0')

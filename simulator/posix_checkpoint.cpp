@@ -1,4 +1,5 @@
 #include "posix_checkpoint.hpp"
+#include "storage/checkpoint_record.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -11,29 +12,9 @@
 namespace meshable::simulator::sealed_workspace {
 namespace {
 constexpr char leaf[]="checkpoint.bin", stage[]="checkpoint.pending";
-constexpr std::array<std::uint8_t,8> magic{'M','S','W','C','P',1,0,0};
-// Canonical little-endian record, not a serialization of C++ object layout.
-using Record=std::array<std::uint8_t,124>;
-bool nonzero(const Digest& d) noexcept {return std::any_of(d.begin(),d.end(),[](auto b){return b!=0;});}
-bool valid(const Checkpoint& c) noexcept {
-    return nonzero(c.slots[0])==(c.generation>=1) && nonzero(c.slots[1])==(c.generation>=2);
-}
-bool digest(const Record& r,Digest& d) noexcept {
-    unsigned n=0;return EVP_Digest(r.data(),92,d.data(),&n,EVP_sha256(),nullptr)==1&&n==d.size();
-}
-bool encode(const VaultId& id,const Checkpoint& c,Record& r) noexcept {
-    if(!valid(c))return false;
-    std::copy(magic.begin(),magic.end(),r.begin());std::copy(id.begin(),id.end(),r.begin()+8);
-    for(unsigned i=0;i<4;++i)r[24+i]=static_cast<std::uint8_t>(c.generation>>(8*i));
-    for(unsigned i=0;i<2;++i)std::copy(c.slots[i].begin(),c.slots[i].end(),r.begin()+28+32*i);
-    Digest d{};if(!digest(r,d))return false;std::copy(d.begin(),d.end(),r.begin()+92);return true;
-}
-bool decode(const VaultId& id,const Record& r,Checkpoint& out) noexcept {
-    Digest d{};if(!std::equal(magic.begin(),magic.end(),r.begin())||!std::equal(id.begin(),id.end(),r.begin()+8)||!digest(r,d)||!std::equal(d.begin(),d.end(),r.begin()+92))return false;
-    Checkpoint c{};for(unsigned i=0;i<4;++i)c.generation|=std::uint32_t(r[24+i])<<(8*i);
-    for(unsigned i=0;i<2;++i)std::copy_n(r.begin()+28+32*i,32,c.slots[i].begin());
-    if(!valid(c))return false;
-    out=c;return true;
+namespace cp=checkpoint_record;
+bool digest(const std::uint8_t* bytes,std::size_t size,Digest& d) noexcept {
+    unsigned n=0;return EVP_Digest(bytes,size,d.data(),&n,EVP_sha256(),nullptr)==1&&n==d.size();
 }
 bool absent(int dir,const char* name) noexcept {struct stat s{};return fstatat(dir,name,&s,AT_SYMLINK_NOFOLLOW)==-1&&errno==ENOENT;}
 bool regular(int fd) noexcept {struct stat s{};return fstat(fd,&s)==0&&S_ISREG(s.st_mode)&&s.st_uid==geteuid()&&(s.st_mode&07777)==0600&&s.st_nlink==1;}
@@ -66,7 +47,7 @@ bool PosixCheckpoint::read(const VaultId& id,Checkpoint& out) noexcept {
     if(!ready()||id!=vault_||!clean_stage())return false;
     const int fd=openat(directory_,leaf,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return false;
-    struct stat s{};Record r{};
+    struct stat s{};cp::Record r{};
     bool ok=regular(fd)&&fstat(fd,&s)==0&&s.st_size==static_cast<off_t>(r.size())&&transfer(fd,r.data(),r.size(),false);
     std::uint8_t extra{};if(ok)ok=::read(fd,&extra,1)==0;
     struct stat after{},named{};
@@ -74,11 +55,11 @@ bool PosixCheckpoint::read(const VaultId& id,Checkpoint& out) noexcept {
         s.st_dev==after.st_dev&&s.st_ino==after.st_ino&&s.st_size==after.st_size&&s.st_ctim.tv_sec==after.st_ctim.tv_sec&&s.st_ctim.tv_nsec==after.st_ctim.tv_nsec&&
         after.st_dev==named.st_dev&&after.st_ino==named.st_ino&&after.st_size==named.st_size&&after.st_ctim.tv_sec==named.st_ctim.tv_sec&&after.st_ctim.tv_nsec==named.st_ctim.tv_nsec;
     if(close(fd)!=0)ok=false;
-    if(!ok||!ready()||!clean_stage()||!decode(id,r,out))return false;
+    if(!ok||!ready()||!clean_stage()||!cp::decode(id,r,digest,out))return false;
     established_=true;return true;
 }
 bool PosixCheckpoint::persist(const Checkpoint& c,bool create) noexcept {
-    Record r{};if(!ready()||!clean_stage()||!encode(vault_,c,r))return false;
+    cp::Record r{};if(!ready()||!clean_stage()||!cp::encode(vault_,c,digest,r))return false;
     const int fd=openat(directory_,stage,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
     if(fd<0){fault_=true;return false;}
     bool ok=regular(fd)&&transfer(fd,r.data(),r.size(),true)&&fsync(fd)==0;
@@ -94,9 +75,7 @@ bool PosixCheckpoint::persist(const Checkpoint& c,bool create) noexcept {
 }
 bool PosixCheckpoint::provision_empty() noexcept{return ready()&&!established_&&absent(directory_,leaf)&&persist(Checkpoint{},true);}
 bool PosixCheckpoint::advance(const VaultId& id,const Checkpoint& expected,const Checkpoint& next) noexcept {
-    if(!ready()||id!=vault_||!valid(expected)||!valid(next)||expected.generation==UINT32_MAX||next.generation!=expected.generation+1)return false;
-    const unsigned changed=(next.generation-1)%2,peer=1-changed;
-    if(next.slots[peer]!=expected.slots[peer]||next.slots[changed]==expected.slots[changed])return false;
+    if(!ready()||id!=vault_||!cp::adjacent(expected,next))return false;
     Checkpoint old{};return read(id,old)&&old==expected&&persist(next,false);
 }
 }

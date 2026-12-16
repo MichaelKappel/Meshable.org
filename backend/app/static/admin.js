@@ -29,20 +29,24 @@
   if(nativeRefresh){
     const label=document.getElementById('hosted-native-status'), report=document.getElementById('hosted-native-report');
     const inspection=document.getElementById('native-inspection'), detail=document.getElementById('native-inspection-detail'), review=document.getElementById('native-candidate-review'), lock=document.getElementById('native-operation-lock');
+    const prior192=document.getElementById('native-prior-v192'), current=document.getElementById('native-current-build'), sourceUpdate=document.getElementById('native-source-update');
     const setup=document.getElementById('native-setup'), build=document.getElementById('native-build'), next=document.getElementById('native-next'), entry=document.getElementById('native-entry');
-    const entries=['run_sdk_setup.py','run_sdk_recovery.py','run_firmware_build.py','run_firmware_build.py recover-build','run_inspection_recovery.py','run_inspection_recovery.py review'];
+    const entries=['run_sdk_setup.py','run_sdk_recovery.py','run_firmware_build.py','run_firmware_build.py recover-build','run_inspection_recovery.py','run_inspection_recovery.py review','run_firmware_build.py build-v193'];
     const states={'not_started':'Not started','recovery_required':'Recovery required','prior_setup_verified':'Prior setup receipt accepted; fresh SDK checks required','prior_repeat_recorded':'Two prior compile receipts recorded; inspection separate','setup-complete':'Setup receipt observed','candidate-review-pending':'Candidate review pending','active':'Foreground lock held','interrupted':'Interrupted or abandoned','failed':'Failed','source_mismatch':'Different source revision','unavailable':'Unavailable'};
     const describe=row=>row&&Object.hasOwn(states,row.state)?states[row.state]+(row.stage?' — '+row.stage:'')+(Number.isInteger(row.exit_code)?' (exit '+row.exit_code+')':''):'Unknown';
     async function nativeStatus(){
       if(nativeRefresh.disabled)return;
       nativeRefresh.disabled=true;label.textContent='Reading saved foreground status…';
       report.textContent='';setup.textContent=build.textContent='Unknown';next.textContent='No operation selected.';entry.textContent='';
-      if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';
+      if(sourceUpdate)sourceUpdate.textContent='Unknown';if(prior192)prior192.textContent='Unknown';if(current)current.textContent='Unknown';if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';
       try{
         const r=await fetch('/admin/api/hosted-native-status',{method:'GET',credentials:'same-origin',cache:'no-store'});
         if(!r.ok)throw Error('Native status unavailable ('+r.status+'). Owner session required.');
         const data=await r.json();report.textContent=JSON.stringify(data,null,2);
         setup.textContent=describe(data.setup);build.textContent=describe(data.build);
+        if(sourceUpdate)sourceUpdate.textContent=({'pending_owner_review':'Pending owner review — builds inhibited','not_observed':'No pending transaction observed'})[data.source_update?.state]||'Unknown';
+        if(prior192)prior192.textContent=data.prior_build_v192?describe(data.prior_build_v192):'No prior v192 build recorded';
+        if(current)current.textContent=data.current_build?describe(data.current_build):'No new revision build recorded';
         if(inspection)inspection.textContent=data.inspection?describe(data.inspection):'No separate inspection recovery recorded';
         if(lock)lock.textContent=({'held':'Held — do not start another operation','free_at_observation':'Free at observation (not proof all descendants exited)','not_observed':'Not observed'})[data.operation_lock]||'Unknown';
         const i=data.inspection||{};
@@ -51,7 +55,7 @@
         next.textContent=data.next_action||'No operation recommended. Preserve evidence.';
         if(entries.includes(data.next_entry))entry.textContent='Execute Python Script: '+data.next_entry+(data.next_entry.includes(' ')?'':' (no arguments)');
         label.textContent='Saved status refreshed. No build launched. Flashing remains locked.';
-      }catch(e){label.textContent=e.message+' Saved outcome not confirmed; do not replay.';if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';report.textContent='';entry.textContent='';}finally{nativeRefresh.disabled=false;}
+      }catch(e){label.textContent=e.message+' Saved outcome not confirmed; do not replay.';if(sourceUpdate)sourceUpdate.textContent='Unknown';if(prior192)prior192.textContent='Unknown';if(current)current.textContent='Unknown';if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';report.textContent='';entry.textContent='';}finally{nativeRefresh.disabled=false;}
     }
     nativeRefresh.addEventListener('click',nativeStatus);nativeStatus();
     // Read-only polling; a hidden tab does not create or resume an operation.

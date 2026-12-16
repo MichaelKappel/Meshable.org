@@ -3,13 +3,16 @@ try:
 except ImportError:
     fcntl = None
 import hashlib
+import json
+from unittest.mock import patch
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from inspect_checkpoint import inspect, SEALED_FILES
+from inspect_checkpoint import inspect, inspect_detail, SEALED_FILES
+import inspect_checkpoint
 
 
 @unittest.skipUnless(sys.platform.startswith('linux') and fcntl is not None, 'Linux advisory locks required')
@@ -76,6 +79,38 @@ class CheckpointTriageTests(unittest.TestCase):
         self.assertEqual(self.file.stat().st_mtime_ns,before.st_mtime_ns)
         self.file.chmod(0o644); self.assertEqual(inspect(self.cp,self.md),'unavailable')
         self.file.chmod(0o600); self.md.chmod(0o755); self.assertEqual(inspect(self.cp,self.md),'unavailable')
+
+    def test_structural_successor_hint_never_authorizes_repair(self):
+        # A forged, unauthenticated header can look exactly like an interrupted save.
+        data = bytearray(5179)
+        data[:32] = b'MSWSEAL\x01' + bytes(4) + (3).to_bytes(4, 'little') + bytes([1])*16
+        self.a.write_bytes(data)
+        self.assertEqual(inspect_detail(self.cp,self.md), {
+            'state':'mismatch','reason':'possible-uncommitted-successor',
+            'authentication_verified':False,'freshness_verified':False,'repair_authorized':False})
+        self.assertEqual(inspect(self.cp,self.md),'mismatch')
+        for index in (0,8,9,12,16):
+            changed=bytearray(data);changed[index]^=1;self.a.write_bytes(changed)
+            self.assertEqual(inspect_detail(self.cp,self.md)['reason'],'fingerprint-mismatch')
+        self.a.write_bytes(data);self.b.write_bytes(b'z'*5179)
+        self.assertEqual(inspect_detail(self.cp,self.md)['reason'],'fingerprint-mismatch')
+
+    def test_media_rechecked_and_detail_cli_redacted(self):
+        original=inspect_checkpoint.read_exact
+        calls=0
+        def change(fd,name,size,private=False):
+            nonlocal calls
+            if name==SEALED_FILES[0]:
+                calls+=1
+                if calls==2:self.a.write_bytes(b'z'*5179)
+            return original(fd,name,size,private)
+        with patch.object(inspect_checkpoint,'read_exact',change):
+            self.assertEqual(inspect_detail(self.cp,self.md)['reason'],'evidence-changed')
+        result=subprocess.run([sys.executable,str(Path(__file__).with_name('inspect_checkpoint.py')),
+                               str(self.cp),str(self.md),'--offline','--detail'],capture_output=True)
+        self.assertEqual(result.returncode,1)
+        self.assertFalse(json.loads(result.stdout)['repair_authorized'])
+        self.assertNotIn(str(self.cp).encode(),result.stdout)
 
     def test_cli_requires_acknowledgment(self):
         script=Path(__file__).with_name('inspect_checkpoint.py')

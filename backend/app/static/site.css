@@ -40,3 +40,6 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 
 /* Operational acceptance: compact, readable on a narrow screen. */
 .acceptance-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.45rem 1rem;margin:1rem 0}.acceptance-detail dt{font-weight:600;overflow-wrap:anywhere}.acceptance-detail dd{margin:0;overflow-wrap:anywhere}@media(max-width:420px){.acceptance-detail{grid-template-columns:1fr}.acceptance-detail dd{margin:0 0 .6rem}}
+
+/* Owner-selected local release check: long command digests must wrap on mobile. */
+#pair-result{white-space:pre-wrap;overflow-wrap:anywhere}

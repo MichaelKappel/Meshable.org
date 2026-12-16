@@ -5,6 +5,7 @@
 #include "idf_clock.hpp"
 #include "idf_storage_dispatch.hpp"
 #include "idf_power.hpp"
+#include "idf_board_review.hpp"
 #include "idf_keyboard.hpp"
 #include "idf_spi.hpp"
 #include "idf_lr1121_probe.hpp"
@@ -17,6 +18,9 @@
 #include "idf_mounted_fat.hpp"
 #ifdef MESHABLE_NATIVE_CRYPTO_PROBE
 #include "idf_sealed_probe.hpp"
+#include "idf_nvs_checkpoint.hpp"
+#include "idf_qualified_entropy.hpp"
+#include "idf_hmac_vault.hpp"
 #endif
 #if !CONFIG_IDF_TARGET_ESP32S3 || ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5,5,6)
 #error "Wrong target or SDK: require ESP32-S3 and ESP-IDF 5.5.6"
@@ -41,6 +45,13 @@ namespace {
 // attached handle, no allocation of a full raw sector/session graph on the
 // application stack at the same time as the portable probe.
 bool detached_interfaces() noexcept {
+    {static meshable::native_board::IdfBoardReview board;if(board.start(1000)||board.observation()||board.step()!=meshable::native_board::IdfBoardReview::State::detached)return false;}
+#ifdef MESHABLE_NATIVE_CRYPTO_PROBE
+    {meshable::native_crypto::IdfNvsCheckpoint cp;meshable::native_crypto::Checkpoint out{};
+        if(cp.read({},out)||cp.advance({},out,out))return false;}
+    {meshable::native_crypto::IdfQualifiedEntropy source;if(source.acquire_qualified())return false;}
+    {meshable::native_crypto::IdfHmacVault source;if(source.acquire({}))return false;}
+#endif
     {static meshable::native_sd::IdfMountedFat fat;if(fat.mount_public(1,"/meshable")||fat.close())return false;}
     {meshable::native_input::IdfKeyboard keyboard;if(keyboard.poll_checked([]() noexcept -> std::optional<std::uint64_t>{return {};},20)!=meshable::native_input::IdfKeyboard::Result::detached)return false;}
     {meshable::native_sd::IdfPreparedSdPlatform platform;if(platform.claim(1))return false;}

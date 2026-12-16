@@ -83,7 +83,7 @@ def inventory():
               'backend/app/application/build_supervisor.py','backend/app/application/attached_probe.py',
               'backend/run_attached_probe.py','tools/attached_tree_supervisor.py',
               'tools/review_native_linkage.py','tools/hosted_native_paths.py','tools/hosted_native_build.py','tools/hosted_native_process.py',
-              'backend/run_hosted_native.py','backend/run_inspection_recovery.py','backend/app/application/hosted_native_status.py')]
+              'backend/run_hosted_native.py','backend/run_firmware_build.py','backend/run_inspection_recovery.py','backend/app/application/hosted_native_status.py')]
     for p in paths:
         if p.resolve() != p or not p.is_file():
             raise ValueError('Unsafe native source inventory path: '+str(p))

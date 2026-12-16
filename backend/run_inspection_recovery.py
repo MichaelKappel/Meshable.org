@@ -69,8 +69,8 @@ def initialize():
     from build_native_idf import ROOT
     from hosted_native_paths import hosted_base
     from hosted_worker_preflight import source_identity
-    if ROOT != root or expected['project_version'] != '0.1.189':
-        raise ValueError('Recovery requires the reviewed v189 source')
+    if ROOT != root or expected['project_version'] != '0.1.193':
+        raise ValueError('Recovery requires the reviewed v193 source')
     global CURRENT_IDENTITY
     CURRENT_IDENTITY=source_identity()
     return script, root, hosted_base(root)
@@ -286,6 +286,7 @@ def start(script,base):
     slot=base/RECOVERY; created=False; current='validated'
     try:
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if os.path.lexists(base.parent/'update-transaction'): raise ValueError('Pending source update transaction')
         if os.path.lexists(slot): raise FileExistsError('Recovery slot already exists')
         work,left,right,setup,*_=checked_inputs(base)
         from inspect_native_artifacts import LOGS
@@ -358,7 +359,7 @@ def main():
         safe_reasons={
             'Use canonical inspection recovery entry',
             'Unsafe helper ownership or permissions',
-            'Recovery requires the reviewed v189 source',
+            'Recovery requires the reviewed v193 source',
             'Not the observed v186 inspection failure',
             'Unexpected later workshop evidence; preserve and review',
             'Inspection failure log differs from owner evidence',

@@ -308,3 +308,15 @@ The existing offline workshop revalidates the tracked checkout against the pinne
 ## Root-local hosted foreground development preview
 
 The separate hosted controller is documented in [owner procedure](../../backend/DEPLOY.md#foreground-native-build-preview). Offline evidence paths and guards remain unchanged. The hosted context accepts only fixed private setup/build directories under the canonical project root, not a caller-supplied destination. Actual ESP-IDF installation and target compilation remain unverified; no device access or release authority follows.
+
+### Native security assurance (v190)
+
+The detached public diagnostic validates both slot/generation vectors and metadata, salt, IV, ciphertext and tag tamper rejection. It uses a synthetic two-sample source through `RecordEntropy`; no physical RNG activation, credentials, ADC or RF calls. An external serialized qualified entropy owner must implement acquisition, read and checked release before any production use. Adjacent duplicate samples are only a local fault signal, not an entropy test or persistent nonce ledger. Format, independent checkpoint contract, and release locks remain unchanged.
+
+## Unpublished custody development checkpoint
+
+The shared 124-byte checkpoint record codec is used by the POSIX owner and the detached `IdfNvsCheckpoint` candidate. It reads an existing fixed NVS record, compares exact state, commits and reopens for readback under separately qualified exclusive custody. `IdfQualifiedEntropy` reads the SDK RNG only under an externally qualified continuous epoch and checked release; no ADC/RF enablement. Neither adapter is attached in `app_main`; the candidate partition is not provisioned and encryption/rollback resistance are not inferred. The detached optional `IdfHmacVault` uses an existing upstream HMAC key only under an external qualified lease and exact reviewed vault commitment. It does not provision eFuses or decide the device-loss recovery policy. Run the three native NVS/RNG/HMAC API-double contracts and existing sealed journal tests. Offline `tools/inspect_checkpoint.py --detail` offers redacted non-authorizing hints, never repair. See the [local development report](../../docs/long-term-memory/reports/unpublished-native-custody-batch.md#implemented-contract). This working draft is not deployable.
+
+### Unpublished board commissioning candidate
+
+`IdfBoardReview` coordinates the existing charger, fuel gauge, cooperative SD-detect and LR1121 version observations under a separately qualified external board owner and exact prepared handles. It halts on unexpected or revoked evidence and publishes only a complete historical capture. One register read per dispatcher step; no physical owner is attached and no GPIO, rail, charging, mounting, RF or boot permission follows. The existing synchronous SD detection remains compatible. See the [Batch C evidence](../../docs/long-term-memory/reports/unpublished-native-custody-batch.md#batch-c--reviewed-native-board-commissioning-capture). The actual board, clock and electrical preparation remain unverified.

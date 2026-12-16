@@ -1,0 +1,112 @@
+"""Regression checks against the actual WSGI response, including every public source."""
+import json
+import re
+import unittest
+from html import unescape
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
+import test_http
+from app.application import discovery
+from app.interfaces.http import PAGE_ROUTES, SOURCE_VERSION
+
+
+def graph(body):
+    data, = re.findall(r'<script type="application/ld\+json">(.*?)</script>', body, re.S)
+    return json.loads(data)['@graph']
+
+
+class DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.portal = test_http.PortalTests()
+        self.portal.setUp()
+        self.request = self.portal.request
+
+    def test_canonical_sitemap_and_page_metadata(self):
+        xml = ElementTree.fromstring(self.request('/sitemap.xml')[2])
+        urls = [loc.text for loc in xml.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+        routes = PAGE_ROUTES - set(discovery.UTILITIES) - {'/downloads', '/docs/offline'}
+        self.assertCountEqual(urls, ['https://meshable.org' + path for path in routes])
+        seen = set()
+        for path in sorted(routes):
+            with self.subTest(path=path):
+                status, headers, body = self.request(path, query='utm_source=discard', HTTP_HOST='example.invalid')
+                self.assertEqual(status, '200 OK')
+                self.assertNotIn('X-Robots-Tag', headers)
+                html = body.decode()
+                url = 'https://meshable.org' + path
+                self.assertEqual(re.findall(r'rel="canonical" href="(.*?)"', html), [url])
+                self.assertNotIn('example.invalid', html)
+                self.assertNotIn('utm_source', html)
+                title, = re.findall('<title>(.*?)</title>', html)
+                desc, = re.findall('name="description" content="(.*?)"', html)
+                for text in (title, desc):
+                    self.assertTrue(text)
+                    self.assertNotIn(text, seen)
+                    seen.add(text)
+                site, page = graph(html)
+                self.assertEqual((page['url'], page['name'], page['description']), (url, unescape(title), unescape(desc)))
+                self.assertEqual(page['isPartOf']['@id'], site['@id'])
+                self.assertIn('property="og:url" content="' + url + '"', html)
+                self.assertIn('name="twitter:card" content="summary_large_image"', html)
+                self.assertIn('property="og:image" content="https://meshable.org/static/meshable-hero.webp"', html)
+        self.assertIn(b'rel="canonical" href="https://meshable.org/releases"', self.request('/downloads')[2])
+
+    def test_utility_exclusions_and_robots(self):
+        for path in ('/admin/setup','/admin','/tools/file-check','/tools/flash-plan',
+                     '/tools/deployment-check','/docs/offline','/health/live','/api/v1/status','/unknown'):
+            _, headers, body = self.request(path)
+            self.assertIn('noindex', headers['X-Robots-Tag'])
+            self.assertNotIn(b'application/ld+json', body)
+        self.assertIn(b'Sitemap: https://meshable.org/sitemap.xml', self.request('/robots.txt')[2])
+        guide = self.request('/llms.txt')[2]
+        self.assertIn(SOURCE_VERSION.encode(), guide)
+        for private in (b'/admin',b'meshable-private',b'owner-access'):
+            self.assertNotIn(private, guide)
+
+    def test_visible_answers_equal_json_and_schema(self):
+        page = self.request('/answers')[2].decode()
+        visible = page.split('<main ', 1)[1].split('</main>')[0]
+        structured = graph(page)[1]
+        self.assertEqual(structured['@type'], 'FAQPage')
+        catalog = json.loads(self.request('/api/v1/answers')[2])
+        self.assertFalse(catalog['flashing_enabled'])
+        self.assertEqual(catalog['project_version'], SOURCE_VERSION)
+        rows = catalog['answers']
+        self.assertEqual(len(rows), len(structured['mainEntity']))
+        self.assertGreaterEqual(len(rows), 8)
+        for row, item in zip(rows, structured['mainEntity']):
+            self.assertEqual(item['name'], row['question'])
+            self.assertEqual(item['acceptedAnswer']['text'], row['answer'])
+            self.assertEqual(item['acceptedAnswer']['citation'], row['source'])
+            self.assertIn(row['question'], unescape(visible))
+            self.assertIn(row['answer'], unescape(visible))
+            self.assertIn('id="' + row['id'] + '"', visible)
+            source = urlsplit(row['source'])
+            self.assertIn(source.path, discovery.PAGES)
+            if source.fragment:
+                self.assertIn('id="' + source.fragment + '"', self.request(source.path)[2].decode())
+
+    def test_finite_events_and_source_consistency(self):
+        runs = set()
+        for row in discovery.records():
+            path = '/api/v1/ag-ui/answers/' + row['id']
+            status, headers, body = self.request(path)
+            self.assertEqual(status, '200 OK')
+            self.assertEqual(headers['Content-Type'], 'text/event-stream; charset=utf-8')
+            self.assertEqual(int(headers['Content-Length']), len(body))
+            self.assertTrue(body.endswith(b'\n\n'))
+            start, state, end = [json.loads(x.removeprefix(b'data: ')) for x in body.strip().split(b'\n\n')]
+            self.assertEqual([x['type'] for x in (start, state, end)], ['RUN_STARTED','STATE_SNAPSHOT','RUN_FINISHED'])
+            self.assertEqual(start['threadId'], 'meshable-' + row['id'])
+            self.assertEqual(dict(start, type='RUN_FINISHED'), end)
+            self.assertNotIn(start['runId'], runs)
+            runs.add(start['runId'])
+            self.assertEqual(state['snapshot'], dict(projectVersion=SOURCE_VERSION, answer=row, flashingEnabled=False))
+        for key in ('', 'unknown', 'install/other', 'build/'):
+            self.assertEqual(self.request('/api/v1/ag-ui/answers/' + key)[0], '404 Not Found')
+
+    def test_read_only(self):
+        for path in ('/sitemap.xml','/robots.txt','/llms.txt','/api/v1/answers','/api/v1/ag-ui/answers/build','/answers'):
+            self.assertEqual(self.request(path, 'HEAD')[2], b'')
+            self.assertEqual(self.request(path, 'POST')[0], '405 Method Not Allowed')
+            self.assertNotIn(b'private-example', self.request(path, query='id=private-example')[2])

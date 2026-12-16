@@ -395,4 +395,10 @@ Back: [pointer ledger](../../.uai/long-term-memory.uai).
 
 - [v179 hosting correction and owner evidence](reports/v179-host-ninja-membership.md#current-evidence)
 
-- [v189 candidate and linkage review](reports/v189-candidate-linkage-review.md#implemented-contract): exact historical completion continuity, bounded original ELF review, live acceptance pending.
+- [v189 candidate and linkage review](reports/v189-candidate-linkage-review.md#implemented-contract): exact historical completion continuity, bounded original ELF review; owner result in v190 report.
+
+- [v190 native security assurance](reports/v190-native-security-assurance.md#implemented-contract): owner-returned alias review, qualified record entropy lease, expanded probe and separate current-build continuity.
+
+- [v191 scoped vault custody](reports/v191-vault-custody.md#implemented-contract): derived-record key lease, checked session checkpoint and separate compile slot.
+
+- [Unpublished native custody batch](reports/unpublished-native-custody-batch.md#implemented-contract): shared checkpoint codec, native NVS/RNG/HMAC candidates, connected journal, offline recovery triage, reviewed board commissioning and terminal-free release/preflight; local-only.

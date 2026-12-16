@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <openssl/crypto.h>
+#include <openssl/evp.h>
 namespace crypto_stub {Fault fault=Fault::none;unsigned contexts=0;}
 using namespace meshable::simulator::sealed_workspace;
 using namespace meshable::pager_storage;
@@ -36,9 +37,7 @@ int mbedtls_gcm_auth_decrypt(mbedtls_gcm_context* c,std::size_t n,const unsigned
 }
 
 int mbedtls_sha256(const unsigned char* in,std::size_t n,unsigned char* out,int is224){
-    if(n!=SealedRecord{}.size()||is224)return -1;
-    SealedRecord record{};Digest hash{};std::copy_n(in,n,record.begin());
-    const bool ok=openssl_provider().fingerprint(record,hash);
-    std::copy(hash.begin(),hash.end(),out);
+    if(!in||!out||is224||(n!=SealedRecord{}.size()&&n!=92&&n!=32))return -1;
+    unsigned size=0;const bool ok=EVP_Digest(in,n,out,&size,EVP_sha256(),nullptr)==1&&size==32;
     return ok&&crypto_stub::fault!=Fault::hash?0:-1;
 }

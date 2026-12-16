@@ -14,7 +14,8 @@
 #include <string>
 #include <string_view>
 #ifdef MESHABLE_TEST_MBEDTLS
-#include "idf_sealed_crypto.hpp"
+#include "idf_record_entropy.hpp"
+#include "idf_vault_custody.hpp"
 #include "idf_sealed_probe.hpp"
 #ifdef MESHABLE_TEST_REAL_MBEDTLS
 #include "mbedtls/version.h"
@@ -36,6 +37,22 @@ static const Key key{1,2,3};static const VaultId id{4,5,6};
 #ifdef MESHABLE_TEST_MBEDTLS
 class TestEntropy final:public native_crypto::Entropy {
 public:bool fill(std::uint8_t* out,std::size_t n)const noexcept override{return openssl_provider().random(out,n);}
+};
+class LeaseSource final:public native_crypto::RecordEntropySource {
+public:
+    bool qualified{true},read_ok{true},release_ok{true};unsigned acquisitions{},reads{},releases{};std::uint8_t value{1};
+    bool acquire_qualified() noexcept override{++acquisitions;return qualified;}
+    bool read(std::uint8_t* out,std::size_t n) noexcept override{++reads;std::fill_n(out,n,value);return read_ok;}
+    bool release_checked() noexcept override{++releases;return release_ok;}
+};
+class KeySource final:public native_crypto::VaultDerivationSource {
+public:
+    bool enabled{true},acquire_ok{true},derive_ok{true},release_ok{true},zero{};unsigned acquisitions{},derives{},releases{};
+    bool qualified(const VaultId& vault)const noexcept override{return enabled&&vault==id;}
+    bool acquire(const VaultId& vault)noexcept override{++acquisitions;return qualified(vault)&&acquire_ok;}
+    bool derive_record(const VaultId&,const std::uint8_t* salt,const std::uint8_t* info,std::size_t n,Key& out)noexcept override{
+        ++derives;return zero?(out.fill(0),true):openssl_provider().derive(key,salt,info,n,out)&&derive_ok;}
+    bool release_checked()noexcept override{++releases;return release_ok;}
 };
 static const Provider& tested_provider()noexcept{static TestEntropy entropy;static native_crypto::MbedTls provider(&entropy);return provider;}
 #else
@@ -124,6 +141,47 @@ int main(int argc,char** argv){
         CHECK(!retired.ready()&&!retired.seal(0,plain,r2)&&r2==before&&!retired.open(0,r,out)&&out==sentinel);}
 #ifdef MESHABLE_TEST_MBEDTLS
     CHECK(native_crypto::public_vector_probe());
+    {KeySource source;native_crypto::ScopedVaultKey owner(source,id);Cipher scoped(owner,id,tested_provider());
+        const auto before=out;CHECK(scoped.ready()&&scoped.open(0,r,out)&&out==plain&&source.releases==1);
+        source.acquire_ok=false;CHECK(!scoped.open(0,r,out)&&out==before&&source.derives==1&&source.releases==1);
+        source.acquire_ok=true;source.enabled=false;CHECK(!scoped.ready()&&!scoped.open(0,r,out)&&out==before);
+        source.enabled=true;owner.retire();CHECK(!scoped.ready());}
+    for(unsigned mode=0;mode<3;++mode){KeySource source;native_crypto::ScopedVaultKey owner(source,id);Cipher scoped(owner,id,tested_provider());
+        source.derive_ok=mode!=0;source.release_ok=mode!=1;source.zero=mode==2;
+        const auto before=r2;CHECK(!scoped.seal(0,plain,r2)&&r2==before&&!scoped.ready()&&source.releases==1);
+        CHECK(!scoped.seal(0,plain,r2)&&source.acquisitions==1);}
+    {Witness backend;native_crypto::CheckedCheckpoint guard(backend,id);Checkpoint empty{},one{1,{Digest{1},Digest{}}},two{2,{Digest{1},Digest{2}}},observed{};
+        CHECK(!guard.advance(id,empty,one)&&guard.read(id,observed)&&observed==empty);
+        CHECK(!guard.advance(id,empty,two)&&guard.advance(id,empty,one)&&guard.advance(id,one,two));
+        backend.value=one;observed=two;CHECK(!guard.read(id,observed)&&observed==two&&guard.retired());
+        backend.value=two;CHECK(!guard.read(id,observed));}
+    {Witness backend;native_crypto::CheckedCheckpoint guard(backend,id);Checkpoint empty{},one{1,{Digest{1},Digest{}}},observed{};
+        CHECK(guard.read(id,observed));backend.lie=true;CHECK(!guard.advance(id,empty,one)&&guard.retired());}
+    // Real journal uses the scoped native provider and session checkpoint guard.
+    {KeySource source;native_crypto::ScopedVaultKey keys(source,id);Cipher scoped(keys,id,tested_provider());Witness backend;
+        native_crypto::CheckedCheckpoint guard(backend,id);MountedDirectory owner(root,MountedDirectory::Domain::sealed_workspace);
+        SessionAccess access(owner,owner.identity());DiskSlots raw(access,1,owner.path());Slots slots(raw,scoped,Provision::create_new,guard);
+        SdWorkspace journal(slots);Workspace live;CHECK(journal.load(live)==StorageRead::missing&&journal.save(sample)&&backend.value.generation==1);
+        CHECK(journal.load(live)==StorageRead::ok&&live.contact_size()==1);backend.value={};
+        CHECK(journal.load(live)==StorageRead::unavailable&&guard.retired()&&!journal.save(sample));}
+    fs::remove(a);fs::remove(b);
+    // Qualified source lease, scratch-only publication and failure retirement.
+    {LeaseSource source;native_crypto::RecordEntropy entropy(source);native_crypto::MbedTls provider(&entropy);
+        Cipher guarded(key,id,provider);auto before=r2;
+        source.qualified=false;CHECK(!guarded.seal(0,plain,r2)&&r2==before&&source.reads==0&&source.releases==0);
+        source.qualified=true;CHECK(guarded.seal(0,plain,r2)&&source.releases==1&&guarded.open(0,r2,out)&&out==plain);
+        before=r2;CHECK(!guarded.seal(0,plain,r2)&&r2==before&&entropy.retired()&&source.releases==2);
+        source.value=2;CHECK(!guarded.seal(0,plain,r2)&&r2==before&&source.reads==2);}
+    for(unsigned mode=0;mode<3;++mode){LeaseSource source;native_crypto::RecordEntropy entropy(source);
+        source.read_ok=mode!=0;source.release_ok=mode!=1;if(mode==2)source.value=0;
+        std::array<std::uint8_t,44> data{};data.fill(0xA5);const auto before=data;
+        CHECK(!entropy.fill(data.data(),data.size())&&data==before&&entropy.retired()&&source.releases==1);
+        CHECK(!entropy.fill(data.data(),data.size())&&source.reads==1);}
+    {LeaseSource source;native_crypto::RecordEntropy entropy(source);std::array<std::uint8_t,44> data{};
+        CHECK(!entropy.fill(nullptr,44)&&!entropy.fill(data.data(),43)&&source.acquisitions==0);
+        CHECK(entropy.fill(data.data(),44));source.value=2;CHECK(entropy.fill(data.data(),44)&&source.releases==2);
+        entropy.retire();CHECK(!entropy.fill(data.data(),44)&&source.acquisitions==2);}
+
 #ifndef MESHABLE_TEST_REAL_MBEDTLS
     CHECK(crypto_stub::contexts==0);
     // Failures can modify provider scratch; caller buffers must remain unchanged.

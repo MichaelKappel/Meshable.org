@@ -22,17 +22,17 @@ const source=fs.readFileSync(path.join(__dirname,'../app/static/admin.js'),'utf8
   let refresh,poll,visibility,count=0,fail=false;
   const button={disabled:false,addEventListener(type,handler){assert.equal(type,'click');refresh=handler;}};
   const elements={'build-host-check':{addEventListener(){}},'candidate-controls':{hidden:true},'hosted-native-refresh':button};
-  for(const id of ['hosted-native-status','hosted-native-report','native-setup','native-build','native-inspection','native-inspection-detail','native-candidate-review','native-operation-lock','native-next','native-entry'])elements[id]={textContent:''};
+  for(const id of ['hosted-native-status','hosted-native-report','native-setup','native-build','native-current-build','native-inspection','native-inspection-detail','native-candidate-review','native-operation-lock','native-next','native-entry'])elements[id]={textContent:''};
   const doc={hidden:false,getElementById(id){return elements[id];},addEventListener(type,handler){assert.equal(type,'visibilitychange');visibility=handler;}};
   vm.runInNewContext(source,{document:doc,setInterval(handler,ms){assert.equal(ms,15000);poll=handler;},fetch:async(url,options)=>{
     assert.equal(url,'/admin/api/hosted-native-status');assert.equal(options.method,'GET');assert.equal(options.cache,'no-store');count++;
-    return {ok:!fail,status:fail?403:200,json:async()=>({setup:{state:'recovery_required',stage:'sdk-install',exit_code:1},build:{state:'not_started'},operation_lock:'free_at_observation',inspection:{state:'failed',inspection_step:'nm-symbols',reason_hint:'Selected tool failed'},next_entry:count===1?'run_sdk_recovery.py':'unapproved.py',next_action:'Preserve evidence.'})};
+    return {ok:!fail,status:fail?403:200,json:async()=>({setup:{state:'recovery_required',stage:'sdk-install',exit_code:1},build:{state:'not_started'},current_build:{state:'active',stage:'first'},operation_lock:'free_at_observation',inspection:{state:'failed',inspection_step:'nm-symbols',reason_hint:'Selected tool failed'},next_entry:count===1?'run_sdk_recovery.py':'unapproved.py',next_action:'Preserve evidence.'})};
   }});
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(count,1);assert(elements['native-entry'].textContent.includes('run_sdk_recovery.py'));assert(elements['native-setup'].textContent.includes('Recovery required'));assert(elements['native-inspection-detail'].textContent.includes('nm-symbols'));assert(elements['native-operation-lock'].textContent.includes('Free at observation'));
+  assert.equal(count,1);assert(elements['native-entry'].textContent.includes('run_sdk_recovery.py'));assert(elements['native-current-build'].textContent.includes('Foreground lock held — first'));assert(elements['native-setup'].textContent.includes('Recovery required'));assert(elements['native-inspection-detail'].textContent.includes('nm-symbols'));assert(elements['native-operation-lock'].textContent.includes('Free at observation'));
   await refresh();assert.equal(count,2);assert.equal(elements['native-entry'].textContent,'');
   doc.hidden=true;poll();assert.equal(count,2);doc.hidden=false;visibility();await new Promise(resolve=>setImmediate(resolve));assert.equal(count,3);
   poll();await new Promise(resolve=>setImmediate(resolve));assert.equal(count,4);
-  fail=true;await refresh();assert(elements['hosted-native-status'].textContent.includes('403'));assert.equal(elements['hosted-native-report'].textContent,'');assert.equal(elements['native-inspection-detail'].textContent,'');assert.equal(elements['native-inspection'].textContent,'Unknown');
+  fail=true;await refresh();assert(elements['hosted-native-status'].textContent.includes('403'));assert.equal(elements['hosted-native-report'].textContent,'');assert.equal(elements['native-inspection-detail'].textContent,'');assert.equal(elements['native-inspection'].textContent,'Unknown');assert.equal(elements['native-current-build'].textContent,'Unknown');
   console.log('admin compatibility and saved console refresh contracts passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

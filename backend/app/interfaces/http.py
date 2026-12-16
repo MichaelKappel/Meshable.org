@@ -6,6 +6,7 @@ import re
 import json
 from urllib.parse import quote
 from pathlib import Path
+from app.application import discovery
 from app.application.catalog import CatalogService
 from app.application.capabilities import CAPABILITIES, MATURITY_LABELS
 from app.deployment import inspect_identity, read_expected
@@ -14,7 +15,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.189"
+SOURCE_VERSION = "0.1.193"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
     ('getting-started', 'Getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
@@ -23,7 +24,7 @@ MANUAL_CHAPTERS = (
     ('storage', 'Storage, contacts and backups', 'Explicit saves, local history, SD-surrogate boundaries and recovery.'),
     ('developer', 'Developer build and testing', 'ESP-IDF SDK compile-only prerequisites, evidence and contribution boundaries.'),
 )
-PAGE_ROUTES = frozenset(('/', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
+PAGE_ROUTES = frozenset(('/', '/answers', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
 ADMIN_PAGE_ALIASES = {'/admin/': '/admin', '/admin/setup/': '/admin/setup'}
 HEADERS = (
     ('X-Content-Type-Options', 'nosniff'),
@@ -63,6 +64,7 @@ class Portal:
     def __init__(self, catalog: CatalogService, *, isolated_preview=False):
         self.isolated_preview = isolated_preview
         self.catalog = catalog
+        self.discovery_docs = discovery.documents(SOURCE_VERSION)
         self.identity, self.startup_detail = inspect_identity(ROOT.parent, SOURCE_VERSION, isolated_preview=self.isolated_preview)
         self.build_id = self.identity['build_id']
         expected = read_expected(ROOT.parent) or {}
@@ -84,9 +86,9 @@ class Portal:
             return raw
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('installer.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')]}
+                       for name, kind in [('site.css', 'text/css'), ('installer.js', 'application/javascript'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
-                         for name in ('install', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
+                         for name in ('answers', 'install', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
         after, after_detail = inspect_identity(ROOT.parent, SOURCE_VERSION, isolated_preview=self.isolated_preview)
         self.startup_snapshot_consistent = (after == self.identity and after_detail == self.startup_detail)
@@ -167,13 +169,11 @@ class Portal:
         for d in devices:
             status, manufacturer, name, platform, radio = map(escape, (d.status, d.manufacturer, d.name, d.platform, d.radio))
             cards.append(f'<article class="panel"><div class="tag">{status}</div><h3>{manufacturer} {name}</h3><p>{platform} &middot; {radio}</p><p>Hardware integration and RF validation are pending.</p></article>')
-        titles = {'/': 'Home', '/docs': 'User manual', '/devices': 'Devices and compatibility', '/support': 'Support center', '/tools/file-check': 'Local file check', '/tools/flash-plan': 'Flash plan check', '/downloads': 'Firmware releases', '/releases': 'Firmware releases', '/tour': 'Interface tour', '/learn': 'Guided practice', '/deployment': 'Deployment check', '/tools/deployment-check': 'Compare deployment identities', '/build-readiness': 'Build readiness and integration review'}
-        titles.update({'/docs/' + slug: title for slug, title, _ in MANUAL_CHAPTERS})
-        template = self.template.replace('<!-- PAGE_TITLE -->', escape(titles.get(path, path.strip('/').capitalize())))
+        template = self.template.replace('<!-- DISCOVERY_HEAD -->', discovery.head(path))
         if path != '/':
             current = '/docs' if path.startswith('/docs/') else path
             template = template.replace(f'<a href="{current}">', f'<a href="{current}" aria-current="page">', 1)
-        section = {'/install': 'install', '/recovery': 'recovery', '/releases': 'releases', '/downloads': 'releases', '/tools/file-check': 'file-check', '/tools/flash-plan': 'flash-plan', '/admin': 'admin', '/admin/setup': 'admin-setup', '/docs': 'docs', '/status': 'status', '/contribute': 'contribute', '/disclaimer': 'disclaimer', '/terms': 'terms', '/privacy': 'privacy', '/devices': 'devices', '/support': 'support', '/tour': 'tour', '/learn': 'learn', '/deployment': 'deployment', '/tools/deployment-check': 'deployment-check', '/build-readiness': 'build-readiness'}.get(path)
+        section = {'/answers': 'answers', '/install': 'install', '/recovery': 'recovery', '/releases': 'releases', '/downloads': 'releases', '/tools/file-check': 'file-check', '/tools/flash-plan': 'flash-plan', '/admin': 'admin', '/admin/setup': 'admin-setup', '/docs': 'docs', '/status': 'status', '/contribute': 'contribute', '/disclaimer': 'disclaimer', '/terms': 'terms', '/privacy': 'privacy', '/devices': 'devices', '/support': 'support', '/tour': 'tour', '/learn': 'learn', '/deployment': 'deployment', '/tools/deployment-check': 'deployment-check', '/build-readiness': 'build-readiness'}.get(path)
         if path in {'/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS}:
             section = 'doc-' + path.split('/')[-1]
         nav = '<ul>' + ''.join(f'<li><a href="/docs/{slug}"' + (' aria-current="page"' if path == '/docs/' + slug else '') + f'>{escape(title)}</a></li>' for slug, title, _ in MANUAL_CHAPTERS) + '</ul>'
@@ -206,6 +206,10 @@ class Portal:
                 for c in CAPABILITIES if c.maturity != 'locked')
             options = ''.join(f'<option value="{escape(d.id, quote=True)}">{escape(d.manufacturer)} {escape(d.name)}</option>' for d in devices)
             content = self.sections[section].replace('<!-- DEVICE_OPTIONS -->', options).replace('<!-- RELEASE_COUNT -->', str(len(self.release_status()['releases']))).replace('<!-- MANUAL_NAV -->', nav).replace('<!-- MANUAL_CARDS -->', chapter_cards).replace('<!-- DEVICE_CARDS -->', ''.join(cards)).replace('<!-- CAPABILITY_ROWS -->', rows).replace('<!-- CONTRIBUTION_TASKS -->', tasks).replace('<!-- TOUR_CARDS -->', tour).replace('<!-- LESSON_CARDS -->', lessons)
+            if path == '/answers':
+                content = content.replace('<!-- PUBLIC_ANSWERS -->', discovery.answer_html())
+            if path == '/support':
+                content = content.replace('<!-- ANSWER_OPTIONS -->', discovery.options())
             if section.startswith('doc-'):
                 index = [slug for slug, _, _ in MANUAL_CHAPTERS].index(section[4:])
                 previous = MANUAL_CHAPTERS[index-1] if index else None
@@ -320,6 +324,15 @@ class Portal:
         elif method not in ('GET', 'HEAD'):
             status, data = '405 Method Not Allowed', {'error': 'method_not_allowed'}
             headers.append(('Allow', 'GET, HEAD'))
+        elif path in self.discovery_docs:
+            mime, data = self.discovery_docs[path]
+            content_type = mime + '; charset=utf-8'
+        elif path == '/api/v1/answers':
+            data = {'project_version': SOURCE_VERSION, 'flashing_enabled': False,
+                    'answers': discovery.records()}
+        elif path.startswith('/api/v1/ag-ui/answers/') and path.removeprefix('/api/v1/ag-ui/answers/') in discovery.QUESTIONS:
+            content_type = 'text/event-stream; charset=utf-8'
+            data = discovery.answer_events(path.rsplit('/', 1)[-1], SOURCE_VERSION)
         elif path in PAGE_ROUTES:
             identity, detail = self.deployment_acceptance() if path in ('/deployment', '/tools/deployment-check') else (None, None)
             page = self.page(path, identity)
@@ -368,6 +381,9 @@ class Portal:
                 obj['file_repairs'] = detail.get('file_repairs', {})
                 obj['message'] = 'Restore the listed public files or remove confirmed retired files, then restart Passenger. If no file discrepancy is listed, inspect worker identity and hosting layout.'
                 data = obj
+        if (path.startswith(('/admin', '/api/', '/health/')) or path in discovery.UTILITIES
+                or path == '/docs/offline' or status != '200 OK'):
+            headers.append(('X-Robots-Tag', 'noindex, nofollow, nosnippet'))
         body = data if isinstance(data, bytes) else json.dumps(data).encode('utf-8')
         headers += [('X-Meshable-Version', SOURCE_VERSION), ('X-Meshable-Build', self.build_id), ('Content-Type', content_type), ('Content-Length', str(len(body)))]
         start_response(status, headers)

@@ -31,5 +31,20 @@ int main(){
     {FakeI2cDevice fail;FakePreparedI2c o;IdfSdDetect d(o,&fail,A::low);CHECK(d.sample()==P::unknown&&d.faulted()&&!fail.calls);}
     {FakeI2cDevice fail;FakePreparedI2c o;o.handles[0]=&fail;o.epoch=0;IdfSdDetect d(o,&fail,A::low);CHECK(d.sample()==P::unknown&&d.faulted()&&!fail.calls);}
     {FakeI2cDevice fail;fail.registers[7]=4;FakePreparedI2c o;o.handles[0]=&fail;IdfSdDetect d(o,&fail,A::low);CHECK(d.sample()==P::present);++o.epoch;CHECK(d.sample()==P::unknown&&d.faulted()&&fail.calls==5&&o.losses==1);}
+    // Cooperative capture shares the synchronous validation contract but
+    // permits at most one SDK read per dispatcher step and no early publication.
+    {FakeI2cDevice d;d.registers[7]=4;FakePreparedI2c o;o.handles[0]=&d;IdfSdDetect s(o,&d,A::low);
+     auto current=[]()noexcept{return true;};CHECK(s.begin_checked(current)&&s.capturing()&&!d.calls);
+     for(unsigned i=1;i<5;++i){CHECK(!s.step_checked(current)&&d.calls==i&&s.capturing());}
+     CHECK(s.step_checked(current)==P::present&&d.calls==5&&!s.capturing());
+     CHECK(s.sample()==P::present&&d.calls==10);}
+    for(unsigned cut=0;cut<5;++cut){FakeI2cDevice d;d.registers[7]=4;FakePreparedI2c o;o.handles[0]=&d;IdfSdDetect s(o,&d,A::low);
+     bool authorized=true;auto current=[&]()noexcept{return authorized;};CHECK(s.begin_checked(current));
+     for(unsigned i=0;i<cut;++i){CHECK(!s.step_checked(current));}authorized=false;
+     CHECK(s.step_checked(current)==P::unknown&&s.faulted()&&!s.capturing()&&d.calls==cut);
+     authorized=true;CHECK(!s.begin_checked(current)&&s.sample()==P::unknown&&d.calls==cut);}
+    {FakeI2cDevice d;d.registers[7]=4;FakePreparedI2c o;o.handles[0]=&d;IdfSdDetect s(o,&d,A::low);
+     auto current=[]()noexcept{return true;};CHECK(s.begin_checked(current)&&!s.step_checked(current));
+     CHECK(s.sample()==P::unknown&&s.faulted()&&d.calls==1);}
     return EXIT_SUCCESS;
 }

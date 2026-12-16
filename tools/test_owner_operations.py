@@ -31,6 +31,12 @@ class ConsoleTests(unittest.TestCase):
         try:
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);self.assertIsNone(self.report()['next_entry'])
         finally: os.close(fd)
+    def test_pending_update_inhibits_recommendations(self):
+        self.prior(); (self.base.parent/'update-transaction').mkdir(mode=0o700)
+        r=self.report();self.assertIsNone(r['next_entry'])
+        self.assertEqual(r['source_update'],{'state':'pending_owner_review'})
+        self.assertFalse(r['build_authorized'])
+        self.assertIn('do not start a build',r['next_action'])
     def test_bad_record(self):
         self.prior();(self.base/'setup/failure.json').chmod(0o644);self.assertIsNone(self.report()['next_entry'])
     def test_receipt(self):

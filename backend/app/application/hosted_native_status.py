@@ -128,12 +128,78 @@ ERROR_KINDS=frozenset(('CalledProcessError','TimeoutExpired','ValueError','OSErr
                        'PermissionError','KeyboardInterrupt','RuntimeError','BlockingIOError','TypeError','PackageNotFoundError'))
 
 
+V190_BUILD_ID="a8a2e8a6481fbd5e0c23486d04cf93c9748ac45e074cc1d3d2d1b9c876e85942"
+
+V191_BUILD_ID="eaab921350ff2f43820805818a4b44ee19ba8d861b7af76b995ba3f87382ec1b"
+
+V192_BUILD_ID="3501c64545db50694cc846d4666e511101bb724407a0fad334d5ac5d36d9e074"
+
+def revision_build_status(base, build_id, *, active, revision):
+    """Bounded readback for the fixed new build; prior candidate stays separate."""
+    if revision not in ('v190','v191','v192','v193'): raise ValueError('Unknown build revision')
+    slot=base/('build-'+revision)
+    if not os.path.lexists(slot): return {'state':'not_started'}
+    safe_dir(slot); records=safe_dir(base/'setup-recovery')
+    identity=None; stage=None; gap=False; timeline=[]
+    for name in BUILD_STAGES:
+        path=records/(revision+'-stage-'+name+'.json')
+        try: marker=read_record(path)
+        except FileNotFoundError: gap=True;continue
+        if marker['identity'][0]!=build_id:
+            return {'state':'source_mismatch'}
+        if gap or marker.get('stage')!=name or (identity is not None and marker['identity']!=identity):
+            raise ValueError('Conflicting revision stage evidence')
+        identity=marker['identity']; stage=name
+        timeline.append({'stage':name,'recorded_at_utc':datetime.fromtimestamp(path.stat().st_mtime,timezone.utc).isoformat()})
+    result={'state':'active' if active else 'interrupted','stage':stage,'timeline':timeline}
+    if active: return result
+    present=[n for n in ('result.json','failure.json') if os.path.lexists(slot/n)]
+    if len(present)>1: raise ValueError('Conflicting new build terminal evidence')
+    if not present: return result
+    row=read_record(slot/present[0]); result['terminal_recorded_at_utc']=datetime.fromtimestamp((slot/present[0]).stat().st_mtime,timezone.utc).isoformat()
+    if row['identity'][0]!=build_id: return {'state':'source_mismatch'}
+    if identity is not None and row['identity']!=identity: raise ValueError('Conflicting new build identity')
+    if present[0]=='failure.json':
+        if row.get('state') not in ('failed','interrupted') or row.get('stage') not in BUILD_STAGES:
+            raise ValueError('Invalid new build failure')
+        result.update(public_failure(row),state=row['state'],stage=row['stage']);return result
+    if (stage!='final-consistency' or row.get('state')!='candidate-review-pending' or row.get('source_inventory_sha256')!=identity[1]
+            or row.get('status')!='complete' or row.get('sdk_commit')!='880a203ae603d08a94d06aa01e0d6761958e5e9e'):
+        raise ValueError('Incomplete new build success evidence')
+    # Hash exact saved artifacts, not a runtime or independent builder claim.
+    candidate=bounded_digest(safe_dir(slot/'candidate')/'meshable-candidate.zip',64*1024*1024)
+    receipts=[bounded_digest(safe_dir(slot/n)/'native-receipt.json',2*1024*1024) for n in ('first','second')]
+    inspections=[bounded_digest(safe_dir(slot/n)/'offline-inspection.json',1024*1024) for n in ('first','second')]
+    preflight=bounded_digest(safe_dir(slot/'preflight')/'preflight-tools.json',1024*1024)
+    summary=bounded_digest(slot/'summary.json',1024*1024)
+    if any(row.get(k)!=v for k,v in dict(candidate_sha256=candidate,receipt_sha256=receipts,inspection_sha256=inspections,
+                                        preflight_tools_sha256=preflight,summary_sha256=summary).items()):
+        raise ValueError('New build result digest mismatch')
+    result.update(state='candidate-review-pending',candidate_sha256=candidate,receipt_sha256=receipts,
+                  classification='Saved new compile-only candidate digest readback; no runtime or release approval.')
+    return result
+
+
+def v190_build_status(base, build_id, *, active):
+    return revision_build_status(base,build_id,active=active,revision="v190")
+
 def console_report(root, build_id):
     """Read persisted state, not a process supervisor or authority to launch."""
     report=status(root,build_id)
     report.update(deployment_build_id=build_id, flashing_enabled=False, build_authorized=False,
                   operation_lock='not_observed', execution='owner_foreground_panel', panel_reliability='setup_recovery_observed_disconnect_survival_unverified', next_entry=None,
                   next_action='Inspect the saved result; do not reset or replay an attempt.')
+    def pending_update():
+        # Presence alone inhibits further work; do not expose private journal contents
+        # or infer a valid transaction from a directory/lock observation.
+        if os.path.lexists(root/'meshable-private'/'update-transaction'):
+            report['source_update']={'state':'pending_owner_review'}
+            report['next_entry']=None
+            report['next_action']='Source update transaction pending. Use its fixed owner status/recovery entry; do not start a build or replay an update.'
+            return True
+        report['source_update']={'state':'not_observed'}
+        return False
+    if pending_update(): return report
     try:
         base=safe_dir(safe_dir(safe_dir(root,private=False)/'meshable-private')/'hosted-native')
         original=base/'setup'; recovery=base/'setup-recovery'; build=base/'build'
@@ -154,16 +220,44 @@ def console_report(root, build_id):
             try: fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
             except BlockingIOError:
                 report['operation_lock']='held'
+                if pending_update(): return report
                 report['next_action']='Foreground operation lock held. Refresh for saved progress; do not start another operation.'
-                if retry and os.path.lexists(base/'inspection-recovery'):
+                if os.path.lexists(base/'build-v193') and not any(os.path.lexists(base/'build-v193'/n) for n in ('result.json','failure.json')):
+                    report['current_build']=revision_build_status(base,build_id,active=True,revision='v193')
+                elif os.path.lexists(base/'build-v192') and not any(os.path.lexists(base/'build-v192'/n) for n in ('result.json','failure.json')):
+                    report['prior_build_v192']=revision_build_status(base,V192_BUILD_ID,active=True,revision='v192')
+                elif os.path.lexists(base/'build-v191') and not any(os.path.lexists(base/'build-v191'/n) for n in ('result.json','failure.json')):
+                    report['prior_build_v191']=revision_build_status(base,V191_BUILD_ID,active=True,revision='v191')
+                elif os.path.lexists(base/'build-v190') and not any(os.path.lexists(base/'build-v190'/n) for n in ('result.json','failure.json')):
+                    report['prior_build_v190']=v190_build_status(base,V190_BUILD_ID,active=True)
+                elif retry and os.path.lexists(base/'inspection-recovery'):
                     inspection_report(base,build_id,report,active=True)
                 return report
             report['operation_lock']='free_at_observation'
+            if pending_update(): return report
             current=status(root,build_id)
             if any(current[k]['state']!=report[k]['state'] or current[k].get('stage')!=report[k].get('stage') for k in ('setup','build')):
                 report['next_action']='Saved state changed. Refresh before selecting an operation.'
                 return report
             if retry and inspection_report(base,build_id,report):
+                if report.get('inspection',{}).get('state')=='candidate-review-pending':
+                    current_build=revision_build_status(base,build_id,active=False,revision='v193')
+                    report['current_build']=current_build
+                    if os.path.lexists(base/'build-v190'):
+                        report['prior_build_v190']=v190_build_status(base,V190_BUILD_ID,active=False)
+                    if os.path.lexists(base/'build-v191'):
+                        report['prior_build_v191']=revision_build_status(base,V191_BUILD_ID,active=False,revision='v191')
+                    if os.path.lexists(base/'build-v192'):
+                        report['prior_build_v192']=revision_build_status(base,V192_BUILD_ID,active=False,revision='v192')
+                    # Exact version only; future source cannot silently reuse this slot.
+                    from app.deployment import read_expected
+                    expected=read_expected(root/'backend')
+                    if expected and expected.get('project_version')=='0.1.193' and expected.get('build_id')==build_id and current_build['state']=='not_started':
+                        report['next_entry']='run_firmware_build.py build-v193'
+                        report['next_action']='Historical v186 candidate preserved. Separately authorize the new v193 compile-only build; SDK will be revalidated and no previous slot reset.'
+                    elif current_build['state']!='not_started':
+                        report['next_entry']=None
+                        report['next_action']='Review the saved current-build outcome separately from the original candidate. Do not replay; flashing locked.'
                 return report
             # Recognize only the exact original failure approved for recovery.
             if report['setup']['state']=='source_mismatch' and (report['build']['state']=='source_mismatch' or retry):
@@ -202,6 +296,7 @@ def console_report(root, build_id):
         report['next_entry']=None
         report['next_action']='Private records unavailable or inconsistent. Preserve evidence; do not replay.'
         if 'inspection' in report: report['inspection']={'state':'unavailable'}
+        if 'base' in locals() and os.path.lexists(base/'build-v193'): report['current_build']={'state':'unavailable'}
     return report
 
 

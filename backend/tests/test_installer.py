@@ -16,6 +16,19 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn(b'<!-- DEVICE_OPTIONS -->', body)
         self.assertNotIn(b'One device.', body)
 
+    def test_risk_review_precedes_usb_and_cannot_unlock_it(self):
+        _, headers, page = self.portal.request('/install')
+        self.assertLess(page.index(b'id="backup"'), page.index(b'id="risk"'))
+        self.assertLess(page.index(b'id="risk"'), page.index(b'USB CONNECTION'))
+        for text in (b'Disclaimer and risk waiver', b'Proposed waiver', b'Windows',
+                     b'id="risk" disabled', b'id="cancel-review" disabled', b'/disclaimer',
+                     b'button type="button" disabled>Connect &amp; install', b'/terms'):
+            self.assertIn(text, page)
+        self.assertNotIn(b'<form', page)
+        self.assertIn('serial=()', headers['Permissions-Policy'])
+        self.assertIn(b'Meshtastic backup', self.portal.request('/recovery')[2])
+        self.assertEqual(self.portal.request('/install', 'POST')[0], '405 Method Not Allowed')
+
     def test_script_allowlist(self):
         status, headers, body = self.portal.request('/static/installer.js')
         self.assertEqual(status, '200 OK')
@@ -23,7 +36,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn(b'isSecureContext', body)
         self.assertIn(b'fetch("/api/v1/releases"', body)
         self.assertIn(b'id="refresh-releases"', self.portal.request('/install')[2])
-        for forbidden in (b'requestPort(', b'getPorts(', b'localStorage'):
+        for forbidden in (b'requestPort(', b'getPorts(', b'localStorage', b'sessionStorage', b'sendBeacon'):
             self.assertNotIn(forbidden, body)
         self.assertEqual(self.portal.request('/static/other.js')[0], '404 Not Found')
 

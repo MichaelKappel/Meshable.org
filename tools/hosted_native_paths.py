@@ -28,7 +28,7 @@ def hosted_work(root, path, *, leaf=None):
     base = hosted_base(root)
     path=Path(path)
     expected=path.parent if leaf is not None else path
-    if expected not in (base/'build',base/'build-recovery'):
+    if expected not in (base/'build',base/'build-recovery',base/'build-v190',base/'build-v191',base/'build-v192',base/'build-v193'):
         raise ValueError('Unknown hosted build slot')
     if leaf is not None:
         if leaf not in ('preflight', 'first', 'second', 'candidate'):

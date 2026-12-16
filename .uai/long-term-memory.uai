@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.189 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.193 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -2437,3 +2437,36 @@ review_evidence: [validation](../docs/long-term-memory/reports/v189-candidate-li
 truth_boundary: hosted review and G0/G1 pending
 review_status: pending human review
 source_identity: meshable-os 0.1.189 workspace
+
+stable_id: dualmesh.v190-native-security-assurance
+path: docs/long-term-memory/reports/v190-native-security-assurance.md
+sha256: cb07f5ca7fbf742bb2fd23e3174dde275608c21bfee1ab99adb14d7d6ced124f
+label: [Native security assurance](../docs/long-term-memory/reports/v190-native-security-assurance.md#implemented-contract)
+routing_summary: owner v189 alias evidence, two-vector native probe, record entropy lease and fresh build status
+authority: owner-returned original static review and locally tested implementation
+review_evidence: [validation](../docs/long-term-memory/reports/v190-native-security-assurance.md#validation)
+truth_boundary: new hosted compile and runtime/physical acceptance pending
+review_status: pending human review
+source_identity: meshable-os 0.1.190 workspace
+
+stable_id: dualmesh.v191-vault-custody
+path: docs/long-term-memory/reports/v191-vault-custody.md
+sha256: a10dcde52abf34dd42129a77686f4a8e394ed81e34db99ca094e556952b63fd1
+label: [Scoped vault custody](../docs/long-term-memory/reports/v191-vault-custody.md#implemented-contract)
+routing_summary: derived-record key ownership and checked in-session checkpoint continuity; separate revision build slot
+authority: local implementation and host fixtures only
+review_evidence: [validation](../docs/long-term-memory/reports/v191-vault-custody.md#validation)
+truth_boundary: no production hardware custody, persistent witness, target or release proof
+review_status: pending human review
+source_identity: meshable-os 0.1.191 workspace
+
+stable_id: dualmesh.unpublished-native-custody-batch
+path: docs/long-term-memory/reports/unpublished-native-custody-batch.md
+sha256: 789b8f2feb7701bd3aa8e44956fd46118e6157ec505e485ac542182fa31cabf3
+label: [Unpublished native custody batch](../docs/long-term-memory/reports/unpublished-native-custody-batch.md#implemented-contract)
+routing_summary: shared checkpoint codec, native NVS/RNG/HMAC candidates, connected journal, redacted recovery triage, coordinated board review and owner update preflight/recoverable overlay; local-only development checkpoint
+authority: owner-approved batching; local source and fixture evidence only
+review_evidence: [validation](../docs/long-term-memory/reports/unpublished-native-custody-batch.md#validation)
+truth_boundary: no actual target compile, hardware custody, production rollback resistance or release
+review_status: pending human review
+source_identity: v191-based batch evidence consolidated into v192

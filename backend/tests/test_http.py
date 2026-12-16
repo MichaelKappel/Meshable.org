@@ -111,7 +111,7 @@ class PortalTests(unittest.TestCase):
     def test_build_readiness_workshop(self):
         status, headers, body = self.request('/build-readiness')
         self.assertEqual(status, '200 OK')
-        for item in (b'review_public_overlay.py', b'--preflight-only', b'public_native_summary.py', b'G0 is blocked', b'no deletion inferred', b'<!-- SOURCE_VERSION -->'):
+        for item in (b'review_public_overlay.py', b'--preflight-only', b'public_native_summary.py', b'G0 review pending', b'no deletion inferred', b'<!-- SOURCE_VERSION -->'):
             if item == b'<!-- SOURCE_VERSION -->':
                 self.assertNotIn(item, body)
             else:
@@ -149,8 +149,8 @@ class PortalTests(unittest.TestCase):
     def test_portal_version(self):
         status, headers, body = self.request('/api/v1/status')
         self.assertEqual(status, '200 OK')
-        self.assertEqual(json.loads(body), {'portal_version': '0.1.189', 'kind': 'development-preview', 'documented_source_version': '0.1.189'})
-        self.assertIn(b'Meshable OS v0.1.189', self.request('/install')[2])
+        self.assertEqual(json.loads(body), {'portal_version': '0.1.193', 'kind': 'development-preview', 'documented_source_version': '0.1.193'})
+        self.assertIn(b'Meshable OS v0.1.193', self.request('/install')[2])
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertEqual(self.request('/api/v1/status', 'POST')[0], '405 Method Not Allowed')
 
@@ -246,7 +246,7 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(status, '200 OK')
                 self.assertIn(heading, body)
                 self.assertNotIn(b'<!-- SOURCE_VERSION -->', body)
-                self.assertIn(b'Meshable OS v0.1.189', body)
+                self.assertIn(b'Meshable OS v0.1.193', body)
                 self.assertIn(b'/terms', body)
                 self.assertIn(b'/privacy', body)
                 self.assertIn('serial=()', headers['Permissions-Policy'])
@@ -375,5 +375,5 @@ class PortalTests(unittest.TestCase):
             self.assertIn(text, body)
         _, _, body = self.request('/api/v1/capabilities')
         self.assertIn(b'receipt-bound six-unit stack report checks', body)
-        self.assertIn(b'no genuine target build receipt', body)
+        self.assertIn(b'v192 ESP32-S3 repeat compilation', body)
         self.assertIn(b'"flashing_enabled": false', self.request('/api/v1/releases')[2])

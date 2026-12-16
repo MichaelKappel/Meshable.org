@@ -84,6 +84,9 @@ def check_live(expected, url):
     status = json.loads(get('/api/v1/status'))
     if status.get('portal_version') != version or status.get('documented_source_version') != version:
         raise ValueError('Status versions do not match')
+    for path, (_, content) in local.discovery_docs.items():
+        if get(path) != content:
+            raise ValueError('Discovery document mismatch: ' + path)
     for path in sorted(PAGE_ROUTES):
         html = get(path)
         if f'name="meshable-project-version" content="{version}"'.encode() not in html or f'name="meshable-build" content="{build_id}"'.encode() not in html:
@@ -97,7 +100,7 @@ def check_live(expected, url):
             if hashlib.sha256(get('/' + name.removeprefix('app/'))).hexdigest() != digest:
                 raise ValueError('Served asset bytes differ: ' + name)
     # JSON object order is not significant. Compare the complete public deterministic APIs.
-    for path in ('/api/v1/status', '/api/v1/devices', '/api/v1/capabilities', '/health/live', '/health/ready'):
+    for path in ('/api/v1/answers', '/api/v1/status', '/api/v1/devices', '/api/v1/capabilities', '/health/live', '/health/ready'):
         response = []
         body = b''.join(local({'PATH_INFO': path, 'REQUEST_METHOD': 'GET'}, lambda status, headers: response.append(status)))
         if response != ['200 OK'] or json.loads(get(path)) != json.loads(body):

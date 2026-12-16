@@ -22,20 +22,32 @@ public:
     virtual bool fingerprint(const SealedRecord&,Digest&)const noexcept=0;
     virtual void wipe(void*,std::size_t)const noexcept=0;
 };
+// External custody boundary: a serialized owner derives a record key for
+// the exact vault; the cipher never retains a master key in this mode.
+// Qualification, lifetime and rollback protection belong to the owner.
+class VaultKeyOwner {
+public:
+    virtual ~VaultKeyOwner()=default;
+    virtual bool ready(const VaultId&)const noexcept=0;
+    virtual bool derive(const VaultId&,const std::uint8_t* salt,const std::uint8_t* info,
+                        std::size_t info_size,Key&)noexcept=0;
+};
 class Cipher {
 public:
     Cipher(const Key& key,const VaultId& id,const Provider&)noexcept;
+    Cipher(VaultKeyOwner&,const VaultId& id,const Provider&)noexcept;
     ~Cipher();
     // Call only after all storage operations and tentative publications are drained.
     void retire()noexcept;
     Cipher(const Cipher&)=delete;Cipher& operator=(const Cipher&)=delete;
-    bool ready()const noexcept{return ready_;}
+    bool ready()const noexcept{return ready_&&(!owner_||owner_->ready(id_));}
     const VaultId& vault_id()const noexcept{return id_;}
     bool fingerprint(const SealedRecord& r,Digest& out)const noexcept;
     bool seal(unsigned slot,const WorkspaceRecord&,SealedRecord&)const noexcept;
     bool open(unsigned slot,const SealedRecord&,WorkspaceRecord&)const noexcept;
 private:
-    const Provider& provider_;Key key_;const VaultId id_;bool ready_;
+    bool derive_record(const SealedRecord&,Key&)const noexcept;
+    const Provider& provider_;Key key_;const VaultId id_;VaultKeyOwner* const owner_{nullptr};bool ready_;
     // Fixed owned scratch avoids nested 5 KiB temporary records on target stacks.
     mutable WorkspaceRecord plain_{};mutable SealedRecord staged_{};
 };

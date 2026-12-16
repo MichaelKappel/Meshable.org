@@ -8,8 +8,8 @@ import sys
 
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else argv
-    if len(argv)!=1 or argv[0] not in ('setup','recover-setup','build','recover-build'):
-        print(json.dumps({'state':'explicit_setup_recover_setup_build_or_recover_build_required'})); return 2
+    if len(argv)!=1 or argv[0] not in ('setup','recover-setup','build','recover-build','build-v190','build-v191','build-v192','build-v193'):
+        print(json.dumps({'state':'explicit_fixed_operation_required'})); return 2
     sys.dont_write_bytecode=True
     root=Path(__file__).resolve().parents[1]
     sys.path.insert(0,str(root/'tools'))

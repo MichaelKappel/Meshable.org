@@ -201,3 +201,159 @@ class RecoveryBuildTests(HostedControllerTests):
             self.assertEqual(status(self.root,current[0])['build']['state'],'candidate-review-pending')
             with self.assertRaises(FileExistsError):controller.run('recover-build',authorized=True,protection=lambda:True)
             self.assertEqual(log.read_bytes(),b'fixture failure')
+
+class V190BuildTests(HostedControllerTests):
+    def test_new_slot_preserves_old_evidence_and_saved_result(self):
+        import hashlib
+        from app.application import hosted_native_status as view
+        self.setup_ok()
+        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
+        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
+        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
+        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
+        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
+        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
+        controller.write_record(prior/'result.json',row)
+        original=(prior/'result.json').read_bytes()
+        def workshop(work,**kw):
+            self.assertEqual(work,self.base/'build-v190');self.assertFalse(any(work.iterdir()))
+            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
+            self.assertEqual(view.v190_build_status(self.base,IDENTITY[0],active=True)['state'],'active')
+            def data(name):
+                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
+            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
+                        candidate_sha256=data('candidate/meshable-candidate.zip'),
+                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
+                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
+                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.190','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
+            self.assertEqual(controller.run('build-v190',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
+            checked.assert_called_once_with(old_work,prior,row)
+            self.assertEqual(view.v190_build_status(self.base,IDENTITY[0],active=False)['state'],'candidate-review-pending')
+            self.assertEqual(view.v190_build_status(self.base,'e'*64,active=False)['state'],'source_mismatch')
+            with self.assertRaises(FileExistsError): controller.run('build-v190',authorized=True,protection=lambda:True)
+            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
+            (self.base/'build-v190/candidate/meshable-candidate.zip').write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.v190_build_status(self.base,IDENTITY[0],active=False)
+
+    def test_new_build_wrong_version_and_missing_historical_evidence(self):
+        self.setup_ok();(self.base/'setup-recovery').mkdir(mode=0o700)
+        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(controller,'workshop') as workshop:
+            with patch('app.deployment.read_expected',return_value={'project_version':'0.1.191','build_id':IDENTITY[0]}):
+                with self.assertRaisesRegex(ValueError,'restricted to v190'):controller.run('build-v190',authorized=True,protection=lambda:True)
+            with patch('app.deployment.read_expected',return_value={'project_version':'0.1.190','build_id':IDENTITY[0]}):
+                with self.assertRaises(FileNotFoundError):controller.run('build-v190',authorized=True,protection=lambda:True)
+            workshop.assert_not_called();self.assertFalse((self.base/'build-v190').exists())
+
+    def test_v191_slot_preserves_v190_and_original_evidence(self):
+        import hashlib
+        from app.application import hosted_native_status as view
+        self.setup_ok()
+        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
+        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
+        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
+        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
+        v190=self.base/'build-v190';v190.mkdir(mode=0o700);prior190=v190/'sentinel';prior190.write_bytes(b'v190 evidence')
+        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
+        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
+        controller.write_record(prior/'result.json',row)
+        original=(prior/'result.json').read_bytes()
+        def workshop(work,**kw):
+            self.assertEqual(work,self.base/'build-v191');self.assertFalse(any(work.iterdir()))
+            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
+            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=True,revision="v191")['state'],'active')
+            def data(name):
+                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
+            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
+                        candidate_sha256=data('candidate/meshable-candidate.zip'),
+                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
+                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
+                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.191','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
+            self.assertEqual(controller.run('build-v191',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
+            checked.assert_called_once_with(old_work,prior,row)
+            self.assertEqual(prior190.read_bytes(),b'v190 evidence')
+            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v191")['state'],'candidate-review-pending')
+            self.assertEqual(view.revision_build_status(self.base,'e'*64,active=False,revision='v191')['state'],'source_mismatch')
+            with self.assertRaises(FileExistsError): controller.run('build-v191',authorized=True,protection=lambda:True)
+            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
+            (self.base/'build-v191/candidate/meshable-candidate.zip').write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v191")
+
+
+    def test_v192_slot_preserves_v190_and_original_evidence(self):
+        import hashlib
+        from app.application import hosted_native_status as view
+        self.setup_ok()
+        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
+        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
+        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
+        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
+        v190=self.base/'build-v190';v190.mkdir(mode=0o700);prior190=v190/'sentinel';prior190.write_bytes(b'v190 evidence')
+        v191=self.base/'build-v191';v191.mkdir(mode=0o700);prior191=v191/'sentinel';prior191.write_bytes(b'v191 evidence')
+        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
+        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
+        controller.write_record(prior/'result.json',row)
+        original=(prior/'result.json').read_bytes()
+        def workshop(work,**kw):
+            self.assertEqual(work,self.base/'build-v192');self.assertFalse(any(work.iterdir()))
+            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
+            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=True,revision="v192")['state'],'active')
+            def data(name):
+                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
+            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
+                        candidate_sha256=data('candidate/meshable-candidate.zip'),
+                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
+                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
+                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.192','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
+            self.assertEqual(controller.run('build-v192',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
+            checked.assert_called_once_with(old_work,prior,row)
+            self.assertEqual(prior190.read_bytes(),b'v190 evidence')
+            self.assertEqual(prior191.read_bytes(),b'v191 evidence')
+            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v192")['state'],'candidate-review-pending')
+            self.assertEqual(view.revision_build_status(self.base,'e'*64,active=False,revision='v192')['state'],'source_mismatch')
+            with self.assertRaises(FileExistsError): controller.run('build-v192',authorized=True,protection=lambda:True)
+            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
+            (self.base/'build-v192/candidate/meshable-candidate.zip').write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v192")
+
+    def test_v193_slot_preserves_v190_and_original_evidence(self):
+        import hashlib
+        from app.application import hosted_native_status as view
+        self.setup_ok()
+        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
+        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
+        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
+        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
+        v190=self.base/'build-v190';v190.mkdir(mode=0o700);prior190=v190/'sentinel';prior190.write_bytes(b'v190 evidence')
+        v191=self.base/'build-v191';v191.mkdir(mode=0o700);prior191=v191/'sentinel';prior191.write_bytes(b'v191 evidence')
+        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
+        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
+        controller.write_record(prior/'result.json',row)
+        original=(prior/'result.json').read_bytes()
+        v192=self.base/'build-v192';v192.mkdir(mode=0o700);prior192=v192/'sentinel';prior192.write_bytes(b'v192 evidence')
+        def workshop(work,**kw):
+            self.assertEqual(work,self.base/'build-v193');self.assertFalse(any(work.iterdir()))
+            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
+            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=True,revision="v193")['state'],'active')
+            def data(name):
+                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
+            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
+                        candidate_sha256=data('candidate/meshable-candidate.zip'),
+                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
+                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
+                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.193','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
+            self.assertEqual(controller.run('build-v193',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
+            checked.assert_called_once_with(old_work,prior,row)
+            self.assertEqual(prior190.read_bytes(),b'v190 evidence')
+            self.assertEqual(prior192.read_bytes(),b'v192 evidence')
+            self.assertEqual(prior191.read_bytes(),b'v191 evidence')
+            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v193")['state'],'candidate-review-pending')
+            self.assertEqual(view.revision_build_status(self.base,'e'*64,active=False,revision='v193')['state'],'source_mismatch')
+            with self.assertRaises(FileExistsError): controller.run('build-v193',authorized=True,protection=lambda:True)
+            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
+            (self.base/'build-v193/candidate/meshable-candidate.zip').write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v193")
+

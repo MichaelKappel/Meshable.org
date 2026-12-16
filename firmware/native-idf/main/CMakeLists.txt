@@ -1,7 +1,7 @@
 set(FW "${CMAKE_CURRENT_LIST_DIR}/../..")
 idf_component_register(SRCS "main.cpp" "idf_sealed_probe.cpp" "${FW}/boards/lilygo/tlora-pager-lr1121/storage/sealed_workspace.cpp" "${FW}/core/src/messaging.cpp" "${FW}/core/src/inbox.cpp" "${FW}/core/src/wire_frame.cpp"
     INCLUDE_DIRS "${FW}/core/include" "${FW}/boards/lilygo/tlora-pager-lr1121"
-    REQUIRES freertos log esp_timer esp_common esp_driver_i2c esp_driver_spi esp_driver_sdspi sdmmc fatfs mbedtls)
+    REQUIRES freertos log esp_timer esp_common esp_driver_i2c esp_driver_spi esp_driver_sdspi sdmmc fatfs mbedtls nvs_flash esp_hw_support)
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror -Werror=date-time -fstack-usage)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE MESHABLE_NATIVE_CRYPTO_PROBE=1)

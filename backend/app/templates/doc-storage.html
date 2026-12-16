@@ -86,3 +86,5 @@ storage-launch
 storage-join
 storage-step
 workspace-status</pre><p>Expected: the first snapshot is verified with newer RAM edits retained; after the second explicit save, both entries survive a restart. The terminal command storage-join collects an operation return, not a physical eject or shutdown of the persistent thread. No real private data or hardware access.</p></article></div>
+
+<section class="panel step" id="native-security-assurance"><h2>Native authenticated-storage development</h2><p>The unchanged v1 sealed-record format uses HKDF-SHA256, a per-record salt and a GCM IV. The native diagnostic now checks two public vectors, tamper rejection and unchanged caller output. A qualified-source lease is required for record entropy; uncertain release or repeated complete sample retires the lease adapter. This is an ownership contract tested on the host, not proof of hardware entropy or persistent nonce uniqueness. No production key store, trusted checkpoint backend or physical SD acceptance is supplied. Never fall back to plaintext credentials or automatically recover an uncertain journal.</p></section>

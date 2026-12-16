@@ -53,6 +53,8 @@ def exclusive(base):
     fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.lexists(base.parent/'update-transaction'):
+            raise ValueError('Pending source update transaction')
         yield
     finally:
         os.close(fd)
@@ -108,7 +110,7 @@ def nested_protection(slot):
 
 
 def run(operation, *, authorized=False, protection=None):
-    if not authorized or operation not in ('setup','recover-setup','build','recover-build'):
+    if not authorized or operation not in ('setup','recover-setup','build','recover-build','build-v190','build-v191','build-v192','build-v193'):
         raise ValueError('Explicit fixed owner operation required')
     if sys.platform != 'linux' or os.geteuid() == 0:
         raise ValueError('Unprivileged Linux account required')
@@ -129,11 +131,24 @@ def run(operation, *, authorized=False, protection=None):
                 prior=recovery_source(setup,base)
                 if not nested_protection(setup):
                     raise ValueError('Existing private setup protection not verified')
-            if operation in ('build','recover-build'):
+            if operation in ('build','recover-build','build-v190','build-v191','build-v192','build-v193'):
                 checked_directory(setup)
                 checked_directory(records)
-                if operation=='recover-build':
+                if operation in ('recover-build','build-v190','build-v191','build-v192','build-v193'):
                     receipt=build_recovery_source(base)
+                    if operation in ('build-v190','build-v191','build-v192','build-v193'):
+                        from app.application.hosted_native_status import owner_v188_result, checked_candidate_result
+                        from app.deployment import read_expected
+                        expected=read_expected(ROOT/'backend')
+                        if not expected or expected.get('project_version')!='0.1.'+operation[-3:] or expected.get('build_id')!=identity[0]:
+                            raise ValueError('Explicit new build is restricted to '+operation.removeprefix('build-'))
+                        prior=checked_directory(base/'inspection-recovery')
+                        old_work=checked_directory(base/'build-recovery')
+                        if os.path.lexists(prior/'failure.json'):
+                            raise ValueError('Conflicting historical completion')
+                        old_result=read_record(prior/'result.json')
+                        owner_v188_result(old_result)
+                        checked_candidate_result(old_work,prior,old_result)
                     if not nested_protection(setup) or not nested_protection(records):
                         raise ValueError('Existing setup protection not verified')
                 else:
@@ -177,7 +192,7 @@ def run(operation, *, authorized=False, protection=None):
                 else:
                     checked_directory(sdk)
                     verify_install_python(env)
-                    prefix='retry-stage-' if operation=='recover-build' else 'build-stage-'
+                    prefix={'recover-build':'retry-stage-','build-v190':'v190-stage-','build-v191':'v191-stage-','build-v192':'v192-stage-','build-v193':'v193-stage-'}.get(operation,'build-stage-')
                     write_record(records/(prefix+'started.json'),{'stage':'started','identity':list(identity)})
                     observation=sdk_observation(sdk,env,records/(prefix+'sdk-check.log'))
                     if observation!=receipt.get('observation'):
