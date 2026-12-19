@@ -1,0 +1,62 @@
+#pragma once
+// Contacts record in the ESP32-S3's internal NVS partition (namespace
+// "meshable", key "contacts"). NimBLE keeps Bluetooth bonds in the same
+// partition. A web install erases the whole chip, which clears both.
+#include "meshable/contacts/link.hpp"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+namespace meshable::native_bt {
+
+class IdfContactStore final : public contacts::Store {
+public:
+    // Brings up NVS, which Bluetooth also needs. Uses the standard ESP-IDF
+    // recovery: a partition with no free pages or from a newer NVS format is
+    // erased and re-initialized (for example after other firmware used it).
+    bool open() noexcept {
+        if (ready_) return true;
+        esp_err_t e = nvs_flash_init();
+        if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+            if (nvs_flash_erase() != ESP_OK) return false;
+            e = nvs_flash_init();
+        }
+        ready_ = e == ESP_OK;
+        return ready_;
+    }
+    bool ready() const noexcept { return ready_; }
+
+    contacts::StoreRead load(contacts::Saved& out) noexcept override {
+        if (!ready_) return contacts::StoreRead::error;
+        nvs_handle_t h{};
+        esp_err_t e = nvs_open(space, NVS_READONLY, &h);
+        if (e == ESP_ERR_NVS_NOT_FOUND) return contacts::StoreRead::empty;
+        if (e != ESP_OK) return contacts::StoreRead::error;
+        std::size_t size = sizeof buffer_;
+        e = nvs_get_blob(h, key, buffer_, &size);
+        nvs_close(h);
+        if (e == ESP_ERR_NVS_NOT_FOUND) return contacts::StoreRead::empty;
+        if (e == ESP_ERR_NVS_INVALID_LENGTH) return contacts::StoreRead::corrupt;
+        if (e != ESP_OK) return contacts::StoreRead::error;
+        return contacts::decode(buffer_, size, out) == contacts::Load::ok ? contacts::StoreRead::ok
+                                                                           : contacts::StoreRead::corrupt;
+    }
+
+    bool save(const contacts::Saved& state) noexcept override {
+        if (!ready_) return false;
+        const auto n = contacts::encode(state, buffer_, sizeof buffer_);
+        if (!n) return false;
+        nvs_handle_t h{};
+        if (nvs_open(space, NVS_READWRITE, &h) != ESP_OK) return false;
+        const bool ok = nvs_set_blob(h, key, buffer_, n) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+        return ok;
+    }
+
+private:
+    static constexpr const char* space = "meshable";
+    static constexpr const char* key = "contacts";
+    bool ready_{};
+    std::uint8_t buffer_[contacts::saved_max]{};
+};
+
+}  // namespace meshable::native_bt

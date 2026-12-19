@@ -49,6 +49,8 @@ public:
     // Short header warning from the power policy owner, or null when healthy.
     virtual const char* power_note()noexcept{return nullptr;}
     virtual portable::Service* notebook()noexcept{return nullptr;}
+    // Bluetooth contacts app, when the build has a Bluetooth link.
+    virtual contacts::App* bluetooth()noexcept{return nullptr;}
     virtual bool has_encoder()const noexcept{return false;}
     virtual std::optional<EncoderSample> encoder_sample()noexcept{return {};}
     virtual bool encoder_forward()const noexcept{return true;}
@@ -141,6 +143,13 @@ public:
             state_=State::running;
         }
         if(state_!=State::running)return state_;
+        // Bluetooth runs every loop, screen on or off: messages keep arriving.
+        auto* bt=owner_.bluetooth();
+        if(bt){
+            bt->service(*now);
+            controls_.bind_bluetooth(bt,*now);
+            if(bt->attention()!=bt_attention_){bt_attention_=bt->attention();(void)controls_.wake_for_message();}
+        }
         auto* storage=owner_.notebook();
         if(storage){
             storage->poll(*now);
@@ -181,19 +190,55 @@ public:
                 const auto t=sample();
                 const auto view=t?monitor_.view(*t):pager_monitor::View{};
                 const char* note=owner_.power_note();
-                char header[pager_app::Frame::cols+1]{};
-                std::snprintf(header,sizeof header,"Meshable | %s | RF OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
-                              no_sd?" | NO SD":"",note?note:pager_app::power_header(view));
+                const char* power=note?note:pager_app::power_header(view);
+                // Scratch wider than the row; Frame::put clips to the panel.
+                char header[2*pager_app::Frame::cols]{};
+                if(bt&&bt->active()){
+                    // The app's own title takes the brand's place; saver and
+                    // power stay visible on every screen.
+                    bt->draw(bt_rows_);
+                    char tail[48]{};
+                    std::snprintf(tail,sizeof tail," | %s | %s",saver?"SAVER ON":"SAVER OFF",power);
+                    const auto room=pager_app::Frame::cols-std::min(std::strlen(tail),pager_app::Frame::cols);
+                    const auto title=std::min(std::strlen(bt_rows_[0].data()),room);
+                    std::memcpy(header,bt_rows_[0].data(),title);
+                    std::memcpy(header+title,tail,std::strlen(tail)+1);
+                }else if(bt){
+                    char badge[16]{};
+                    bt->badge(badge,sizeof badge);
+                    std::snprintf(header,sizeof header,"Meshable | %s | %s | LORA OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
+                                  badge,no_sd?" | NO SD":"",power);
+                    if(std::strlen(header)>=pager_app::Frame::cols)
+                        std::snprintf(header,sizeof header,"%s | %s | LORA OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
+                                      badge,no_sd?" | NO SD":"",power);
+                }else std::snprintf(header,sizeof header,"Meshable | %s | RF OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
+                              no_sd?" | NO SD":"",power);
                 frame_.put(0,header);
             }else frame_.put(0,saver?"Meshable | ENERGY SAVER ON | RF OFF | Audio unavailable":
                                "Meshable | Energy Saver OFF | RF OFF | Audio unavailable");
         }
+        const bool book=storage&&storage->present()&&storage->book.active();
         if(storage&&storage->present()&&!frame_.blank){
-            if(storage->book.active()){
+            if(book){
                 storage->book.draw(storage->rows,true);
                 for(unsigned i=1;i<storage->rows.size();++i)frame_.put(i,storage->rows[i].data());
-            }else if(shell_.status().screen==pager_app::Screen::home&&!shell_.draft_paused()&&
+            }else if(!bt&&shell_.status().screen==pager_app::Screen::home&&!shell_.draft_paused()&&
                      controls_.overlay()==pager_app::Overlay::none)frame_.put(12,"P: Portable SD notes");
+        }
+        if(bt&&!frame_.blank&&!book){
+            if(bt->active()){
+                if(!owner_.software_power_ready())bt->draw(bt_rows_);
+                for(unsigned i=1;i<bt_rows_.size();++i)frame_.put(i,bt_rows_[i].data());
+            }else if(shell_.status().screen==pager_app::Screen::home&&!shell_.draft_paused()&&
+                     controls_.overlay()==pager_app::Overlay::none){
+                char hint[2*pager_app::Frame::cols]{};
+                const auto unread=bt->unread();
+                char count[16]{};
+                if(unread)std::snprintf(count,sizeof count," (%u new)",static_cast<unsigned>(unread>99?99:unread));
+                std::snprintf(hint,sizeof hint,"B: Bluetooth contacts%s%s",count,
+                              storage&&storage->present()?" | P: SD notes":"");
+                frame_.put(12,hint);
+            }
         }
         if(!presenter_.service(frame_)||!current()){fail(Fault::display);return state_;}
         return state_;
@@ -243,6 +288,7 @@ private:
     const std::uint64_t budget_;std::optional<std::uint64_t> last_us_{};
     std::uint64_t epoch_{},i2c_epoch_{},panel_epoch_{};State state_{State::detached};Fault fault_{Fault::none};
     std::uint64_t wheel_window_start_{};unsigned wheel_window_count_{},wheel_recoveries_{};
+    std::uint32_t bt_attention_{};contacts::App::Rows bt_rows_{};
     OfflineProtocol mt_{dualmesh::Network::meshtastic},mc_{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages_{mt_,mc_};dualmesh::Inbox inbox_;
     pager_bus::IdfChargerInhibit inhibit_;pager_bus::IdfPower power_;

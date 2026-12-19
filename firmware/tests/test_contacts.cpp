@@ -1,0 +1,457 @@
+// Contact card, message, storage, radio-settings and chat-log contracts.
+#include "check.hpp"
+#include "meshable/contacts/chat.hpp"
+#include "meshable/version.hpp"
+#include <set>
+#include <string>
+
+using namespace meshable::contacts;
+
+namespace {
+
+Card sample_card(std::uint8_t seed = 1) {
+    Card c{};
+    for (std::size_t i = 0; i < c.id.size(); ++i) c.id[i] = static_cast<std::uint8_t>(seed + i);
+    c.model = Model::pager;
+    c.firmware = {0, 1, 213};
+    c.name.assign("Pager 3F2A");
+    c.settings.meshtastic = {1, meshtastic::long_fast, 0};
+    c.settings.meshcore = meshcore::presets[0].settings;
+    return c;
+}
+
+Address addr(std::uint8_t last) {
+    Address a{};
+    a.bytes = {last, 2, 3, 4, 5, 6};
+    return a;
+}
+
+void version_matches() {
+    char text[16];
+    std::snprintf(text, sizeof text, "%u.%u.%u", static_cast<unsigned>(meshable::firmware_version.major),
+                  static_cast<unsigned>(meshable::firmware_version.minor),
+                  static_cast<unsigned>(meshable::firmware_version.patch));
+    CHECK(std::string(text) == meshable::version_text);
+#ifdef MESHABLE_PROJECT_VERSION
+    CHECK(std::string(meshable::version_text) == MESHABLE_PROJECT_VERSION);
+#endif
+}
+
+void text_fields() {
+    Name n{};
+    CHECK(n.empty());
+    CHECK(n.assign("Pager 3F2A"));
+    CHECK(n.view() == "Pager 3F2A");
+    CHECK(!n.assign("this name is longer than twenty"));
+    CHECK(n.view() == "Pager 3F2A");  // unchanged on rejection
+    CHECK(!n.assign("tab\tname"));
+    CHECK(n.assign(""));
+    CHECK(n.empty());
+}
+
+void meshtastic_table() {
+    std::set<unsigned> codes;
+    for (const auto& r : meshtastic::regions) {
+        CHECK(r.code != 0);
+        CHECK(codes.insert(r.code).second);  // unique
+        CHECK(r.lower_khz < r.upper_khz);
+        CHECK(meshtastic::allows(r, r.default_preset));
+        CHECK(meshtastic::region(r.code) == &r);
+    }
+    CHECK(codes.size() == 34);
+    CHECK(!codes.count(15));  // UA_868 is undefined at the pinned commit
+    CHECK(meshtastic::region(0) == nullptr);
+    CHECK(meshtastic::region(15) == nullptr);
+    CHECK(meshtastic::region(99) == nullptr);
+    // Spot checks against the pinned source.
+    const auto* us = meshtastic::region(1);
+    REQUIRE(us);
+    CHECK(std::string(us->name) == "US" && us->lower_khz == 902000 && us->upper_khz == 928000);
+    const auto* eu = meshtastic::region(3);
+    REQUIRE(eu);
+    CHECK(eu->lower_khz == 869400 && eu->upper_khz == 869650 && !meshtastic::allows(*eu, meshtastic::long_turbo));
+    CHECK(meshtastic::allows(*eu, meshtastic::long_moderate));
+    const auto* eu866 = meshtastic::region(29);
+    REQUIRE(eu866);
+    CHECK(eu866->default_preset == meshtastic::lite_fast && !meshtastic::allows(*eu866, meshtastic::long_fast));
+    const auto* ham = meshtastic::region(27);
+    REQUIRE(ham);
+    CHECK(ham->licensed && ham->default_preset == meshtastic::tiny_fast);
+    CHECK(meshtastic::region(13)->upper_khz == 2483500);
+    for (const auto& r : meshtastic::regions) CHECK(!meshtastic::allows(r, meshtastic::very_long_slow));
+    CHECK(std::string(meshtastic::preset_name(meshtastic::medium_turbo)) == "Medium Turbo");
+    CHECK(std::string(meshtastic::preset_name(200)) == "Unknown preset");
+}
+
+void settings_validity_and_match() {
+    MeshtasticSettings none{}, us_lf{1, meshtastic::long_fast, 0}, us_ls{1, meshtastic::long_slow, 0};
+    CHECK(meshtastic::valid(none));
+    CHECK(meshtastic::valid(us_lf));
+    CHECK(!meshtastic::valid(MeshtasticSettings{0, 3, 0}));   // preset without a region
+    CHECK(!meshtastic::valid(MeshtasticSettings{3, meshtastic::long_turbo, 0}));  // not in EU_868
+    CHECK(!meshtastic::valid(MeshtasticSettings{15, 0, 0}));  // undefined region
+    CHECK(compare(none, none) == Match::unset);
+    CHECK(compare(us_lf, us_lf) == Match::same);
+    CHECK(compare(us_lf, us_ls) == Match::different);
+    CHECK(compare(us_lf, MeshtasticSettings{1, 0, 7}) == Match::different);  // other slot
+    CHECK(compare(us_lf, none) == Match::they_unset);
+    CHECK(compare(none, us_lf) == Match::we_unset);
+    CHECK(compare(us_lf, MeshtasticSettings{99, 0, 0}) == Match::unsupported);
+    CHECK(mismatch(Match::different) && mismatch(Match::we_unset) && mismatch(Match::they_unset));
+    CHECK(!mismatch(Match::same) && !mismatch(Match::heard) && !mismatch(Match::unset));
+    CHECK(adoptable(Match::different) && adoptable(Match::we_unset));
+    CHECK(!adoptable(Match::they_unset) && !adoptable(Match::unsupported));
+
+    const auto us = meshcore::presets[0].settings;
+    CHECK(meshcore::valid(us));
+    CHECK(us.frequency_khz == 910525 && us.bandwidth_hz == 62500 && us.spreading_factor == 7 &&
+          us.coding_rate == 5);
+    auto cr8 = us;
+    cr8.coding_rate = 8;
+    CHECK(compare(us, cr8) == Match::same);  // coding rate need not match
+    auto sf8 = us;
+    sf8.spreading_factor = 8;
+    CHECK(compare(us, sf8) == Match::different);
+    CHECK(!meshcore::valid(MeshCoreSettings{910525, 62000, 7, 5}));   // not a LoRa bandwidth
+    CHECK(!meshcore::valid(MeshCoreSettings{910525, 62500, 13, 5}));  // SF out of range
+    CHECK(!meshcore::valid(MeshCoreSettings{50000, 62500, 7, 5}));    // frequency out of range
+    CHECK(meshcore::valid(MeshCoreSettings{2425000, 812500, 9, 5}));
+    CHECK(!meshcore::valid(MeshCoreSettings{2425000, 62500, 9, 5}));
+    CHECK(!meshcore::valid(MeshCoreSettings{0, 62500, 0, 0}));        // partial "not set"
+
+    char text[40];
+    describe(us_lf, text, sizeof text);
+    CHECK(std::string(text) == "US Long Fast");
+    describe(none, text, sizeof text);
+    CHECK(std::string(text) == "Not set");
+    describe(us, text, sizeof text);
+    CHECK(std::string(text) == "910.525 MHz BW62.5 SF7 CR5");
+    describe(MeshCoreSettings{869525, 250000, 11, 5}, text, sizeof text);
+    CHECK(std::string(text) == "869.525 MHz BW250 SF11 CR5");
+    char tiny[4];
+    describe(us, tiny, sizeof tiny);
+    CHECK(std::string(tiny) == "910");  // always terminated
+}
+
+void card_codec() {
+    const auto card = sample_card();
+    std::uint8_t wire[card_max];
+    const auto n = encode(card, wire, sizeof wire);
+    REQUIRE(n > 0);
+    CHECK(n <= card_max);
+    const auto back = decode_card(wire, n);
+    REQUIRE(back);
+    CHECK(*back == card);
+
+    // Every truncation is rejected.
+    for (std::size_t len = 0; len < n; ++len) {
+        const auto cut = decode_card(wire, len);
+        // A cut exactly at an extension boundary is a valid shorter card.
+        if (cut) CHECK(cut->id == card.id);
+    }
+    CHECK(!decode_card(wire, 10));
+    // Unknown extension from a newer release is skipped.
+    std::uint8_t longer[card_max];
+    std::memcpy(longer, wire, n);
+    longer[n] = 0x7e;
+    longer[n + 1] = 3;
+    longer[n + 2] = longer[n + 3] = longer[n + 4] = 0xaa;
+    const auto newer = decode_card(longer, n + 5);
+    REQUIRE(newer);
+    CHECK(newer->settings == card.settings);
+    // Malformed extension lengths and duplicates reject the card.
+    longer[n + 1] = 9;
+    CHECK(!decode_card(longer, n + 5));
+    std::uint8_t dup[card_max];
+    std::memcpy(dup, wire, n);
+    std::memcpy(dup + n, wire + n - 18, 6);  // repeat the Meshtastic extension
+    CHECK(!decode_card(dup, n + 6));
+    // Bad header, version, name.
+    auto bad = [&](std::size_t at, std::uint8_t v) {
+        std::uint8_t copy[card_max];
+        std::memcpy(copy, wire, n);
+        copy[at] = v;
+        return !decode_card(copy, n);
+    };
+    CHECK(bad(0, 'X'));
+    CHECK(bad(2, 2));
+    CHECK(bad(24, 0));     // empty name
+    CHECK(bad(25, 0x07));  // control character in name
+    CHECK(bad(24, 21));    // name length beyond the field
+    // Zero ID or empty name never encodes.
+    auto zero = card;
+    zero.id = {};
+    CHECK(encode(zero, wire, sizeof wire) == 0);
+    auto unnamed = card;
+    unnamed.name = Name{};
+    CHECK(encode(unnamed, wire, sizeof wire) == 0);
+    CHECK(encode(card, wire, 10) == 0);  // capacity respected
+    // Unknown model decodes as unknown, not rejected.
+    std::uint8_t other[card_max];
+    std::memcpy(other, wire, n);
+    other[20] = 9;
+    const auto unknown = decode_card(other, n);
+    REQUIRE(unknown);
+    CHECK(unknown->model == Model::unknown);
+}
+
+void frame_codec() {
+    Frame f{};
+    f.id = 0x1122334455667788ull;
+    f.text.assign("hello from the pager");
+    f.sender.meshtastic = {1, meshtastic::long_fast, 0};
+    std::uint8_t wire[frame_max];
+    const auto n = encode(f, wire, sizeof wire);
+    REQUIRE(n > 0);
+    const auto back = decode_frame(wire, n);
+    REQUIRE(back);
+    CHECK(back->id == f.id && back->text == f.text && back->sender == f.sender);
+
+    Frame full{};
+    full.id = 1;
+    std::string text(text_max, 'x');
+    CHECK(full.text.assign(text));
+    full.sender.meshcore = meshcore::presets[0].settings;
+    const auto m = encode(full, wire, sizeof wire);
+    CHECK(m == frame_max);
+    CHECK(m <= 244);  // fits one ATT write at MTU 247
+    REQUIRE(decode_frame(wire, m));
+
+    Frame empty{};
+    empty.id = 5;
+    CHECK(encode(empty, wire, sizeof wire) == 0);
+    Frame noid{};
+    noid.text.assign("x");
+    CHECK(encode(noid, wire, sizeof wire) == 0);
+    const auto len = encode(f, wire, sizeof wire);
+    std::uint8_t copy[frame_max];
+    std::memcpy(copy, wire, len);
+    copy[13] = 0x01;  // control character in text
+    CHECK(!decode_frame(copy, len));
+    std::memcpy(copy, wire, len);
+    copy[3] = 2;  // unknown kind
+    CHECK(!decode_frame(copy, len));
+    std::memcpy(copy, wire, len);
+    for (int i = 4; i < 12; ++i) copy[i] = 0;  // zero id
+    CHECK(!decode_frame(copy, len));
+    CHECK(!decode_frame(wire, 12));
+    CHECK(!decode_frame(nullptr, 0));
+}
+
+void contact_book() {
+    ContactBook book;
+    const auto a = sample_card(1), b = sample_card(50);
+    CHECK(book.put(addr(1), a) == ContactBook::Put::added);
+    CHECK(book.put(addr(2), b) == ContactBook::Put::added);
+    CHECK(book.size() == 2);
+    CHECK(book.put(Address{}, a) == ContactBook::Put::invalid);
+    // Same device, new address: updated in place.
+    CHECK(book.put(addr(9), a) == ContactBook::Put::updated);
+    CHECK(book.size() == 2 && book.find(addr(9)) && !book.find(addr(1)));
+    // Same address now used by a reset device (new ID): replaces the stale entry.
+    const auto c = sample_card(100);
+    CHECK(book.put(addr(2), c) == ContactBook::Put::updated);
+    CHECK(book.size() == 2 && book.find(c.id) && !book.find(b.id));
+    // Known device takes an address another entry holds: the other is dropped.
+    CHECK(book.put(addr(2), a) == ContactBook::Put::updated);
+    CHECK(book.size() == 1 && book.find(a.id)->address == addr(2));
+
+    auto* entry = book.find(addr(2));
+    REQUIRE(entry);
+    entry->heard = 2;
+    auto changed = entry->card.settings;
+    CHECK(!book.refresh(*entry, changed));
+    CHECK(entry->heard == 2);
+    changed.meshtastic.preset = meshtastic::long_slow;
+    CHECK(book.refresh(*entry, changed));
+    CHECK(entry->heard == 0);
+    entry->heard = 6;
+    book.forget_heard(Network::meshtastic);
+    CHECK(entry->heard == 4);
+
+    ContactBook full;
+    for (unsigned i = 0; i < ContactBook::capacity; ++i)
+        CHECK(full.put(addr(static_cast<std::uint8_t>(10 + i)), sample_card(static_cast<std::uint8_t>(i * 7 + 1))) ==
+              ContactBook::Put::added);
+    CHECK(full.full());
+    CHECK(full.put(addr(200), sample_card(222)) == ContactBook::Put::full);
+    CHECK(full.remove(0) && !full.remove(99));
+    CHECK(full.size() == ContactBook::capacity - 1);
+}
+
+void saved_record() {
+    Saved s{};
+    s.has_identity = true;
+    s.id = sample_card(7).id;
+    s.name.assign("T-Deck 91C0");
+    s.bluetooth = true;
+    s.settings.meshtastic = {3, meshtastic::long_moderate, 0};
+    CHECK(s.book.put(addr(1), sample_card(1)) == ContactBook::Put::added);
+    CHECK(s.book.put(addr(2), sample_card(60)) == ContactBook::Put::added);
+    s.book.at(1)->heard = 2;
+    std::uint8_t buf[saved_max];
+    const auto n = encode(s, buf, sizeof buf);
+    REQUIRE(n > 0);
+    Saved back{};
+    REQUIRE(decode(buf, n, back) == Load::ok);
+    CHECK(back.has_identity && back.id == s.id && back.name == s.name && back.bluetooth);
+    CHECK(back.settings == s.settings && back.book.size() == 2);
+    CHECK(back.book.at(1)->heard == 2 && back.book.at(0)->card == sample_card(1));
+
+    // Every single-byte corruption and truncation is detected.
+    unsigned detected = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        std::uint8_t copy[saved_max];
+        std::memcpy(copy, buf, n);
+        copy[i] ^= 0x40;
+        Saved out{};
+        detected += decode(copy, n, out) == Load::corrupt;
+        CHECK(!out.has_identity && !out.book.size());  // nothing partial leaks out
+    }
+    CHECK(detected == n);
+    for (std::size_t len = 0; len < n; ++len) {
+        Saved out{};
+        CHECK(decode(buf, len, out) == Load::corrupt);
+    }
+    // A fresh device with no identity round-trips too.
+    Saved fresh{};
+    const auto m = encode(fresh, buf, sizeof buf);
+    REQUIRE(m > 0);
+    Saved out{};
+    CHECK(decode(buf, m, out) == Load::ok && !out.has_identity && !out.bluetooth);
+    // Invalid own settings are never written.
+    Saved bad = s;
+    bad.settings.meshtastic.region = 15;
+    CHECK(encode(bad, buf, sizeof buf) == 0);
+    Saved worst{};
+    worst.has_identity = true;
+    worst.id = sample_card(3).id;
+    worst.name.assign("12345678901234567890");
+    for (unsigned i = 0; i < ContactBook::capacity; ++i) {
+        auto c = sample_card(static_cast<std::uint8_t>(i * 9 + 1));
+        c.name.assign("abcdefghijklmnopqrst");
+        worst.book.put(addr(static_cast<std::uint8_t>(i + 1)), c);
+    }
+    CHECK(encode(worst, buf, sizeof buf) > 0);
+}
+
+DeviceId peer(std::uint8_t seed) { return sample_card(seed).id; }
+
+MessageText text(const char* s) {
+    MessageText t{};
+    t.assign(s);
+    return t;
+}
+
+void chat_delivery() {
+    Chat chat;
+    const auto p = peer(1);
+    const auto token = chat.queue(p, text("hi"), 11, 1000);
+    REQUIRE(token);
+    CHECK(chat.due(1000) && chat.due(1000)->token == *token);
+    chat.attempt(*token);
+    CHECK(chat.not_delivered(*token, Failure::out_of_range, 2000));
+    CHECK(chat.at(0)->status == Status::waiting);
+    CHECK(!chat.due(2000));
+    CHECK(!chat.due(11999));
+    CHECK(chat.due(12000));  // first retry after 10 s
+    chat.attempt(*token);
+    chat.not_delivered(*token, Failure::out_of_range, 12000);
+    CHECK(!chat.due(31999) && chat.due(32000));  // then 20 s
+    chat.reachable(p, 15000);
+    CHECK(chat.due(15000));  // heard from them: retry now
+    chat.attempt(*token);
+    CHECK(chat.delivered(*token));
+    CHECK(!chat.delivered(*token));  // idempotent
+    CHECK(chat.at(0)->status == Status::delivered && !chat.due(99999999));
+
+    // Busy retries quickly; rejection and broken bonds stop at once.
+    const auto t2 = chat.queue(p, text("two"), 12, 0);
+    chat.attempt(*t2);
+    chat.not_delivered(*t2, Failure::busy, 100);
+    CHECK(!chat.due(2099) && chat.due(2100));
+    chat.not_delivered(*t2, Failure::security, 3000);
+    CHECK(chat.at(1)->status == Status::failed);
+    CHECK(!chat.not_delivered(*t2, Failure::out_of_range, 4000));
+    CHECK(chat.retry(*t2, 5000) && chat.due(5000));
+    // Gives up after the retry window.
+    chat.attempt(*t2);
+    chat.not_delivered(*t2, Failure::out_of_range, 5000 + Chat::give_up_ms);
+    CHECK(chat.at(1)->status == Status::failed);
+    CHECK(!chat.delivered(0) && !chat.not_delivered(999, Failure::busy, 0));
+
+    // A message written before a random source exists gets its id once.
+    const auto t3 = chat.queue(p, text("offline"), 0, 0);
+    REQUIRE(t3);
+    CHECK(chat.due(0)->id == 0);
+    CHECK(!chat.assign(*t3, 0));
+    CHECK(chat.assign(*t3, 4242));
+    CHECK(!chat.assign(*t3, 5151));  // fixed across retries
+    CHECK(chat.at(chat.size() - 1)->id == 4242);
+}
+
+void chat_receive_and_capacity() {
+    Chat chat;
+    const auto a = peer(1), b = peer(2);
+    Frame f{};
+    f.id = 77;
+    f.text = text("hello");
+    CHECK(chat.receive(a, f, 1) == Chat::Arrival::added);
+    CHECK(chat.receive(a, f, 2) == Chat::Arrival::duplicate);
+    CHECK(chat.receive(b, f, 3) == Chat::Arrival::added);  // same id, other sender
+    CHECK(chat.unread() == 2 && chat.unread(a) == 1);
+    chat.read(a);
+    CHECK(chat.unread() == 1 && chat.unread(a) == 0);
+    CHECK(chat.count(a) == 1);
+
+    // Undelivered messages are never evicted; finished ones are, oldest first.
+    Chat log;
+    for (unsigned i = 0; i < Chat::capacity; ++i) CHECK(log.queue(a, text("x"), i + 1, 0));
+    CHECK(!log.queue(a, text("overflow"), 999, 0));
+    Frame g{};
+    g.id = 5000;
+    g.text = text("in");
+    CHECK(log.receive(b, g, 0) == Chat::Arrival::full);
+    CHECK(log.delivered(1));
+    CHECK(log.queue(a, text("fits"), 1000, 0));
+    CHECK(log.size() == Chat::capacity);
+    CHECK(log.at(0)->id == 2);  // the delivered first entry made room
+    log.erase(a);
+    CHECK(log.size() == 0);
+
+    // Duplicate suppression covers the most recent 32 arrivals, which spans
+    // the sender's retry window; older ids are not remembered.
+    Chat ring;
+    Frame first{};
+    first.id = 1;
+    first.text = text("first");
+    ring.receive(a, first, 0);
+    for (unsigned i = 0; i + 1 < Chat::seen_capacity; ++i) {
+        Frame h{};
+        h.id = 100 + i;
+        h.text = text("y");
+        ring.receive(b, h, 0);
+    }
+    CHECK(ring.receive(a, first, 0) == Chat::Arrival::duplicate);
+    Frame last{};
+    last.id = 999;
+    last.text = text("z");
+    ring.receive(b, last, 0);
+    CHECK(ring.receive(a, first, 0) == Chat::Arrival::added);
+}
+
+}  // namespace
+
+int main() {
+    version_matches();
+    text_fields();
+    meshtastic_table();
+    settings_validity_and_match();
+    card_codec();
+    frame_codec();
+    contact_book();
+    saved_record();
+    chat_delivery();
+    chat_receive_and_capacity();
+    return meshable_test::summary("contacts_contract");
+}

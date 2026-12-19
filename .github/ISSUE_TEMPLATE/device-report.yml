@@ -1,0 +1,60 @@
+name: Device report
+description: Tell us how Meshable worked on your device version. Reports decide which versions are marked Verified on meshable.org.
+title: "[Device report] "
+labels: ["device-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing Meshable. This report is **public**. Do not include serial numbers, MAC addresses, keys, precise locations or other personal data.
+        The installer at meshable.org fills in the first three fields for you.
+  - type: input
+    id: device
+    attributes:
+      label: Device and version
+      description: As chosen on meshable.org/install, for example "LILYGO T-LoRa Pager SX1262".
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Meshable version
+      placeholder: "0.1.213"
+    validations:
+      required: true
+  - type: input
+    id: result
+    attributes:
+      label: Result
+      description: Started and works, started with problems, or did not start.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: What did you check?
+      description: Tick only what you saw working. Untested items stay unticked.
+      options:
+        - label: The screen shows Meshable
+        - label: Keyboard typing works
+        - label: Wheel or trackball works
+        - label: The top row shows CHARGING or CHARGED with USB connected
+        - label: The battery percentage looks right
+        - label: A microSD profile opens
+  - type: input
+    id: board
+    attributes:
+      label: Board markings or product listing (optional)
+      description: Text printed on the board or the product name from your order. No serial numbers.
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened?
+      description: Steps, anything unexpected, and the installer log if useful. The installer hides MAC addresses; check the log before posting.
+  - type: dropdown
+    id: beta
+    attributes:
+      label: Would you test future builds on this device?
+      options:
+        - "Not now"
+        - "Yes, contact me here on GitHub"

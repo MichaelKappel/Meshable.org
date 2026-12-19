@@ -43,3 +43,42 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Apache Mynewt NimBLE (Bluetooth LE host, linked into firmware images)
+
+From 0.1.213 the Pager and T-Deck Plus firmware images link the NimBLE
+Bluetooth LE host distributed with ESP-IDF v5.5.6
+(`components/bt/host/nimble/nimble`, revision
+71a1fd7bfd0654c6d174cc3f9cb007864f767cbc), licensed under the Apache
+License, Version 2.0, together with the ESP32-S3 Bluetooth controller library
+supplied by ESP-IDF under Espressif's terms. Meshable calls the NimBLE API and
+does not copy or modify its source. The NimBLE NOTICE file states:
+
+    Apache Mynewt NimBLE
+    Copyright 2015-2022 The Apache Software Foundation
+    Modifications Copyright 2017-2022 Espressif Systems (Shanghai) CO., LTD.
+
+    This product includes software developed at
+    The Apache Software Foundation (http://www.apache.org/).
+
+    Portions of this software were developed at
+    Runtime Inc, copyright 2015.
+
+Anyone redistributing a firmware image must keep this notice and provide the
+Apache License 2.0 text (https://www.apache.org/licenses/LICENSE-2.0).
+
+## Facts used by Bluetooth contacts (no code imported)
+
+- T-Deck trackball pins (GPIO 3 up, 15 down, 1 left, 2 right, falling edge):
+  LilyGoLib `arduino/temporary_tdeck/variants/lilygo_tdeck/pins_arduino.h` at
+  7d81fa3690783fb5f97ae11e1c11b052af63c486, matching Meshtastic
+  `variants/esp32s3/t-deck/variant.h` at efdecd36e44ffb6c8ad61a45eb322ebd789a6c4f
+  (`TB_UP`/`TB_DOWN`/`TB_LEFT`/`TB_RIGHT`, threshold 3).
+- Meshtastic region and modem-preset codes, region frequency ranges, licensed
+  bands and per-region preset lists: transcribed as facts from Meshtastic
+  firmware efdecd36e44ffb6c8ad61a45eb322ebd789a6c4f
+  (`src/mesh/generated/meshtastic/config.pb.h`, `src/mesh/RadioInterface.cpp`).
+- MeshCore USA/Canada (Recommended) preset (910.525 MHz, BW 62.5 kHz, SF7, CR5)
+  and the rule that frequency, bandwidth and spreading factor must match: the
+  official MeshCore FAQ (`docs/faq.md`, meshcore-dev/MeshCore main at
+  0ec908371c9e3e6c9244edff323990cfcf794a88) and community configuration guides.

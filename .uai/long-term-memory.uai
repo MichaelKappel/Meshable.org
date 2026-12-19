@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.211 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.213 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -2477,6 +2477,17 @@ sha256: c0a84b6b8ff6fd62b62f2bf63fc797ab284e16277f927d1e780f878d5f1a94f6
 label: [Native Pager UI runtime and I2C allocation](../docs/long-term-memory/architecture/native-pager-runtime.md#implemented-v196-checkpoint)
 routing_summary: Concrete SDK adapter graph, offline UI, resource lifetime and remaining physical startup
 authority: implemented source and SDK-double tests; physical evidence pending
+
+stable_id: dualmesh.bluetooth-contacts
+path: docs/long-term-memory/architecture/bluetooth-contacts.md
+sha256: 224aed38c2b5288227efc0238a1ace816a0e2015516e290a8eb00d5dd28c4b29
+label: [Bluetooth contacts, pairing and radio-settings match](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract)
+routing_summary: v213 owner direction, portable contacts module, NimBLE adapter, Pager and T-Deck integration, security and privacy, verification and next steps
+authority: owner direction 2026-12-19; implemented source, host simulations and ESP-IDF target builds
+review_evidence: [verification](../docs/long-term-memory/architecture/bluetooth-contacts.md#verification)
+truth_boundary: host simulation and target compile evidence only; no over-the-air Bluetooth or physical device verification
+review_status: pending human review
+source_identity: meshable-os 0.1.213 local continuation
 
 stable_id: dualmesh.code-quality-review
 path: docs/long-term-memory/reports/code-quality-review.md

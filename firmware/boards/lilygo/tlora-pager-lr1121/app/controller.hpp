@@ -1,6 +1,7 @@
 #pragma once
 #include "shell.hpp"
 #include "meshable/portable_profile.hpp"
+#include "meshable/contacts/app.hpp"
 #include "input_gate.hpp"
 #include "energy.hpp"
 #include "countdown.hpp"
@@ -26,6 +27,15 @@ public:
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
     void sleep() noexcept { if(book_)book_->cancel_setup(); cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();shell_.close_archive();if(awake())++input_revision_;cancel_overlay();cancel_initialization();cancel_removal();cancel_draft_replacement();shell_.abort_outbox_cancel();gate_.sleep(); }
+    // Bluetooth contacts: an optional full-screen app opened with B on Home.
+    void bind_bluetooth(contacts::App* app,std::uint64_t now)noexcept{bt_=app;bt_time_=now;}
+    bool bluetooth_active()const noexcept{return bt_&&bt_->active();}
+    // A new message wakes a dark screen, as a pager should. Held keys still
+    // block the wake so a press in progress is never misread.
+    bool wake_for_message()noexcept{
+        if(!gate_.wake_from_rotation())return false;
+        activity_=true;++input_revision_;return true;
+    }
     void bind_notebook(portable::Notebook* book,std::uint64_t now)noexcept{
         book_=book;book_time_=now;
     }
@@ -243,6 +253,7 @@ public:
         if (draining_||!gate_.navigation_allowed()) return ActionResult::consumed;
         cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();activity_ = true;
         if(book_&&book_->active())return ActionResult::consumed;
+        if(bt_&&bt_->active()){bt_->input(forward?contacts::Key::down:contacts::Key::up,0,bt_time_);return ActionResult::consumed;}
         return move(forward) ? ActionResult::accepted : ActionResult::rejected;
     }
     ActionResult key(unsigned id, bool pressed, Action action, char character = 0) noexcept {
@@ -272,9 +283,23 @@ public:
             }
             return ActionResult::consumed;
         }
+        if(bt_&&bt_->active()){
+            using K=contacts::Key;
+            // Energy Saver and Screen off stay available on every screen.
+            if(action==Action::toggle_saver){toggle_energy();return ActionResult::accepted;}
+            if(action==Action::screen_off){sleep();return ActionResult::accepted;}
+            if(action==Action::back)bt_->input(K::back,0,bt_time_);
+            else if(action==Action::select)bt_->input(K::select,0,bt_time_);
+            else if(action==Action::erase)bt_->input(K::erase,0,bt_time_);
+            else if(action==Action::character&&character)bt_->input(K::character,character,bt_time_);
+            return ActionResult::consumed;
+        }
         if (overlay_ != Overlay::none) return overlay_key(action) ? ActionResult::accepted : ActionResult::rejected;
         if(book_&&action==Action::character&&character=='p'&&shell_.status().screen==Screen::home){
             book_->show();return ActionResult::accepted;
+        }
+        if(bt_&&action==Action::character&&character=='b'&&shell_.status().screen==Screen::home&&!shell_.draft_paused()){
+            bt_->show();return ActionResult::accepted;
         }
         bool ok=false;
         switch (action) {
@@ -614,6 +639,7 @@ private:
     std::uint64_t contact_action_revision_{},contact_action_navigation_{};
     bool draining_{};
     portable::Notebook* book_{};std::uint64_t book_time_{};
+    contacts::App* bt_{};std::uint64_t bt_time_{};
     Overlay overlay_{Overlay::none};
     std::size_t overlay_focus_{};
     std::optional<SettingsReloadReview> settings_reload_review_;

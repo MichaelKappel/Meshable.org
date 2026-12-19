@@ -10,7 +10,7 @@ SOURCE_FIXED = {'AGENTS.md', 'README.md', '.gitignore', '.gitattributes', '.clan
                 'LICENSE', 'LICENSING.md', 'TRADEMARKS.md', 'CONTRIBUTING.md', 'GOVERNANCE.md',
                 'SECURITY.md', 'COMPATIBILITY.md', 'THIRD_PARTY_NOTICES.md', 'CODE_OF_CONDUCT.md',
                 'GITHUB-IMPORT.md', 'HANDOFF-PROMPT.md', '.htaccess', 'passenger_wsgi.py', 'backend/.htaccess', 'docs/long-term-memory/research/creative-method-source.pdf', '.github/workflows/ci.yml',
-                '.github/workflows/embedded.yml', '.github/workflows/meshable-native-compile.yml', 'firmware/tests/check_native_config.cmake'}
+                '.github/workflows/embedded.yml', '.github/workflows/meshable-native-compile.yml', '.github/ISSUE_TEMPLATE/device-report.yml', '.github/ISSUE_TEMPLATE/beta-tester.yml', 'firmware/tests/check_native_config.cmake'}
 SOURCE_DIRS = {'firmware', 'simulator', 'backend', 'docs', '.uai', 'tools', 'agent-file-handoff'}
 SOURCE_SUFFIXES = {'.md', '.uai', '.human', '.cpp', '.hpp', '.py', '.txt', '.css', '.html', '.js', '.ino', '.h'}
 WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 'requirements.txt', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'review_candidate.py', 'verify_deployment.py', 'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'DEPLOYMENT-ID.txt'}

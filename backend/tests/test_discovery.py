@@ -42,6 +42,29 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIn(term, guide)
         self.assertEqual(self.request(path, method='HEAD')[2], b'')
 
+    def test_bluetooth_contacts_guide(self):
+        home = self.request('/')[2].decode()
+        self.assertIn('href="/bluetooth"', home)
+        status, _, data = self.request('/bluetooth')
+        self.assertEqual(status, '200 OK')
+        guide = data.decode()
+        self.assertIn('<h1>Bluetooth contacts</h1>', guide)
+        for anchor in ('pair', 'settings', 'message', 'privacy', 'report'):
+            self.assertEqual(guide.count(f'id="{anchor}"'), 1)
+        for anchor in ('pair', 'settings', 'message', 'privacy'):
+            self.assertIn(f'href="#{anchor}"', guide)
+        # Honest scope: the legality warning, no LoRa sending, untested hardware,
+        # the install erase and the exact MeshCore preset values.
+        for term in ('Only switch if it is legal where you are', 'amateur radio license',
+                     'LoRa sending is not in this version', 'not yet tested on physical hardware',
+                     'erases the whole device', '910.525 MHz, 62.5 kHz, SF7, CR5',
+                     'numeric comparison', 'fixed Bluetooth address', 'issues/new?template=device-report.yml'):
+            self.assertIn(term, guide)
+        self.assertNotIn('<!-- ', guide.split('<article class="profiles bluetooth-guide">')[1].split('</article>')[0])
+        support = self.request('/support')[2].decode()
+        self.assertIn('id="bluetooth-help"', support)
+        self.assertIn('href="/bluetooth"', support)
+
     def test_canonical_sitemap_and_page_metadata(self):
         xml = ElementTree.fromstring(self.request('/sitemap.xml')[2])
         urls = [loc.text for loc in xml.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]

@@ -6,7 +6,7 @@ import re
 import json
 from urllib.parse import quote, parse_qs
 from pathlib import Path
-from app.domain.catalog import VARIANTS, profile
+from app.domain.catalog import VARIANTS, profile, REPORT_URL, TESTER_URL
 from app.application import discovery
 from app.application.catalog import CatalogService
 from app.application.capabilities import CAPABILITIES, MATURITY_LABELS
@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.211"
+SOURCE_VERSION = "0.1.213"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
     ('getting-started', 'Getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
@@ -25,7 +25,7 @@ MANUAL_CHAPTERS = (
     ('storage', 'Storage, contacts and backups', 'Explicit saves, local history, SD-surrogate boundaries and recovery.'),
     ('developer', 'Developer build and testing', 'ESP-IDF SDK compile-only prerequisites, evidence and contribution boundaries.'),
 )
-PAGE_ROUTES = frozenset(('/', '/portable-profiles', '/getting-started', '/answers', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
+PAGE_ROUTES = frozenset(('/', '/bluetooth', '/portable-profiles', '/getting-started', '/answers', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
 ADMIN_PAGE_ALIASES = {'/admin/': '/admin', '/admin/setup/': '/admin/setup'}
 HEADERS = (
     ('X-Content-Type-Options', 'nosniff'),
@@ -90,7 +90,7 @@ class Portal:
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
                        for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
-                         for name in ('portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
+                         for name in ('bluetooth', 'portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
         after, after_detail = inspect_identity(ROOT.parent, SOURCE_VERSION, isolated_preview=self.isolated_preview)
         self.startup_snapshot_consistent = (after == self.identity and after_detail == self.startup_detail)
@@ -181,8 +181,9 @@ class Portal:
             url = item.get('target') if installing else '/getting-started?device=' + slug
             group = item['manufacturer'] + ' ' + item['model']
             selected = ' selected' if slug == key else ''
+            label = item['title'] + ' — ' + item['status_label']
             choices.setdefault(group, []).append(
-                f'<option value="{escape(slug)}" data-url="{escape(url)}"{selected}>{escape(item["title"])}</option>')
+                f'<option value="{escape(slug)}" data-url="{escape(url)}" data-status="{escape(item["status"])}"{selected}>{escape(label)}</option>')
             links.append(f'<a href="{escape(url)}">{escape(item["title"])}</a>')
         options = '' if installing else '<option value="general" data-url="/getting-started">General instructions</option>'
         options += ''.join(f'<optgroup label="{escape(group)}">{"".join(items)}</optgroup>'
@@ -211,10 +212,42 @@ class Portal:
             link = (f'<a class="secondary" href="{escape(item["target"])}">Open installer →</a>'
                     if item.get('target') else 'Firmware is unavailable for this variant.')
             content = content.replace('<!-- INSTALL_LINK -->', link)
+        content = content.replace('<!-- VERIFICATION -->', self.verification_panel(item))
         for name, value in dict(item, key=key).items():
             if isinstance(value, str):
                 content = content.replace('<!-- '+name.upper()+' -->', escape(value))
         return content
+
+    @staticmethod
+    def verification_panel(item):
+        """Verified/Unverified badge with what was tested and how to report."""
+        status = item.get('status', 'unverified')
+        links = (f'<a href="{escape(REPORT_URL, quote=True)}" rel="noopener">Report how it worked</a>'
+                 f' · <a href="{escape(TESTER_URL, quote=True)}" rel="noopener">Become a beta tester</a>')
+        return (f'<div class="verification {escape(status)}" data-status="{escape(status)}">'
+                f'<span class="tag">{escape(item.get("status_label", "Unverified"))}</span>'
+                f'<p>{escape(item.get("verification", ""))}</p><p class="small">{links}</p></div>')
+
+    @staticmethod
+    def support_matrix():
+        """Every published device version with its build and verification state."""
+        rows = []
+        for slug in VARIANTS:
+            item = profile(slug)
+            tested = ', '.join(item.get('verified', ())) or 'No reports yet'
+            when = f" (v{item['verified_in']}, {item['verified_on']})" if item['status'] == 'verified' else ''
+            install = (f'<a href="{escape(item["target"], quote=True)}">Install</a>' if item.get('target')
+                       else 'No build')
+            rows.append(f'<tr id="version-{escape(slug)}" data-status="{escape(item["status"])}">'
+                        f'<th scope="row">{escape(item["model"])} · {escape(item["variant"])}</th>'
+                        f'<td>{escape(item["radio"])}</td><td>{escape(item["build_label"])}</td>'
+                        f'<td><span class="tag {escape(item["status"])}">{escape(item["status_label"])}</span></td>'
+                        f'<td>{escape(tested + when)}</td><td>{install} · '
+                        f'<a href="/getting-started?device={escape(slug)}">Guide</a></td></tr>')
+        return ('<div class="table-wrap"><table class="support-matrix"><caption>Published device versions</caption>'
+                '<thead><tr><th scope="col">Device and version</th><th scope="col">Radio</th><th scope="col">Firmware</th>'
+                '<th scope="col">Status</th><th scope="col">What has been tested</th><th scope="col">Links</th></tr></thead>'
+                '<tbody>' + ''.join(rows) + '</tbody></table></div>')
 
     def page(self, path: str = "/", identity=None, *, deck=False, guide='general') -> str:
         if path == '/docs/offline':
@@ -223,7 +256,8 @@ class Portal:
         devices = self.catalog.devices()
         for d in devices:
             status, manufacturer, name, platform, radio = map(escape, (d.status, d.manufacturer, d.name, d.platform, d.radio))
-            cards.append(f'<article class="panel"><div class="tag">{status}</div><h3>{manufacturer} {name}</h3><p>{platform} &middot; {radio}</p><p>Hardware integration and RF validation are pending.</p></article>')
+            label = 'Verified' if d.status == 'verified' else 'Unverified'
+            cards.append(f'<article class="panel"><div class="tag {status}">{label}</div><h3>{manufacturer} {name}</h3><p>{platform} &middot; {radio}</p><p>Experimental build: LoRa off, Bluetooth contacts.</p></article>')
         template = self.template.replace('<!-- DISCOVERY_HEAD -->', discovery.head(path))
         if path == '/install':
             # Keep the footer in normal flow below the viewport-sized installer.
@@ -233,7 +267,7 @@ class Portal:
         if path != '/':
             current = '/docs' if path.startswith('/docs/') else path
             template = template.replace(f'<a href="{current}">', f'<a href="{current}" aria-current="page">', 1)
-        section = {'/portable-profiles': 'portable-profiles', '/getting-started': 'getting-started', '/answers': 'answers', '/install': 'install', '/recovery': 'recovery', '/releases': 'releases', '/downloads': 'releases', '/tools/file-check': 'file-check', '/tools/flash-plan': 'flash-plan', '/admin': 'admin', '/admin/setup': 'admin-setup', '/docs': 'docs', '/status': 'status', '/contribute': 'contribute', '/disclaimer': 'disclaimer', '/terms': 'terms', '/privacy': 'privacy', '/devices': 'devices', '/support': 'support', '/tour': 'tour', '/learn': 'learn', '/deployment': 'deployment', '/tools/deployment-check': 'deployment-check', '/build-readiness': 'build-readiness'}.get(path)
+        section = {'/bluetooth': 'bluetooth', '/portable-profiles': 'portable-profiles', '/getting-started': 'getting-started', '/answers': 'answers', '/install': 'install', '/recovery': 'recovery', '/releases': 'releases', '/downloads': 'releases', '/tools/file-check': 'file-check', '/tools/flash-plan': 'flash-plan', '/admin': 'admin', '/admin/setup': 'admin-setup', '/docs': 'docs', '/status': 'status', '/contribute': 'contribute', '/disclaimer': 'disclaimer', '/terms': 'terms', '/privacy': 'privacy', '/devices': 'devices', '/support': 'support', '/tour': 'tour', '/learn': 'learn', '/deployment': 'deployment', '/tools/deployment-check': 'deployment-check', '/build-readiness': 'build-readiness'}.get(path)
         if path in {'/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS}:
             section = 'doc-' + path.split('/')[-1]
         nav = '<ul>' + ''.join(f'<li><a href="/docs/{slug}"' + (' aria-current="page"' if path == '/docs/' + slug else '') + f'>{escape(title)}</a></li>' for slug, title, _ in MANUAL_CHAPTERS) + '</ul>'
@@ -268,10 +302,11 @@ class Portal:
             active_release = (self.experimental_release(deck=True) if deck else self.experimental_release()) if section in ('install', 'releases') else None
             content = self.sections[section]
             if section == 'install':
-                content = self.hardware_content(section, 'deck' if deck else 'pager', bool(active_release))
+                key = guide if guide in VARIANTS and VARIANTS[guide].get('target') else ('deck' if deck else 'pager')
+                content = self.hardware_content(section, key, bool(active_release))
             elif section == 'getting-started':
                 content = self.hardware_content(section, guide, False)
-            content = content.replace('<!-- DEVICE_OPTIONS -->', options).replace('<!-- RELEASE_COUNT -->', str(int(bool(active_release)))).replace('<!-- MANUAL_NAV -->', nav).replace('<!-- MANUAL_CARDS -->', chapter_cards).replace('<!-- DEVICE_CARDS -->', ''.join(cards)).replace('<!-- CAPABILITY_ROWS -->', rows).replace('<!-- CONTRIBUTION_TASKS -->', tasks).replace('<!-- TOUR_CARDS -->', tour).replace('<!-- LESSON_CARDS -->', lessons)
+            content = content.replace('<!-- SUPPORT_MATRIX -->', self.support_matrix()).replace('<!-- DEVICE_OPTIONS -->', options).replace('<!-- RELEASE_COUNT -->', str(int(bool(active_release)))).replace('<!-- MANUAL_NAV -->', nav).replace('<!-- MANUAL_CARDS -->', chapter_cards).replace('<!-- DEVICE_CARDS -->', ''.join(cards)).replace('<!-- CAPABILITY_ROWS -->', rows).replace('<!-- CONTRIBUTION_TASKS -->', tasks).replace('<!-- TOUR_CARDS -->', tour).replace('<!-- LESSON_CARDS -->', lessons)
             if path == '/answers':
                 content = content.replace('<!-- PUBLIC_ANSWERS -->', discovery.answer_html())
             if path == '/support':
@@ -315,10 +350,15 @@ class Portal:
         path = environ.get('PATH_INFO', '/')
         method = environ.get('REQUEST_METHOD', 'GET')
         query = environ.get('QUERY_STRING', '')
+        # API calls name the firmware build (device=deck); pages name a device
+        # version, which maps to its build through the catalog.
         deck = query in ('device=deck','device=deck&ready=1')
         selection = parse_qs(query, keep_blank_values=True).get('device', []) if path.rstrip('/') in ('/install','/getting-started') else []
+        install_key = 'pager'
         if path.rstrip('/') == '/install':
-            deck = selection == ['deck']
+            valid = len(selection) == 1 and bool(VARIANTS.get(selection[0], {}).get('target'))
+            install_key = selection[0] if valid else 'pager'
+            deck = VARIANTS[install_key].get('build') == 'deck'
         selected_offer = (lambda: self.experimental_release(deck=True)) if deck else self.experimental_release
         # Trust the managed WSGI scheme, not client-supplied proxy headers.
         # Redirect only safe navigation on the canonical host. Never reflect
@@ -439,7 +479,7 @@ class Portal:
         elif path.startswith('/api/v1/ag-ui/answers/') and path.removeprefix('/api/v1/ag-ui/answers/') in discovery.QUESTIONS:
             content_type = 'text/event-stream; charset=utf-8'
             data = discovery.answer_events(path.rsplit('/', 1)[-1], SOURCE_VERSION)
-        elif path == '/install' and selection and selection not in (['pager'], ['deck']):
+        elif path == '/install' and selection and not (len(selection) == 1 and VARIANTS.get(selection[0], {}).get('target')):
             status, content_type = '400 Bad Request', 'text/html; charset=utf-8'
             data = b'<p>Unknown or ambiguous firmware target. <a href="/getting-started">Check your device</a></p>'
         elif path in PAGE_ROUTES:
@@ -448,7 +488,7 @@ class Portal:
                 guide = selection[0] if len(selection) == 1 else 'general'
                 page = self.page(path, identity, guide=guide)
             else:
-                page = self.page(path, identity, deck=deck and path=="/install")
+                page = self.page(path, identity, deck=deck and path=="/install", guide=install_key)
             if path == '/deployment' and environ.get('QUERY_STRING') != 'build=' + self.build_id:
                 page = page.replace('<!-- ACCEPTANCE_DETAILS -->', self.acceptance_panel(detail))
             if path == '/deployment' and setup != 'not_attempted':

@@ -6,9 +6,17 @@
 #error "T-Deck Plus requires ESP32-S3, octal PSRAM, 16MB and ESP-IDF 5.5.6"
 #endif
 #include "idf_tdeck_plus.hpp"
+#include "idf_bluetooth.hpp"
+#include "idf_contact_store.hpp"
 extern "C" void app_main(){
     ESP_LOGI("meshable","Offline runtime: %s","MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
-    static meshable::deck::Session session;
+    // Bluetooth contacts: NVS-backed record and the NimBLE link. LoRa stays off.
+    static meshable::native_bt::IdfContactStore contacts_store;
+    static meshable::native_bt::IdfBluetooth bluetooth;
+    static meshable::contacts::App contacts_app(bluetooth,contacts_store,meshable::contacts::Model::tdeck_plus,
+                                                meshable::firmware_version,meshable::contacts::deck_keys);
+    if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");
+    static meshable::deck::Session session(&contacts_app);
     if(session.start()){
         ESP_LOGI("meshable","Meshable display ready: %s","T-Deck Plus");
         while(session.step())vTaskDelay(pdMS_TO_TICKS(20)+1);
@@ -36,6 +44,11 @@ extern "C" void app_main(){
 #include "idf_sd_detect.hpp"
 #include "idf_prepared_sd_platform.hpp"
 #include "idf_mounted_fat.hpp"
+#ifdef MESHABLE_NATIVE_STOCK_PAGER
+#include "idf_bluetooth.hpp"
+#include "idf_contact_store.hpp"
+#include "meshable/version.hpp"
+#endif
 #ifdef MESHABLE_NATIVE_CRYPTO_PROBE
 #include "idf_sealed_probe.hpp"
 #include "idf_nvs_checkpoint.hpp"
@@ -92,11 +105,18 @@ extern "C" void app_main(){
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
     using namespace meshable::native_pager;
     // Actual stock runtime, not a synthetic probe. Large graph remains static.
-    // Portable SD only. No internal persistence, RF or audio. PMIC configured first.
+    // Portable SD notes; contacts and Bluetooth bonds in internal NVS.
+    // Bluetooth LE only when the user turns it on; LoRa radio and audio off.
+    // PMIC configured first.
     static StockPagerCommissioning stock;
-    static IdfPagerSession session(stock);
+    static meshable::native_bt::IdfContactStore contacts_store;
+    static meshable::native_bt::IdfBluetooth bluetooth;
+    static meshable::contacts::App contacts_app(bluetooth,contacts_store,meshable::contacts::Model::pager,
+                                                meshable::firmware_version,meshable::contacts::pager_keys);
+    static IdfPagerSession session(stock,&contacts_app);
     // Identify this offline application in both the image and USB boot log.
     ESP_LOGI("meshable","Pager offline runtime: %s","MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
+    if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");
     const auto report_fault=[](IdfPagerRuntime::Fault fault){
         using F=IdfPagerRuntime::Fault;
         const char* reason="board initialization or retirement";

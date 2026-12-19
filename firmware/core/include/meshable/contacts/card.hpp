@@ -1,0 +1,205 @@
+#pragma once
+// Contact card (who a device is and how its radios are set) and the text
+// message frame, as exchanged between Meshable devices over Bluetooth.
+//
+// Both formats are versioned and end in type-length-value extensions. A
+// decoder skips extension types it does not know, so later releases can add
+// fields (such as network keys) without breaking paired devices.
+#include "radio_settings.hpp"
+#include "wire.hpp"
+#include <optional>
+
+namespace meshable::contacts {
+
+inline constexpr std::size_t name_max = 20, text_max = 200;
+using Name = Text<name_max>;
+using MessageText = Text<text_max>;
+using DeviceId = std::array<std::uint8_t, 16>;
+
+inline bool is_zero(const DeviceId& id) noexcept {
+    for (const auto b : id)
+        if (b) return false;
+    return true;
+}
+
+// Bluetooth LE identity address as reported by the stack (type + 6 bytes,
+// least significant byte first, as NimBLE stores it).
+struct Address {
+    std::uint8_t type{};
+    std::array<std::uint8_t, 6> bytes{};
+    bool empty() const noexcept {
+        for (const auto b : bytes)
+            if (b) return false;
+        return true;
+    }
+    bool operator==(const Address& o) const noexcept { return type == o.type && bytes == o.bytes; }
+    bool operator!=(const Address& o) const noexcept { return !(*this == o); }
+    // Total order used for the pairing tie-break: most significant byte first.
+    bool operator<(const Address& o) const noexcept {
+        for (int i = 5; i >= 0; --i)
+            if (bytes[static_cast<std::size_t>(i)] != o.bytes[static_cast<std::size_t>(i)])
+                return bytes[static_cast<std::size_t>(i)] < o.bytes[static_cast<std::size_t>(i)];
+        return type < o.type;
+    }
+};
+
+enum class Model : std::uint8_t { unknown = 0, pager = 1, tdeck_plus = 2 };
+inline const char* model_name(Model m) noexcept {
+    switch (m) {
+        case Model::pager: return "T-LoRa Pager";
+        case Model::tdeck_plus: return "T-Deck Plus";
+        case Model::unknown: break;
+    }
+    return "Meshable device";
+}
+
+struct Version {
+    std::uint8_t major{}, minor{}, patch{};
+    bool operator==(const Version& o) const noexcept {
+        return major == o.major && minor == o.minor && patch == o.patch;
+    }
+};
+
+struct Card {
+    DeviceId id{};
+    Model model{};
+    Version firmware{};
+    Name name{};
+    RadioSettings settings{};
+    bool operator==(const Card& o) const noexcept {
+        return id == o.id && model == o.model && firmware == o.firmware && name == o.name &&
+               settings == o.settings;
+    }
+    bool operator!=(const Card& o) const noexcept { return !(*this == o); }
+};
+
+namespace detail {
+inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2;
+
+inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
+    w.u8(tag_meshtastic);
+    w.u8(4);
+    w.u8(s.meshtastic.region);
+    w.u8(s.meshtastic.preset);
+    w.u16(s.meshtastic.slot);
+    w.u8(tag_meshcore);
+    w.u8(10);
+    w.u32(s.meshcore.frequency_khz);
+    w.u32(s.meshcore.bandwidth_hz);
+    w.u8(s.meshcore.spreading_factor);
+    w.u8(s.meshcore.coding_rate);
+}
+
+// Reads extensions to the end of the buffer. Unknown tags are skipped;
+// a known tag with the wrong length, a repeated tag or a truncated record
+// rejects the whole record. Settings values are range-checked later, so a
+// peer on a newer release with unknown regions is still accepted.
+inline bool get_settings(Reader& r, RadioSettings& out) noexcept {
+    bool seen_mt = false, seen_mc = false;
+    while (r.remaining()) {
+        std::uint8_t tag{}, len{};
+        if (!r.u8(tag) || !r.u8(len) || len > r.remaining()) return false;
+        if (tag == tag_meshtastic) {
+            if (seen_mt || len != 4) return false;
+            seen_mt = true;
+            if (!r.u8(out.meshtastic.region) || !r.u8(out.meshtastic.preset) ||
+                !r.u16(out.meshtastic.slot))
+                return false;
+        } else if (tag == tag_meshcore) {
+            if (seen_mc || len != 10) return false;
+            seen_mc = true;
+            if (!r.u32(out.meshcore.frequency_khz) || !r.u32(out.meshcore.bandwidth_hz) ||
+                !r.u8(out.meshcore.spreading_factor) || !r.u8(out.meshcore.coding_rate))
+                return false;
+        } else if (!r.take(len)) {
+            return false;
+        }
+    }
+    return true;
+}
+}  // namespace detail
+
+// Card v1: 'M' 'C' version flags | id[16] | model | fw major minor patch |
+// name length | name | extensions.
+inline constexpr std::size_t card_max = 128;
+inline constexpr std::uint8_t card_version = 1;
+
+inline std::size_t encode(const Card& c, std::uint8_t* out, std::size_t capacity) noexcept {
+    if (is_zero(c.id) || c.name.empty()) return 0;
+    Writer w(out, capacity);
+    w.u8('M');
+    w.u8('C');
+    w.u8(card_version);
+    w.u8(0);
+    w.bytes(c.id.data(), c.id.size());
+    w.u8(static_cast<std::uint8_t>(c.model));
+    w.u8(c.firmware.major);
+    w.u8(c.firmware.minor);
+    w.u8(c.firmware.patch);
+    w.u8(static_cast<std::uint8_t>(c.name.size()));
+    w.bytes(c.name.chars.data(), c.name.size());
+    detail::put_settings(w, c.settings);
+    return w.size();
+}
+
+inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t size) noexcept {
+    if (!data || size > card_max) return std::nullopt;
+    Reader r(data, size);
+    std::uint8_t m{}, c{}, version{}, flags{}, model{}, len{};
+    Card card{};
+    if (!r.u8(m) || !r.u8(c) || m != 'M' || c != 'C' || !r.u8(version) || version != card_version ||
+        !r.u8(flags) || !r.bytes(card.id.data(), card.id.size()) || !r.u8(model) ||
+        !r.u8(card.firmware.major) || !r.u8(card.firmware.minor) || !r.u8(card.firmware.patch) ||
+        !r.u8(len) || len == 0 || len > name_max)
+        return std::nullopt;
+    const auto* name = r.take(len);
+    if (!name || !printable(name, len) || is_zero(card.id)) return std::nullopt;
+    card.model = model == 1 || model == 2 ? static_cast<Model>(model) : Model::unknown;
+    std::memcpy(card.name.chars.data(), name, len);
+    if (!detail::get_settings(r, card.settings)) return std::nullopt;
+    return card;
+}
+
+// One text message. The sender's current radio settings ride along so the
+// receiver can see when a settings mismatch has been fixed.
+struct Frame {
+    std::uint64_t id{};
+    MessageText text{};
+    RadioSettings sender{};
+};
+
+// Frame v1: 'M' 'M' version kind | id u64 | text length | text | extensions.
+inline constexpr std::size_t frame_max = 4 + 8 + 1 + text_max + 2 * 2 + 4 + 10;
+inline constexpr std::uint8_t frame_version = 1, frame_text = 1;
+
+inline std::size_t encode(const Frame& f, std::uint8_t* out, std::size_t capacity) noexcept {
+    if (!f.id || f.text.empty()) return 0;
+    Writer w(out, capacity);
+    w.u8('M');
+    w.u8('M');
+    w.u8(frame_version);
+    w.u8(frame_text);
+    w.u64(f.id);
+    w.u8(static_cast<std::uint8_t>(f.text.size()));
+    w.bytes(f.text.chars.data(), f.text.size());
+    detail::put_settings(w, f.sender);
+    return w.size();
+}
+
+inline std::optional<Frame> decode_frame(const std::uint8_t* data, std::size_t size) noexcept {
+    if (!data || size > frame_max + 64) return std::nullopt;
+    Reader r(data, size);
+    std::uint8_t m1{}, m2{}, version{}, kind{}, len{};
+    Frame f{};
+    if (!r.u8(m1) || !r.u8(m2) || m1 != 'M' || m2 != 'M' || !r.u8(version) ||
+        version != frame_version || !r.u8(kind) || kind != frame_text || !r.u64(f.id) || !f.id ||
+        !r.u8(len) || len == 0 || len > text_max)
+        return std::nullopt;
+    const auto* text = r.take(len);
+    if (!text || !printable(text, len)) return std::nullopt;
+    std::memcpy(f.text.chars.data(), text, len);
+    if (!detail::get_settings(r, f.sender)) return std::nullopt;
+    return f;
+}
+
+}  // namespace meshable::contacts

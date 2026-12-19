@@ -91,6 +91,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/templates/install-deck-ready.html',
     'app/templates/pager-trial.html',
     'app/templates/learn.html',
+    'app/templates/bluetooth.html',
     'app/templates/portable-profiles.html',
     'app/templates/privacy.html',
     'app/templates/recovery.html',

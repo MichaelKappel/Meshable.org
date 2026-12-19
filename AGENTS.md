@@ -133,4 +133,8 @@ Owner amendment (v166): unify administration with the private-file access mechan
 
 Owner-confirmed protected Taboo amendment (2026-12-11): never require Meshable-managed hosted storage outside the canonical project root. Use root-local `meshable-private/`, deny it externally with both portable Apache guards, and keep runtime bytes excluded from public delivery. If actual private denial proof fails, fix it inside the root; no outside-root workaround or speculative capacity prerequisite.
 
+Owner Bluetooth contacts direction (2026-12-19): pairing side by side must make the first message easy; contacts carry device radio settings; a settings mismatch never blocks saving a contact but warns and offers "Switch to their settings?" (with a legality and module-band notice), and a message from the contact clears it. LoRa stays off until its transports are implemented; never automatic bridging. See [Bluetooth contacts](docs/long-term-memory/architecture/bluetooth-contacts.md#product-direction).
+
+Owner device-version policy (2026-12-18): support all versions of the devices. Publish every known version, mark each Verified (with exactly what was tested) or Unverified, ask users for feedback on GitHub without delaying publication, and use that feedback to verify versions and recruit beta testers. See [decisions](.uai/decisions.uai#current-owner-approved-build-direction).
+
 Owner correction 2026-12-17: build-to-installer publication must be automatic from the successful fixed foreground firmware build. Never require a separate owner upload, publication operation, source redeploy or manual manifest. Do not offer detached diagnostic as firmware.

@@ -165,7 +165,7 @@
         summary(state,detail,data.stage,data.version);
       }
       if (!window.flashConsole?.busy && deck && data.state==="available" && !wasAvailable && !window.location.search.includes("ready="))
-        window.location.replace("/install?device=deck&ready=1");
+        window.location.replace("/install?device="+encodeURIComponent(label.dataset?.device||"deck")+"&ready=1");
       if (data.state==="available") {
         if(openInstaller) {
           openInstaller.hidden=false;
@@ -173,7 +173,8 @@
           // The query also prevents a stale preview from reloading in a loop.
           if (!deck && !window.flashConsole?.busy && !wasAvailable && window.location?.pathname === "/install" &&
               !window.location.search?.includes("ready=") && /^0[.]1[.][0-9]{3}$/.test(data.version)) {
-            window.location.replace("/install?ready="+data.version);
+            const device=label.dataset?.device;
+            window.location.replace("/install?"+(device&&device!=="pager"?"device="+encodeURIComponent(device)+"&":"")+"ready="+data.version);
           }
         }
         if(byId("release-status"))byId("release-status").textContent="Firmware is available. Open the installer to review and connect.";

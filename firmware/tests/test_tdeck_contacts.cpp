@@ -1,0 +1,145 @@
+// T-Deck Plus session with the Bluetooth contacts app: home screen, trackball
+// navigation through the stubbed GPIO interrupts, keyboard text, the notes
+// screen and back, pairing with a simulated Pager, and wake on a message.
+#include "../native-idf/main/idf_tdeck_plus.hpp"
+#include "check.hpp"
+#include "contacts_sim.hpp"
+#include <string_view>
+
+static std::int64_t now_us{};
+extern "C" std::int64_t esp_timer_get_time() { return now_us; }
+static esp_err_t transmit(spi_device_handle_t, spi_transaction_t*) { return ESP_OK; }
+
+namespace {
+using namespace meshable;
+
+struct Rig {
+    sim::Air air;
+    sim::FakeLink link{air, 0x20};
+    sim::MemoryStore store;
+    contacts::App bt{link, store, contacts::Model::tdeck_plus, firmware_version, contacts::deck_keys};
+    sim::Device pager{air, 0x10, contacts::Model::pager};
+    deck::Session session{&bt};
+    Rig() { air.links.push_back(&link); }
+
+    bool step(unsigned n = 1) {
+        for (unsigned i = 0; i < n; ++i) {
+            now_us += 20000;
+            if (!session.step()) return false;
+        }
+        return true;
+    }
+    bool shows(std::string_view text) const {
+        for (const auto& row : session.screen())
+            if (std::string_view(row.data()).find(text) != std::string_view::npos) return true;
+        return false;
+    }
+    std::string_view row(unsigned r) const { return session.screen()[r].data(); }
+    void roll(int pin) {
+        sdk_gpio_stub::pulse(pin, 3);
+        step();
+    }
+    void click() {
+        sdk_gpio_stub::levels[0] = 0;
+        step(3);
+        sdk_gpio_stub::levels[0] = 1;
+        step(3);
+    }
+    void key(char c) {
+        auto& k = sdk_i2c_alloc_stub::bus.devices[0];
+        k.registers[0] = static_cast<std::uint8_t>(c);
+        step();
+        k.registers[0] = 0;
+        step();
+    }
+};
+
+}  // namespace
+
+int main() {
+    using namespace sdk_gpio_stub;
+    levels.fill(1);
+    sdk_i2c_alloc_stub::reset();
+    sdk_spi_stub::polling_hook = transmit;
+    static Rig rig;
+    CHECK(rig.session.start());
+    // Bluetooth contacts is the home screen; the trackball interrupts are wired.
+    for (const int pin : deck::trackball::pins) CHECK(handlers[static_cast<std::size_t>(pin)] != nullptr);
+    CHECK(rig.row(0) == "Bluetooth contacts");
+    CHECK(rig.shows("Meshable 0.1.213 | LoRa and GNSS off"));
+    CHECK(rig.shows("> + Pair a nearby device"));
+    CHECK(rig.shows("Trackball: move  Click: open  Left: back"));
+    // Two pulses are not a step; three are.
+    pulse(15, 2);
+    rig.step();
+    CHECK(rig.shows("> + Pair a nearby device"));
+    pulse(15, 1);
+    rig.step();
+    CHECK(rig.shows("> My radio settings"));
+    // A partial roll is forgotten after a pause.
+    pulse(15, 2);
+    rig.step(30);
+    pulse(15, 1);
+    rig.step();
+    CHECK(rig.shows("> My radio settings"));
+    // Down to Notes and click: the RAM notes screen, then left returns.
+    rig.roll(15);
+    rig.roll(15);
+    CHECK(rig.shows("> Notes (RAM only)"));
+    rig.click();
+    CHECK(!rig.bt.active() && rig.shows("Trackball left: Bluetooth contacts"));
+    rig.key('h');
+    rig.key('i');
+    CHECK(rig.row(4) == "hi_");
+    rig.roll(1);  // left
+    CHECK(rig.bt.active() && rig.row(0) == "Bluetooth contacts");
+
+    // Pair with the Pager: P on the keyboard, compare codes, Enter to accept.
+    rig.key('p');
+    CHECK(rig.bt.power() == contacts::App::Power::on);
+    CHECK(rig.shows("Open Pair on the other device too."));
+    rig.pager.app.show();
+    rig.pager.tick();
+    rig.pager.key(contacts::Key::character, 'p');
+    for (int i = 0; i < 4; ++i) {
+        rig.pager.tick();
+        rig.step();
+    }
+    rig.pager.tick(contacts::App::settle_ms);  // the Pager has the lower address
+    rig.step();
+    rig.pager.tick();
+    CHECK(rig.shows("482 913") && rig.shows("Y or Click: yes   N or Left: no"));
+    rig.key('\r');
+    rig.pager.key(contacts::Key::select);
+    for (int i = 0; i < 3; ++i) {
+        rig.pager.tick();
+        rig.step();
+    }
+    CHECK(rig.bt.state().book.size() == 1 && rig.shows("Paired with Pager 3F10."));
+    rig.click();  // open the contact
+    CHECK(rig.shows("> Message"));
+    rig.click();  // Message
+    for (char c : std::string("Hello, Pager!")) rig.key(c);
+    rig.key('\r');
+    rig.step();
+    rig.pager.tick();
+    CHECK(rig.shows("Me: Hello, Pager! - delivered"));
+    CHECK(rig.pager.app.unread() == 1);
+
+    // Screen times out; a reply from the Pager lights it up again.
+    now_us += 61000000;
+    rig.step(2);
+    CHECK(!levels[42]);
+    rig.pager.key(contacts::Key::back);
+    CHECK(rig.pager.choose("T-Deck 3F20"));
+    rig.pager.key(contacts::Key::select);
+    rig.pager.type("got it");
+    rig.pager.key(contacts::Key::select);
+    rig.pager.tick();
+    rig.step(2);
+    CHECK(levels[42]);
+    CHECK(rig.shows("Pager 3F10: got it"));
+    rig.session.dark();
+    CHECK(!levels[42]);
+    return meshable_test::summary("tdeck_contacts");
+}

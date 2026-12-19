@@ -12,7 +12,9 @@ namespace meshable::native_pager {
 class IdfPagerSession final {
 public:
     enum class State { detached, starting, running, fault, retired };
-    explicit IdfPagerSession(BoardCommissioning& authority)noexcept:board_(authority){}
+    explicit IdfPagerSession(BoardCommissioning& authority,contacts::App* bluetooth=nullptr)noexcept:board_(authority){
+        board_.attach_bluetooth(bluetooth);
+    }
     IdfPagerSession(const IdfPagerSession&)=delete;
     IdfPagerSession& operator=(const IdfPagerSession&)=delete;
     State state()const noexcept{return state_;}

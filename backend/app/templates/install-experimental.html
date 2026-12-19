@@ -11,8 +11,13 @@
   <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I understand the risks and accept responsibility for this experimental installation to the extent allowed by law.</label>
   <p id="experimental-status" role="status">Complete the four checks to verify the firmware before connecting.</p>
   <button type="button" class="secondary" id="retry-installer" hidden>Retry USB installer</button>
-  <div id="experimental-connect" data-board="<!-- KEY -->" data-version="<!-- EXP_VERSION -->" hidden data-manifest="<!-- EXP_MANIFEST -->"></div>
-  <details id="after-install"><summary>After installation</summary><p><!-- AFTER --></p></details>
+  <div id="experimental-connect" data-board="<!-- BUILD -->" data-device="<!-- KEY -->" data-version="<!-- EXP_VERSION -->" hidden data-manifest="<!-- EXP_MANIFEST -->"></div>
+  <details id="after-install"><summary>After installation</summary><p><!-- AFTER --></p>
+    <div id="install-outcome" hidden>
+      <p><strong>Did Meshable start on your device?</strong> Each answer opens a pre-filled public report on GitHub. Your reports decide which versions are marked Verified. Remove anything personal before you submit.</p>
+      <p class="hero-actions"><a class="action" id="report-started" href="<!-- REPORT_URL -->" target="_blank" rel="noopener">Yes, it started</a><a class="secondary" id="report-problems" href="<!-- REPORT_URL -->" target="_blank" rel="noopener">It started with problems</a><a class="secondary" id="report-failed" href="<!-- REPORT_URL -->" target="_blank" rel="noopener">No, it did not start</a></p>
+    </div>
+  </details>
   <!-- TRIAL -->
 </section>
 <script src="/static/experimental-install.js" defer></script>

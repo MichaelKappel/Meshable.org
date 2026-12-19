@@ -1,4 +1,5 @@
 #include "../native-idf/main/idf_pager_runtime.hpp"
+#include "contacts_sim.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
@@ -112,5 +113,61 @@ int main(){
     {OfflineProtocol mt(dualmesh::Network::meshtastic),mc(dualmesh::Network::meshcore);dualmesh::MessagingService messages(mt,mc);
      CHECK(messages.activate(dualmesh::Network::meshtastic)!=dualmesh::Error::none&&!messages.active_network());
      CHECK(messages.activate(dualmesh::Network::meshcore)!=dualmesh::Error::none&&!messages.active_network());}
-    std::cout<<"Native Pager runtime: charger inhibition, non-fatal battery telemetry, real driver path, keys, display, offline RF, fault latching\n";
+    // Bluetooth contacts on the real runtime path: B on Home opens it, keys
+    // and pairing reach it, the header and Home hint show it, and a message
+    // from the paired device wakes a dark screen.
+    {
+        struct BtBoard: Board {
+            contacts::App* app{};
+            contacts::App* bluetooth()noexcept override{return app;}
+        };
+        sim::Air air;
+        sim::FakeLink link(air,0x10);air.links.push_back(&link);
+        sim::MemoryStore store;
+        contacts::App bt(link,store,contacts::Model::pager,{0,1,213},contacts::pager_keys);
+        sim::Device other(air,0x20,contacts::Model::tdeck_plus,contacts::deck_keys);
+        BtBoard board;board.app=&bt;Clock clock;
+        auto map=mapping();
+        map[3]={true,pager_app::Action::character,'b'};
+        map[4]={true,pager_app::Action::back,0};
+        map[5]={true,pager_app::Action::character,'p'};
+        IdfPagerRuntime app{board,board.handles(),{0,0,480,222},map,clock,20000};
+        auto ticks=[&](unsigned n){for(unsigned i=0;i<n;++i)if(app.step()==State::fault)return false;return true;};
+        auto row=[&](unsigned r){return std::string_view(app.frame().lines[r].data());};
+        auto shows=[&](std::string_view text){for(unsigned r=0;r<pager_app::Frame::rows;++r)if(row(r).find(text)!=std::string_view::npos)return true;return false;};
+        CHECK(app.start()&&ticks(100)&&app.state()==State::running);
+        CHECK(row(12).find("B: Bluetooth contacts")==0);
+        board.press(4);CHECK(ticks(20)&&bt.active());
+        CHECK(shows("Bluetooth OFF")&&shows("+ Pair a nearby device"));
+        board.press(1);CHECK(ticks(10)&&row(0).find("SAVER ON")!=std::string_view::npos);  // saver shortcut still works
+        board.press(1);CHECK(ticks(10)&&row(0).find("SAVER ON")==std::string_view::npos);
+        board.press(6);CHECK(ticks(20));
+        CHECK(bt.power()==contacts::App::Power::on&&bt.stage()==contacts::App::Stage::searching);
+        CHECK(shows("Open Pair on the other device too."));
+        board.press(2);CHECK(ticks(20)&&app.frame().blank);  // screen off while waiting
+        other.app.show();other.tick();other.key(contacts::Key::character,'p');
+        for(int i=0;i<5;++i){other.tick();CHECK(ticks(5));}
+        clock.now+=2000000;CHECK(ticks(5));other.tick();CHECK(ticks(5));
+        CHECK(ticks(100));  // the presenter paints a full frame before lighting
+        CHECK(bt.stage()==contacts::App::Stage::code&&!app.frame().blank&&board.light&&shows("482 913"));  // the code lights the screen
+        board.press(3);CHECK(ticks(10));  // Enter: the codes match
+        other.key(contacts::Key::character,'y');
+        for(int i=0;i<3;++i){other.tick();CHECK(ticks(5));}
+        CHECK(bt.state().book.size()==1&&shows("Paired with T-Deck 3F20."));
+        board.press(5);CHECK(ticks(10)&&shows("T-Deck 3F20"));
+        board.press(5);CHECK(ticks(10)&&!bt.active());  // ALT again leaves the app
+        CHECK(row(12).find("B: Bluetooth contacts")==0);
+        // Screen off, then the T-Deck writes: the Pager lights up.
+        board.press(2);CHECK(ticks(20)&&app.frame().blank&&!board.light);
+        other.key(contacts::Key::back);
+        CHECK(other.choose("Pager 3F10"));
+        other.key(contacts::Key::select);
+        other.type("hello pager");
+        other.key(contacts::Key::select);
+        other.tick();
+        CHECK(ticks(100)&&!app.frame().blank&&board.light);
+        CHECK(bt.unread()==1&&row(12).find("B: Bluetooth contacts (1 new)")==0);
+        CHECK(app.retire());
+    }
+    std::cout<<"Native Pager runtime: charger inhibition, non-fatal battery telemetry, real driver path, keys, display, offline RF, Bluetooth contacts, fault latching\n";
 }

@@ -1,0 +1,231 @@
+#pragma once
+// Conversation history and delivery policy for Bluetooth messages.
+// History is kept in RAM only and is cleared by a restart.
+#include "link.hpp"
+
+namespace meshable::contacts {
+
+enum class Direction : std::uint8_t { incoming, outgoing };
+enum class Status : std::uint8_t {
+    received,
+    sending,    // queued or on its way
+    delivered,  // the contact's device accepted it
+    waiting,    // not delivered yet; will retry
+    failed,     // gave up
+};
+
+struct Entry {
+    DeviceId peer{};
+    Direction direction{};
+    Status status{};
+    Failure failure{};  // last failure for outgoing messages
+    bool unread{};
+    std::uint8_t attempts{};
+    std::uint32_t token{};
+    std::uint64_t id{}, created{}, due{};
+    MessageText text{};
+};
+
+class Chat {
+public:
+    static constexpr std::size_t capacity = 48, seen_capacity = 32;
+    // Retry an out-of-range contact for this long before giving up.
+    static constexpr std::uint64_t give_up_ms = 15 * 60 * 1000;
+
+    std::size_t size() const noexcept { return size_; }
+    // Oldest first.
+    const Entry* at(std::size_t i) const noexcept {
+        return i < size_ ? &items_[(head_ + i) % capacity] : nullptr;
+    }
+
+    // False when the log is full of undelivered messages. The message id may
+    // be 0 when no random source is available yet; assign() sets it before the
+    // first attempt, and it then stays fixed across retries.
+    std::optional<std::uint32_t> queue(const DeviceId& peer, const MessageText& text,
+                                       std::uint64_t id, std::uint64_t now) noexcept {
+        if (text.empty()) return std::nullopt;
+        Entry* e = make_room();
+        if (!e) return std::nullopt;
+        e->peer = peer;
+        e->direction = Direction::outgoing;
+        e->status = Status::sending;
+        e->token = ++token_;
+        if (!e->token) e->token = ++token_;
+        e->id = id;
+        e->created = e->due = now;
+        e->text = text;
+        return e->token;
+    }
+
+    enum class Arrival : std::uint8_t { added, duplicate, full };
+    Arrival receive(const DeviceId& peer, const Frame& f, std::uint64_t now) noexcept {
+        for (std::size_t i = 0; i < seen_size_; ++i)
+            if (seen_[i].peer == peer && seen_[i].id == f.id) return Arrival::duplicate;
+        Entry* e = make_room();
+        if (!e) return Arrival::full;
+        e->peer = peer;
+        e->direction = Direction::incoming;
+        e->status = Status::received;
+        e->unread = true;
+        e->id = f.id;
+        e->created = now;
+        e->text = f.text;
+        seen_[seen_next_] = Seen{peer, f.id};
+        seen_next_ = (seen_next_ + 1) % seen_capacity;
+        if (seen_size_ < seen_capacity) ++seen_size_;
+        return Arrival::added;
+    }
+
+    // The next outgoing message that is due, oldest first.
+    const Entry* due(std::uint64_t now) const noexcept {
+        for (std::size_t i = 0; i < size_; ++i) {
+            const auto& e = items_[(head_ + i) % capacity];
+            if (e.direction == Direction::outgoing &&
+                (e.status == Status::sending || e.status == Status::waiting) && now >= e.due)
+                return &e;
+        }
+        return nullptr;
+    }
+
+    bool assign(std::uint32_t token, std::uint64_t id) noexcept {
+        auto* e = find(token);
+        if (!e || e->id || !id) return false;
+        e->id = id;
+        return true;
+    }
+
+    void attempt(std::uint32_t token) noexcept {
+        if (auto* e = find(token)) {
+            if (e->attempts < 255) ++e->attempts;
+            e->status = Status::sending;
+        }
+    }
+
+    bool delivered(std::uint32_t token) noexcept {
+        auto* e = find(token);
+        if (!e || e->status == Status::delivered) return false;
+        e->status = Status::delivered;
+        e->failure = Failure::none;
+        return true;
+    }
+
+    // Out of range or interrupted: retry with backoff until give_up_ms.
+    // Refused or a broken bond: stop at once, retrying cannot help.
+    bool not_delivered(std::uint32_t token, Failure why, std::uint64_t now) noexcept {
+        auto* e = find(token);
+        if (!e || e->status == Status::delivered || e->status == Status::failed) return false;
+        e->failure = why;
+        if (why == Failure::rejected || why == Failure::security || why == Failure::invalid ||
+            now - e->created >= give_up_ms) {
+            e->status = Status::failed;
+            return true;
+        }
+        e->status = Status::waiting;
+        e->due = now + (why == Failure::busy ? 2000 : backoff(e->attempts));
+        return true;
+    }
+
+    // The contact was just heard from: it is in range, so retry now.
+    void reachable(const DeviceId& peer, std::uint64_t now) noexcept {
+        for (std::size_t i = 0; i < size_; ++i) {
+            auto& e = items_[(head_ + i) % capacity];
+            if (e.peer == peer && e.status == Status::waiting) e.due = now;
+        }
+    }
+
+    // Retry a failed message (the user asked to).
+    bool retry(std::uint32_t token, std::uint64_t now) noexcept {
+        auto* e = find(token);
+        if (!e || e->status != Status::failed) return false;
+        e->status = Status::sending;
+        e->failure = Failure::none;
+        e->attempts = 0;
+        e->created = e->due = now;
+        return true;
+    }
+
+    std::size_t unread(const DeviceId& peer) const noexcept {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < size_; ++i) {
+            const auto& e = items_[(head_ + i) % capacity];
+            n += e.peer == peer && e.unread;
+        }
+        return n;
+    }
+    std::size_t unread() const noexcept {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < size_; ++i) n += items_[(head_ + i) % capacity].unread;
+        return n;
+    }
+    void read(const DeviceId& peer) noexcept {
+        for (auto& e : items_)
+            if (e.peer == peer) e.unread = false;
+    }
+    std::size_t count(const DeviceId& peer) const noexcept {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < size_; ++i) n += items_[(head_ + i) % capacity].peer == peer;
+        return n;
+    }
+
+    void erase(const DeviceId& peer) noexcept {
+        std::array<Entry, capacity> kept{};
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < size_; ++i) {
+            const auto& e = items_[(head_ + i) % capacity];
+            if (e.peer != peer) kept[n++] = e;
+        }
+        items_ = kept;
+        head_ = 0;
+        size_ = n;
+        for (std::size_t i = 0; i < seen_size_; ++i)
+            if (seen_[i].peer == peer) seen_[i] = Seen{};
+    }
+
+private:
+    struct Seen {
+        DeviceId peer{};
+        std::uint64_t id{};
+    };
+    static std::uint64_t backoff(std::uint8_t attempts) noexcept {
+        constexpr std::uint64_t steps[] = {10000, 20000, 40000};
+        return attempts && attempts <= 3 ? steps[attempts - 1] : 60000;
+    }
+    Entry* find(std::uint32_t token) noexcept {
+        if (!token) return nullptr;
+        for (std::size_t i = 0; i < size_; ++i) {
+            auto& e = items_[(head_ + i) % capacity];
+            if (e.direction == Direction::outgoing && e.token == token) return &e;
+        }
+        return nullptr;
+    }
+    // Evicts the oldest finished entry when full; never an undelivered one.
+    Entry* make_room() noexcept {
+        if (size_ == capacity) {
+            std::size_t victim = capacity;
+            for (std::size_t i = 0; i < size_; ++i) {
+                const auto& e = items_[(head_ + i) % capacity];
+                if (e.direction == Direction::incoming || e.status == Status::delivered ||
+                    e.status == Status::failed) {
+                    victim = i;
+                    break;
+                }
+            }
+            if (victim == capacity) return nullptr;
+            for (std::size_t i = victim; i + 1 < size_; ++i)
+                items_[(head_ + i) % capacity] = items_[(head_ + i + 1) % capacity];
+            --size_;
+        }
+        auto& slot = items_[(head_ + size_) % capacity];
+        slot = Entry{};
+        ++size_;
+        return &slot;
+    }
+
+    std::array<Entry, capacity> items_{};
+    std::size_t head_{}, size_{};
+    std::array<Seen, seen_capacity> seen_{};
+    std::size_t seen_size_{}, seen_next_{};
+    std::uint32_t token_{};
+};
+
+}  // namespace meshable::contacts

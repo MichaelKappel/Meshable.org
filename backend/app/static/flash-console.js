@@ -91,20 +91,41 @@
     else if (ready) stage(stopWatch ? 6 : -1,'Meshable reported display ready',100);
     else if (/waiting for download/i.test(text)) stage(-1,'Download mode · release BOOT and tap RST',0);
   }
-  async function listen(port, afterWrite=false) {
+  // After a reset the ESP32-S3's own USB port disappears and returns as a new
+  // port; USB-UART bridges keep the same one. Previously authorized ports are
+  // listed by getPorts() without a new permission prompt.
+  async function waitForPort(old, ms) {
+    if (!navigator.serial?.getPorts) return null;
+    const info = old?.getInfo?.() || {};
+    const same = p => { const i = p.getInfo?.() || {}; return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId; };
+    const begin = Date.now();
+    while (Date.now() - begin < ms && !stopping) {
+      const ports = (await navigator.serial.getPorts()).filter(same);
+      const fresh = ports.find(p => p !== old);
+      if (fresh) return fresh;
+      if (ports.includes(old) && Date.now() - begin > 2000) return old;
+      await new Promise(r => setTimeout(r, 400));
+    }
+    return null;
+  }
+  async function listen(port, afterWrite=false, reconnects=0) {
     stopping = false; stopWatch = afterWrite;
-    let opened=false, pending='', received=false;
+    let opened=false, pending='', received=false, lost=false;
     const decoder = new TextDecoder();
+    const onDisconnect = e => { if (e.target === port) { lost = true; reader?.cancel().catch(()=>{}); } };
+    navigator.serial?.addEventListener?.('disconnect', onDisconnect);
     try {
       await port.open({baudRate:115200,bufferSize:65536});
       opened=true;
       reader = port.readable.getReader();
       monitor.disabled=false;
       monitor.textContent='Stop monitor';
-      stage(afterWrite?5:-1,afterWrite?'Write verified · listening for boot':'USB monitor · listening',0);
-      line('USB','Listening at 115200 baud. If quiet, release the keys and tap RST once.');
+      stage(afterWrite?5:-1,afterWrite?'Installed · listening for the boot log':'USB monitor · listening',0);
+      line('USB',afterWrite?'Listening for the boot log at 115200 baud.':'Listening at 115200 baud. If quiet, release the keys and tap RST once.');
       while (!stopping) {
-        const {value,done} = await reader.read();
+        let chunk;
+        try { chunk = await reader.read(); } catch { lost = true; break; }
+        const {value,done} = chunk;
         if (done) break;
         if (!received) { received=true; line('USB','Serial output detected.'); }
         const lines = (pending+decoder.decode(value,{stream:true})).split(/[\r\n]+/);
@@ -112,13 +133,32 @@
         for (const entry of lines) if (entry) deviceLine(entry);
       }
       if (pending) deviceLine(pending);
+    } catch (e) {
+      if (!afterWrite) throw e;
+      lost = true;
     } finally {
+      navigator.serial?.removeEventListener?.('disconnect', onDisconnect);
       reader?.releaseLock(); reader=null;
       if (opened) await port.close().catch(()=>{});
-      line('USB',stopping?'Monitor stopped.':'Port closed. Choose Monitor USB to reconnect.',stopping?'':'warn');
-      if (id('flash-phase').textContent.includes('listening'))
-        stage(-1,afterWrite?'Write verified · boot unconfirmed':'Monitor closed',0);
     }
+    if (afterWrite && lost && !stopping && reconnects < 2) {
+      line('USB','USB disconnected while the device restarted. This is normal. Reconnecting…');
+      const next = await waitForPort(port, 15000);
+      if (next) { line('USB','USB reconnected.'); return listen(next, true, reconnects + 1); }
+      line('USB','USB did not reconnect by itself. Look at the device screen, or choose Monitor USB.','warn');
+    } else {
+      line('USB',stopping?'Monitor stopped.':afterWrite?'Boot log closed.':'Port closed. Choose Monitor USB to reconnect.',stopping?'':'warn');
+    }
+    if (id('flash-phase').textContent.includes('listening'))
+      stage(-1,afterWrite?'Installed and verified · check the device screen':'Monitor closed',0);
+  }
+  // Called once all images are verified: reset, then follow the device.
+  async function restartAndWatch(port, reset) {
+    stage(5,'Installed · restarting the device',0);
+    line('RESET','Restarting the device. USB disconnects briefly; that is normal.');
+    await reset();
+    const next = await waitForPort(port, 8000) || port;
+    await listen(next, true);
   }
   monitor.onclick = async () => {
     if (reader) { stopping=true; monitor.disabled=true; await reader.cancel().catch(()=>{}); return; }
@@ -149,7 +189,7 @@
     catch { note.textContent='Clipboard unavailable. Select the log text to copy it.'; }
   };
   follow.onchange=()=>{if(follow.checked)log.scrollTop=log.scrollHeight;};
-  window.flashConsole = {line,stage,lock,unlock,listen,build,get busy(){return busy;}};
+  window.flashConsole = {line,stage,lock,unlock,listen,restartAndWatch,build,get busy(){return busy;}};
   if(document.getElementById('build-panel')?.dataset.state)
     renderBuild({state:'checking',message:'Checking firmware availability…'});
   line('TARGET',picker.selectedOptions[0].textContent);

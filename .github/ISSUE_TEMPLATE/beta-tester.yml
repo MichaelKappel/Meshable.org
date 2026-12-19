@@ -1,0 +1,43 @@
+name: Become a beta tester
+description: Volunteer to test Meshable builds on a device you own.
+title: "[Beta tester] "
+labels: ["beta-tester"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Beta testers install experimental Meshable builds on their own hardware, follow the recovery guide if needed, and report results with the Device report form.
+        This page is **public**. Do not include serial numbers, MAC addresses, keys, precise locations or other personal data.
+  - type: input
+    id: device
+    attributes:
+      label: Device and version
+      description: For example "LILYGO T-Deck Plus 868 MHz". See meshable.org/devices for the list.
+    validations:
+      required: true
+  - type: dropdown
+    id: experience
+    attributes:
+      label: Experience
+      options:
+        - "First time installing firmware"
+        - "I have installed ESP32 firmware before"
+        - "I can read serial logs and use esptool"
+    validations:
+      required: true
+  - type: checkboxes
+    id: agreement
+    attributes:
+      label: Before you volunteer
+      options:
+        - label: I own this device and accept that experimental firmware can erase it and may not work.
+          required: true
+        - label: I have read the recovery guide at meshable.org/recovery.
+          required: true
+        - label: I will not post serial numbers, keys or personal data.
+          required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else? (optional)
+      description: What you would like to test, your radio region, or how often you can help.

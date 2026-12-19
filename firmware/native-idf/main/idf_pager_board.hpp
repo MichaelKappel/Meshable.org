@@ -100,6 +100,9 @@ public:
     bool verify_power_now()noexcept override{return current()&&authority_.verify_software_power_now(epoch_)&&current();}
     const char* power_note()noexcept override{return current()?authority_.power_policy_note(epoch_):"CHARGER ?";}
     portable::Service* notebook()noexcept override{return (storage_.started()||storage_.unavailable())?&storage_:nullptr;}
+    contacts::App* bluetooth()noexcept override{return bluetooth_;}
+    // The Bluetooth contacts app is owned by the entry point (static storage).
+    void attach_bluetooth(contacts::App* app)noexcept{bluetooth_=app;}
     bool has_encoder()const noexcept override{return true;}
     bool encoder_forward()const noexcept override{return authority_.encoder_forward();}
     std::optional<EncoderSample> encoder_sample()noexcept override{
@@ -223,6 +226,7 @@ private:
         return false;
     }
     portable::Service storage_;
+    contacts::App* bluetooth_{};
     BoardCommissioning& authority_;IdfPagerI2cBus bus_;I2cHandles i2c_{};
     IdfPagerPanelStartup panel_boot_;spi_device_handle_t panel_{};
     std::uint64_t epoch_{};unsigned target_level_{12};

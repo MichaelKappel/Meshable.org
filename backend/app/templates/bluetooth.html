@@ -1,0 +1,70 @@
+<article class="profiles bluetooth-guide">
+  <div class="profile-intro">
+    <div>
+      <p class="eyebrow">Meshable OS / Experimental</p>
+      <h1>Bluetooth contacts</h1>
+      <p class="intro">Hold two Meshable devices side by side, pair them once and they keep each other as contacts. Then send messages over Bluetooth whenever you are in range.</p>
+      <p>Available on the LILYGO T-LoRa Pager and the T-Deck Plus from v0.1.213. This is new and not yet tested on physical hardware: please <a href="#report">tell us how it went</a>.</p>
+      <a href="#pair">Pair two devices</a> · <a href="#settings">Radio settings</a> · <a href="#message">Send a message</a> · <a href="#privacy">Privacy and security</a>
+    </div>
+    <figure class="bt-screens" aria-label="Illustration: both devices show the same pairing code">
+      <div><small>Pager</small><pre>Pairing with T-Deck 3F20
+
+Does the other screen
+show this code?
+
+       482 913
+
+Y or Enter: yes
+N or ALT: no</pre></div>
+      <div><small>T-Deck Plus</small><pre>Pairing with Pager 3F10
+
+Does the other screen
+show this code?
+
+       482 913
+
+Y or Click: yes
+N or Left: no</pre></div>
+      <figcaption>Illustration only. Your code will be different every time.</figcaption>
+    </figure>
+  </div>
+  <section id="pair"><p class="eyebrow">01 / Pairing</p><h2>Pair two devices</h2>
+    <ol>
+      <li>Open <strong>Bluetooth contacts</strong> on both devices. On the Pager, press <kbd>B</kbd> on the Home screen. On the T-Deck Plus it is the first screen.</li>
+      <li>Choose <strong>+ Pair a nearby device</strong> on both, or press <kbd>P</kbd>. Bluetooth turns on by itself.</li>
+      <li>Keep the devices close together. Each finds the other within a few seconds. If more than one device is pairing nearby, choose the right one from the list.</li>
+      <li>A six-digit code appears on both screens. If the codes match, say yes on both: <kbd>Y</kbd> or <kbd>Enter</kbd> on the Pager, <kbd>Y</kbd>, <kbd>Enter</kbd> or a trackball click on the T-Deck Plus. If they differ, press <kbd>N</kbd>.</li>
+      <li>When <strong>Paired with …</strong> appears, the other device is saved in your contacts. Each device gets a name such as <em>Pager 3F10</em> from the end of its Bluetooth address.</li>
+    </ol>
+    <p>Both people must confirm. Pairing stops after three minutes if no device is found.</p>
+  </section>
+  <section id="settings"><p class="eyebrow">02 / Radio settings</p><h2>When settings don’t match</h2>
+    <p>Each contact card carries that device’s radio settings: the Meshtastic region and modem preset, and the MeshCore frequency, bandwidth, spreading factor and coding rate. Two devices can only reach each other over LoRa when these match. Coding rate is the one MeshCore setting that may differ.</p>
+    <p>Pairing never refuses a contact because of settings. If yours differ, Meshable saves the contact anyway, shows what differs on each device and asks <strong>Switch to their settings?</strong> The contact list marks the contact with <strong>!</strong> until the settings match.</p>
+    <div class="notice"><strong>Only switch if it is legal where you are</strong><p>Each region uses a frequency band that is legal in some countries and not others, and every radio module is built for one band (433, 868 or 915 MHz). Switch only if the band shown is permitted where you use the device and your module supports it. Amateur bands (ITU 2 m, 1.25 m and 70 cm) need an amateur radio license.</p></div>
+    <p>If the other device has not set a network up, you will see <strong>They have not set this up</strong>. On their device, they can open your contact and switch to your settings. Every message carries the sender’s current settings, so the warning clears on its own once they match. Later, a message heard over Meshtastic or MeshCore will mark that network as working.</p>
+    <p>To set your own, choose <strong>My radio settings</strong>: pick the Meshtastic region where you are, then a preset that region allows. For MeshCore, the built-in choice is the official <em>USA/Canada (Recommended)</em> preset: 910.525 MHz, 62.5 kHz, SF7, CR5. Any other MeshCore settings can be copied from a paired contact.</p>
+    <p><strong>LoRa sending is not in this version.</strong> Your settings are saved, shared with contacts and ready for when Meshtastic and MeshCore arrive, so you will not need to pair again.</p>
+  </section>
+  <section id="message"><p class="eyebrow">03 / Messages</p><h2>Send a message</h2>
+    <ol>
+      <li>In Bluetooth contacts, open the contact and choose <strong>Message</strong>.</li>
+      <li>Type up to 200 characters and press <kbd>Enter</kbd>. The Pager keyboard currently types lowercase letters and spaces; the T-Deck Plus keyboard types all printable characters.</li>
+      <li>Watch the status. <strong>Delivered</strong> means their device accepted it. <strong>Waiting</strong> means they are out of range: Meshable retries for 15 minutes, and at once when it hears from them. <strong>Not sent</strong> means it gave up. Send with an empty line to try again.</li>
+    </ol>
+    <p>New messages and pairing codes light a dark screen. The contact list shows how many are new, and the Pager’s top row shows <strong>BT 2 NEW</strong> on every screen. Typical Bluetooth range is tens of meters in the open and less through walls.</p>
+    <p>Message history is kept in memory only, up to 48 messages, and a restart clears it. Contacts, your radio settings and the Bluetooth on/off choice are kept in device memory and survive restarts.</p>
+  </section>
+  <section id="privacy"><p class="eyebrow">04 / Privacy and security</p><h2>What pairing protects</h2>
+    <details open><summary>How secure is pairing?</summary><p>Meshable uses Bluetooth LE Secure Connections with numeric comparison. Matching codes show nobody is relaying between the two devices. Legacy pairing is turned off. Cards and messages travel only over links encrypted with the keys from that pairing.</p></details>
+    <details><summary>Who can connect to my device?</summary><p>Only your contacts, except while you are pairing. Outside pairing, the device is not discoverable and does not broadcast its name, and it refuses connections and messages from devices that are not contacts.</p></details>
+    <details><summary>Can someone see that my device is there?</summary><p>Yes, while Bluetooth is on. The device uses its fixed Bluetooth address, so someone scanning nearby could recognize it over time. Bluetooth starts off; turn it off in Bluetooth contacts when you don’t need it.</p></details>
+    <details><summary>Where are contacts stored?</summary><p>In the device’s internal memory. Contact names and settings are not encrypted there. Bluetooth keys are held by the Bluetooth stack in the same memory. Removing a contact also removes its pairing; they keep you until they remove you.</p></details>
+    <details><summary>What happens when I update the firmware?</summary><p>The web installer erases the whole device, including contacts and pairings. Pair again after installing a new version. Keeping contacts across updates is planned.</p></details>
+  </section>
+  <section id="report"><p class="eyebrow">05 / Help us verify it</p><h2>Tell us how it went</h2>
+    <p>This feature has passed host and simulation tests with two simulated devices. It has not been tested on physical devices yet. After you try it, <a href="https://github.com/MichaelKappel/Meshable.org/issues/new?template=device-report.yml">send a device report</a>: say which two devices you paired, whether the codes appeared and matched, and whether messages arrived. Please don’t post serial numbers, addresses or locations.</p>
+  </section>
+  <p><a class="action" href="/install">Open the installer</a> <a class="secondary" href="/getting-started">Find your device controls</a></p>
+</article>

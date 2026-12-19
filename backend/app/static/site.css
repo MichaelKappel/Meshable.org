@@ -188,3 +188,16 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 .profiles summary{cursor:pointer;font-weight:bold}
 .profiles h2{line-height:1.2}.profiles p,.profiles li{max-width:76ch}
 @media(max-width:850px){.profile-banner,.profile-intro,.profile-options{grid-template-columns:minmax(0,1fr)}.profile-banner .action{justify-self:start}}
+/* Device version verification status */
+.tag.verified{border-color:var(--accent);color:var(--accent)}.tag.unverified{border-color:#e0b96a;color:#e0b96a}
+.verification{border-left:3px solid #e0b96a;padding:4px 0 4px 14px;margin:12px 0}.verification.verified{border-left-color:var(--accent)}.verification p{margin:.35em 0}.verification .tag{margin-right:6px}
+.support-matrix{width:100%;border-collapse:collapse;font-size:.92rem}.support-matrix caption{text-align:left;color:var(--muted);padding-bottom:8px}.support-matrix th,.support-matrix td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+.table-wrap{overflow-x:auto}
+
+/* Bluetooth contacts guide: two device screens side by side */
+.bt-screens{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin:0}
+.bt-screens>div{background:#0b1220;color:#d7e3f4;border-radius:.6rem;padding:.75rem;border:1px solid #24324a}
+.bt-screens small{display:block;opacity:.7;margin-bottom:.35rem}
+.bt-screens pre{margin:0;font-size:.78rem;line-height:1.35;white-space:pre-wrap;background:none;padding:0;color:inherit}
+.bt-screens figcaption{grid-column:1/-1;font-size:.8rem;opacity:.75}
+@media (max-width:640px){.bt-screens{grid-template-columns:1fr}}

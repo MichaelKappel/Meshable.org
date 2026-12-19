@@ -8,10 +8,30 @@
 #include <cstring>
 #include "esp_timer.h"
 #include "idf_portable.hpp"
+#include "meshable/contacts/app.hpp"
+#include "meshable/version.hpp"
+#include <atomic>
+#include <optional>
 
 // LILYGO T-Deck Plus only. Shared SPI flash peripherals remain deselected.
 // The C3 keyboard owns address 0x55. Never use Pager power drivers here.
 namespace meshable::deck {
+// Trackball: hall-sensor pulses on GPIO 3 (up), 15 (down), 1 (left) and
+// 2 (right), active low with pull-ups, as in LilyGoLib (pins_arduino.h,
+// rev 7d81fa3) and Meshtastic's T-Deck variant (TB_UP/DOWN/LEFT/RIGHT,
+// FALLING, threshold 3). The ISR only counts; the loop decides. The GPIO ISR
+// service is installed without ESP_INTR_FLAG_IRAM, so the handler stays in
+// flash and is simply deferred while flash is busy.
+namespace trackball {
+inline constexpr int pins[4] = {3, 15, 1, 2};  // up, down, left, right
+inline std::atomic<std::uint32_t> pulses[4];
+inline void on_pulse(void* arg) {
+    pulses[reinterpret_cast<std::uintptr_t>(arg)].fetch_add(1, std::memory_order_relaxed);
+}
+inline constexpr std::uint32_t threshold = 3;
+inline constexpr std::int64_t settle_us = 400000;  // forget partial rolls
+}  // namespace trackball
+
 class Session {
     portable::Service storage_;
     spi_device_handle_t lcd_{};
@@ -22,7 +42,11 @@ class Session {
     std::array<char,321> draft_{},note_{};
     std::size_t used_{};
     std::int64_t last_input_{};
-    bool draining_{},pending_click_{},reading_{},down_{},lit_{},keyboard_ok_{},saved_{};
+    bool draining_{},pending_click_{},reading_{},down_{},lit_{},keyboard_ok_{},saved_{},trackball_ok_{};
+    contacts::App* app_{};
+    std::uint32_t attention_{};
+    std::array<std::uint32_t,4> roll_{};
+    std::int64_t last_roll_{};
     unsigned stable_{};
     alignas(4) std::array<std::uint8_t,320*2*4> pixels_{};
     static gpio_num_t pin(int n){return static_cast<gpio_num_t>(n);}
@@ -58,8 +82,21 @@ class Session {
     void line(unsigned n,const char* s){
         std::memcpy(rows_[n].data(),s,std::min<std::size_t>(40,std::strlen(s)));
     }
+    bool app_screen()const{return app_&&app_->active()&&!storage_.book.active();}
     bool render(bool all=false){
         rows_={};
+        if(app_screen()){
+            contacts::App::Rows rows{};
+            app_->draw(rows);
+            for(unsigned i=0;i<rows.size();++i)rows_[i]=rows[i];
+            char status[41];
+            std::snprintf(status,sizeof status," Meshable %s | LoRa and GNSS off",meshable::version_text);
+            line(13,status);
+            line(14,!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":
+                 storage_.unavailable()?" SD unavailable - notes in RAM only":"");
+            for(unsigned n=0;n<15;++n)if((all||rows_[n]!=painted_[n])&&!draw(n))return false;
+            return true;
+        }
         if(storage_.book.active()){
             storage_.book.draw(storage_.rows,false);
             for(unsigned i=0;i<storage_.rows.size();++i)rows_[i]=storage_.rows[i];
@@ -67,8 +104,9 @@ class Session {
             for(unsigned n=0;n<15;++n)if((all||rows_[n]!=painted_[n])&&!draw(n))return false;
             return true;
         }
-        line(0," Meshable OS   |   T-Deck Plus   915");
-        line(1," Offline   /   Radio and GNSS off");
+        line(0," Meshable OS   |   T-Deck Plus");
+        line(1," Notes   /   LoRa and GNSS off");
+        if(app_)line(3," Trackball left: Bluetooth contacts");
         line(2,reading_?" Saved note   /   RAM only":" Local draft   /   RAM only");
         const auto& src=reading_?note_:draft_;
         for(unsigned i=0;i<320&&src[i];++i)rows_[4+i/40][i%40]=src[i];
@@ -81,7 +119,47 @@ class Session {
         for(unsigned n=0;n<15;++n)if((all||rows_[n]!=painted_[n])&&!draw(n))return false;
         return true;
     }
+    // One trackball step from the pulse counts, or nothing yet.
+    std::optional<contacts::Key> roll(std::int64_t now){
+        bool moved=false;
+        for(unsigned i=0;i<4;++i){
+            const auto n=trackball::pulses[i].exchange(0,std::memory_order_relaxed);
+            if(n){roll_[i]+=n;moved=true;}
+        }
+        if(moved)last_roll_=now;
+        else if(now-last_roll_>trackball::settle_us)roll_={};
+        unsigned best=0;
+        for(unsigned i=1;i<4;++i)if(roll_[i]>roll_[best])best=i;
+        if(roll_[best]<trackball::threshold)return std::nullopt;
+        roll_={};
+        constexpr contacts::Key keys[4]={contacts::Key::up,contacts::Key::down,contacts::Key::back,contacts::Key::select};
+        return keys[best];
+    }
+    bool start_trackball(){
+        gpio_config_t c{};
+        for(const int p:trackball::pins)c.pin_bit_mask|=1ULL<<p;
+        c.mode=GPIO_MODE_INPUT;c.pull_up_en=GPIO_PULLUP_ENABLE;c.intr_type=GPIO_INTR_NEGEDGE;
+        if(gpio_config(&c)!=ESP_OK)return false;
+        const auto e=gpio_install_isr_service(0);
+        if(e!=ESP_OK&&e!=ESP_ERR_INVALID_STATE)return false;
+        for(std::uintptr_t i=0;i<4;++i)
+            if(gpio_isr_handler_add(pin(trackball::pins[i]),trackball::on_pulse,reinterpret_cast<void*>(i))!=ESP_OK)return false;
+        return true;
+    }
+    // Keys and trackball for the Bluetooth contacts app.
+    void app_input(bool click,bool ok,std::uint8_t key,std::optional<contacts::Key> dir,std::uint64_t now_ms){
+        using K=contacts::Key;
+        if(click)app_->input(K::select,0,now_ms);
+        if(dir)app_->input(*dir,0,now_ms);
+        if(ok&&key){
+            if(key==13||key==10)app_->input(K::select,0,now_ms);
+            else if(key==8||key==127)app_->input(K::erase,0,now_ms);
+            else if(key>=32&&key<=126)app_->input(K::character,static_cast<char>(key),now_ms);
+        }
+        (void)app_->take_extra();  // leaving the app shows the notes
+    }
 public:
+    explicit Session(contacts::App* app=nullptr):app_(app){}
     void dark(){storage_.stop();if(lit_)gpio_set_level(pin(42),0);lit_=false;}
     bool start(){
         if(!output(42,0)||!output(9,1)||!output(39,1)||!output(12,1)||
@@ -107,6 +185,8 @@ public:
         b.sda_io_num=pin(18);b.scl_io_num=pin(8);b.glitch_ignore_cnt=7;b.flags.enable_internal_pullup=true;
         i2c_device_config_t k{};k.dev_addr_length=I2C_ADDR_BIT_LEN_7;k.device_address=0x55;k.scl_speed_hz=100000;
         keyboard_ok_=i2c_new_master_bus(&b,&bus_)==ESP_OK&&i2c_master_bus_add_device(bus_,&k,&keys_)==ESP_OK;
+        trackball_ok_=start_trackball();
+        if(app_){app_->set_extra("Notes (RAM only)");app_->show();}
         if(!render(true)||gpio_set_level(pin(42),1)!=ESP_OK)return false;
         lit_=true;last_input_=esp_timer_get_time();return true;
     }
@@ -123,24 +203,42 @@ public:
         if(ok!=keyboard_ok_){keyboard_ok_=ok;changed=true;}
         const auto now=esp_timer_get_time();
         if(now<last_input_)return false;
-        if(storage_.poll(static_cast<std::uint64_t>(now)/1000))changed=true;
+        const auto now_ms=static_cast<std::uint64_t>(now)/1000;
+        const auto dir=trackball_ok_?roll(now):std::nullopt;
+        // Bluetooth runs every loop, screen on or off. A new message lights
+        // the screen; any change on the visible app screen repaints it.
+        bool message=false;
+        if(app_){
+            app_->service(now_ms);
+            if(app_->attention()!=attention_){attention_=app_->attention();message=true;}
+            if(app_screen())changed=true;
+        }
+        if(storage_.poll(now_ms))changed=true;
         if(storage_.boundary()){draining_=true;pending_click_=false;}
         if(draining_){
             if(!pressed&&!down_&&ok&&!key)draining_=false;
             return !lit_||!changed||render();
         }
-        if(click||(ok&&key)){
+        if(click||(ok&&key)||dir||message){
             last_input_=now;
             if(!lit_){
                 if(!render()||gpio_set_level(pin(42),1)!=ESP_OK)return false;
                 lit_=true;
-                return true;
+                return true;  // the waking input is not acted on
             }
         }else if(!lit_)return true;
         else if(!pressed&&now-last_input_>=60000000){
             if(gpio_set_level(pin(42),0)!=ESP_OK)return false;
             storage_.book.cancel_setup();lit_=false;
             return true;
+        }
+        if(app_screen()){
+            app_input(click,ok,key,dir,now_ms);
+            return render();
+        }
+        if(app_&&dir==contacts::Key::back&&!storage_.book.active()){
+            app_->show();
+            return render();
         }
         // A long press opens setup without also switching the local view.
         if(!storage_.book.active()&&storage_.present()&&storage_.book.menu()){

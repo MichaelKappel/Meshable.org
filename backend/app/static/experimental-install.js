@@ -4,6 +4,23 @@
   const checks = [...document.querySelectorAll('[data-install-check]')];
   const container = id('experimental-connect'), status = id('experimental-status'), retry = id('retry-installer');
   const {board, manifest:path, version} = container.dataset;
+  const device = container.dataset.device || board;
+  // Pre-filled public GitHub device report; the form ids are device, firmware and result.
+  const REPORT = 'https://github.com/MichaelKappel/Meshable.org/issues/new';
+  function reportLink(target, result) {
+    const query = new URLSearchParams({template:'device-report.yml', title:'[Device report] '+target+' · v'+version+' · '+result,
+      device:target, firmware:version, result});
+    return REPORT+'?'+query.toString();
+  }
+  function showOutcome(target) {
+    const box = id('install-outcome');
+    if (!box) return;
+    try {
+      [['report-started','Started and works'],['report-problems','Started with problems'],['report-failed','Did not start']]
+        .forEach(([name,result]) => { const a = id(name); if (a) a.href = reportLink(target, result); });
+    } catch { /* the template's plain report link remains */ }
+    box.hidden = false;
+  }
   const prefix = '/api/v1/experimental/' + (board==='deck'?'deck/':'');
   const names = ['bootloader.bin','partition-table.bin','meshable_native_probe.bin'];
   const labels = ['Bootloader','Partition table','Meshable OS'];
@@ -89,15 +106,17 @@
       }
       verified=true;writing=false;
       id('after-install').open=true;
-      status.textContent='All three images verified. Release the keys. If the display stays dark, tap RST once.';
-      ui.stage(5,'Write verified · requesting reset');
-      ui.line('RESET','Requesting a hardware reset. USB may disconnect briefly.');
-      await loader.after('hard_reset');
-      await transport.disconnect();
-      transport=null;
-      await ui.listen(port,true);
+      showOutcome(target);
+      status.textContent='Installed and verified. The device restarts now: look at its screen, then tell us below whether Meshable started.';
+      try {
+        await ui.restartAndWatch(port, async()=>{await loader.after('hard_reset');await transport.disconnect();transport=null;});
+      } catch(e) {
+        // The write is already verified; a lost boot log is not a failed install.
+        ui.line('USB','Boot log unavailable ('+String(e.message||'USB closed').slice(0,120)+'). Check the device screen.','warn');
+        ui.stage(-1,'Installed and verified · check the device screen',0);
+      }
     } catch(e) {
-      const message=verified?'Write verified · boot unconfirmed. Reconnect with Monitor USB.':
+      const message=verified?'Installed and verified. Check the device screen.':
         erased?'Stopped during '+phase+'. Keep the device in recovery mode and retry after checking USB.':
         (e.name==='NotFoundError'?'USB selection cancelled.':phase+' stopped. Release BOOT and press RST if needed.')+' No erase started.';
       ui.line(verified?'USB':'STOP',message+' '+String(e.message||'').slice(0,200),verified?'warn':'error');

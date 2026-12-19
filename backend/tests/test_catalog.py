@@ -7,10 +7,52 @@ from app.infrastructure.catalog import StaticDeviceRepository
 class CatalogTests(unittest.TestCase):
     def test_first_device(self):
         devices = CatalogService(StaticDeviceRepository()).devices()
-        self.assertEqual(len(devices), 2)
+        self.assertEqual(len(devices), 9)
         self.assertEqual(devices[0].id, 'lilygo-tlora-pager-lr1121')
-        self.assertEqual(devices[0].status, 'development')
-        self.assertEqual(devices[0].radio, 'LR1121')
+        self.assertEqual(devices[0].status, 'verified')
+        self.assertTrue(devices[0].radio.startswith('LR1121'))
+        self.assertEqual({d.status for d in devices[1:]}, {'unverified'})
+
+    def test_every_version_has_build_status_and_honest_record(self):
+        from app.domain.catalog import VARIANTS, profile, BUILDS
+        for key, variant in VARIANTS.items():
+            item = profile(key)
+            self.assertIn(variant['build'], BUILDS)
+            self.assertIn(item['status'], ('verified', 'unverified'))
+            self.assertTrue(item['target'].startswith('/install'))
+            self.assertIn(item['radio'].split()[0].split('(')[0], item['radio'])
+            if item['status'] == 'verified':
+                # Only reported physical checks, with version, date and source.
+                self.assertTrue(item['verified'] and item['verified_in'] and item['verified_on'] and item['verified_by'])
+                self.assertIn('Verified on this version', item['verification'])
+            else:
+                self.assertNotIn('verified', item)
+                self.assertTrue(item['verification'].startswith('Unverified'))
+                self.assertIn('recovery', item['verification'])
+        self.assertEqual(len({v['id'] for v in VARIANTS.values()}), len(VARIANTS))
+
+    def test_versions_route_to_their_build(self):
+        from test_http import PortalTests
+        portal = PortalTests()
+        portal.setUp()
+        for key, build in [('pager', 'pager'), ('pager-sx1262', 'pager'), ('pager-si4432', 'pager'),
+                           ('deck', 'deck'), ('deck-868', 'deck'), ('tdeck', 'deck')]:
+            status, _, html = portal.request('/install', query='device=' + key)
+            self.assertTrue(status.startswith('200'), key)
+            self.assertIn(f'data-board="{build}" data-device="{key}"'.encode(), html)
+            self.assertIn(f'value="{key}"'.encode(), html)
+            self.assertIn((b'Verified' if key == 'pager' else b'Unverified'), html)
+            self.assertIn(b'device-report.yml', html)
+        for query in ('device=bogus', 'device=pager&device=deck', 'device='):
+            self.assertTrue(portal.request('/install', query=query)[0].startswith('400'), query)
+        page = portal.request('/devices')[2]
+        for key in ('pager', 'pager-sx1262', 'pager-sx1280', 'pager-cc1101', 'pager-si4432', 'deck', 'deck-868', 'deck-433', 'tdeck'):
+            self.assertIn(f'id="version-{key}"'.encode(), page)
+        self.assertIn(b'beta-tester.yml', page)
+        self.assertNotIn(b'No device is approved', page)
+        guide = portal.request('/getting-started', query='device=pager-cc1101')[2]
+        self.assertIn(b'Unverified', guide)
+        self.assertIn(b'/install?device=pager-cc1101', guide)
 
     def test_guide_only_variant_overrides_without_inheriting_flash_target(self):
         from app.domain.catalog import VARIANTS

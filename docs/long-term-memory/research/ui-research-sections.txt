@@ -1,0 +1,80 @@
+ID	First line	Last line	Exact span SHA256	Heading
+U01-S001	1	5	e106ae682f117c62ae64b43f6fba57721aac77c48c2d778ba7b5b23e8a3d81b8	# **Engineering Best Practices for Small Embedded Device Screens**
+U01-S002	6	11	cf80855f9d690e8c4e20bf736c0341eeb332e1dcae5f526a47bc255506c55cf6	## **1\. Designing From the Conditions of Use Inward**
+U01-S003	12	23	35c0eb8a0041de1e3f71252555793c38570c3bcba49873c8d03f62e47848c129	## **2\. Display Technology Selection and Optical Stack Engineering**
+U01-S004	24	34	7385825293dcc1dc63d77202e4f2e37aa12764f577639d65194249afee151691	### **Technology-Specific Physics and Operational Traps**
+U01-S005	35	45	209bfb4da2ad921f4b7473533041eb9743acb24563a5d0c99b8f5b52a642fa2a	### **Optical Stack Engineering and Sunlight Readability**
+U01-S006	46	49	c3cc96a6e98f79cb68a9df41395913ab22c508ffc514890b30bda8d4c94b3e43	## **3\. Display Bus Bandwidth, Framebuffer Memory, and Anti-Tearing Pipelines**
+U01-S007	50	56	c4966b2489f8e718fcd28b84fe748b9afc67efd411b1bf25f86d5acb1187c714	### **Interface Selection and Real-World Bandwidth Ceilings**
+U01-S008	57	64	cfaa5dbe5261ac8a68995bd7b274f7dd475f046ac288f0a320f0b510ba776b11	### **Framebuffer Memory Budgets and Hardware Offloading**
+U01-S009	65	69	e591807e0fb0091ce3790fc6e0b5020cdebc21a36d11d18c3689f1833eb184b7	### **Eliminating Screen Tearing: Synchronization Physics**
+U01-S010	70	71	d5f771768f3eabf624c99c4beaf07a753e0964059e159ccd355f8c91d6875091	## **4\. Information Architecture, Typography, Color, and Safety Alarms**
+U01-S011	72	76	5c25e95f09feece7594ce82abc373f59f3d485fa1dbafa5868e855f45e262d2a	### **Glanceable Information Architecture and Circular Layouts**
+U01-S012	77	84	482b377c381c2c25e6abc913088c94808a29330e8f1d2d335829d9ffa90ecd5a	### **Visual-Angle Typography, Pixel Snapping, and Small Iconography**
+U01-S013	85	99	b32baa279df38762c07d86e61131c8ec8cb2fbd315980b1f22e3871862b91c4c	### **Colorblind Accessibility and Safety-Critical Alarm Standards**
+U01-S014	100	101	2876a08a7ab32e7902bfd45b4cdeed2dab5f33872cbf4f25e4376f60e2995e97	## **5\. Physical Input Ergonomics, Touch Engineering, and Multimodal Feedback**
+U01-S015	102	114	ac91786613d6b3181ebe8dda854375c330b54d11d7fba10cb4459a8fab91fcdd	### **Physical Touch Target Sizing: Millimeters Over Pixels**
+U01-S016	115	126	31425efbe381e7dd9e6c9b158c2ae33948ebdc64518d03253e16cc969d445583	### **Touch Technology Selection and PCAP Stack Engineering**
+U01-S017	127	131	4951b0a1e2143b61a87b12015d607769807479dd341842316951a754830c1de3	### **Non-Touch and Hybrid Controls: Rotary Encoders and Bezel Soft Keys**
+U01-S018	132	144	ab789c48fcaa2349118e0247420baa062768190b641db9e678418696555e328d	### **Multimodal Feedback and Haptic Engineering**
+U01-S019	145	146	5c23acab06c9b45f68ad3ea7f8282a97120784e1f8dfb835955cdfb55114485f	## **6\. Power Architecture, Flicker-Free Dimming, and Panel Longevity**
+U01-S020	147	152	5a22bd275865e837582e739e5f74ff8d9973da9db528c8479716a77b3936f6c0	### **Backlight Dimming and IEEE 1789-2015 Flicker Safety**
+U01-S021	153	157	b6b5251f7d87b6eac4df189e34423d12255f15a2257cfbca985808f1d453842f	### **Ambient Light Sensing (ALS) and Controller Power States**
+U01-S022	158	167	0f58931a861ad465d4aebaaa0d97c5a9e3f2adf1f596fa21f8a9f414b1b95618	### **OLED Power Reality Check and Burn-In Prevention Policy**
+U01-S023	168	169	8444f7eda88de9351ba3c1460e2efd892a44230df37b255419f1921d464edf8d	## **7\. Embedded Firmware Architecture and GUI Framework Selection**
+U01-S024	170	184	77a39743a0fce63cca52f1af736b30455d2dca36ae464087af2f2368d101fcd0	### **GUI Framework Selection Matrix**
+U01-S025	185	190	a11a476c4960a7872f28efa5e48406436fcf3a566e941f6146769e96752d0d6d	### **Deterministic RTOS Task Partitioning and Thread Safety**
+U01-S026	191	194	ad297a3e404250e8f61fd60d5fa72f62957e8a3ef1353e48512e11dbaaecaa6f	## **8\. Verification, Automated Testing, and Regulatory Readiness**
+U01-S027	195	198	d1fdc6d85e3c5dc76857d027b68e6bba83537ecfdfd5b9bc711147e8db1f4660	### **Tier 1: Software-in-the-Loop (SIL) and CI Visual Regression**
+U01-S028	199	207	cbc02387ecd386bacc5e2ca5932ee116335b33c6b6cd2a5c523d0f8fc3419798	### **Tier 2: Automated HIL, Performance Profiling, and Optical QC**
+U01-S029	208	211	b4e5f0af0db117e841981c2a7b1c4def98988303ee161fe8d592fb703af0262d	### **Tier 3: Field Ergonomics and Medical Usability Validation (IEC 62366-1 / FDA)**
+U01-S030	212	224	30dad8156e3cbf5f7f3f6839fa8cd8c2a34f646333df26a64a56a387d027cb16	### **Pre-Production Small-Screen Sign-Off Checklist**
+U01-S031	225	482	f091b92ebdaf31b789003d5e30151f79699a701a026f598bbabf3ef3d4d75b33	#### **Works cited**
+U02-S001	1	6	155115e905a23f5083d6a8372113c2d9bdcf5f21c4cd9665c683b3efb2f9f821	# **UI/UX and User Architecture for Embedded Displays Across Heterogeneous Screen Sizes and Controls**
+U02-S002	7	10	eb46de55600d349cfba25c760a75da372ae6580d811b0b221d9ad45e777d4652	## **1\. Physical Ergonomics, Optics, and Silicon Constraints as Design Parameters**
+U02-S003	11	19	b9828883b6698971f594091e15879f3f8c6131a99ba6cf7295ef434538b1f27c	### **Visual Angle Typography and Millimeter-Based Touch Targets**
+U02-S004	20	34	5cf1b71df2548bd32fd45a2ddf4a0aaed7ae6a1c20e989ceec66c85b69b3ff96	### **Optical Stack, Glare, Night Adaptation, Flicker, and Panel Longevity**
+U02-S005	35	54	f2aea4cb228b5b46a529f7af2cc40012ef6b1155439c7c325351ccd93ae3737f	### **Framebuffer Memory, Row Stride, and Bandwidth Ceilings**
+U02-S006	55	59	2cc102c7c4482104f00098ad1b16646da205a8ff6c2bb40cc80e28c019740b29	## **2\. Screen Geometry, Display Physics, and Tier-Specific Design Patterns**
+U02-S007	60	66	324d4606c9ec44c984af291d3e556b1fad390ce30e4d0dafdde45016ec6deca9	### **Ultra-Constrained Displays: Segment LCDs, Character LCDs, and 128×64 Monochrome Panels**
+U02-S008	67	71	22752a4af981098a9938729b582dcb7be876ac9f5c716c462f2a9c289cb8c1a0	### **Circular Displays: Safe Zones, Crescent Geometry, and Rotary Integration**
+U02-S009	72	80	c92fdebe4c5bd3d6b6613ba59c1a094834b075224e0753bf5cd14ad9d17c7656	### **Bistable E-Paper and Low-Power Reflective Displays**
+U02-S010	81	86	e13d83439d42ecba6938f88ed2ec1e6808bd4ec2fd964183c91c60e3a7d126a7	### **Large Industrial, Medical, and Multi-Module Displays (7" to 21.5"+)**
+U02-S011	87	90	640c2bf376e13cec854ca2ce4bd5f09b077a95e650b2c0dadbb0be0435144147	## **3\. Control Modalities, Input Mechanics, and Hybrid Interaction Conflicts**
+U02-S012	91	113	035376ac8f6e910dcd85fc7b4e97ee46b9d1f684d2a75bd24c4023ad0645b3ee	### **Touch Sensing Technologies and Haptic Confirmation**
+U02-S013	114	120	f0489a928151d11ef793d5ab2f9e1bb7000160891f8903f50a1c59a02c33648b	### **The Empirical Case for Physical Controls Under Divided Attention**
+U02-S014	121	135	0f99e7b6c34f029c7cde31f0a11e4ec83f7925c7bb43e179aecf28d4eae4314c	### **Rotary Encoders, Acceleration Curves, Takeover Modes, and Programmable Haptics**
+U02-S015	136	147	fdb5a6e32b0657f56dbfe8978047432e037d197d32f1cfb7bca64051832a38cd	### **Bezel Soft Keys, Focus Models, Menu Depth, and Preventing Mode Errors**
+U02-S016	148	151	03ec14b30bfe04ffe3d000fb7e583fcf29b0152d5076a8f6cd6fb89dc3261a51	## **4\. Multi-Device Design Systems, Software Architecture, and GUI Framework Selection**
+U02-S017	152	156	44c4bf69e51674b348ba67f534e3325bbbdc5d85667777cc02b2178d6e625af7	### **Shared Design Tokens, Separate Interaction Layers, and Companion Offloading**
+U02-S018	157	169	dfde51c7feec1e87ba129923762319915c6c5b3330fc5c5644619a4e55088878	### **Decoupling Firmware State Machines from Presentation Layers**
+U02-S019	170	187	6e41c7b1632a37aafc90cdd0336087713ac9b4b6873aa8030d1d0840eac0342c	### **Embedded GUI Framework Comparison and Benchmark Realities**
+U02-S020	188	191	716a02a6b4b8c8f628f28985962b22fa2206b9f1d6ace4169e5bebf72e4791be	## **5\. Regulatory Compliance, Public Accessibility, and Real-World Validation**
+U02-S021	192	196	b976d20fe6006391b7bb7972754bf823d51a230d48b0e0254dcffc095083fe5d	### **Safety-Critical Medical and Public Accessibility Mandates (2025–2026)**
+U02-S022	197	204	38151cf97b3516bdc31ebe7581d6dbd8bd72ab46ce829f56bafc0639d001375d	### **Bridging the Simulator Gap: Hardware-in-the-Loop and Occlusion Testing**
+U02-S023	205	215	95e8311854f30219334288f82c7c080d311e3767cbeb9601d75f7f02e1774896	## **6\. Operational Implementation Blueprint**
+U02-S024	216	481	e7e155c26b7ad06f1f01e9aa4c79d21ca1e07698b1bbc971c2f25ae7def30781	#### **Works cited**
+U03-S001	1	6	c2fb02209222286b01ebfd4876a855c5c3f367c43bd43140538bce6f009056ab	# **Designing Outstanding Small-Display Firmware UI/UX Across Heterogeneous Screens and Inputs**
+U03-S002	7	31	3ad7a3691c10f53e6f60896db4426ea2a830d6426f85f4a0dd243b6f94741144	## **1\. Anchor Every Metric to Physical Reality, Not Pixels**
+U03-S003	32	44	5e5addde29b917e06b369f15445b33df82020511354df80f9db051a7bd045423	## **2\. Multi-Screen Architecture: When to Unify, When to Tier, and How to Adapt**
+U03-S004	45	49	71a104299ead90e03eb2616139b6032c4a3d2b90e51cd90a4c348deb47e6bc06	### **Responsive Layout Mechanics: Smallest-Screen-First and Constraint Engines**
+U03-S005	50	56	d53801caaef9ea2931196e71e05a9482fb606c6f98fffa3bf68cb9cd3752b511	### **Circular Display Geometry and Raised-Bezel Occlusion**
+U03-S006	57	62	36aba5415aece0fd3e0612d6c30bb15fe74c80e367546e625a442ed607f9dc68	### **Multi-Depth Semantic Theming and Bit-Depth Pitfalls**
+U03-S007	63	66	4b98bac3cb2961d585073e521ab9cace8456f46ab8d8543528ff0b3e5a803c32	## **3\. Enforce Display Technology Physics in the Driver Layer**
+U03-S008	67	91	300338bdd567769c9d31c5ca8c56d4c76ff14e7c721a55a47ed5cb0250163699	### **Bus Tearing Physics and the Portrait-to-Landscape Rotation Trap**
+U03-S009	92	102	04445e9694e7f081a39089a62b6761f18bc3e9d7c23bfdd0d5d02cc5909d683f	### **OLED / AMOLED Lifespan, Power, and Burn-In Budgets**
+U03-S010	103	113	2b30ca54153ca26f9fca187e4610f1e6520c44ec40ea13d221b763ab97046fe1	### **E-Paper / E-Ink Refresh Policy as a Firmware Contract**
+U03-S011	114	117	4f851be6d25bc430eed9ff6601a06c5b5b91f53008c1cdb8bee63436bbdbda2a	## **4\. Universal Input Abstraction and Multimodal Interaction Design**
+U03-S012	118	124	41c8d431c5062d8ca41486988080ef63558ff3efc8eee90e8c8ef64896d042ad	### **Three-Layer Semantic Input Pipeline**
+U03-S013	125	128	a2e5b671eb9731bc19b5c271fea7669da13a9ea1af14f425769370db0e072421	### **Hybrid Touch and Physical Control Coexistence**
+U03-S014	129	146	8420fbd721453ea709ea3439c2824e20732a9d141953470b50e4636df515b952	### **Quantitative Interaction Latency, Menu Breadth, and Numeric Entry**
+U03-S015	147	148	31968cbcd03ded71f8f0c31d5970a4da07e76146840708a06f11c9aec1108c7b	## **5\. Information Architecture, Typography, Localization, and Haptics**
+U03-S016	149	153	64f3dee9052779b28a52a3926b6a43f3a2e6916f704c22b1aa180f6da56e62e5	### **Flat, Glanceable Information Architecture**
+U03-S017	154	159	9ab6186c0b80b76c595622924a24e693fe38e00ee0d4906d914e0f26f8cf83ee	### **Typography, Live Telemetry, and Overflow Policies**
+U03-S018	160	176	949a429f5c7f6a671bd1eb847649e056622dd0792d865ae77dd4b920f9242f38	### **Localization (i18n/L10n) Under Tight Pixel and Flash Budgets**
+U03-S019	177	189	cea59a750e99742706e29dee5b7b6df41eeb23366c6a1243f8d0856dc48ad962	### **Multimodal Haptic and Audio Feedback**
+U03-S020	190	191	cd83209669ce687cd8abd17732c69847787992a92afb7a7f8f860cae6bf8aff6	## **6\. Decoupled Software Architecture, Framework Selection, and Verification**
+U03-S021	192	197	7b033e6f58fb9548c4f3d16a643bd067729cea3d2cdf30991f3e082b5ebb08cf	### **Clean Separation of Firmware State and Presentation**
+U03-S022	198	213	39f52e54a091b56f55b4e3351ee5ca6865c33ae88768c10b5f9bb1d746c7d6cc	### **Rendering Modes and Embedded GUI Stack Selection**
+U03-S023	214	227	aefc00b94eb82303ed513a3e7c51be424642b5a689c2f9dac773e6a96a852023	### **Multi-Target Simulation, Headless CI, and the Physical Testing Mandate**
+U03-S024	228	452	b66b7a442985b93b9784d114f8be5fad85b6f5e9cdfb3d8f96410e2711edd5f0	#### **Works cited**

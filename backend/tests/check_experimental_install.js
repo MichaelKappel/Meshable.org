@@ -9,7 +9,7 @@ function element(){
     get innerText(){return this.textContent+this.children.map(x=>typeof x==='string'?x:x.innerText).join('');}};
 }
 async function run(board,mode){
-  const version='0.1.211', base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
+  const version='0.1.213', base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
   const bytes=Buffer.from('test'),hash=algo=>crypto.createHash(algo).update(bytes).digest('hex');
   const parts=['bootloader.bin','partition-table.bin','meshable_native_probe.bin'].map((name,i)=>({
     offset:i*32768,path:base+name,bytes:4,sha256:hash('sha256'),md5:hash('md5')}));
@@ -38,7 +38,7 @@ async function run(board,mode){
       return reads<2?{value:Buffer.from(chunks[reads++])}:{done:true};
     }};}}};
   const window={...element(),isSecureContext:true,confirm(){calls.push('confirm');return mode!=='cancel';}};
-  const ctx=vm.createContext({window,performance,TextDecoder,AbortController,AbortSignal,crypto:crypto.webcrypto,Uint8Array,
+  const ctx=vm.createContext({window,performance,TextDecoder,AbortController,AbortSignal,URLSearchParams,crypto:crypto.webcrypto,Uint8Array,
     setTimeout,clearTimeout,setInterval,clearInterval,document:{getElementById:el,querySelectorAll:()=>checks,createElement:element},
     navigator:{serial:{async requestPort(){calls.push('port');return port;}}},
     load:async()=>{if(mode==='offline')throw Error('offline');return {Transport,ESPLoader};},
@@ -84,9 +84,68 @@ async function run(board,mode){
   assert.deepEqual(calls,['port','confirm','erase','write','verify','verify','verify','hard_reset','disconnect','open','close']);
   assert.match(el('flash-log').innerText,/Meshable display ready/);
   assert.match(el('flash-phase').textContent,/fault/);
+  // The outcome prompt links pre-filled GitHub reports for this device and version.
+  assert.ok(!el('install-outcome').hidden);
+  const started=new URL(el('report-started').href);
+  assert.equal(started.searchParams.get('template'),'device-report.yml');
+  assert.equal(started.searchParams.get('device'),board);
+  assert.equal(started.searchParams.get('firmware'),version);
+  assert.equal(started.searchParams.get('result'),'Started and works');
+  assert.equal(new URL(el('report-failed').href).searchParams.get('result'),'Did not start');
+  assert.ok(!/boot unconfirmed|device has been lost/i.test(el('flash-log').innerText));
   window.pageshow({persisted:true});assert.ok(container.hidden);
+}
+// After the reset the ESP32-S3 USB port disappears ("The device has been lost")
+// and returns as a new authorized port: reconnect and keep reading, without
+// reporting a failed install.
+async function reconnect(){
+  const ids={},el=name=>ids[name]??=element(),calls=[];
+  el('guide-device').selectedOptions=[{textContent:'pager'}];
+  el('flash-stages').children=Array.from({length:6},element);
+  const info={usbVendorId:0x303a,usbProductId:0x1001};
+  const lost={getInfo:()=>info,async open(){calls.push('open-old');},async close(){calls.push('close-old');},
+    readable:{getReader(){return {releaseLock(){},async read(){throw Object.assign(Error('The device has been lost.'),{name:'NetworkError'});}};}}};
+  let served=false;
+  const fresh={getInfo:()=>info,async open(){calls.push('open-new');},async close(){calls.push('close-new');},
+    readable:{getReader(){return {releaseLock(){},async read(){if(served)return {done:true};served=true;
+      return {value:Buffer.from('Meshable display ready: Pager\n')};}};}}};
+  let resets=0;
+  const window={...element(),isSecureContext:true};
+  const ctx=vm.createContext({window,performance,TextDecoder,URLSearchParams,setTimeout,clearTimeout,setInterval,clearInterval,
+    document:{getElementById:el,querySelectorAll:()=>[],createElement:element},
+    navigator:{serial:{async requestPort(){return lost;},async getPorts(){return resets?[fresh]:[lost];},
+      addEventListener(){},removeEventListener(){}}}});
+  vm.runInContext(source('flash-console'),ctx);
+  const ui=window.flashConsole;ui.lock();
+  await ui.restartAndWatch(lost,async()=>{resets++;});
+  ui.unlock();
+  assert.deepEqual(calls,['open-new','close-new']);
+  assert.match(el('flash-log').innerText,/Meshable display ready/);
+  assert.match(el('flash-phase').textContent,/display ready/);
+  // Old port that errors on read: reconnects to the new one.
+  const ids2={},el2=name=>ids2[name]??=element(),calls2=[];
+  el2('guide-device').selectedOptions=[{textContent:'pager'}];
+  el2('flash-stages').children=Array.from({length:6},element);
+  let listed=[lost];served=false;
+  const lost2={...lost,async open(){calls2.push('open-old');},async close(){calls2.push('close-old');}};
+  const fresh2={...fresh,async open(){calls2.push('open-new');},async close(){calls2.push('close-new');}};
+  listed=[lost2];
+  const window2={...element(),isSecureContext:true};
+  const ctx2=vm.createContext({window:window2,performance,TextDecoder,URLSearchParams,setTimeout,clearTimeout,setInterval,clearInterval,
+    document:{getElementById:el2,querySelectorAll:()=>[],createElement:element},
+    navigator:{serial:{async getPorts(){return listed;},addEventListener(){},removeEventListener(){}}}});
+  vm.runInContext(source('flash-console'),ctx2);
+  const ui2=window2.flashConsole;ui2.lock();
+  const watching=ui2.listen(lost2,true);
+  setTimeout(()=>{listed=[fresh2];},50);
+  await watching;ui2.unlock();
+  assert.deepEqual(calls2,['open-old','close-old','open-new','close-new']);
+  assert.match(el2('flash-log').innerText,/disconnected while the device restarted/);
+  assert.match(el2('flash-log').innerText,/USB reconnected/);
+  assert.ok(!/device has been lost/i.test(el2('flash-log').innerText));
 }
 (async()=>{
   for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success'])await run(board,mode);
-  console.log('22 console and flash scenarios passed with USB doubles.');
+  await reconnect();
+  console.log('22 console and flash scenarios plus restart reconnection passed with USB doubles.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
