@@ -2499,3 +2499,15 @@ review_evidence: [verification](../docs/long-term-memory/reports/code-quality-re
 truth_boundary: host, sanitizer and ESP-IDF target compile evidence only; no physical Pager verification
 review_status: pending human review
 source_identity: meshable-os 0.1.211 local continuation
+
+
+stable_id: dualmesh.ui-research-intake
+path: docs/long-term-memory/research/ui-research-intake.md
+sha256: 8472083b1c9fbfe94ad0a90ed2b1e0eb8f9b12a98e5d17476713817f76e2f915
+label: [December 19 UI/UX research intake](../docs/long-term-memory/research/ui-research-intake.md#exact-original-inventory)
+routing_summary: U01–U03 exact originals, read coverage, derived applicability calculations for Pager and T-Deck Plus, dispositions, 31 owner routes and the not-adopted overhaul proposal
+authority: owner-supplied reports and UAIX integrate-accepted prompt 2026-12-19; exact bytes and recomputed ledgers in tools/ui_research.py
+review_evidence: [coverage](../docs/long-term-memory/research/ui-research-intake.md#coverage-and-review-boundaries)
+truth_boundary: report claims not verified against cited sources; derived numbers are calculations from recorded panel sizes and current code, not measurements
+review_status: pending human review
+source_identity: meshable-os 0.1.213 memory-only intake
