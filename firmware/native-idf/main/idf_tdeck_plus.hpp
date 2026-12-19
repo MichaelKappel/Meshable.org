@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "idf_portable.hpp"
 #include "meshable/contacts/app.hpp"
+#include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
 #include <atomic>
 #include <optional>
@@ -39,10 +40,13 @@ class Session {
     i2c_master_dev_handle_t keys_{};
     using Line=std::array<char,41>;
     std::array<Line,15> rows_{},painted_{};
+    std::array<ui::Role,15> roles_{},painted_role_{};
+    ui::Screen screen_{};
+    std::array<ui::Pixel,320*4> strip_{};
     std::array<char,321> draft_{},note_{};
     std::size_t used_{};
     std::int64_t last_input_{};
-    bool draining_{},pending_click_{},reading_{},down_{},lit_{},keyboard_ok_{},saved_{},trackball_ok_{};
+    bool draining_{},reading_{},down_{},lit_{},keyboard_ok_{},saved_{},trackball_ok_{};
     contacts::App* app_{};
     std::uint32_t attention_{};
     std::array<std::uint32_t,4> roll_{};
@@ -61,53 +65,53 @@ class Session {
     }
     bool cmd(std::uint8_t op){return send(false,&op,1);}
     bool reg(std::uint8_t op,std::uint8_t val){return cmd(op)&&send(true,&val,1);}
+    // One text row through the shared renderer, in four-scanline strips.
     bool draw(unsigned row){
-        using namespace pager_display;
         const unsigned y=row*16;
         const std::uint8_t xs[]={0,0,1,63},ys[]={0,static_cast<std::uint8_t>(y),0,static_cast<std::uint8_t>(y+15)};
         if(!cmd(0x2a)||!send(true,xs,4)||!cmd(0x2b)||!send(true,ys,4)||!cmd(0x2c))return false;
         for(unsigned strip=0;strip<16;strip+=4){
-            for(unsigned dy=0;dy<4;++dy)for(unsigned x=0;x<320;++x){
-                const unsigned sy=strip+dy,c=static_cast<unsigned char>(rows_[row][x/8]),sx=x%8;
-                const bool ink=c>=32&&c<=126&&sy>=1&&sy<=14&&sx>=1&&sx<=5&&
-                    (font[c-32][(sy-1)/2]&(16u>>sx));
-                const auto color=ink?(row<3?accent:foreground):(row==0?header:background);
-                const auto i=(dy*320+x)*2;
-                pixels_[i]=color>>8;pixels_[i+1]=color&255;
-            }
+            ui::render_row(ui::deck,ui::night,std::string_view(rows_[row].data(),40),roles_[row],strip,4,strip_.data());
+            for(unsigned i=0;i<strip_.size();++i){pixels_[2*i]=strip_[i]>>8;pixels_[2*i+1]=strip_[i]&255;}
             if(!send(true,pixels_.data(),pixels_.size()))return false;
         }
-        painted_[row]=rows_[row];return true;
+        painted_[row]=rows_[row];painted_role_[row]=roles_[row];return true;
     }
+    bool paint(bool all){
+        for(unsigned n=0;n<15;++n)
+            if((all||rows_[n]!=painted_[n]||roles_[n]!=painted_role_[n])&&!draw(n))return false;
+        return true;
+    }
+    // SD profile setup is a list item, not a long press.
+    bool sd_setup()const{return storage_.present()&&storage_.book.menu()&&!storage_.book.active();}
     void line(unsigned n,const char* s){
         std::memcpy(rows_[n].data(),s,std::min<std::size_t>(40,std::strlen(s)));
     }
     bool app_screen()const{return app_&&app_->active()&&!storage_.book.active();}
     bool render(bool all=false){
-        rows_={};
+        rows_={};roles_.fill(ui::Role::text);
         if(app_screen()){
-            contacts::App::Rows rows{};
-            app_->draw(rows);
-            for(unsigned i=0;i<rows.size();++i)rows_[i]=rows[i];
+            app_->draw(screen_);
+            for(unsigned i=0;i<screen_.count&&i<13;++i){rows_[i]=screen_.rows[i].text;roles_[i]=screen_.rows[i].role;}
             char status[41];
             std::snprintf(status,sizeof status," Meshable %s | LoRa and GNSS off",meshable::version_text);
-            line(13,status);
-            line(14,!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":
-                 storage_.unavailable()?" SD unavailable - notes in RAM only":"");
-            for(unsigned n=0;n<15;++n)if((all||rows_[n]!=painted_[n])&&!draw(n))return false;
-            return true;
+            line(13,status);roles_[13]=ui::Role::muted;
+            const char* problem=!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":
+                storage_.unavailable()?" SD unavailable - notes in RAM only":nullptr;
+            if(problem){line(14,problem);roles_[14]=ui::Role::warn;}
+            return paint(all);
         }
         if(storage_.book.active()){
             storage_.book.draw(storage_.rows,false);
             for(unsigned i=0;i<storage_.rows.size();++i)rows_[i]=storage_.rows[i];
-            if(!keyboard_ok_)line(13,"Keyboard unavailable");
-            for(unsigned n=0;n<15;++n)if((all||rows_[n]!=painted_[n])&&!draw(n))return false;
-            return true;
+            roles_[0]=ui::Role::title;
+            if(!keyboard_ok_){line(13,"Keyboard unavailable");roles_[13]=ui::Role::warn;}
+            return paint(all);
         }
-        line(0," Meshable OS   |   T-Deck Plus");
-        line(1," Notes   /   LoRa and GNSS off");
+        line(0," Meshable OS   |   T-Deck Plus");roles_[0]=ui::Role::title;
+        line(1," Notes   /   LoRa and GNSS off");roles_[1]=ui::Role::strong;
         if(app_)line(3," Trackball left: Bluetooth contacts");
-        line(2,reading_?" Saved note   /   RAM only":" Local draft   /   RAM only");
+        line(2,reading_?" Saved note   /   RAM only":" Local draft   /   RAM only");roles_[2]=ui::Role::strong;
         const auto& src=reading_?note_:draft_;
         for(unsigned i=0;i<320&&src[i];++i)rows_[4+i/40][i%40]=src[i];
         if(!reading_&&used_<320)rows_[4+used_/40][used_%40]='_';
@@ -115,9 +119,11 @@ class Session {
         line(12,!keyboard_ok_?" Keyboard unavailable":reading_?" Click trackball to resume editing":
             used_==320?" Draft full   /   Backspace to edit":" Enter saves one note in RAM");
         line(13,reading_?" Typing resumes your draft":" Click trackball to view saved note");
-        line(14,storage_.unavailable()?" SD unavailable - RAM only":storage_.present()&&storage_.book.menu()?" Hold trackball for SD menu":" Restart clears the draft and note");
-        for(unsigned n=0;n<15;++n)if((all||rows_[n]!=painted_[n])&&!draw(n))return false;
-        return true;
+        line(14,storage_.unavailable()?" SD unavailable - RAM only":sd_setup()?" SD card: Left, then Set up SD card":" Restart clears the draft and note");
+        for(unsigned n=12;n<15;++n)roles_[n]=ui::Role::hint;
+        if(!keyboard_ok_)roles_[12]=ui::Role::warn;
+        if(storage_.unavailable())roles_[14]=ui::Role::warn;
+        return paint(all);
     }
     // One trackball step from the pulse counts, or nothing yet.
     std::optional<contacts::Key> roll(std::int64_t now){
@@ -157,6 +163,7 @@ class Session {
             else if(key>=32&&key<=126)app_->input(K::character,static_cast<char>(key),now_ms);
         }
         (void)app_->take_extra();  // leaving the app shows the notes
+        if(app_->take_extra2()&&sd_setup())storage_.book.show();
     }
 public:
     explicit Session(contacts::App* app=nullptr):app_(app){}
@@ -209,12 +216,13 @@ public:
         // the screen; any change on the visible app screen repaints it.
         bool message=false;
         if(app_){
+            app_->set_extra2(sd_setup()?"Set up SD card":nullptr);
             app_->service(now_ms);
             if(app_->attention()!=attention_){attention_=app_->attention();message=true;}
             if(app_screen())changed=true;
         }
         if(storage_.poll(now_ms))changed=true;
-        if(storage_.boundary()){draining_=true;pending_click_=false;}
+        if(storage_.boundary())draining_=true;
         if(draining_){
             if(!pressed&&!down_&&ok&&!key)draining_=false;
             return !lit_||!changed||render();
@@ -239,14 +247,6 @@ public:
         if(app_&&dir==contacts::Key::back&&!storage_.book.active()){
             app_->show();
             return render();
-        }
-        // A long press opens setup without also switching the local view.
-        if(!storage_.book.active()&&storage_.present()&&storage_.book.menu()){
-            if(click){pending_click_=true;click=false;}
-            if(pending_click_&&down_&&now-last_input_>=1200000){
-                pending_click_=false;storage_.book.show();return render();
-            }
-            if(pending_click_&&!down_){pending_click_=false;click=true;}
         }
         if(storage_.book.active()){
             if(click||(ok&&key)){

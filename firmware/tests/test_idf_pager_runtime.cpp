@@ -134,13 +134,23 @@ int main(){
         IdfPagerRuntime app{board,board.handles(),{0,0,480,222},map,clock,20000};
         auto ticks=[&](unsigned n){for(unsigned i=0;i<n;++i)if(app.step()==State::fault)return false;return true;};
         auto row=[&](unsigned r){return std::string_view(app.frame().lines[r].data());};
-        auto shows=[&](std::string_view text){for(unsigned r=0;r<pager_app::Frame::rows;++r)if(row(r).find(text)!=std::string_view::npos)return true;return false;};
+        // What the panel shows: legible contacts rows, or the shell frame.
+        auto shown=[&](unsigned r){return std::string_view(app.shown().text[r].data());};
+        auto shows=[&](std::string_view text){for(unsigned r=0;r<app.shown().tier->rows;++r)if(shown(r).find(text)!=std::string_view::npos)return true;return false;};
+        auto legible=[&]{return app.shown().tier==&ui::pager_legible;};
         CHECK(app.start()&&ticks(100)&&app.state()==State::running);
         CHECK(row(12).find("B: Bluetooth contacts")==0);
+        CHECK(!legible());
         board.press(4);CHECK(ticks(20)&&bt.active());
-        CHECK(shows("Bluetooth OFF")&&shows("+ Pair a nearby device"));
+        // One legible size: 8 rows of 40 columns, title band, key hint last.
+        CHECK(legible()&&bt.rows()==8&&shows("Bluetooth OFF")&&shows("+ Pair a nearby device"));
+        CHECK(shown(0).find("Bluetooth contacts")==0&&app.shown().roles[0]==ui::Role::title);
+        CHECK(shown(7).find("Wheel: move")==0&&app.shown().roles[7]==ui::Role::hint);
+        CHECK(ticks(120)&&app.visible());  // a full legible paint completes and lights the panel
         board.press(1);CHECK(ticks(10)&&row(0).find("SAVER ON")!=std::string_view::npos);  // saver shortcut still works
+        CHECK(shown(0).find("SAVER")!=std::string_view::npos&&app.shown().roles[0]==ui::Role::saver);
         board.press(1);CHECK(ticks(10)&&row(0).find("SAVER ON")==std::string_view::npos);
+        CHECK(app.shown().roles[0]==ui::Role::title);
         board.press(6);CHECK(ticks(20));
         CHECK(bt.power()==contacts::App::Power::on&&bt.stage()==contacts::App::Stage::searching);
         CHECK(shows("Open Pair on the other device too."));
@@ -156,7 +166,7 @@ int main(){
         CHECK(bt.state().book.size()==1&&shows("Paired with T-Deck 3F20."));
         board.press(5);CHECK(ticks(10)&&shows("T-Deck 3F20"));
         board.press(5);CHECK(ticks(10)&&!bt.active());  // ALT again leaves the app
-        CHECK(row(12).find("B: Bluetooth contacts")==0);
+        CHECK(row(12).find("B: Bluetooth contacts")==0&&!legible());
         // Screen off, then the T-Deck writes: the Pager lights up.
         board.press(2);CHECK(ticks(20)&&app.frame().blank&&!board.light);
         other.key(contacts::Key::back);

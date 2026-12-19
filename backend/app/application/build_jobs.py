@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import time
 
 PIN = '880a203ae603d08a94d06aa01e0d6761958e5e9e'
 MAX_STATE = 4096
@@ -18,6 +19,10 @@ NEXT = dict(zip(ACTIVE, ACTIVE[1:] + ('candidate-review-pending',)))
 STATES = ('queued',) + ACTIVE + ('candidate-review-pending', 'failed', 'cancelled', 'interrupted')
 HEX = re.compile(r'[0-9a-f]{64}')
 JOB_ID = re.compile(r'[0-9a-f]{32}')
+# State critical sections are one read, write and fsync. Wait this long for
+# another one to finish (a cancel request racing an observation) before
+# failing; never block indefinitely.
+STATE_LOCK_WAIT = 2.0
 FIELDS = {'schema', 'job_id', 'source_build_id', 'sdk_commit', 'policy_revision',
           'stage', 'revision', 'cancel_requested', 'source_inventory_sha256'}
 
@@ -119,7 +124,15 @@ def _write(fd, row):
 @contextmanager
 def _state_lock(fd):
     import fcntl
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    deadline = time.monotonic() + STATE_LOCK_WAIT
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.005)
     try:
         yield
     finally:

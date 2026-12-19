@@ -80,6 +80,25 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(self.observe()['cancel_requested'])
         self.assertEqual(self.observe()['stage'],'preflight')
 
+    def test_observation_waits_out_brief_state_contention(self):
+        # A cancel request holding the state lock must not crash the
+        # supervisor's observation loop; a lock held past the bound still fails.
+        import fcntl
+        fd=os.open(self.store,os.O_RDONLY|os.O_DIRECTORY); self.addCleanup(os.close,fd)
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        release=threading.Timer(.2,lambda:fcntl.flock(fd,fcntl.LOCK_UN)); release.start()
+        start=time.monotonic()
+        try: row=self.observe()
+        finally: release.join()
+        self.assertGreaterEqual(time.monotonic()-start,.15)
+        self.assertEqual(row['stage'],'preflight')
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        try:
+            with patch.object(jobs,'STATE_LOCK_WAIT',.05), self.assertRaises(BlockingIOError):
+                self.observe()
+        finally: fcntl.flock(fd,fcntl.LOCK_UN)
+        self.assertEqual(self.observe()['stage'],'preflight')
+
     def test_revalidation_before_and_after(self):
         identity=(self.build,self.inventory)
         for values in ((('c'*64,self.inventory),), (identity,('c'*64,self.inventory))):

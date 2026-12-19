@@ -67,6 +67,42 @@ does not copy or modify its source. The NimBLE NOTICE file states:
 Anyone redistributing a firmware image must keep this notice and provide the
 Apache License 2.0 text (https://www.apache.org/licenses/LICENSE-2.0).
 
+## Spleen 12x24 bitmap font (glyph data compiled into firmware images)
+
+From 0.1.214 the Pager and T-Deck Plus firmware images contain the printable
+ASCII glyphs of Spleen 12x24 by Frederic Cambus
+(https://github.com/fcambus/spleen, commit 64aa9c9e106206d4b37d132d1dc6ee4336bf917e, file
+`spleen-12x24.bdf`, SHA-256 `c7c604cd669ae881427e633d790592bc4fd07b16044464b64c54f254397684a2`), converted unchanged into
+`firmware/core/include/meshable/ui/font_spleen_12x24.hpp` by
+`tools/ui_font.py`. Spleen is distributed under the BSD 2-Clause License:
+
+    Copyright (c) 2018-2026, Frederic Cambus
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+      * Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+      * Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in the
+        documentation and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+    BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+    SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+    INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+    ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+    POSSIBILITY OF SUCH DAMAGE.
+
+Anyone redistributing a firmware image must keep this notice.
+
 ## Facts used by Bluetooth contacts (no code imported)
 
 - T-Deck trackball pins (GPIO 3 up, 15 down, 1 left, 2 right, falling edge):

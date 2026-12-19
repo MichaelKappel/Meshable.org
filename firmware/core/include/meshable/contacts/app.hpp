@@ -3,9 +3,11 @@
 // other as contacts with their radio settings, and send messages.
 //
 // Board-independent UI and policy. The host supplies a Link (Bluetooth),
-// a Store (persistent record), key events and a 13 x 40 character screen.
-// One owner task calls service(), input() and draw(); nothing here blocks.
+// a Store (persistent record), key events and a 40-column screen of 4 to
+// 15 rows (set_rows). Views are described once as ui::Page and laid out per
+// device. One owner task calls service(), input() and draw(); nothing blocks.
 #include "chat.hpp"
+#include "../ui/page.hpp"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -44,13 +46,24 @@ public:
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
-    // An optional last list item that hands control back to the host.
+    // Optional last list items that hand control back to the host. A null
+    // label hides the item; take_extra()/take_extra2() report a selection once.
     void set_extra(const char* label) noexcept { extra_ = label; }
+    void set_extra2(const char* label) noexcept { extra2_ = label; }
     bool take_extra() noexcept {
         const bool requested = extra_requested_;
         extra_requested_ = false;
         return requested;
     }
+    bool take_extra2() noexcept {
+        const bool requested = extra2_requested_;
+        extra2_requested_ = false;
+        return requested;
+    }
+    // Rows the host shows (title and hint included): 13 on the T-Deck Plus,
+    // 8 legible rows on the Pager.
+    void set_rows(std::size_t rows) noexcept { rows_ = rows < 4 ? 4 : rows > 15 ? 15 : rows; }
+    std::size_t rows() const noexcept { return rows_; }
 
     bool active() const noexcept { return active_; }
     void show() noexcept { active_ = true; }
@@ -145,6 +158,18 @@ public:
     void input(Key key, char c, std::uint64_t now) noexcept {
         now_ = now;
         const char lower = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+        const auto view = view_;
+        const auto stage = stage_;
+        if ((key == Key::up || key == Key::down) && text_view()) {
+            scroll_text(key == Key::down);
+            return;
+        }
+        dispatch(key, c, lower);
+        if (view_ != view || stage_ != stage) text_scroll_ = 0;
+    }
+
+private:
+    void dispatch(Key key, char c, char lower) noexcept {
         switch (view_) {
             case View::list: list_input(key, lower); break;
             case View::pairing: pairing_input(key, lower); break;
@@ -157,18 +182,32 @@ public:
         }
     }
 
-    void draw(Rows& rows) const noexcept {
-        for (auto& r : rows) r.fill(0);
+public:
+    // Describes the current view; ui::layout fits it to a device.
+    void draw(ui::Page& page) const noexcept {
+        page.clear();
         switch (view_) {
-            case View::list: draw_list(rows); break;
-            case View::pairing: draw_pairing(rows); break;
-            case View::compare: draw_compare(rows); break;
-            case View::contact: draw_contact(rows); break;
-            case View::remove: draw_remove(rows); break;
-            case View::chat: draw_chat(rows); break;
-            case View::settings: draw_settings(rows); break;
-            case View::pick: draw_pick(rows); break;
+            case View::list: draw_list(page); break;
+            case View::pairing: draw_pairing(page); break;
+            case View::compare: draw_compare(page); break;
+            case View::contact: draw_contact(page); break;
+            case View::remove: draw_remove(page); break;
+            case View::chat: draw_chat(page); break;
+            case View::settings: draw_settings(page); break;
+            case View::pick: draw_pick(page); break;
         }
+    }
+    // The current view laid out for this device's rows (set_rows).
+    void draw(ui::Screen& screen) const noexcept {
+        draw(scratch_);
+        ui::layout(scratch_, rows_, screen);
+    }
+    // Text only, laid out at 13 rows (tests and plain-text hosts).
+    void draw(Rows& rows) const noexcept {
+        ui::Screen screen{};
+        draw(scratch_);
+        ui::layout(scratch_, rows.size(), screen);
+        for (std::size_t i = 0; i < rows.size(); ++i) rows[i] = screen.rows[i].text;
     }
 
     // Test and adapter visibility.
@@ -182,7 +221,7 @@ private:
         Address address{};
         Name name{};
     };
-    enum class Item : std::uint8_t { contact, pair, settings, power, extra };
+    enum class Item : std::uint8_t { contact, pair, settings, power, extra, extra2 };
 
     // ---- lifecycle ---------------------------------------------------------
     void begin() noexcept {
@@ -501,14 +540,17 @@ private:
     }
 
     // ---- list --------------------------------------------------------------
-    std::size_t items() const noexcept { return saved_.book.size() + 3 + (extra_ ? 1 : 0); }
+    std::size_t items() const noexcept {
+        return saved_.book.size() + 3 + (extra_ ? 1 : 0) + (extra2_ ? 1 : 0);
+    }
     Item item(std::size_t i, std::size_t& contact) const noexcept {
         if (i < saved_.book.size()) {
             contact = i;
             return Item::contact;
         }
         i -= saved_.book.size();
-        return i == 0 ? Item::pair : i == 1 ? Item::settings : i == 2 ? Item::power : Item::extra;
+        if (i < 3) return i == 0 ? Item::pair : i == 1 ? Item::settings : Item::power;
+        return i == 3 && extra_ ? Item::extra : Item::extra2;
     }
     void move(std::size_t& cursor, std::size_t count, bool down) noexcept {
         if (!count) return;
@@ -548,6 +590,10 @@ private:
             case Item::power: set_bluetooth(power_ == Power::off || power_ == Power::failed); break;
             case Item::extra:
                 extra_requested_ = true;
+                hide();
+                break;
+            case Item::extra2:
+                extra2_requested_ = true;
                 hide();
                 break;
         }
@@ -792,25 +838,10 @@ private:
     }
 
     // ---- drawing -----------------------------------------------------------
-    static constexpr std::size_t width = 41;
-    // Formats one screen row, clipped to the 40 visible columns.
-    static void line(Rows& rows, std::size_t row, const char* format, ...) noexcept
-#if defined(__GNUC__)
-        __attribute__((format(printf, 3, 4)))
-#endif
-    {
-        if (row >= rows.size()) return;
-        char scratch[160];
-        va_list args;
-        va_start(args, format);
-        const int n = std::vsnprintf(scratch, sizeof scratch, format, args);
-        va_end(args);
-        auto& out = rows[row];
-        out.fill(0);
-        if (n <= 0) return;
-        const auto size = std::min<std::size_t>(static_cast<std::size_t>(n), out.size() - 1);
-        std::memcpy(out.data(), scratch, std::min(size, sizeof scratch - 1));
-    }
+    // Each view describes its content once as a ui::Page with explicit roles;
+    // ui::layout fits it to the device (13 rows on the T-Deck Plus, 8 legible
+    // rows on the Pager). Focus is set here, never inferred from user text.
+    using Role = ui::Role;
 
     static void mhz(std::uint32_t khz, char* out, std::size_t size) noexcept {
         auto frac = khz % 1000;
@@ -827,51 +858,76 @@ private:
                       static_cast<int>(digits), static_cast<unsigned>(frac));
     }
 
-    void keys_row(Rows& rows, const char* select_word) const noexcept {
-        line(rows, 12, "%s: %s  %s: back", keys_.select, select_word, keys_.back);
+    void keys_hint(ui::Page& p, const char* select_word) const noexcept {
+        char text[64];
+        fit(text, sizeof text, "%s: %s  %s: back", keys_.select, select_word, keys_.back);
+        p.hint.set(Role::hint, text);
+    }
+    static void hint(ui::Page& p, const char* text) noexcept { p.hint.set(Role::hint, text); }
+    // Text views scroll with up/down; lists move their cursor instead.
+    bool text_view() const noexcept {
+        return view_ == View::compare || view_ == View::remove ||
+               (view_ == View::pairing && !(stage_ == Stage::searching && found_size_ > 1));
+    }
+    int text_scroll() const noexcept {
+        return scroll_view_ == view_ && scroll_stage_ == stage_ ? text_scroll_ : 0;
+    }
+    // Moves the reader's window one line; ignored when nothing more is hidden.
+    void scroll_text(bool down) noexcept {
+        if (scroll_view_ != view_ || scroll_stage_ != stage_) {
+            scroll_view_ = view_;
+            scroll_stage_ = stage_;
+            text_scroll_ = 0;
+        }
+        draw(scratch_);
+        const auto before = ui::window(scratch_, rows_);
+        text_scroll_ += down ? 1 : -1;
+        draw(scratch_);
+        if (ui::window(scratch_, rows_).start == before.start) text_scroll_ -= down ? 1 : -1;
     }
 
-    void draw_list(Rows& rows) const noexcept {
-        line(rows, 0, "Bluetooth contacts");
-        const char* state = power_ == Power::on       ? "Bluetooth ON - contacts can reach you"
-                            : power_ == Power::starting ? "Bluetooth starting..."
-                            : power_ == Power::failed   ? "Bluetooth failed - restart the device"
-                                                        : "Bluetooth OFF";
-        line(rows, 1, "%s", state);
-        if (const auto* n = notice()) line(rows, 2, "%s", n);
-        else if (!saved_.book.size()) line(rows, 2, "No contacts yet. Pair one below.");
-        const std::size_t window = 8, count = items();
+    void draw_list(ui::Page& p) const noexcept {
+        p.title.set(Role::title, "Bluetooth contacts");
+        p.add(power_ == Power::on ? Role::strong : power_ == Power::failed ? Role::warn : Role::text,
+              power_ == Power::on         ? "Bluetooth ON - contacts can reach you"
+              : power_ == Power::starting ? "Bluetooth starting..."
+              : power_ == Power::failed   ? "Bluetooth failed - restart the device"
+                                          : "Bluetooth OFF");
+        if (const auto* n = notice()) p.add(Role::warn, n);
+        else if (!saved_.book.size()) p.add(Role::muted, "No contacts yet. Pair one below.");
+        else p.gap();
+        const std::size_t count = items();
         const std::size_t cursor = cursor_ < count ? cursor_ : count - 1;
-        std::size_t top = cursor >= window ? cursor - window + 1 : 0;
-        for (std::size_t row = 0; row < window && top + row < count; ++row) {
-            const auto i = top + row;
-            const char mark = i == cursor ? '>' : ' ';
-            std::size_t index = 0;
-            const auto r = 3 + row;
+        for (std::size_t i = 0; i < count; ++i) {
+            const bool focus = i == cursor;
+            const char mark = focus ? '>' : ' ';
+            const auto role = focus ? Role::focus : Role::text;
+            std::size_t index = 0, at = ui::Page::none;
             switch (item(i, index)) {
                 case Item::contact: {
                     const auto& c = *saved_.book.at(index);
                     const auto n = chat_.unread(c.card.id);
                     char tail[12] = "";
                     if (n) fit(tail, sizeof tail, "%u new", static_cast<unsigned>(n > 99 ? 99 : n));
-                    line(rows, r, "%c %-20s %-8s%s", mark, c.card.name.chars.data(), tail,
+                    at = ui::addf(p, role, "%c %-20s %-8s%s", mark, c.card.name.chars.data(), tail,
                                   any_mismatch(c) ? " !" : "");
                     break;
                 }
-                case Item::pair: line(rows, r, "%c + Pair a nearby device", mark); break;
-                case Item::settings: line(rows, r, "%c My radio settings", mark); break;
+                case Item::pair: at = ui::addf(p, role, "%c + Pair a nearby device", mark); break;
+                case Item::settings: at = ui::addf(p, role, "%c My radio settings", mark); break;
                 case Item::power:
-                    line(rows, r, "%c Turn Bluetooth %s", mark,
+                    at = ui::addf(p, role, "%c Turn Bluetooth %s", mark,
                                   power_ == Power::off || power_ == Power::failed ? "on" : "off");
                     break;
-                case Item::extra: line(rows, r, "%c %s", mark, extra_); break;
+                case Item::extra: at = ui::addf(p, role, "%c %s", mark, extra_); break;
+                case Item::extra2: at = ui::addf(p, role, "%c %s", mark, extra2_); break;
             }
+            if (focus) p.anchor = at;
         }
-        line(rows, 11, "%s", saved_.book.size() && any_list_mismatch()
-                                                     ? "! = radio settings differ"
-                                                     : "");
-        line(rows, 12, "%s: move  %s: open  %s: back", keys_.move, keys_.select,
-                      keys_.back);
+        if (saved_.book.size() && any_list_mismatch()) p.add_footer(Role::warn, "! = radio settings differ");
+        char text[64];
+        fit(text, sizeof text, "%s: move  %s: open  %s: back", keys_.move, keys_.select, keys_.back);
+        hint(p, text);
     }
     bool any_list_mismatch() const noexcept {
         for (std::size_t i = 0; i < saved_.book.size(); ++i)
@@ -893,78 +949,92 @@ private:
         return "Bluetooth is not available";
     }
 
-    void draw_pairing(Rows& rows) const noexcept {
-        line(rows, 0, "Pair a nearby device");
-        if (saved_.has_identity)
-            line(rows, 1, "This device: %s", saved_.name.chars.data());
+    void draw_pairing(ui::Page& p) const noexcept {
+        p.title.set(Role::title, "Pair a nearby device");
+        p.scroll = text_scroll();
+        if (saved_.has_identity) ui::addf(p, Role::muted, "This device: %s", saved_.name.chars.data());
+        p.gap();
+        char text[64];
         switch (stage_) {
             case Stage::waiting_radio:
-                line(rows, 3, "Turning Bluetooth on...");
+                p.add(Role::text, "Turning Bluetooth on...");
                 break;
             case Stage::searching:
-                line(rows, 3, "Open Pair on the other device too.");
-                line(rows, 4, "Keep both devices close together.");
+                p.add(Role::text, "Open Pair on the other device too.");
+                p.add(Role::text, "Keep both devices close together.");
+                p.gap();
                 if (!found_size_) {
-                    line(rows, 6, "Searching...");
+                    p.add(Role::strong, "Searching...");
                 } else if (found_size_ == 1) {
-                    line(rows, 6, "Found %s", found_[0].name.chars.data());
-                    line(rows, 7, "Connecting...");
+                    ui::addf(p, Role::strong, "Found %s", found_[0].name.chars.data());
+                    p.add(Role::text, "Connecting...");
                 } else {
-                    line(rows, 6, "Choose the device to pair:");
-                    for (std::size_t i = 0; i < found_size_; ++i)
-                        line(rows, 7 + i, "%c %s", i == cursor_pair_ ? '>' : ' ',
-                                      found_[i].name.chars.data());
+                    p.add(Role::text, "Choose the device to pair:");
+                    for (std::size_t i = 0; i < found_size_; ++i) {
+                        const bool focus = i == cursor_pair_;
+                        const auto at = ui::addf(p, focus ? Role::focus : Role::text, "%c %s",
+                                                 focus ? '>' : ' ', found_[i].name.chars.data());
+                        if (focus) p.anchor = at;
+                    }
                 }
                 break;
             case Stage::connecting:
-                line(rows, 3, "Connecting to %s",
-                              peer_name_.empty() ? "the other device" : peer_name_.chars.data());
-                line(rows, 5, "A code appears on both screens.");
+                ui::addf(p, Role::text, "Connecting to %s",
+                         peer_name_.empty() ? "the other device" : peer_name_.chars.data());
+                p.gap();
+                p.add(Role::text, "A code appears on both screens.");
                 break;
             case Stage::code:
-                line(rows, 3, "Pairing with %s",
-                              peer_name_.empty() ? "a nearby device" : peer_name_.chars.data());
-                line(rows, 5, "Does the other screen show this code?");
-                line(rows, 7, "             %03u %03u",
-                              static_cast<unsigned>(code_ / 1000), static_cast<unsigned>(code_ % 1000));
-                line(rows, 9, "Only say yes if both codes match.");
-                line(rows, 12, "Y or %s: yes   N or %s: no", keys_.select, keys_.back);
+                ui::addf(p, Role::text, "Pairing with %s",
+                         peer_name_.empty() ? "a nearby device" : peer_name_.chars.data());
+                p.gap();
+                p.add(Role::text, "Does the other screen show this code?");
+                p.gap();
+                ui::addf(p, Role::strong, "             %03u %03u", static_cast<unsigned>(code_ / 1000),
+                         static_cast<unsigned>(code_ % 1000));
+                p.gap();
+                p.add(Role::warn, "Only say yes if both codes match.");
+                fit(text, sizeof text, "Y or %s: yes   N or %s: no", keys_.select, keys_.back);
+                hint(p, text);
                 return;
             case Stage::accepted:
-                line(rows, 3, "Code confirmed.");
-                line(rows, 5, "Confirm the code on the other device.");
+                p.add(Role::strong, "Code confirmed.");
+                p.gap();
+                p.add(Role::text, "Confirm the code on the other device.");
                 break;
             case Stage::done:
-                line(rows, 3, "Paired with %s.", peer_name_.chars.data());
-                line(rows, 4, "Saved to contacts.");
-                line(rows, 6, "You can message them now.");
-                keys_row(rows, "open");
+                ui::addf(p, Role::strong, "Paired with %s.", peer_name_.chars.data());
+                p.add(Role::text, "Saved to contacts.");
+                p.gap();
+                p.add(Role::text, "You can message them now.");
+                keys_hint(p, "open");
                 return;
             case Stage::not_found:
-                line(rows, 3, "No device found.");
-                line(rows, 5, "Open Pair on both devices at the");
-                line(rows, 6, "same time, close together.");
-                keys_row(rows, "try again");
+                p.add(Role::warn, "No device found.");
+                p.gap();
+                p.add(Role::text, "Open Pair on both devices at the");
+                p.add(Role::text, "same time, close together.");
+                keys_hint(p, "try again");
                 return;
             case Stage::failed:
                 if (full_) {
-                    line(rows, 3, "Contacts are full (%u).",
-                                  static_cast<unsigned>(ContactBook::capacity));
-                    line(rows, 4, "Remove one to pair a new device.");
+                    ui::addf(p, Role::warn, "Contacts are full (%u).", static_cast<unsigned>(ContactBook::capacity));
+                    p.add(Role::text, "Remove one to pair a new device.");
                 } else {
-                    line(rows, 3, "Pairing did not finish:");
-                    line(rows, 4, "%s.", failure_text(failure_));
-                    keys_row(rows, "try again");
+                    p.add(Role::warn, "Pairing did not finish:");
+                    ui::addf(p, Role::warn, "%s.", failure_text(failure_));
+                    keys_hint(p, "try again");
                     return;
                 }
                 break;
             case Stage::idle: break;
         }
-        line(rows, 12, "%s: cancel", keys_.back);
+        fit(text, sizeof text, "%s: cancel", keys_.back);
+        hint(p, text);
     }
 
-    // Writes one network's comparison into rows starting at `row`.
-    std::size_t draw_network(Rows& rows, std::size_t row, const Contact& c, Network n) const noexcept {
+    // One network's comparison: one line when it matches, three when not.
+    void draw_network(ui::Page& p, const Contact& c, Network n) const noexcept {
         const auto m = match(c, n);
         const char* label = n == Network::meshtastic ? "Meshtastic" : "MeshCore";
         char ours[40], theirs[40];
@@ -976,37 +1046,39 @@ private:
             describe(c.card.settings.meshcore, theirs, sizeof theirs);
         }
         switch (m) {
-            case Match::same: line(rows, row, "%s: same (%s)", label, ours); return row + 1;
-            case Match::heard: line(rows, row, "%s: working", label); return row + 1;
-            case Match::unset: line(rows, row, "%s: not set on either", label); return row + 1;
-            case Match::unsupported:
-                line(rows, row, "%s: theirs not understood", label);
-                return row + 1;
+            case Match::same: ui::addf(p, Role::text, "%s: same (%s)", label, ours); return;
+            case Match::heard: ui::addf(p, Role::strong, "%s: working", label); return;
+            case Match::unset: ui::addf(p, Role::muted, "%s: not set on either", label); return;
+            case Match::unsupported: ui::addf(p, Role::warn, "%s: theirs not understood", label); return;
             default: break;
         }
-        line(rows, row, "%s", label);
-        line(rows, row + 1, "  you:  %s", ours);
-        line(rows, row + 2, "  them: %s", theirs);
-        return row + 3;
+        ui::addf(p, Role::warn, "%s: differs", label);
+        ui::addf(p, Role::text, "  you:  %s", ours);
+        ui::addf(p, Role::text, "  them: %s", theirs);
     }
 
-    void draw_compare(Rows& rows) const noexcept {
+    void draw_compare(ui::Page& p) const noexcept {
         const auto* c = current();
         if (!c) return;
         const bool differ = any_mismatch(*c);
-        line(rows, 0, "%s: %s", differ ? "Settings differ" : "Settings",
-                      c->card.name.chars.data());
-        line(rows, 1, "%s", from_pairing_ ? "Contact saved. LoRa needs a match."
-                                                              : "LoRa needs the same settings.");
-        auto row = draw_network(rows, 2, *c, Network::meshtastic);
-        row = draw_network(rows, row, *c, Network::meshcore);
+        char text[64];
+        fit(text, sizeof text, "%s: %s", differ ? "Settings differ" : "Settings", c->card.name.chars.data());
+        p.title.set(Role::title, text);
+        // The question and its legal notice stay in view; Up reveals the details.
+        p.bottom = true;
+        p.scroll = text_scroll();
+        p.add(Role::muted, from_pairing_ ? "Contact saved. LoRa needs a match." : "LoRa needs the same settings.");
+        draw_network(p, *c, Network::meshtastic);
+        draw_network(p, *c, Network::meshcore);
         if (!can_adopt(*c)) {
             if (differ) {
-                line(rows, 9, "They have not set this up. On their");
-                line(rows, 10, "device, open your contact and switch");
-                line(rows, 11, "to your settings.");
+                p.gap();
+                p.add(Role::text, "They have not set this up. On their");
+                p.add(Role::text, "device, open your contact and switch");
+                p.add(Role::text, "to your settings.");
             }
-            line(rows, 12, "%s: OK", keys_.select);
+            fit(text, sizeof text, "%s: OK", keys_.select);
+            hint(p, text);
             return;
         }
         // Legal and hardware notice for exactly what would change.
@@ -1029,11 +1101,12 @@ private:
             const auto used = std::strlen(band);
             fit(band + used, sizeof band - used, "%s%s MHz", used ? " + " : "", f);
         }
-        if (row <= 8 && licensed) line(rows, 8, "Needs an amateur radio license.");
-        line(rows, 9, "Switch to their settings? Only if legal");
-        line(rows, 10, "where you are and your radio supports");
-        line(rows, 11, "%s.", band);
-        line(rows, 12, "Y: switch   N: keep mine");
+        p.gap();
+        if (licensed) p.add(Role::warn, "Needs an amateur radio license.");
+        p.add(Role::strong, "Switch to their settings? Only if legal");
+        p.add(Role::strong, "where you are and your radio supports");
+        ui::addf(p, Role::strong, "%s.", band);
+        hint(p, "Y: switch   N: keep mine");
     }
 
     static const char* match_text(Match m) noexcept {
@@ -1049,35 +1122,47 @@ private:
         return "";
     }
 
-    void draw_contact(Rows& rows) const noexcept {
+    void draw_contact(ui::Page& p) const noexcept {
         const auto* c = current();
         if (!c) return;
-        line(rows, 0, "%s", c->card.name.chars.data());
-        line(rows, 1, "%s  Meshable %u.%u.%u", model_name(c->card.model),
-                      static_cast<unsigned>(c->card.firmware.major),
-                      static_cast<unsigned>(c->card.firmware.minor),
-                      static_cast<unsigned>(c->card.firmware.patch));
-        line(rows, 2, "Bluetooth: paired");
-        line(rows, 3, "Meshtastic: %s", match_text(match(*c, Network::meshtastic)));
-        line(rows, 4, "MeshCore: %s", match_text(match(*c, Network::meshcore)));
+        p.title.set(Role::title, c->card.name.chars.data());
+        // Actions first, so the primary one is always in view.
         const char* labels[actions] = {
             "Message", can_adopt(*c) ? "Switch to their settings" : "Radio settings", "Remove contact"};
-        for (std::size_t i = 0; i < actions; ++i)
-            line(rows, 6 + i, "%c %s", i == action_ ? '>' : ' ', labels[i]);
-        if (const auto* text = notice()) line(rows, 11, "%s", text);
-        else if (const auto u = chat_.unread(c->card.id))
-            line(rows, 11, "%u new message%s", static_cast<unsigned>(u), u == 1 ? "" : "s");
-        keys_row(rows, "choose");
+        for (std::size_t i = 0; i < actions; ++i) {
+            const bool focus = i == action_;
+            const auto at = ui::addf(p, focus ? Role::focus : Role::text, "%c %s", focus ? '>' : ' ', labels[i]);
+            if (focus) p.anchor = at;
+        }
+        p.gap();
+        const auto mt = match(*c, Network::meshtastic), mc = match(*c, Network::meshcore);
+        ui::addf(p, *match_text(mt) == '!' ? Role::warn : Role::text, "Meshtastic: %s", match_text(mt));
+        ui::addf(p, *match_text(mc) == '!' ? Role::warn : Role::text, "MeshCore: %s", match_text(mc));
+        ui::addf(p, Role::muted, "%s, Meshable %u.%u.%u, paired", model_name(c->card.model),
+                 static_cast<unsigned>(c->card.firmware.major), static_cast<unsigned>(c->card.firmware.minor),
+                 static_cast<unsigned>(c->card.firmware.patch));
+        if (const auto* text = notice()) p.add_footer(Role::warn, text);
+        else if (const auto u = chat_.unread(c->card.id)) {
+            char unread[40];
+            fit(unread, sizeof unread, "%u new message%s", static_cast<unsigned>(u), u == 1 ? "" : "s");
+            p.add_footer(Role::strong, unread);
+        }
+        keys_hint(p, "choose");
     }
 
-    void draw_remove(Rows& rows) const noexcept {
+    void draw_remove(ui::Page& p) const noexcept {
         const auto* c = current();
         if (!c) return;
-        line(rows, 0, "Remove %s?", c->card.name.chars.data());
-        line(rows, 2, "Deletes the contact, the Bluetooth");
-        line(rows, 3, "pairing and your chat with them.");
-        line(rows, 4, "They keep you until they remove you.");
-        line(rows, 12, "Y: remove   N or %s: keep", keys_.back);
+        char text[64];
+        fit(text, sizeof text, "Remove %s?", c->card.name.chars.data());
+        p.title.set(Role::title, text);
+        p.scroll = text_scroll();
+        p.gap();
+        p.add(Role::warn, "Deletes the contact, the Bluetooth");
+        p.add(Role::warn, "pairing and your chat with them.");
+        p.add(Role::muted, "They keep you until they remove you.");
+        fit(text, sizeof text, "Y: remove   N or %s: keep", keys_.back);
+        hint(p, text);
     }
 
     static const char* status_word(const Entry& e) noexcept {
@@ -1140,95 +1225,122 @@ private:
         }
     }
 
-    void draw_chat(Rows& rows) const noexcept {
+    void draw_chat(ui::Page& p) const noexcept {
         const auto* c = current();
         if (!c) return;
-        line(rows, 0, "%s%s", c->card.name.chars.data(),
-                      any_mismatch(*c) ? "   ! LoRa settings differ" : "");
-        // Newest at the bottom of rows 1..9, wrapped to 40 columns.
-        std::size_t row = 10, skipped = 0;
-        const Entry* latest_out = nullptr;
-        for (std::size_t i = chat_.size(); i-- > 0 && row > 1;) {
+        char text[64];
+        fit(text, sizeof text, "%s%s", c->card.name.chars.data(), any_mismatch(*c) ? "   ! LoRa settings differ" : "");
+        p.title.set(Role::title, text);
+        // Newest at the bottom. Find where the latest `keep` lines begin, then
+        // add them oldest to newest, re-wrapping one message at a time.
+        constexpr std::size_t keep = 24;
+        constexpr std::size_t none = static_cast<std::size_t>(-1);
+        std::size_t used = 0, skipped = 0, first = none, last = none, drop = 0;
+        Wrapped w{};
+        for (std::size_t i = chat_.size(); i-- > 0 && used < keep;) {
             const auto* e = chat_.at(i);
             if (e->peer != c->card.id) continue;
-            if (!latest_out && e->direction == Direction::outgoing) latest_out = e;
             if (skipped < scroll_) {
                 ++skipped;
                 continue;
             }
-            Wrapped lines{};
-            wrap(*e, c->card.name, lines);
-            for (std::size_t k = lines.count; k-- > 0 && row > 1;) {
-                --row;
-                std::memcpy(rows[row].data(), lines.rows[k].data(), 40);
-            }
+            w = Wrapped{};
+            wrap(*e, c->card.name, w);
+            if (last == none) last = i;
+            first = i;
+            drop = used + w.count > keep ? used + w.count - keep : 0;
+            used += w.count - drop;
         }
-        if (chat_.count(c->card.id) == 0) line(rows, 5, "No messages yet. Say hello.");
+        const Entry* latest_out = nullptr;
+        for (std::size_t i = chat_.size(); !latest_out && i-- > 0;) {
+            const auto* e = chat_.at(i);
+            if (e->peer == c->card.id && e->direction == Direction::outgoing) latest_out = e;
+        }
+        if (chat_.count(c->card.id) == 0) p.add(Role::muted, "No messages yet. Say hello.");
+        for (std::size_t i = first; first != none && i <= last; ++i) {
+            const auto* e = chat_.at(i);
+            if (e->peer != c->card.id) continue;
+            w = Wrapped{};
+            wrap(*e, c->card.name, w);
+            const auto role = e->status == Status::failed ? Role::warn : Role::text;
+            for (std::size_t k = i == first ? drop : 0; k < w.count; ++k) p.add(role, w.rows[k].data());
+        }
+        p.bottom = true;
+        p.pack_bottom = true;
         if (const auto* n = notice()) {
-            line(rows, 10, "%s", n);
+            p.add_footer(Role::warn, n);
         } else if (latest_out && latest_out->status == Status::waiting) {
-            line(rows, 10, "Not delivered yet - %s",
-                          latest_out->failure == Failure::out_of_range ? "out of range" : "retrying");
+            fit(text, sizeof text, "Not delivered yet - %s",
+                latest_out->failure == Failure::out_of_range ? "out of range" : "retrying");
+            p.add_footer(Role::warn, text);
         } else if (latest_out && latest_out->status == Status::failed) {
-            line(rows, 10, "%s",
-                          latest_out->failure == Failure::security || latest_out->failure == Failure::rejected
-                              ? "Not sent: pair with them again."
-                              : "Not sent. Send empty to retry.");
+            p.add_footer(Role::warn, latest_out->failure == Failure::security || latest_out->failure == Failure::rejected
+                                         ? "Not sent: pair with them again."
+                                         : "Not sent. Send empty to retry.");
         } else if (power_ != Power::on) {
-            line(rows, 10, "Bluetooth is off - turn it on to send");
+            p.add_footer(Role::warn, "Bluetooth is off - turn it on to send");
         }
         const auto n = draft_.size();
         const auto start = n > 37 ? n - 37 : 0;
-        line(rows, 11, "> %s_", draft_.chars.data() + start);
-        line(rows, 12, "%s: send  %s: back  %s: older", keys_.send, keys_.back, keys_.older);
+        fit(text, sizeof text, "> %s_", draft_.chars.data() + start);
+        p.add_footer(Role::edit, text);
+        fit(text, sizeof text, "%s: send  %s: back  %s: older", keys_.send, keys_.back, keys_.older);
+        hint(p, text);
     }
 
-    void draw_settings(Rows& rows) const noexcept {
+    void draw_settings(ui::Page& p) const noexcept {
         const auto& s = saved_.settings;
-        line(rows, 0, "My radio settings");
-        line(rows, 1, "LoRa sending is not in this version.");
-        line(rows, 2, "Contacts compare these with theirs.");
+        p.title.set(Role::title, "My radio settings");
         char text[40];
         const auto* r = meshtastic::region(s.meshtastic.region);
-        line(rows, 4, "%c Meshtastic region: %s", setting_ == 0 ? '>' : ' ',
-                      r ? r->name : "Not set");
-        line(rows, 5, "%c Meshtastic preset: %s", setting_ == 1 ? '>' : ' ',
-                      r ? meshtastic::preset_name(s.meshtastic.preset) : "-");
         describe(s.meshcore, text, sizeof text);
         const char* mc = text;
-        for (const auto& p : meshcore::presets)
-            if (p.settings == s.meshcore) mc = p.name;
-        line(rows, 6, "%c MeshCore: %s", setting_ == 2 ? '>' : ' ', mc);
-        if (const auto* n = notice()) line(rows, 8, "%s", n);
-        line(rows, 9, "Choose the region where you are.");
-        line(rows, 10, "Contacts see changes when you next");
-        line(rows, 11, "message them.");
-        keys_row(rows, "change");
+        for (const auto& preset : meshcore::presets)
+            if (preset.settings == s.meshcore) mc = preset.name;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const bool focus = setting_ == i;
+            const char mark = focus ? '>' : ' ';
+            const auto role = focus ? Role::focus : Role::text;
+            const auto at = i == 0   ? ui::addf(p, role, "%c Meshtastic region: %s", mark, r ? r->name : "Not set")
+                            : i == 1 ? ui::addf(p, role, "%c Meshtastic preset: %s", mark,
+                                                r ? meshtastic::preset_name(s.meshtastic.preset) : "-")
+                                     : ui::addf(p, role, "%c MeshCore: %s", mark, mc);
+            if (focus) p.anchor = at;
+        }
+        p.gap();
+        if (const auto* n = notice()) p.add(Role::warn, n);
+        p.add(Role::muted, "Choose the region where you are.");
+        p.add(Role::muted, "Contacts see changes when you next");
+        p.add(Role::muted, "message them.");
+        p.add(Role::muted, "LoRa sending is not in this version.");
+        keys_hint(p, "change");
     }
 
-    void draw_pick(Rows& rows) const noexcept {
+    void draw_pick(ui::Page& p) const noexcept {
         const auto count = choices();
         const char* titles[] = {"Meshtastic region", "Meshtastic preset", "MeshCore settings"};
-        line(rows, 0, "%s", titles[setting_]);
-        line(rows, 1, "%s", setting_ == 0 ? "Choose where you use the radio."
-                                                              : "Both devices must use the same.");
-        const std::size_t window = 8;
-        const std::size_t top = pick_ >= window ? pick_ - window + 1 : 0;
-        for (std::size_t row = 0; row < window && top + row < count; ++row) {
-            const auto i = top + row;
+        p.title.set(Role::title, titles[setting_]);
+        p.add(Role::muted, setting_ == 0 ? "Choose where you use the radio." : "Both devices must use the same.");
+        for (std::size_t i = 0; i < count; ++i) {
             char label[40];
             choice_label(i, label, sizeof label);
-            line(rows, 2 + row, "%c %s", i == pick_ ? '>' : ' ', label);
+            const bool focus = i == pick_;
+            const auto at = ui::addf(p, focus ? Role::focus : Role::text, "%c %s", focus ? '>' : ' ', label);
+            if (focus) p.anchor = at;
         }
         if (setting_ == 0 && pick_ > 0 && pick_ <= meshtastic::regions.size()) {
-            const auto& r = meshtastic::regions[pick_ - 1];
-            char lo[12], hi[12];
-            mhz(r.lower_khz, lo, sizeof lo);
-            mhz(r.upper_khz, hi, sizeof hi);
-            line(rows, 11, "%s-%s MHz%s", lo, hi, r.licensed ? " - license needed" : "");
+            const auto& reg = meshtastic::regions[pick_ - 1];
+            char lo[12], hi[12], text[40];
+            mhz(reg.lower_khz, lo, sizeof lo);
+            mhz(reg.upper_khz, hi, sizeof hi);
+            fit(text, sizeof text, "%s-%s MHz%s", lo, hi, reg.licensed ? " - license needed" : "");
+            p.add_footer(reg.licensed ? Role::warn : Role::muted, text);
         }
-        line(rows, 12, "%s: choose  %s: cancel", keys_.select, keys_.back);
+        char text[64];
+        fit(text, sizeof text, "%s: choose  %s: cancel", keys_.select, keys_.back);
+        hint(p, text);
     }
+
     void choice_label(std::size_t i, char* out, std::size_t size) const noexcept {
         if (setting_ == 0) {
             fit(out, size, "%s", i == 0 ? "Not set" : meshtastic::regions[i - 1].name);
@@ -1258,6 +1370,13 @@ private:
     bool begun_{}, active_{}, extra_requested_{}, store_ok_{true}, from_pairing_{}, initiated_{},
         full_{};
     const char* extra_{};
+    const char* extra2_{};
+    bool extra2_requested_{};
+    std::size_t rows_{13};
+    int text_scroll_{};
+    View scroll_view_{View::list};
+    Stage scroll_stage_{Stage::idle};
+    mutable ui::Page scratch_{};  // one owner task; keeps pages off device stacks
     Power power_{Power::off};
     Address self_{};
     View view_{View::list};

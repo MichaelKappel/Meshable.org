@@ -15,7 +15,9 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                     'the wheel one notch to wake without moving the selection. If the screen lights for only '
                     'a second on USB, that is outside the normal timeout; report it. From v0.1.211 the top row '
                     'shows CHARGING, CHARGED or ON BATTERY. From v0.1.213 it also shows BT OFF, BT ON or how many '
-                    'Bluetooth messages are new. Disconnect if startup fails or the device heats up.',
+                    'Bluetooth messages are new. From v0.1.214 Bluetooth contacts use one larger text size (8 rows); '
+                    'turn the wheel to scroll when a screen holds more. Disconnect if startup fails or the device '
+                    'heats up.',
            'display': ['CAPS → Controls', 'ALT → Back'],
            'control': ['↕ Turn', '● Click'],
            'keyboard': ['Q W E R T Y U I O P', 'A S D F G H J K L ↵', 'ALT Z X C V B N M ⌫'],
@@ -52,8 +54,9 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                     'to navigate and press to select. Press B for Bluetooth contacts.'},
  'deck': {'wake': 'Press or roll the trackball, or tap a letter. A new message also lights the screen.',
           'intro': 'From v0.1.213 the T-Deck Plus opens on Bluetooth contacts; RAM notes are the last item in '
-                   'the list. The backlight turns off after 60 seconds. The first click, roll or character '
-                   'wakes the screen and is not acted on.',
+                   'the list. From v0.1.214 an SD card without a profile adds Set up SD card to that list '
+                   'instead of needing a long press. The backlight turns off after 60 seconds. The first click, '
+                   'roll or character wakes the screen and is not acted on.',
           'display': ['Bluetooth contacts', 'Notes (RAM only)'],
           'control': ['↕ Roll to move', '← Roll left: back', '● Press: choose'],
           'keyboard': ['Q W E R T Y U I O P', 'A S D F G H J K L', 'Z X C V B N M'],

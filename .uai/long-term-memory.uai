@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.213 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.214 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -2480,7 +2480,7 @@ authority: implemented source and SDK-double tests; physical evidence pending
 
 stable_id: dualmesh.bluetooth-contacts
 path: docs/long-term-memory/architecture/bluetooth-contacts.md
-sha256: 224aed38c2b5288227efc0238a1ace816a0e2015516e290a8eb00d5dd28c4b29
+sha256: c61fdca027a7e0c0539065df4b7b1ac2aec222e414043efa1a2aa1e78701cdeb
 label: [Bluetooth contacts, pairing and radio-settings match](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract)
 routing_summary: v213 owner direction, portable contacts module, NimBLE adapter, Pager and T-Deck integration, security and privacy, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations and ESP-IDF target builds
@@ -2503,7 +2503,7 @@ source_identity: meshable-os 0.1.211 local continuation
 
 stable_id: dualmesh.ui-research-intake
 path: docs/long-term-memory/research/ui-research-intake.md
-sha256: 8472083b1c9fbfe94ad0a90ed2b1e0eb8f9b12a98e5d17476713817f76e2f915
+sha256: caa8a963203c9f6396e0987f437a2f59f19ddab9e558f5461601014e3498dfe9
 label: [December 19 UI/UX research intake](../docs/long-term-memory/research/ui-research-intake.md#exact-original-inventory)
 routing_summary: U01–U03 exact originals, read coverage, derived applicability calculations for Pager and T-Deck Plus, dispositions, 31 owner routes and the not-adopted overhaul proposal
 authority: owner-supplied reports and UAIX integrate-accepted prompt 2026-12-19; exact bytes and recomputed ledgers in tools/ui_research.py
@@ -2511,3 +2511,15 @@ review_evidence: [coverage](../docs/long-term-memory/research/ui-research-intake
 truth_boundary: report claims not verified against cited sources; derived numbers are calculations from recorded panel sizes and current code, not measurements
 review_status: pending human review
 source_identity: meshable-os 0.1.213 memory-only intake
+
+
+stable_id: dualmesh.ui-foundation
+path: docs/long-term-memory/architecture/ui-foundation.md
+sha256: 2f330a5d14042efe61db1550f5208b6dc19b1f13ce41f24ba04d789027e19605
+label: [Shared UI foundation](../docs/long-term-memory/architecture/ui-foundation.md#what-exists-now)
+routing_summary: v0.1.214 theme roles, fonts, device tiers, strip renderer, page layout; Pager legible contacts, T-Deck port and glyph fix, SD setup list item, screenshot goldens, next steps
+authority: owner UI/UX answers 2026-12-19 and implemented source; host tests and ESP-IDF builds in this round
+review_evidence: [tests](../docs/long-term-memory/architecture/ui-foundation.md#tests)
+truth_boundary: legibility figures are calculations from recorded panel sizes; nothing here is verified on hardware
+review_status: pending human review
+source_identity: meshable-os 0.1.214

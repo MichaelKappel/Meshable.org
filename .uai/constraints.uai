@@ -282,7 +282,7 @@ HW-05 (restricted original in owner-held local-review patch): reject temp+fsync+
 
 ## UI/UX research intake
 
-Routes from the [UI/UX research intake](../docs/long-term-memory/research/ui-research-intake.md#owner-routes) (U01–U03, 2026-12-19). Proposals and conflicts are not adopted; accepted-direction items restate existing rules.
+Routes from the [UI/UX research intake](../docs/long-term-memory/research/ui-research-intake.md#owner-routes) (U01–U03, 2026-12-19). Proposals are not adopted; accepted-direction items are existing rules, owner choices or foundations built on them (owner decisions 2026-12-19).
 
 - **U03-WAKE** (accepted-direction): Existing rule, corroborated: while the screen is off, the first key, wheel or trackball event only wakes the display and is consumed; it never acts on the hidden screen (Pager wake handling, T-Deck Plus "waking input is not acted on"). Keep this through any overhaul (N01-Q03). [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#quantitative-interaction-latency-menu-breadth-and-numeric-entry).
 - **U03-ISR** (accepted-direction): Existing practice, corroborated: interrupt handlers only latch counts or flags (T-Deck Plus trackball pulse counters), Bluetooth host calls are marshalled through a queue onto the host task, and screens are drawn only by the main UI loop. New display, input or animation work keeps this boundary. [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#clean-separation-of-firmware-state-and-presentation).

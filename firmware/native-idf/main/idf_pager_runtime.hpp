@@ -80,6 +80,8 @@ public:
     const char* power_detail()const noexcept{return detail_;}
     Fault fault()const noexcept{return fault_;}
     const pager_app::Frame& frame()const noexcept{return frame_;}
+    // What the panel shows: the shell frame, or the legible contacts page.
+    const pager_display::Grid& shown()const noexcept{return shown_;}
     bool visible()const noexcept{return state_==State::running&&presenter_.visible();}
     bool start()noexcept {
         if(state_!=State::detached)return false;
@@ -183,25 +185,30 @@ public:
         // awake screen without overwriting the app's navigation or content.
         // One header for every awake screen: saver, RF, storage and power.
         // Never overwrites the app's navigation rows.
+        // Bluetooth contacts use the legible tier: 8 rows of one readable
+        // size, laid out by the app; the shell keeps its own frame beneath.
+        bool legible=false;
+        char status[24]{};
+        const bool saver=controls_.energy().mode==pager_app::EnergyMode::saver;
+        if(bt&&bt->active()){bt->set_rows(ui::pager_legible.rows);bt->draw(bt_screen_);}
         if(!frame_.blank){
-            const auto saver=controls_.energy().mode==pager_app::EnergyMode::saver;
             const bool no_sd=storage&&storage->unavailable()&&!storage->present();
             if(owner_.software_power_ready()){
                 const auto t=sample();
                 const auto view=t?monitor_.view(*t):pager_monitor::View{};
                 const char* note=owner_.power_note();
                 const char* power=note?note:pager_app::power_header(view);
+                legible_status(view,note,status);
                 // Scratch wider than the row; Frame::put clips to the panel.
                 char header[2*pager_app::Frame::cols]{};
                 if(bt&&bt->active()){
                     // The app's own title takes the brand's place; saver and
                     // power stay visible on every screen.
-                    bt->draw(bt_rows_);
                     char tail[48]{};
                     std::snprintf(tail,sizeof tail," | %s | %s",saver?"SAVER ON":"SAVER OFF",power);
                     const auto room=pager_app::Frame::cols-std::min(std::strlen(tail),pager_app::Frame::cols);
-                    const auto title=std::min(std::strlen(bt_rows_[0].data()),room);
-                    std::memcpy(header,bt_rows_[0].data(),title);
+                    const auto title=std::min(std::strlen(bt_screen_.rows[0].text.data()),room);
+                    std::memcpy(header,bt_screen_.rows[0].text.data(),title);
                     std::memcpy(header+title,tail,std::strlen(tail)+1);
                 }else if(bt){
                     char badge[16]{};
@@ -227,8 +234,8 @@ public:
         }
         if(bt&&!frame_.blank&&!book){
             if(bt->active()){
-                if(!owner_.software_power_ready())bt->draw(bt_rows_);
-                for(unsigned i=1;i<bt_rows_.size();++i)frame_.put(i,bt_rows_[i].data());
+                legible_title(bt_screen_.rows[0],saver,status);
+                legible=true;
             }else if(shell_.status().screen==pager_app::Screen::home&&!shell_.draft_paused()&&
                      controls_.overlay()==pager_app::Overlay::none){
                 char hint[2*pager_app::Frame::cols]{};
@@ -240,7 +247,9 @@ public:
                 frame_.put(12,hint);
             }
         }
-        if(!presenter_.service(frame_)||!current()){fail(Fault::display);return state_;}
+        if(legible)shown_.from(bt_screen_,frame_.blank,frame_.brightness);
+        else shown_.from(frame_);
+        if(!presenter_.service(shown_)||!current()){fail(Fault::display);return state_;}
         return state_;
     }
     // One terminal retirement; physical handle and power release stays with
@@ -288,7 +297,29 @@ private:
     const std::uint64_t budget_;std::optional<std::uint64_t> last_us_{};
     std::uint64_t epoch_{},i2c_epoch_{},panel_epoch_{};State state_{State::detached};Fault fault_{Fault::none};
     std::uint64_t wheel_window_start_{};unsigned wheel_window_count_{},wheel_recoveries_{};
-    std::uint32_t bt_attention_{};contacts::App::Rows bt_rows_{};
+    std::uint32_t bt_attention_{};ui::Screen bt_screen_{};pager_display::Grid shown_{};
+    // Legible title: the battery badge, or an urgent power word instead.
+    static void legible_status(const pager_monitor::View& view,const char* note,char (&out)[24])noexcept{
+        const char* urgent=note?note:pager_app::power_header(view);
+        const bool alarm=note||(view.battery&&(view.battery->overtemperature()||view.battery->shutdown_requested()))||
+            !view.charger_display()||view.charger_display()->faulted();
+        if(alarm){std::snprintf(out,sizeof out,"%.23s",urgent);return;}
+        char badge[16]{};pager_app::battery_badge(badge,view);
+        std::snprintf(out,sizeof out,"%s",badge);
+    }
+    // App title on the left, status right-aligned; amber while Energy Saver is on.
+    static void legible_title(ui::Line& line,bool saver,const char* status)noexcept{
+        char tail[32]{};
+        std::snprintf(tail,sizeof tail,"%s%s%s",saver?"SAVER":"",saver&&*status?" ":"",status);
+        const auto right=std::strlen(tail);
+        const auto room=ui::page_cols>right+1?ui::page_cols-right-1:0;
+        char text[ui::page_cols+1]{};
+        const auto left=std::min(line.size(),room);
+        std::memcpy(text,line.text.data(),left);
+        for(std::size_t i=left;i<ui::page_cols-right;++i)text[i]=' ';
+        std::memcpy(text+ui::page_cols-right,tail,right);
+        line.set(saver?ui::Role::saver:ui::Role::title,text);
+    }
     OfflineProtocol mt_{dualmesh::Network::meshtastic},mc_{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages_{mt_,mc_};dualmesh::Inbox inbox_;
     pager_bus::IdfChargerInhibit inhibit_;pager_bus::IdfPower power_;

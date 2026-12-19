@@ -97,6 +97,6 @@ Retained milestone (historical): [Adapter report correlation](../docs/long-term-
 
 ## UI/UX research intake
 
-Routes from the [UI/UX research intake](../docs/long-term-memory/research/ui-research-intake.md#owner-routes) (U01–U03, 2026-12-19). Proposals and conflicts are not adopted; accepted-direction items restate existing rules.
+Routes from the [UI/UX research intake](../docs/long-term-memory/research/ui-research-intake.md#owner-routes) (U01–U03, 2026-12-19). Proposals are not adopted; accepted-direction items are existing rules, owner choices or foundations built on them (owner decisions 2026-12-19).
 
 - **U03-FRAMEWORK** (proposal): No GUI framework is adopted. The report's framework matrix is a documentation synthesis with no same-hardware benchmark. Keep the proven raster until a measured comparison (flash, RAM, strip time, input latency) on the Pager and T-Deck Plus; LVGL stays an unimported candidate (N01-Q04) subject to licence and version review. [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#rendering-modes-and-embedded-gui-stack-selection).
