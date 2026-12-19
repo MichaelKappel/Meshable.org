@@ -1,0 +1,18 @@
+<section class="panel step flash-review">
+  <div class="flash-heading"><h2>Before you install</h2><span class="flash-version">v<!-- EXP_VERSION --></span></div>
+  <p class="flash-model"><!-- TITLE --></p>
+  <p>Use Chrome or Edge on desktop with HTTPS. This offline preview has no radio service. Installation can fail and require recovery.</p>
+  <p class="flash-warning"><!-- WARNING --></p>
+  <p class="flash-links"><a href="<!-- RECOVERY -->">Recovery instructions</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/portable-profiles#eject">Eject your profile card before flashing</a></p>
+  <div class="flash-heading"><h3>Installation checks</h3><span id="check-count">0 of 4</span></div>
+  <label class="check"><input type="checkbox" data-install-check autocomplete="off"> <!-- CONFIRMATION --></label>
+  <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I accept loss of the installed firmware, settings, messages and keys.</label>
+  <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I have reliable USB power, a data cable and a recovery plan.</label>
+  <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I understand the risks and accept responsibility for this experimental installation to the extent allowed by law.</label>
+  <p id="experimental-status" role="status">Complete the four checks to verify the firmware before connecting.</p>
+  <button type="button" class="secondary" id="retry-installer" hidden>Retry USB installer</button>
+  <div id="experimental-connect" data-board="<!-- KEY -->" data-version="<!-- EXP_VERSION -->" hidden data-manifest="<!-- EXP_MANIFEST -->"></div>
+  <details id="after-install"><summary>After installation</summary><p><!-- AFTER --></p></details>
+  <!-- TRIAL -->
+</section>
+<script src="/static/experimental-install.js" defer></script>

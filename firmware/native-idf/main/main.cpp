@@ -1,10 +1,30 @@
 #include "sdkconfig.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
+#ifdef MESHABLE_NATIVE_TDECK_PLUS
+#if !CONFIG_IDF_TARGET_ESP32S3 || !CONFIG_SPIRAM_MODE_OCT || !CONFIG_ESPTOOLPY_FLASHSIZE_16MB || ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5,5,6)
+#error "T-Deck Plus requires ESP32-S3, octal PSRAM, 16MB and ESP-IDF 5.5.6"
+#endif
+#include "idf_tdeck_plus.hpp"
+extern "C" void app_main(){
+    ESP_LOGI("meshable","Offline runtime: %s","MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
+    static meshable::deck::Session session;
+    if(session.start()){
+        ESP_LOGI("meshable","Meshable display ready: %s","T-Deck Plus");
+        while(session.step())vTaskDelay(pdMS_TO_TICKS(20)+1);
+    }
+    session.dark();
+    ESP_LOGI("meshable","T-Deck Plus: %s","display or startup fault");
+}
+#else
 #include "native_probe.hpp"
 #include "idf_clock.hpp"
 #include "idf_storage_dispatch.hpp"
 #include "idf_power.hpp"
+#include "idf_charger_inhibit.hpp"
+#include "idf_pager_runtime.hpp"
+#include "idf_stock_pager.hpp"
+#include "idf_pager_i2c_bus.hpp"
 #include "idf_board_review.hpp"
 #include "idf_keyboard.hpp"
 #include "idf_spi.hpp"
@@ -40,6 +60,7 @@
 // Explicitly instantiate both native VFS adapters for actual compiler checking.
 template class meshable::pager_storage::VfsJournalSlots<meshable::pager_storage::SlotIo,meshable::pager_storage::Record>;
 template class meshable::pager_storage::VfsJournalSlots<meshable::pager_storage::WorkspaceSlots,meshable::pager_storage::WorkspaceRecord>;
+#ifndef MESHABLE_NATIVE_STOCK_PAGER
 namespace {
 // One-shot detached checks have nonoverlapping lifetimes. No SDK calls, no
 // attached handle, no allocation of a full raw sector/session graph on the
@@ -66,7 +87,46 @@ bool detached_interfaces() noexcept {
     return true;
 }
 }
+#endif
 extern "C" void app_main(){
+#ifdef MESHABLE_NATIVE_STOCK_PAGER
+    using namespace meshable::native_pager;
+    // Actual stock runtime, not a synthetic probe. Large graph remains static.
+    // Portable SD only. No internal persistence, RF or audio. PMIC configured first.
+    static StockPagerCommissioning stock;
+    static IdfPagerSession session(stock);
+    // Identify this offline application in both the image and USB boot log.
+    ESP_LOGI("meshable","Pager offline runtime: %s","MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
+    const auto report_fault=[](IdfPagerRuntime::Fault fault){
+        using F=IdfPagerRuntime::Fault;
+        const char* reason="board initialization or retirement";
+        switch(fault){
+            case F::admission:reason="board admission";break;
+            case F::continuity:reason="hardware continuity";break;
+            case F::charger:reason="charger check";break;
+            case F::power:reason=session.power_detail();break;
+            case F::clock:reason="clock";break;
+            case F::input:reason="keyboard or encoder";break;
+            case F::display:reason="display";break;
+            default:break;
+        }
+        ESP_LOGI("meshable","Pager stopped: %s",reason);
+    };
+    if(!session.start()){
+        report_fault(session.runtime_fault());
+        return;
+    }
+    ESP_LOGI("meshable","Pager offline runtime: %s","session started; waiting for power and input");
+    bool announced=false;
+    while(session.step()==IdfPagerSession::State::running){
+        if(!announced&&session.visible()){
+            ESP_LOGI("meshable","Meshable display ready: %s","Pager");
+            announced=true;
+        }
+        vTaskDelay(1);
+    }
+    report_fault(session.runtime_fault());
+#else
     meshable::native_time::IdfClock clock;
 #ifdef MESHABLE_NATIVE_CRYPTO_PROBE
     const bool crypto_ok=meshable::native_crypto::public_vector_probe();
@@ -75,4 +135,7 @@ extern "C" void app_main(){
 #endif
     const bool ok=crypto_ok&&detached_interfaces()&&meshable::native_probe::run_with_clock([&]{return clock.sample();});
     ESP_LOGI("meshable", "COMPILE-ONLY synthetic self-test %s; RF and board I/O disabled",ok?"PASS":"FAIL");
+#endif
 }
+
+#endif

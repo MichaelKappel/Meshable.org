@@ -22,3 +22,8 @@ inline BaseType_t xTaskNotifyWait(std::uint32_t clear_entry,std::uint32_t clear_
     if(value)*value=task->value;
     task->value&=~clear_exit;task->pending=false;return pdTRUE;
 }
+
+inline void vTaskDelay(TickType_t){}
+namespace sdk_task_stub {inline bool accept_worker{};}
+inline BaseType_t xTaskCreate(void(*)(void*),const char*,unsigned,void*,unsigned,TaskHandle_t*){return sdk_task_stub::accept_worker?pdPASS:pdFAIL;}
+inline void vTaskDelete(TaskHandle_t){}

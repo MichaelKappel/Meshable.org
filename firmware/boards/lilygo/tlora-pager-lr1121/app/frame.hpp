@@ -1,5 +1,6 @@
 #pragma once
 #include "controller.hpp"
+#include "../power/charge_policy.hpp"
 #include <array>
 #include <cstdio>
 namespace meshable::pager_app {
@@ -67,13 +68,86 @@ inline const char* frame_delivery(dualmesh::Delivery d) noexcept {
         case Delivery::uncertain:return "uncertain; not retried";}
     return "unknown";
 }
+// Battery field for the status row: "72%", "~72%" for a voltage estimate,
+// plus the USB state whenever the charger reports external power:
+// CHG (charging), FULL (charge complete), USB (powered, not charging) or
+// CHG! (charger fault; details on the Power screen).
+inline void battery_badge(char (&out)[16], const pager_monitor::View& power) noexcept {
+    const auto level = power.level();
+    const auto charger = power.charger_display();
+    const char* suffix = "";
+    if (charger && charger->external_power())
+        suffix = charger->faulted()           ? " CHG!"
+                 : charger->charging()        ? " CHG"
+                 : charger->charge_complete() ? " FULL"
+                                              : " USB";
+    if (level)
+        std::snprintf(out, sizeof out, "%s%u%%%s", level->estimated() ? "~" : "",
+                      static_cast<unsigned>(level->percent), suffix);
+    else
+        std::snprintf(out, sizeof out, "unknown%s", suffix);
+}
+
+// One-word power state for a header row, most urgent first.
+inline const char* power_header(const pager_monitor::View& power) noexcept {
+    if (power.battery && power.battery->overtemperature()) return "BATTERY TEMP!";
+    if (power.battery && power.battery->shutdown_requested()) return "BATTERY CRITICAL";
+    const auto charger = power.charger_display();
+    if (!charger) return "POWER ?";
+    if (!charger->external_power()) return "ON BATTERY";
+    if (charger->faulted()) return "CHARGE FAULT";
+    if (charger->charging()) return "CHARGING";
+    if (charger->charge_complete()) return "CHARGED";
+    return "USB POWER";
+}
+
+// Power screen rows 5..8: gauge profile, charger input/phase, faults, policy.
+inline void render_power_details(Frame& frame, const pager_monitor::View& power) noexcept {
+    char line[61]{};
+    if (power.battery) {
+        const auto& b = *power.battery;
+        if (b.capacity_matches(pager_gauge::pager_capacity_mah))
+            std::snprintf(line, sizeof line, "Gauge: %u mAh cell profile | %u%% SOC",
+                          static_cast<unsigned>(b.design_mah), static_cast<unsigned>(b.percent));
+        else
+            std::snprintf(line, sizeof line, "Gauge: %u mAh default | using voltage estimate",
+                          static_cast<unsigned>(b.design_mah));
+        frame.put(5, line);
+    }
+    const auto charger = power.charger_display();
+    if (charger) {
+        if (charger->external_power())
+            std::snprintf(line, sizeof line, "Charger: %s | %s%s", pager_power::label(charger->input),
+                          pager_power::label(charger->phase), charger->power_good ? "" : " | weak input");
+        else
+            std::snprintf(line, sizeof line, "Charger: on battery | %s", pager_power::label(charger->phase));
+        frame.put(6, line);
+        if (charger->charge_fault != pager_power::ChargeFault::none)
+            std::snprintf(line, sizeof line, "Charger fault: %s", pager_power::label(charger->charge_fault));
+        else if (charger->battery_overvoltage)
+            std::snprintf(line, sizeof line, "Charger fault: battery overvoltage");
+        else if (charger->thermistor != pager_power::Thermistor::normal)
+            std::snprintf(line, sizeof line, "Battery temperature: %s", pager_power::label(charger->thermistor));
+        else
+            std::snprintf(line, sizeof line, "Charger faults: none");
+        frame.put(7, line);
+    } else {
+        frame.put(6, power.charger_state == pager_monitor::State::sampling ? "Sampling charger..."
+                                                                          : "Charger not responding");
+    }
+    std::snprintf(line, sizeof line, "Charge limit %u mA, %u.%03u V (Meshable policy)",
+                  pager_power::candidate_limit_ma, pager_power::charge_voltage_mv / 1000,
+                  pager_power::charge_voltage_mv % 1000);
+    frame.put(8, line);
+}
+
 // Single presentation owner; caller retains the output buffer. No shared global scratch.
 inline void render_frame(Frame& frame, Shell& shell, const Controller& controls, std::optional<pager_monitor::Millis> now, std::uint32_t alert_failures=0, std::uint32_t tone_failures=0,std::uint32_t suppressed_alerts=0,const ReceiveHealth* health=nullptr,std::optional<AlertLifecycle> alerts={}) noexcept {
     frame.clear();auto energy=controls.energy();frame.blank=!energy.screen;frame.brightness=controls.settings().value().brightness;
     if(frame.blank)return;
     const auto status=shell.status();const auto power=now?shell.battery(*now):pager_monitor::View{};char line[61]{};
     std::snprintf(line,sizeof(line),"meshable. | %s | %s%s",energy.mode==EnergyMode::saver?"ENERGY SAVER ON":"Energy Saver OFF",status.release_pending?"RADIO BLOCKED":status.active?frame_network(*status.active):"Offline",status.tx_held?" | TX HOLD":"");frame.put(0,line);
-    char battery[12]="unknown";if(power.battery)std::snprintf(battery,sizeof(battery),"%u%%",unsigned(power.battery->percent));
+    char battery[16]{};battery_badge(battery,power);
     std::snprintf(line,sizeof(line),"Battery %s | MT:%zu MC:%zu In:%zu%s",battery,status.meshtastic_pending,status.meshcore_pending,status.inbox_pending,controls.settings().value().mute?" | MUTE":energy.message_sound?"":" | VOL 0");if(status.inbox_rejected){std::snprintf(line,sizeof(line),"Bat %s MT:%zu MC:%zu In:%zu Miss:%lu%s",battery,status.meshtastic_pending,status.meshcore_pending,status.inbox_pending,static_cast<unsigned long>(status.inbox_rejected),controls.settings().value().mute?" MUTE":energy.message_sound?"":" VOL 0");}frame.put(1,line);
     const auto network_result=controls.network_action_result();
     const char* result=network_result==NetworkActionResult::applied?"Network action applied (not RF proof)":network_result==NetworkActionResult::cancelled?"Network review cancelled":network_result==NetworkActionResult::stale?"Network changed; review again":network_result==NetworkActionResult::blocked?"Network action blocked; inspect status":"";
@@ -322,7 +396,7 @@ inline void render_frame(Frame& frame, Shell& shell, const Controller& controls,
             break;}
         case Screen::power:
             frame.put(2,"Power monitor");if(power.battery){const auto& b=*power.battery;std::snprintf(line,sizeof(line),"%u mV | %ld mA",unsigned(b.millivolts),static_cast<long>(b.milliamps));frame.put(3,line);std::snprintf(line,sizeof(line),"%u / %u mAh",unsigned(b.remaining_mah),unsigned(b.full_mah));frame.put(4,line);}else frame.put(3,power.transport_unavailable?"Power transport unavailable; battery unknown":power.gauge_state==pager_monitor::State::sampling?"Sampling battery...":"Gauge unavailable or expired");
-            frame.put(6,power.charger_state==pager_monitor::State::fresh?"Candidate inhibited configuration observed":power.charger_state==pager_monitor::State::sampling?"Sampling charger...":"Charger observation unavailable / mismatch");break;
+            render_power_details(frame,power);break;
         case Screen::settings: {
             const auto& prefs=controls.settings().value();frame.put(2,"Device settings | select to change");
             const auto mark=[&](unsigned i){return controls.focus_index()==i?'>':' ';};

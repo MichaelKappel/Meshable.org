@@ -1,5 +1,6 @@
 #pragma once
 #include "shell.hpp"
+#include "meshable/portable_profile.hpp"
 #include "input_gate.hpp"
 #include "energy.hpp"
 #include "countdown.hpp"
@@ -24,7 +25,13 @@ public:
     explicit Controller(Shell& shell,bool archive_available=false) noexcept : shell_(shell),archive_available_(archive_available) {if(const auto* w=shell_.workspace();w&&!w->history_size()&&!w->contact_size()&&!w->draft()&&!w->recording())saved_revision_=w->revision();}
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
-    void sleep() noexcept { cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();shell_.close_archive();if(awake())++input_revision_;cancel_overlay();cancel_initialization();cancel_removal();cancel_draft_replacement();shell_.abort_outbox_cancel();gate_.sleep(); }
+    void sleep() noexcept { if(book_)book_->cancel_setup(); cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();shell_.close_archive();if(awake())++input_revision_;cancel_overlay();cancel_initialization();cancel_removal();cancel_draft_replacement();shell_.abort_outbox_cancel();gate_.sleep(); }
+    void bind_notebook(portable::Notebook* book,std::uint64_t now)noexcept{
+        book_=book;book_time_=now;
+    }
+    // Retain edge tracking while draining FIFO bytes from the previous user.
+    void drain_profile_input()noexcept{draining_=true;}
+    void profile_input_idle()noexcept{draining_=false;}
     Overlay overlay() const noexcept { return overlay_; }
     bool queue_resume_current()const noexcept{return queue_resume_review_&&shell_.queue_resume_current(*queue_resume_review_);}
     bool outbox_edit_current()const noexcept{return outbox_edit_review_&&shell_.outbox_edit_current(*outbox_edit_review_);}
@@ -229,12 +236,13 @@ public:
     void input_fault() noexcept {cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();shell_.close_archive();++input_revision_;cancel_overlay();cancel_initialization();cancel_removal();cancel_draft_replacement();shell_.abort_outbox_cancel();gate_.invalidate();}
     bool recover_input(bool verified_all_released) noexcept {++input_revision_;return gate_.recover(verified_all_released);}
     std::size_t focus_index() const noexcept { return focus_; }
-    // Encoder rotation is a discrete navigation event, not a press. When
-    // asleep it is ignored; a verified wake-capable key must wake first.
+    // The first complete wheel step wakes without navigating.
     ActionResult rotate(bool forward) noexcept {
         ++input_revision_;
-        if (!gate_.navigation_allowed()) return ActionResult::consumed;
+        if (gate_.wake_from_rotation()) { activity_=true; return ActionResult::consumed; }
+        if (draining_||!gate_.navigation_allowed()) return ActionResult::consumed;
         cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();activity_ = true;
+        if(book_&&book_->active())return ActionResult::consumed;
         return move(forward) ? ActionResult::accepted : ActionResult::rejected;
     }
     ActionResult key(unsigned id, bool pressed, Action action, char character = 0) noexcept {
@@ -242,9 +250,32 @@ public:
         const bool was_awake = awake();
         const bool allowed = gate_.edge(id, pressed);
         if (!was_awake && awake()) activity_ = true;
-        if (!allowed) return ActionResult::consumed;
+        if (draining_||!allowed) return ActionResult::consumed;
         cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();activity_ = true;
+        if(book_&&book_->active()){
+            if(action==Action::back)book_->hide();
+            else if(action==Action::select)book_->input(id==60?0:13,id==60,book_time_);
+            else if(action==Action::erase)book_->input(8,false,book_time_);
+            else if(action==Action::character&&character){
+                portable::Profile local{};
+                if(book_->menu()&&(character=='m'||character=='M'||character=='f'||character=='F')){
+                    const auto draft=shell_.text();
+                    if(draft.size()>320)return ActionResult::rejected;
+                    if(!draft.empty())draft.copy(local.draft.data(),320);
+                    if(const auto* w=shell_.workspace();w&&w->draft()){
+                        const auto note=w->draft()->body.view();
+                        if(note.size()>320)return ActionResult::rejected;
+                        note.copy(local.note.data(),320);
+                    }
+                }
+                book_->input(static_cast<unsigned char>(character),false,book_time_,&local);
+            }
+            return ActionResult::consumed;
+        }
         if (overlay_ != Overlay::none) return overlay_key(action) ? ActionResult::accepted : ActionResult::rejected;
+        if(book_&&action==Action::character&&character=='p'&&shell_.status().screen==Screen::home){
+            book_->show();return ActionResult::accepted;
+        }
         bool ok=false;
         switch (action) {
             case Action::previous: ok=move(false); break;
@@ -581,6 +612,8 @@ private:
     }
     std::optional<Contact> contact_action_;
     std::uint64_t contact_action_revision_{},contact_action_navigation_{};
+    bool draining_{};
+    portable::Notebook* book_{};std::uint64_t book_time_{};
     Overlay overlay_{Overlay::none};
     std::size_t overlay_focus_{};
     std::optional<SettingsReloadReview> settings_reload_review_;

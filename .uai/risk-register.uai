@@ -17,7 +17,7 @@ Product risk: lowest-common-denominator design would erase flagship differentiat
 
 Gauge status bracketing is non-atomic; configuration, scaling, freshness and measurement remain unverified. [Acceptance boundary](../docs/long-term-memory/architecture/fuel-gauge.md#ui-and-cross-network-acceptance).
 
-Power monitor hides stale/failed data but cannot detect frozen hardware data, reset with identical flags or guarantee transport latency. No charge enable or low-battery control. [Power-monitor contract](../docs/long-term-memory/architecture/power-monitor.md#implemented-host-contract).
+Power monitor hides stale/failed data but cannot detect frozen hardware data, reset with identical flags or guarantee transport latency. Charging is enabled under the v211 policy; physical charge behavior, gauge write acceptance on this board revision and low-battery shutdown are unverified. [Power-monitor contract](../docs/long-term-memory/architecture/power-monitor.md#implemented-host-contract).
 
 I2C/input: shared I2C fault latch may suppress both observations; actual SDK repeated-start/lock recovery unresolved. Detached native keyboard poller now supplies verified logical batches; physical hardware mapping/debounce, physical wake and accidental-send validation outstanding. No actual display; desktop-file persistence is implemented, physical SD unverified. [Board transport and safety](../docs/long-term-memory/architecture/pager-integration.md#board-transport-and-safety).
 

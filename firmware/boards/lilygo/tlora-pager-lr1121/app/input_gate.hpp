@@ -7,6 +7,11 @@ class InputGate {
 public:
     void sleep() noexcept { awake_ = false; suppress_ = held_ != 0; }
     bool awake() const noexcept { return awake_; }
+    bool wake_from_rotation() noexcept {
+        if (awake_ || fault_ || held_) return false;
+        awake_ = true;
+        return true;
+    }
     bool navigation_allowed() const noexcept { return awake_ && !suppress_ && !fault_; }
     bool edge(unsigned key, bool pressed) noexcept {
         if (fault_ || key >= 64) return false;

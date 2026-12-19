@@ -1,0 +1,17 @@
+# Meshable C++ style. New and substantially modified files follow it now;
+# the remaining legacy files are to be reformatted in one dedicated,
+# behavior-free change (see docs/code-quality-review.md).
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++17
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+BreakBeforeTernaryOperators: true
+DerivePointerAlignment: false
+PointerAlignment: Left
+IncludeBlocks: Preserve
+SortIncludes: Never

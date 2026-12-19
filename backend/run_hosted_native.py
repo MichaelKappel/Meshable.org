@@ -1,14 +1,15 @@
-"""Owner foreground entry: one explicit setup or build operation; never HTTP."""
+"""Fixed foreground entry: one setup or build operation; no web-server thread."""
 import json
 import hashlib
 from pathlib import Path
 import signal
+import re
 import sys
 
 
 def main(argv=None):
     argv=sys.argv[1:] if argv is None else argv
-    if len(argv)!=1 or argv[0] not in ('setup','recover-setup','build','recover-build','build-v190','build-v191','build-v192','build-v193'):
+    if len(argv)!=1 or (argv[0] not in ('setup','recover-setup','build','recover-build','build-current') and not re.fullmatch(r'build-(?:deck-)?v(?:19[0-9]|[2-9][0-9]{2})',argv[0])):
         print(json.dumps({'state':'explicit_fixed_operation_required'})); return 2
     sys.dont_write_bytecode=True
     root=Path(__file__).resolve().parents[1]
@@ -27,7 +28,13 @@ def main(argv=None):
         if not expected or any(expected['files'].get(k)!=v for k,v in generation.source_digests.items()):
             raise ValueError('Loaded source differs from manifest')
         from hosted_native_build import run
-        result=run(argv[0],authorized=True)
+        operation=argv[0]
+        if operation=='build-current':
+            from app.application.hosted_native_status import deployed_revision
+            revision=deployed_revision(expected,expected['build_id'])
+            if not revision: raise ValueError('Unsupported deployed version')
+            operation='build-'+revision
+        result=run(operation,authorized=True)
     except FileExistsError:
         result={'state':'slot_occupied'}
     except BlockingIOError:

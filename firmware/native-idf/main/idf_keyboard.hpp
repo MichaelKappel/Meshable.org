@@ -12,6 +12,7 @@ namespace meshable::native_input {
 // input worker, not the mandatory RF/audio service path.
 class IdfKeyboard final {
 public:
+    bool released()const noexcept{return initialized_&&held_==0;}
     enum class Result { detached, pending, idle, delivered, fault };
     IdfKeyboard()=default;
     IdfKeyboard(const IdfKeyboard&)=delete;

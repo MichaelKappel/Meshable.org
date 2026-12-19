@@ -164,9 +164,12 @@ inline bool run_with_clock(Sample sample) noexcept {
         shell.review_outbox_cancel()&&shell.confirm_outbox_cancel()&&messages.pending()==0&&!messages.online();
     const auto focus=controls.focus_index();
     pager_input::Events input(controls,pager_input::KeyMap{});
+    // Since v203 one complete wheel detent wakes a blank screen without
+    // navigating: the first step is consumed and focus is unchanged.
     const bool rotary=input.attach_encoder(0,true,0,10,true)&&input.encoder_sample(1,0)==ActionResult::consumed&&
         input.encoder_sample(3,0)==ActionResult::consumed&&input.encoder_sample(2,0)==ActionResult::consumed&&
-        input.encoder_sample(0,0)==ActionResult::consumed&&!controls.awake()&&controls.focus_index()==focus;
+        input.encoder_sample(0,0)==ActionResult::consumed&&controls.awake()&&controls.focus_index()==focus;
+    controls.sleep();
     // Synthetic button samples exercise the portable path, not physical GPIO.
     const bool button=input.attach_button(0,5,10,true)&&input.button_sample(true,1)==ActionResult::consumed&&
         !controls.awake()&&input.button_sample(true,6)==ActionResult::consumed&&controls.awake()&&

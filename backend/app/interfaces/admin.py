@@ -8,6 +8,11 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
+import fcntl
+import stat
+import time
+import subprocess
+import sys
 from zipfile import ZipFile, ZIP_STORED
 from app.domain.flash_validation import LIMIT, unpack_candidate
 from app.domain.candidate_review import bounded_file, inspect_bundle, verify_review, key_bytes, MAX_BUNDLE, MAX_REVIEW
@@ -220,6 +225,179 @@ def store_review(base,name,raw):
     finally:
         os.unlink(tmp)
     return fingerprint
+
+def _web_marker(path, build_id, *, create=False):
+    """Small immutable identity-bound timestamp; never read compiler output."""
+    if create:
+        fd,tmp=tempfile.mkstemp(prefix='.web-clock-',dir=path.parent)
+        try:
+            with os.fdopen(fd,'wb') as stream:
+                stream.write(build_id.encode('ascii'));stream.flush();os.fsync(stream.fileno())
+            os.link(tmp,path)
+        finally: os.unlink(tmp)
+        return
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as stream:
+        info=os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid()
+                or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1
+                or info.st_size!=64 or stream.read(65)!=build_id.encode('ascii')):
+            raise ValueError('Invalid web build marker')
+        return int(info.st_mtime*1000)
+
+
+def _lock_held(path):
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        try: fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB); return False
+        except BlockingIOError: return True
+    finally: os.close(fd)
+
+
+def public_firmware_status(*, build_id, offer, deck=False):
+    """Read-only shared clock for this deployment; no private paths/logs."""
+    from app.application.hosted_native_status import deployed_revision, safe_dir, read_record, BUILD_STAGES, revision_build_status
+    from app.deployment import read_expected
+    answer={'state':'not_ready','version':None,'started_at_ms':None,'ended_at_ms':None}
+    def result(state, start=None, end=None, reason=None):
+        return dict(answer,state=state,started_at_ms=start,ended_at_ms=end,reason=reason,server_time_ms=int(time.time()*1000))
+    try:
+        root=candidate_root()
+        expected=read_expected(root/'backend')
+        revision=deployed_revision(expected,build_id)
+        if deck and revision: revision="deck-"+revision
+        private=configured_dir()
+        if not revision or private is None: return result('not_ready')
+        answer['version']=expected['project_version']
+        base=safe_dir(private/'hosted-native')
+        slot=base/('build-'+revision); claim=base/('web-build-'+revision)
+        if os.path.lexists(base.parent/'update-transaction'): return result('not_ready')
+        start=None; web_active=False; web_end=None; web_state=None
+        if os.path.lexists(claim):
+            safe_dir(claim)
+            web_active=_lock_held(claim)
+            try: start=_web_marker(claim/'started',build_id)
+            except FileNotFoundError: pass
+            for name in ('failed','completed'):
+                if os.path.lexists(claim/name):
+                    if web_end is not None: raise ValueError('Conflicting web build outcome')
+                    web_end=_web_marker(claim/name,build_id);web_state=name
+        if os.path.lexists(slot):
+            safe_dir(slot)
+            records=safe_dir(base/'setup-recovery')
+            marker=records/(revision+'-stage-started.json')
+            try:
+                row=read_record(marker)
+                if row['identity'][0]!=build_id or row.get('stage')!='started':
+                    return result('not_ready')
+                if start is None: start=int(marker.stat().st_mtime*1000)
+            except FileNotFoundError: pass
+            terminal=[name for name in ('failure.json','result.json') if os.path.lexists(slot/name)]
+            if len(terminal)>1: return result('not_ready')
+            if terminal:
+                path=slot/terminal[0];row=read_record(path)
+                if row['identity'][0]!=build_id: return result('not_ready')
+                end=int(path.stat().st_mtime*1000)
+                if terminal[0]=='failure.json':
+                    if row.get('stage') in BUILD_STAGES: answer['stage']=row['stage']
+                    return result('failed' if row.get('state')=='failed' else 'interrupted',start,end)
+                if row.get('state')!='candidate-review-pending': return result('not_ready')
+                if offer(): return result('available',start,end)
+                reason='runtime_not_eligible' if not row.get('experimental_release') else 'release_verification_failed'
+                return result('built_not_installable',start,end,reason)
+            if start is not None and (_lock_held(base) or web_active):
+                progress=revision_build_status(base,build_id,active=True,revision=revision)
+                if progress.get('stage') in BUILD_STAGES:
+                    answer['stage']=progress['stage']
+                return result('in_progress',start)
+            return result('interrupted',start,web_end)
+        if web_end is not None:
+            if web_state=='completed' and offer(): return result('available',start,web_end)
+            return result('built_not_installable' if web_state=='completed' else 'failed',start,web_end,
+                          'no_verified_candidate' if web_state=='completed' else None)
+        if web_active and start is not None: return result('in_progress',start)
+        if os.path.lexists(claim): return result('interrupted',start)
+        if _lock_held(base): return result('not_ready')
+        return result('not_started')
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError,OverflowError):
+        return result('not_ready')
+
+
+def public_firmware_request(env, *, build_accepted, build_id, offer, deck=False):
+    """One fixed, synchronous missing-version build; no credentials or user inputs.
+
+    The public request can only claim the exact currently deployed source.
+    Private setup, existing executor lock and append-only build evidence remain
+    authoritative; no public candidate access, SDK installation or replay.
+    """
+    def result(status,state):
+        return status,'application/json; charset=utf-8',json.dumps({'state':state}).encode(),[('Cache-Control','no-store')]
+    if env.get('REQUEST_METHOD')!='POST':
+        return result('405 Method Not Allowed','post_required')
+    from app.interfaces.diagnostics import canonical
+    if (not canonical(env) or env.get('HTTP_ORIGIN')!='https://meshable.org'
+            or env.get('HTTP_X_MESHABLE_BUILD')!='current-v1'
+            or env.get('CONTENT_TYPE')!='application/octet-stream'
+            or env.get('CONTENT_LENGTH')!='7'):
+        return result('403 Forbidden','same_origin_required')
+    if env['wsgi.input'].read(7)!=b'current':
+        return result('400 Bad Request','invalid_request')
+    try:
+        from app.application.hosted_native_status import console_report, deployed_revision, safe_dir
+        from app.deployment import read_expected
+        root=candidate_root()
+        expected=read_expected(root/'backend')
+        revision=deployed_revision(expected,build_id)
+        if deck and revision: revision="deck-"+revision
+        private=configured_dir()
+        if not revision or private is None:
+            return result('200 OK','not_ready')
+        base=safe_dir(private/'hosted-native')
+        slot=base/('build-'+revision)
+        claim=base/('web-build-'+revision)
+        if os.path.lexists(base.parent/'update-transaction'):
+            return result('200 OK','not_ready')
+        if os.path.lexists(slot):
+            return result('200 OK','available' if offer() else 'recorded')
+        if os.path.lexists(claim):
+            return result('200 OK','requested')
+        if not build_accepted():
+            return result('503 Service Unavailable','deployment_not_ready')
+        report=console_report(root,build_id,deck=True) if deck else console_report(root,build_id)
+        if (report.get('current_build',{}).get('state')!='not_started'
+                or report.get('operation_lock')!='free_at_observation'
+                or report.get('source_update',{}).get('state')!='not_observed'
+                or report.get('next_entry')!='run_firmware_build.py'):
+            return result('200 OK','not_ready')
+        if read_expected(root/'backend')!=expected or not build_accepted():
+            return result('503 Service Unavailable','deployment_not_ready')
+        # Atomic one-use claim across all browsers/workers, even if hosting
+        # disconnects before the executor creates its own slot.
+        try: claim.mkdir(mode=0o700)
+        except FileExistsError: return result('200 OK','requested')
+        fd=os.open(claim,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            _web_marker(claim/'started',build_id,create=True)
+            if os.path.lexists(slot) or os.path.lexists(base.parent/'update-transaction'):
+                _web_marker(claim/'failed',build_id,create=True)
+                return result('200 OK','requested')
+            # Attached foreground child: no thread, queue, shell, daemon or
+            # nested WSGI call. The child rechecks all build/SDK/privacy gates.
+            try:
+                code=subprocess.run([sys.executable,'-B',str(root/'backend'/'run_hosted_native.py'),
+                                     'build-'+revision],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode
+            except OSError:
+                _web_marker(claim/'failed',build_id,create=True)
+                raise
+            _web_marker(claim/('completed' if code==0 else 'failed'),build_id,create=True)
+            if offer():
+                return result('200 OK','available')
+            return result('200 OK','recorded' if code==0 else 'not_completed')
+        finally: os.close(fd)
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+        return result('503 Service Unavailable','not_ready')
+
 
 def handle(env, page, report=None, *, setup_page=None, build_accepted=None, build_id=None):
     """Return status, media type, body, additional headers; no public write routes."""

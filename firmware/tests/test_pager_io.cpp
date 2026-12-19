@@ -385,7 +385,7 @@ int main(int argc,char** argv){
     const auto second=controls.focus_index();
     CHECK(keys.encoder_sample(1,0)==ActionResult::consumed);controls.sleep();
     for(auto phase:{3,2,0,1,3,2,0})CHECK(keys.encoder_sample(static_cast<std::uint8_t>(phase),0)==ActionResult::consumed);
-    CHECK(!controls.awake()&&controls.focus_index()==second);
+    CHECK(controls.awake()&&controls.focus_index()==second);controls.sleep();
     CHECK(keys.encoder_button(true)==ActionResult::consumed&&controls.awake());keys.encoder_button(false);
     CHECK(keys.encoder_sample(0,0)==ActionResult::consumed);
     for(auto phase:{2,3,1})CHECK(keys.encoder_sample(static_cast<std::uint8_t>(phase),0)==ActionResult::consumed);

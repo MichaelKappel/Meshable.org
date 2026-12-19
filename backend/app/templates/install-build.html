@@ -1,0 +1,18 @@
+<section id="build-panel" class="panel step" data-state="checking">
+  <div class="flash-heading"><h2>Firmware build</h2><span id="build-version"></span></div>
+  <p id="automatic-build-status" data-board="<!-- KEY -->" role="status">Checking firmware availability…</p>
+  <div class="build-clock" id="build-clock" hidden>
+    <p id="build-elapsed" aria-live="off"></p>
+    <p id="build-started"></p>
+  </div>
+  <a id="open-available-installer" class="action" href="<!-- TARGET -->" hidden>Review installation →</a>
+  <div id="firmware-recovery">
+    <p id="build-next">Meshable builds missing firmware automatically. No manual file selection or upload required.</p>
+    <p class="small" id="poll-note">Checks for updates every 10 seconds.</p>
+    <details id="build-help"><summary>Build diagnostics</summary>
+      <p><a href="/admin#firmware-build">Open firmware build console</a> · <a href="/admin/setup">Administration setup</a></p>
+    </details>
+  </div>
+</section>
+<!-- PRACTICE -->
+<script src="/static/installer.js" defer></script>

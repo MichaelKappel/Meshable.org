@@ -11,6 +11,18 @@ SETUP_STAGES=('started','sdk-acquisition','sdk-pin','sdk-install')
 BUILD_STAGES=('started','source-inventory','sdk-pin','preflight','first','second',
               'repeat-comparison','offline-inspection','public-summary','private-candidate','final-consistency')
 HEX=re.compile(r'[a-f0-9]{64}')
+REVISION=re.compile(r'(?:deck-)?v(?:19[0-9]|[2-9][0-9]{2})')
+
+
+def deployed_revision(expected, build_id):
+    if not expected or expected.get('build_id')!=build_id:
+        return None
+    version=expected.get('project_version')
+    if not isinstance(version,str) or not version.startswith('0.1.'):
+        return None
+    revision='v'+version[4:]
+    return revision if REVISION.fullmatch(revision) else None
+
 
 
 def safe_dir(path, *, private=True):
@@ -136,7 +148,7 @@ V192_BUILD_ID="3501c64545db50694cc846d4666e511101bb724407a0fad334d5ac5d36d9e074"
 
 def revision_build_status(base, build_id, *, active, revision):
     """Bounded readback for the fixed new build; prior candidate stays separate."""
-    if revision not in ('v190','v191','v192','v193'): raise ValueError('Unknown build revision')
+    if not REVISION.fullmatch(revision): raise ValueError('Unknown build revision')
     slot=base/('build-'+revision)
     if not os.path.lexists(slot): return {'state':'not_started'}
     safe_dir(slot); records=safe_dir(base/'setup-recovery')
@@ -183,7 +195,7 @@ def revision_build_status(base, build_id, *, active, revision):
 def v190_build_status(base, build_id, *, active):
     return revision_build_status(base,build_id,active=active,revision="v190")
 
-def console_report(root, build_id):
+def console_report(root, build_id, *, deck=False):
     """Read persisted state, not a process supervisor or authority to launch."""
     report=status(root,build_id)
     report.update(deployment_build_id=build_id, flashing_enabled=False, build_authorized=False,
@@ -200,6 +212,12 @@ def console_report(root, build_id):
         report['source_update']={'state':'not_observed'}
         return False
     if pending_update(): return report
+    from app.deployment import read_expected
+    expected=read_expected(root/'backend')
+    revision=deployed_revision(expected,build_id)
+    if deck and revision: revision="deck-"+revision
+    if revision:
+        report['project_version']=expected['project_version']
     try:
         base=safe_dir(safe_dir(safe_dir(root,private=False)/'meshable-private')/'hosted-native')
         original=base/'setup'; recovery=base/'setup-recovery'; build=base/'build'
@@ -222,8 +240,8 @@ def console_report(root, build_id):
                 report['operation_lock']='held'
                 if pending_update(): return report
                 report['next_action']='Foreground operation lock held. Refresh for saved progress; do not start another operation.'
-                if os.path.lexists(base/'build-v193') and not any(os.path.lexists(base/'build-v193'/n) for n in ('result.json','failure.json')):
-                    report['current_build']=revision_build_status(base,build_id,active=True,revision='v193')
+                if revision and os.path.lexists(base/('build-'+revision)) and not any(os.path.lexists(base/('build-'+revision)/n) for n in ('result.json','failure.json')):
+                    report['current_build']=revision_build_status(base,build_id,active=True,revision=revision)
                 elif os.path.lexists(base/'build-v192') and not any(os.path.lexists(base/'build-v192'/n) for n in ('result.json','failure.json')):
                     report['prior_build_v192']=revision_build_status(base,V192_BUILD_ID,active=True,revision='v192')
                 elif os.path.lexists(base/'build-v191') and not any(os.path.lexists(base/'build-v191'/n) for n in ('result.json','failure.json')):
@@ -240,8 +258,8 @@ def console_report(root, build_id):
                 report['next_action']='Saved state changed. Refresh before selecting an operation.'
                 return report
             if retry and inspection_report(base,build_id,report):
-                if report.get('inspection',{}).get('state')=='candidate-review-pending':
-                    current_build=revision_build_status(base,build_id,active=False,revision='v193')
+                if revision and report.get('inspection',{}).get('state')=='candidate-review-pending':
+                    current_build=revision_build_status(base,build_id,active=False,revision=revision)
                     report['current_build']=current_build
                     if os.path.lexists(base/'build-v190'):
                         report['prior_build_v190']=v190_build_status(base,V190_BUILD_ID,active=False)
@@ -250,14 +268,16 @@ def console_report(root, build_id):
                     if os.path.lexists(base/'build-v192'):
                         report['prior_build_v192']=revision_build_status(base,V192_BUILD_ID,active=False,revision='v192')
                     # Exact version only; future source cannot silently reuse this slot.
-                    from app.deployment import read_expected
-                    expected=read_expected(root/'backend')
-                    if expected and expected.get('project_version')=='0.1.193' and expected.get('build_id')==build_id and current_build['state']=='not_started':
-                        report['next_entry']='run_firmware_build.py build-v193'
-                        report['next_action']='Historical v186 candidate preserved. Separately authorize the new v193 compile-only build; SDK will be revalidated and no previous slot reset.'
+                    if current_build['state']=='not_started':
+                        report['next_entry']='run_firmware_build.py'
+                        report['next_action']='Current deployed version has no build. The deployment verification operation automatically builds it using the existing SDK; prior slots remain intact.'
                     elif current_build['state']!='not_started':
                         report['next_entry']=None
-                        report['next_action']='Review the saved current-build outcome separately from the original candidate. Do not replay; flashing locked.'
+                        from app.application.experimental_release import current
+                        offer=current(root,expected['project_version'],build_id,deck=deck)
+                        report['experimental_available']=bool(offer)
+                        report['next_action']=('Experimental firmware is automatically available at /install. No publication operation required.' if offer else
+                            'Saved result remains a private diagnostic or incomplete build. Do not replay; no experimental firmware available.')
                 return report
             # Recognize only the exact original failure approved for recovery.
             if report['setup']['state']=='source_mismatch' and (report['build']['state']=='source_mismatch' or retry):
@@ -296,7 +316,7 @@ def console_report(root, build_id):
         report['next_entry']=None
         report['next_action']='Private records unavailable or inconsistent. Preserve evidence; do not replay.'
         if 'inspection' in report: report['inspection']={'state':'unavailable'}
-        if 'base' in locals() and os.path.lexists(base/'build-v193'): report['current_build']={'state':'unavailable'}
+        if revision and 'base' in locals() and os.path.lexists(base/('build-'+revision)): report['current_build']={'state':'unavailable'}
     return report
 
 

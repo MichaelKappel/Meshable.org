@@ -29,6 +29,7 @@
   if(nativeRefresh){
     const label=document.getElementById('hosted-native-status'), report=document.getElementById('hosted-native-report');
     const inspection=document.getElementById('native-inspection'), detail=document.getElementById('native-inspection-detail'), review=document.getElementById('native-candidate-review'), lock=document.getElementById('native-operation-lock');
+    const releaseReadiness=document.getElementById('native-release-readiness');
     const prior192=document.getElementById('native-prior-v192'), current=document.getElementById('native-current-build'), sourceUpdate=document.getElementById('native-source-update');
     const setup=document.getElementById('native-setup'), build=document.getElementById('native-build'), next=document.getElementById('native-next'), entry=document.getElementById('native-entry');
     const entries=['run_sdk_setup.py','run_sdk_recovery.py','run_firmware_build.py','run_firmware_build.py recover-build','run_inspection_recovery.py','run_inspection_recovery.py review','run_firmware_build.py build-v193'];
@@ -43,19 +44,31 @@
         const r=await fetch('/admin/api/hosted-native-status',{method:'GET',credentials:'same-origin',cache:'no-store'});
         if(!r.ok)throw Error('Native status unavailable ('+r.status+'). Owner session required.');
         const data=await r.json();report.textContent=JSON.stringify(data,null,2);
+        if(releaseReadiness){
+          const state=data.current_build?.state;
+          releaseReadiness.textContent=data.experimental_available===true?'Available automatically — return to the installer.':
+            data.source_update?.state==='pending_owner_review'?'Source update pending — use the indicated recovery operation first.':
+            data.operation_lock==='held'||state==='active'?'A foreground operation is active. Wait for the saved terminal result.':
+            state==='failed'||state==='interrupted'?'Build did not complete. Inspect the saved stage and next owner action; preserve the failure.':
+            state==='source_mismatch'?'Saved build belongs to a different source revision. Verify deployment identity.':
+            state==='candidate-review-pending'?'A compile candidate exists, but no eligible experimental runtime is available. Inspect the saved result; do not replay it.':
+            state==='not_started'?'Current firmware has not been built. Open the installer to request it automatically.':
+            'No eligible firmware is available. Check the saved status and next owner action below.';
+        }
         setup.textContent=describe(data.setup);build.textContent=describe(data.build);
         if(sourceUpdate)sourceUpdate.textContent=({'pending_owner_review':'Pending owner review — builds inhibited','not_observed':'No pending transaction observed'})[data.source_update?.state]||'Unknown';
         if(prior192)prior192.textContent=data.prior_build_v192?describe(data.prior_build_v192):'No prior v192 build recorded';
-        if(current)current.textContent=data.current_build?describe(data.current_build):'No new revision build recorded';
+        if(current)current.textContent=(typeof data.project_version==='string'?data.project_version+' — ':'')+(data.current_build?describe(data.current_build):'No new revision build recorded');
         if(inspection)inspection.textContent=data.inspection?describe(data.inspection):'No separate inspection recovery recorded';
         if(lock)lock.textContent=({'held':'Held — do not start another operation','free_at_observation':'Free at observation (not proof all descendants exited)','not_observed':'Not observed'})[data.operation_lock]||'Unknown';
         const i=data.inspection||{};
         if(detail)detail.textContent=[i.inspection_step?'Last recorded substep: '+i.inspection_step:'',i.reason_hint||'',i.terminal_recorded_at_utc?'Terminal record: '+i.terminal_recorded_at_utc:''].filter(Boolean).join(' · ');
         if(review&&i.candidate_review)review.textContent=JSON.stringify(i.candidate_review,null,2);
         next.textContent=data.next_action||'No operation recommended. Preserve evidence.';
-        if(entries.includes(data.next_entry))entry.textContent='Execute Python Script: '+data.next_entry+(data.next_entry.includes(' ')?'':' (no arguments)');
-        label.textContent='Saved status refreshed. No build launched. Flashing remains locked.';
-      }catch(e){label.textContent=e.message+' Saved outcome not confirmed; do not replay.';if(sourceUpdate)sourceUpdate.textContent='Unknown';if(prior192)prior192.textContent='Unknown';if(current)current.textContent='Unknown';if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';report.textContent='';entry.textContent='';}finally{nativeRefresh.disabled=false;}
+        if(data.next_entry==='run_firmware_build.py')entry.textContent='Open the installer for automatic build. Hosting panel fallback: run_verify_site.py.';
+        else if(entries.includes(data.next_entry))entry.textContent='Execute Python Script: '+data.next_entry+(data.next_entry.includes(' ')?'':' (no arguments)');
+        label.textContent=data.experimental_available?'Saved status refreshed. Experimental firmware automatically available at /install.':'Saved status refreshed. No build launched. Flashing remains locked.';
+      }catch(e){if(releaseReadiness)releaseReadiness.textContent='Build status unavailable. Verify owner access and deployment, then refresh status.';label.textContent=e.message+' Saved outcome not confirmed; do not replay.';if(sourceUpdate)sourceUpdate.textContent='Unknown';if(prior192)prior192.textContent='Unknown';if(current)current.textContent='Unknown';if(inspection)inspection.textContent='Unknown';if(detail)detail.textContent='';if(review)review.textContent='';if(lock)lock.textContent='Unknown';report.textContent='';entry.textContent='';}finally{nativeRefresh.disabled=false;}
     }
     nativeRefresh.addEventListener('click',nativeStatus);nativeStatus();
     // Read-only polling; a hidden tab does not create or resume an operation.

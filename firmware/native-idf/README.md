@@ -1,6 +1,29 @@
-# Native ESP-IDF migration candidate — compile only
+# Native ESP-IDF migration candidate — offline Pager runtime candidate
 
-This project is deliberately separate from the Arduino 3.3.0 diagnostic and root host CMake project. It reuses canonical `firmware/core` and Pager application sources; no copied core and no real board I/O in `app_main`. It is not a flashable release or permission to boot. Native VFS and I2C ports are candidates, not physical bindings. No native protocol engine yet. The target uses a synthetic one-shot integration check, not a FreeRTOS production actor scheduler. `sdkconfig.defaults` is compile-only, not a production partition/security layout.
+v202 hardware update. Mike reported successful live USB installation, boot and a visible battery percentage on the LILYGO T-LoRa Pager LR1121. The installed version was not independently read back. Percentage flicker during sampling is addressed with a display-only previous sample bounded by the original freshness deadline. Verify on hardware. The new /install?device=deck route uses a separate build-deck-v202 slot, octal PSRAM, distinct runtime marker, manifest and consent for the LILYGO T-Deck Plus 915 MHz u-blox model. The first trial supports a local RAM note, keyboard and trackball click. No RF, GNSS, touch, SD or persistent notes. Keep both profiles separate. T-Deck Plus target build and physical testing are pending. See https://wiki.lilygo.cc/products/t-deck-series/t-deck-plus/ for pin mapping and recovery.
+
+This project is deliberately separate from the Arduino 3.3.0 diagnostic and root host CMake project. It reuses canonical `firmware/core` and Pager application sources; no copied core. The target entry now invokes the stock board I/O and offline runtime from a yielding FreeRTOS foreground task. The separate diagnostic path remains tested. No native protocol engine or production storage integration yet. This unpublished source has not passed the pinned SDK build or physical qualification. `sdkconfig.defaults` is an experimental configuration, not a production partition/security layout.
+
+## Offline Pager board integration (unpublished)
+
+The concrete SDK board owner and foreground session are in
+`main/idf_pager_board.hpp` and `main/idf_pager_session.hpp`. The session
+allocates the real bus handles, holds inactive SPI targets deselected,
+configures the documented expander rails and 4x10 keyboard, initializes
+the ST7796 display, and services the actual Meshable runtime. The
+encoder rotates to navigate and its center button selects. In this early
+offline mapping, Enter selects, ALT goes back, CAPS opens Controls,
+and Backspace erases. Symbols and full modifiers remain unavailable.
+RF, audio and SD are intentionally not enabled.
+
+The stock Pager uses a distinct software-managed PMIC bootstrap. The
+BQ25896 identity and charge-off/current-limit settings are checked before
+other board initialization and rechecked during the session. This is not
+independent electrical charge inhibition: stock /CE is tied low in the
+published schematic and reset can restore hardware defaults. The external
+inhibit fixture remains separate. Do not treat SDK test-double results as
+an installable image or verified physical startup. The existing root ZIP
+and automatic same-host build/publication remain the delivery path. The stock entry logs the experimental profile. It identifies the image only. Physical behavior remains unverified.
 
 ## Authorized SDK-host procedure
 

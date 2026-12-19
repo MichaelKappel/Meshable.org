@@ -5,7 +5,7 @@
 // Minimal API-shape double, never evidence of target compilation.
 using sdspi_dev_handle_t=int;
 using gpio_num_t=int;
-inline constexpr int SPI2_HOST=2,SDSPI_SLOT_NO_CD=-1,SDSPI_SLOT_NO_WP=-1,SDSPI_SLOT_NO_INT=-1;
+inline constexpr int SDSPI_SLOT_NO_CD=-1,SDSPI_SLOT_NO_WP=-1,SDSPI_SLOT_NO_INT=-1;
 struct sdspi_device_config_t {int host_id{},gpio_cs{},gpio_cd{},gpio_wp{},gpio_int{};};
 struct sdmmc_host_t {int slot{},max_freq_khz{},command_timeout_ms{};std::size_t unaligned_multi_block_rw_max_chunk_size{};};
 #define SDSPI_DEVICE_CONFIG_DEFAULT() {2,13,-1,-1,-1}

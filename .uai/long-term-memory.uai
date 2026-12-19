@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.193 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.211 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -247,7 +247,7 @@ supersedes: none; prior research and proof retained
 
 stable_id: dualmesh.charger-bootstrap
 path: docs/long-term-memory/architecture/charger-bootstrap.md
-sha256: 5bc282a7027ca8528d829f980fe8daff45f60368bbbec5f303379ab7150688e7
+sha256: 56dd069b545fca561fc4eb7ad99bcd008198539fad50cd2c0f856a7615d4f142
 label: [Charger bootstrap and safety boundary](../docs/long-term-memory/architecture/charger-bootstrap.md#implemented-host-contract)
 routing_summary: Charger bootstrap and safety boundary
 authority: source inspection, vendor data and local tests; human review pending
@@ -2470,3 +2470,21 @@ review_evidence: [validation](../docs/long-term-memory/reports/unpublished-nativ
 truth_boundary: no actual target compile, hardware custody, production rollback resistance or release
 review_status: pending human review
 source_identity: v191-based batch evidence consolidated into v192
+
+stable_id: dualmesh.native-pager-runtime
+path: docs/long-term-memory/architecture/native-pager-runtime.md
+sha256: c0a84b6b8ff6fd62b62f2bf63fc797ab284e16277f927d1e780f878d5f1a94f6
+label: [Native Pager UI runtime and I2C allocation](../docs/long-term-memory/architecture/native-pager-runtime.md#implemented-v196-checkpoint)
+routing_summary: Concrete SDK adapter graph, offline UI, resource lifetime and remaining physical startup
+authority: implemented source and SDK-double tests; physical evidence pending
+
+stable_id: dualmesh.code-quality-review
+path: docs/long-term-memory/reports/code-quality-review.md
+sha256: 0efc20fc9b0d7b03c9196e670ef36934c02b703274f6de6c3696ed83ce203a78
+label: [Code quality review and Pager power round](../docs/long-term-memory/reports/code-quality-review.md#3-findings)
+routing_summary: v211 deep dive findings (fail-stop, power, tests, build, readability), charging and gauge changes, ordered next steps
+authority: owner-requested review; inspected source, host and target builds, test runs
+review_evidence: [verification](../docs/long-term-memory/reports/code-quality-review.md#6-verification-for-this-round)
+truth_boundary: host, sanitizer and ESP-IDF target compile evidence only; no physical Pager verification
+review_status: pending human review
+source_identity: meshable-os 0.1.211 local continuation

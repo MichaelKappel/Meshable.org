@@ -5,6 +5,8 @@ from uuid import uuid4
 
 ORIGIN = 'https://meshable.org'
 PAGES = {
+    '/portable-profiles': ('Portable Profiles for Pager and T-Deck Plus', 'Learn how to move an offline note and draft between Meshable devices by microSD, switch profiles, eject safely and back up your files.'),
+    '/getting-started': ('Getting started with Meshable OS', 'Choose a LILYGO T-LoRa Pager or T-Deck Plus to learn how to wake the screen, use the keyboard, restart and recover after installation.'),
     '/': ('Offline mesh messaging for the LILYGO Pager', 'Explore Meshable OS, an offline-first messaging project for the LILYGO T-LoRa Pager LR1121. Try the simulator while hardware validation continues.'),
     '/answers': ('Firmware, network and compatibility questions', 'Find answers about Pager LR1121 support, Meshtastic, MeshCore, firmware, recovery and what you can try without a radio.'),
     '/devices': ('LILYGO T-LoRa Pager LR1121 compatibility', 'Identify the flagship development target, distinguish the LR1121 from the SX1262 and see which hardware features still need testing.'),

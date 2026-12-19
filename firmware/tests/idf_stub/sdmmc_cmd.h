@@ -2,6 +2,7 @@
 #include "driver/spi_master.h"
 // Test double, not real SDK evidence.
 struct sdmmc_card_t {
+    struct {int slot{17};} host;
     struct {int mfg_id{1},oem_id{0x0203};char name[8]{'A','B','C','D','E'};int revision{4},serial{0x05060708},date{0x123};} cid;
     struct {int capacity{100};int sector_size{512};} csd;
     bool is_mem{true},is_sdio{},is_mmc{};unsigned reads{};esp_err_t result{ESP_OK};void (*during_read)(){};void (*fill_sector)(std::size_t,void*){};

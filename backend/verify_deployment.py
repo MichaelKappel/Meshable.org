@@ -60,8 +60,9 @@ def check_live(expected, url):
         with response:
             if response.status != 200 or response.headers.get('X-Meshable-Version') != version or response.headers.get('X-Meshable-Build') != build_id:
                 raise ValueError('Served version/build header mismatch: ' + path)
-            body = response.read(2_000_001)
-            if len(body) > 2_000_000:
+            limit = 16*1024*1024 if path.startswith('/api/v1/experimental/') else 2_000_000
+            body = response.read(limit+1)
+            if len(body) > limit:
                 raise ValueError('Unexpected response size: ' + path)
             return body
     local = create_app()
@@ -87,6 +88,8 @@ def check_live(expected, url):
     for path, (_, content) in local.discovery_docs.items():
         if get(path) != content:
             raise ValueError('Discovery document mismatch: ' + path)
+    if get('/pager-trial') != local.trial:
+        raise ValueError('Pager trial bytes differ')
     for path in sorted(PAGE_ROUTES):
         html = get(path)
         if f'name="meshable-project-version" content="{version}"'.encode() not in html or f'name="meshable-build" content="{build_id}"'.encode() not in html:
@@ -105,9 +108,18 @@ def check_live(expected, url):
         body = b''.join(local({'PATH_INFO': path, 'REQUEST_METHOD': 'GET'}, lambda status, headers: response.append(status)))
         if response != ['200 OK'] or json.loads(get(path)) != json.loads(body):
             raise ValueError('Served API content differs: ' + path)
-    if json.loads(get('/api/v1/releases')) != {'releases': [], 'flashing_enabled': False}:
+    catalog = local.release_status()
+    if json.loads(get('/api/v1/releases')) != catalog:
         raise ValueError('Unexpected release or installer state')
-    print('Served pages, assets, status and installer lock match', version, build_id)
+    offer = local.experimental_release()
+    if offer:
+        public, manifest, parts = offer
+        if json.loads(get(public['manifest'])) != manifest:
+            raise ValueError('Experimental manifest mismatch')
+        for entry in manifest['builds'][0]['parts']:
+            if get(entry['path']) != parts[entry['path'].rsplit('/',1)[1]]:
+                raise ValueError('Experimental firmware bytes mismatch')
+    print('Served pages, assets, status and installer state match', version, build_id)
 
 
 def main(argv=None):

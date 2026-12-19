@@ -77,7 +77,7 @@ def smoke(portal, version, root, *, delegated_env=None):
             ('health_live','/health/live',{'status':'ok'}),
             ('health_ready','/health/ready',{'status':'ready'}),
             ('source_identity','/api/v1/status',{'portal_version':version,'kind':'development-preview','documented_source_version':version}),
-            ('release_lock','/api/v1/releases',{'releases':[],'flashing_enabled':False})):
+            ('release_lock','/api/v1/releases',portal.release_status())):
         try:
             status, headers, body = request(route)
             checks[key] = (status == '200 OK' and json.loads(body) == expected
@@ -85,7 +85,11 @@ def smoke(portal, version, root, *, delegated_env=None):
         except (ValueError, TypeError, KeyError):
             checks[key] = False
     status, headers, body = request('/install')
-    checks['installer_policy'] = status == '200 OK' and 'serial=()' in headers.get('Permissions-Policy','') and b'Installation is locked' in body
+    enabled = portal.release_status()['flashing_enabled']
+    checks['installer_policy'] = status == '200 OK' and (
+        ('serial=(self)' in headers.get('Permissions-Policy','') and b'id="experimental-connect"' in body) if enabled else
+        ('serial=(self)' in headers.get('Permissions-Policy','') and b'id="monitor-usb"' in body
+         and b'id="experimental-connect"' not in body and b'experimental-install.js' not in body))
     status, headers, body = request('/health/live','HEAD')
     checks['head_has_no_body'] = status == '200 OK' and not body
     checks['unknown_route_denied'] = request('/__meshable_diagnostic_nonexistent__')[0] == '404 Not Found'
@@ -95,7 +99,7 @@ def smoke(portal, version, root, *, delegated_env=None):
     result = {'build_host_observations':passive(root), 'schema':1, 'scope':'one read-only diagnostic report', 'project_version':version,
             'loaded_build_id':portal.build_id, 'current_file_build_id':detail['current_file_build_id'], 'deployment_identity_detail':detail,
             'checks':checks, 'all_local_checks_pass':all(checks.values()),
-            'github':github_status(), 'flashing_enabled':False,
+            'github':github_status(), 'flashing_enabled':enabled,
             'limitations':['In-process WSGI checks only; not external TLS, web-server access controls or deployment proof.',
                            'GitHub observation is optional and public; no authenticated CI logs or workflow dispatch.',
                            'No native build, physical hardware test, candidate access or release authority.']}

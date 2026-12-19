@@ -48,11 +48,68 @@ class ConsoleTests(unittest.TestCase):
         self.put('setup','failure.json',dict(identity=identity,state='failed',stage='sdk-install'))
         self.assertIsNone(self.report()['next_entry'])
     def test_wrappers(self):
-        for module,op in ((run_sdk_setup,'setup'),(run_sdk_recovery,'recover-setup'),(run_firmware_build,'build')):
+        for module,op in ((run_sdk_setup,'setup'),(run_sdk_recovery,'recover-setup'),(run_firmware_build,'build-current')):
             with patch('sys.argv',['entry']),patch('run_hosted_native.main',return_value=0) as run:
                 self.assertEqual(module.main(),0);run.assert_called_once_with([op])
             with patch('sys.argv',['entry','build']),patch('run_hosted_native.main') as run:
                 self.assertEqual(module.main(),2);run.assert_not_called()
+    def test_deploy_reconciles_only_missing_current_build(self):
+        expected={'project_version':'0.1.211','build_id':self.rev}
+        eligible={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
+                  'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
+        with patch('app.deployment.read_expected',return_value=expected), patch(
+                'app.application.hosted_native_status.console_report',return_value=eligible), patch(
+                'run_verify_site._build_revision',return_value=0) as run:
+            self.assertEqual(run_verify_site.ensure_current_build(self.root),0)
+            run.assert_called_once_with(self.root,'v211',quiet=False)
+        for state in ('active','failed','interrupted','candidate-review-pending','source_mismatch','unavailable'):
+            with patch('app.deployment.read_expected',return_value=expected), patch(
+                    'app.application.hosted_native_status.console_report',return_value=dict(eligible,current_build={'state':state})), patch(
+                    'run_verify_site._build_revision') as run:
+                self.assertEqual(run_verify_site.ensure_current_build(self.root),0);run.assert_not_called()
+        for change in ({'experimental_available':True},{'operation_lock':'held'},
+                       {'source_update':{'state':'pending_owner_review'}},{'next_entry':None}):
+            with patch('app.deployment.read_expected',return_value=expected), patch(
+                    'app.application.hosted_native_status.console_report',return_value=dict(eligible,**change)), patch(
+                    'run_verify_site._build_revision') as run:
+                self.assertEqual(run_verify_site.ensure_current_build(self.root),0);run.assert_not_called()
+
+    def test_scheduled_future_version_and_no_repeat(self):
+        expected={'project_version':'0.1.211','build_id':self.rev}
+        eligible={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
+                  'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
+        with patch('app.deployment.read_expected',return_value=expected), patch(
+                'app.application.hosted_native_status.console_report',return_value=eligible) as report, patch(
+                'run_verify_site._verify_live',return_value=0) as verify, patch(
+                'run_verify_site._build_revision',return_value=0) as run:
+            self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),0)
+            verify.assert_called_once_with(self.root,quiet=True)
+            run.assert_called_once_with(self.root,'v211',quiet=True)
+            for mock in (report,verify,run): mock.reset_mock()
+            (self.base/'build-v211').mkdir(mode=0o700)
+            self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),0)
+            report.assert_not_called();verify.assert_not_called();run.assert_not_called()
+            (self.base/'build-v211').rmdir()
+            (self.base.parent/'update-transaction').mkdir(mode=0o700)
+            self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),0)
+            report.assert_not_called();verify.assert_not_called();run.assert_not_called()
+
+    def test_scheduled_deployment_identity_gate(self):
+        expected={'project_version':'0.1.211','build_id':self.rev}
+        eligible={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
+                  'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
+        with patch('app.deployment.read_expected',return_value=expected), patch(
+                'app.application.hosted_native_status.console_report',return_value=eligible), patch(
+                'run_verify_site._verify_live',return_value=1), patch(
+                'run_verify_site._build_revision') as run:
+            self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),1)
+            run.assert_not_called()
+        with patch('app.deployment.read_expected',side_effect=[expected,dict(expected,build_id='f'*64)]), patch(
+                'app.application.hosted_native_status.console_report',return_value=eligible), patch(
+                'run_verify_site._verify_live',return_value=0), patch('run_verify_site._build_revision') as run:
+            self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),1)
+            run.assert_not_called()
+
     def test_owner_report(self):
         from app.interfaces import admin,owner_access
         env={'PATH_INFO':'/admin/api/hosted-native-report','REQUEST_METHOD':'GET','wsgi.url_scheme':'https'}

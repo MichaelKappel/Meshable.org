@@ -1,0 +1,170 @@
+'use strict';
+(() => {
+  const id = name => document.getElementById(name);
+  const checks = [...document.querySelectorAll('[data-install-check]')];
+  const container = id('experimental-connect'), status = id('experimental-status'), retry = id('retry-installer');
+  const {board, manifest:path, version} = container.dataset;
+  const prefix = '/api/v1/experimental/' + (board==='deck'?'deck/':'');
+  const names = ['bootloader.bin','partition-table.bin','meshable_native_probe.bin'];
+  const labels = ['Bootloader','Partition table','Meshable OS'];
+  const ui = window.flashConsole;
+  const ready = () => checks.length===4 && checks.every(c=>c.checked);
+  let generation=0, active, writing=false;
+  function updateCount(){
+    const count=checks.filter(c=>c.checked).length;
+    id('check-count').textContent=count+' of '+checks.length;
+    return count;
+  }
+  function valid(data) {
+    if (!['pager','deck'].includes(board) || !/^0\.1\.\d{3}$/.test(version) ||
+        !path.startsWith(prefix) || !/^[a-f0-9]{64}\/manifest\.json$/.test(path.slice(prefix.length)) ||
+        data?.version!==version || data.builds?.length!==1) return false;
+    const build=data.builds[0];
+    let end=0;
+    return build?.chipFamily==='ESP32-S3' && Array.isArray(build.parts) && build.parts.length===3 &&
+      build.parts.every((p,i)=>{
+        if (!p || p.path!==path.slice(0,-13)+names[i] ||
+            !Number.isSafeInteger(p.offset) || p.offset<end || p.offset%4096 ||
+            (i===0 && p.offset!==0) || (i===1 && p.bytes>4096) || (i===2 && p.offset%65536) ||
+            !Number.isSafeInteger(p.bytes) || p.bytes<1 || p.offset+p.bytes>16777216 ||
+            !/^[a-f0-9]{64}$/.test(p.sha256) || !/^[a-f0-9]{32}$/.test(p.md5)) return false;
+        end=p.offset+p.bytes;
+        return true;
+      });
+  }
+  async function request(url,signal) {
+    const response=await fetch(url,{cache:'no-store',redirect:'error',signal});
+    if (!response.ok) throw Error('Firmware unavailable. Refresh this page.');
+    return response;
+  }
+  async function flash(tool,parts,files,attempt) {
+    if (!ready() || attempt!==generation) return;
+    if (!ui.lock()) return ui.line('USB','Stop monitoring before installing.','warn');
+    const target=id('guide-device').selectedOptions[0].textContent;
+    let transport, port, erased=false, verified=false, phase='USB connection';
+    container.hidden=true;
+    checks.forEach(c=>c.disabled=true);
+    try {
+      ui.stage(1,'Select the USB port');
+      port=await navigator.serial.requestPort();
+      ui.line('USB','Port selected. Connecting to bootloader…');
+      transport=new tool.Transport(port,false);
+      const terminal={clean(){},write:text=>ui.line('LOADER',text),writeLine:text=>ui.line('LOADER',text)};
+      const loader=new tool.ESPLoader({transport,baudrate:115200,terminal});
+      const chip=await loader.main();
+      if(loader.chip?.CHIP_NAME!=='ESP32-S3') throw Error('Unexpected chip. ESP32-S3 required.');
+      ui.line('CHIP',chip+' · check the exact board on the device.','ok');
+      phase='final firmware check';
+      const fresh=await (await request(path,AbortSignal.timeout(20000))).json();
+      if(!valid(fresh)||JSON.stringify(fresh.builds[0].parts)!==JSON.stringify(parts))
+        throw Error('Build changed. Reload before installing.');
+      if (!ready() || attempt!==generation || !window.confirm('Erase the entire flash and install Meshable '+version+' on '+target+'? All existing firmware, keys, messages and settings will be lost. The ESP32-S3 chip cannot identify the board variant.'))
+        throw Error('Cancelled before erase.');
+      writing=true;
+      phase='erase'; erased=true;
+      status.textContent='Keep USB connected and leave this tab open until verification finishes.';
+      ui.stage(2,'Erasing flash');
+      ui.line('ERASE','Full chip erase started. The screen may go dark.','warn');
+      await loader.eraseFlash();
+      ui.line('ERASE','Flash erased.','ok');
+      phase='write';
+      let last=-1, bucket=-1;
+      ui.stage(3,'Writing bootloader',0);
+      await loader.writeFlash({fileArray:files,flashMode:'keep',flashFreq:'keep',flashSize:'keep',
+        eraseAll:false,compress:true,reportProgress(i,n,total){
+          if(!files[i]||!(total>0))return;
+          const pct=Math.min(100,Math.max(0,Math.floor(100*n/total)));
+          ui.stage(3,(i+1)+'/3 · '+labels[i],pct);
+          if(last!==i || Math.floor(pct/10)!==bucket){
+            ui.line('WRITE',labels[i]+' @ 0x'+files[i].address.toString(16)+' · '+pct+'%');
+            last=i;bucket=Math.floor(pct/10);
+          }
+        }});
+      phase='readback verification';
+      for(const [i,p] of parts.entries()){
+        ui.stage(4,'Checking '+labels[i],Math.floor(i*100/3));
+        const digest=await loader.flashMd5sum(p.offset,p.bytes);
+        if(digest.toLowerCase()!==p.md5) throw Error('Readback mismatch for '+labels[i]);
+        ui.line('VERIFY',labels[i]+' · chip checksum matched.','ok');
+      }
+      verified=true;writing=false;
+      id('after-install').open=true;
+      status.textContent='All three images verified. Release the keys. If the display stays dark, tap RST once.';
+      ui.stage(5,'Write verified · requesting reset');
+      ui.line('RESET','Requesting a hardware reset. USB may disconnect briefly.');
+      await loader.after('hard_reset');
+      await transport.disconnect();
+      transport=null;
+      await ui.listen(port,true);
+    } catch(e) {
+      const message=verified?'Write verified · boot unconfirmed. Reconnect with Monitor USB.':
+        erased?'Stopped during '+phase+'. Keep the device in recovery mode and retry after checking USB.':
+        (e.name==='NotFoundError'?'USB selection cancelled.':phase+' stopped. Release BOOT and press RST if needed.')+' No erase started.';
+      ui.line(verified?'USB':'STOP',message+' '+String(e.message||'').slice(0,200),verified?'warn':'error');
+      ui.stage(-1,message,0);
+      status.textContent=message;
+    } finally {
+      writing=false;
+      if(transport)await transport.disconnect().catch(()=>{});
+      ui.unlock();
+      checks.forEach(c=>{c.disabled=false;c.checked=false;});
+      container.replaceChildren();
+      updateCount();
+      generation++;
+    }
+  }
+  async function update(){
+    const attempt=++generation;
+    active?.abort();
+    container.hidden=retry.hidden=true;
+    container.replaceChildren();
+    const remaining=checks.length-updateCount();
+    if(!ready()){
+      status.textContent=remaining===1?'One check left before firmware verification.':remaining+' checks left before firmware verification.';
+      if(!ui.busy)ui.stage(0,'Review the installation checks',0);
+      return;
+    }
+    if(!window.isSecureContext||!navigator.serial?.requestPort){
+      status.textContent='Use Chrome or Edge on desktop over HTTPS.';return;
+    }
+    const controller=active=new AbortController(), signal=controller.signal;
+    const timer=setTimeout(()=>controller.abort(),60000);
+    try {
+      status.textContent='Checking image sizes and SHA-256 digests…';
+      if(!ui.busy)ui.stage(0,'Checking downloads');
+      if(!path?.startsWith(prefix)||!/^[a-f0-9]{64}\/manifest\.json$/.test(path.slice(prefix.length)))throw Error('Invalid build link.');
+      const data=await (await request(path,signal)).json();
+      if(!valid(data))throw Error('Manifest does not match this device build.');
+      const parts=data.builds[0].parts, files=[];
+      for(const [i,p] of parts.entries()){
+        const bytes=new Uint8Array(await (await request(p.path,signal)).arrayBuffer());
+        const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+        if(hash!==p.sha256||bytes.length!==p.bytes)throw Error('Download mismatch: '+labels[i]);
+        if(attempt!==generation)return;
+        files.push({address:p.offset,data:bytes});
+        ui.line('CHECK',labels[i]+' · '+p.bytes.toLocaleString()+' bytes · SHA-256 matched.','ok');
+      }
+      status.textContent='Loading USB tools…';
+      const tool=await Promise.race([import('https://unpkg.com/esptool-js@0.7.1/bundle.js'),
+        new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Timeout')),{once:true}))]);
+      if(attempt!==generation||!ready()||signal.aborted)return;
+      if(!tool.ESPLoader||!tool.Transport)throw Error('USB tool unavailable.');
+      const button=document.createElement('button');
+      button.type='button';button.className='action';button.textContent='Connect USB and review erase';
+      button.onclick=()=>flash(tool,parts,files,attempt);
+      container.append(button);container.hidden=false;
+      if(!ui.busy)ui.stage(1,'Ready to connect',0);
+      status.textContent='Connection may restart the device. Confirm the full erase after chip detection.';
+    } catch(e) {
+      if(attempt!==generation)return;
+      status.textContent=(signal.aborted?'Download timed out.':e.message)+' No write started.';
+      ui.line('CHECK',status.textContent,'error');
+      if(!ui.busy)ui.stage(-1,'Preparation stopped',0);
+      retry.hidden=false;
+    } finally {clearTimeout(timer);if(active===controller)active=null;}
+  }
+  window.addEventListener('beforeunload',e=>{if(writing){e.preventDefault();e.returnValue='';}});
+  retry.addEventListener('click',update);
+  checks.forEach(c=>{c.checked=false;c.addEventListener('change',update);});
+  window.addEventListener('pageshow',e=>{if(e.persisted){checks.forEach(c=>c.checked=false);update();}});
+})();

@@ -58,6 +58,7 @@ Back: [pointer ledger](../../.uai/long-term-memory.uai).
 - [Fuel gauge read-only contract](architecture/fuel-gauge.md#implemented-host-contract)
 - [Fuel gauge validation](reports/fuel-gauge-proof.md#validation)
 
+- [Native Pager runtime and I2C allocation](architecture/native-pager-runtime.md#implemented-v196-checkpoint)
 - [Power monitor contract](architecture/power-monitor.md#implemented-host-contract)
 - [Power monitor evidence](reports/power-monitor-proof.md#validation)
 

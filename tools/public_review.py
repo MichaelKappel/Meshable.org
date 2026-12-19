@@ -26,7 +26,7 @@ TOOLS = frozenset(('build_native_idf.py', 'verify_native_receipt.py', 'native_fl
                    'check_manual_examples.py', 'check_tour.py', 'check_browser.py', 'coverage_report.py',
                    'check_public_source.py', 'review_public_overlay.py'))
 CODE = frozenset(('.cpp', '.hpp', '.h', '.ino', '.py', '.js', '.html', '.css', '.cmake'))
-BUILD_FILES = frozenset(('CMakeLists.txt', 'sdkconfig.defaults'))
+BUILD_FILES = frozenset(('CMakeLists.txt', 'sdkconfig.defaults', 'sdkconfig.deck'))
 
 
 def selected(relative):

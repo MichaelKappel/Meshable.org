@@ -1,36 +1,29 @@
-<section class="page-head"><p class="eyebrow">MESHABLE FLASH</p><h1>Install Meshable OS.</h1><p class="intro">Check your device and review the risks before connecting over USB. This preview has no firmware to install. Official releases will download directly in your browser. No manual file selection or upload required.</p></section>
-<div class="installer-grid"><div class="steps">
-<section class="panel step"><p class="eyebrow">01 / TARGET DEVICE</p><h2>Select your device</h2><label for="device">Device model</label><select id="device"><option value="">Select your hardware</option><!-- DEVICE_OPTIONS --><option value="other">Other device / unsure</option></select><p id="device-status" class="small" aria-live="polite">Select a model to review compatibility.</p><label class="check"><input type="checkbox" id="variant" autocomplete="off" disabled> I have verified the LR1121 variant on my device or purchase documentation.</label><p class="small">The SX1262 variant is not supported by this target. The ESP32-S3 chip alone does not identify the radio.</p></section>
-<section class="panel step"><p class="eyebrow">02 / OFFICIAL FIRMWARE</p><h2>Select firmware</h2><div class="firmware-card"><strong>Meshable OS</strong><p>Standalone messenger · Meshtastic + MeshCore (planned)</p></div><label for="firmware-version">Firmware version</label><select id="firmware-version" disabled><option>No published releases</option></select><p id="release-status" role="status">Select a device to check release availability.</p><button id="refresh-releases" class="secondary" type="button">Refresh releases</button><p class="small">Website preview versions are not firmware releases. <a href="/releases">View release status</a>.</p></section>
-<section class="panel step">
-  <p class="eyebrow">03 / BACKUP AND RECOVERY</p>
-  <h2>Protect your current firmware</h2>
-  <p>Switching from Meshtastic? Save your settings, channels and device keys privately. Record your firmware version and region. Never upload your backup or keys here.</p>
-  <p><a href="https://meshtastic.org/docs/configuration/radio/security/#security-keys---backup-and-restore">Meshtastic key backup and restore</a> · <a href="/recovery">Pager recovery guide</a></p>
-  <label class="check"><input type="checkbox" id="backup" autocomplete="off" disabled> I have verified my backup and understand which data I may lose.</label>
-  <label class="check"><input type="checkbox" id="recovery" autocomplete="off" disabled> I have a recovery plan and the correct firmware for my LR1121.</label>
-  <label class="check"><input type="checkbox" id="cable" autocomplete="off" disabled> I have a data-capable USB cable and reliable power.</label>
+<section class="page-head guide-head flash-head">
+  <p class="eyebrow">MESHABLE FLASH <span>Experimental</span></p>
+  <h1>Install Meshable OS</h1>
+  <!-- PICKER -->
+  <a href="/getting-started?device=<!-- KEY -->">Device controls and recovery →</a>
 </section>
-<section class="panel step" aria-labelledby="risk-title">
-  <p class="eyebrow">04 / BEFORE USB ACCESS</p>
-  <h2 id="risk-title">Disclaimer and risk waiver</h2>
-  <p class="small">Draft for operator and legal review. This preview does not collect signatures or record consent.</p>
-  <div class="notice"><strong>Installing Meshable replaces the current firmware.</strong>
-    <p>Messages, settings, channels and keys may be lost. A failed installation can leave the Pager unable to start. Restoring firmware alone may not restore your identity or data.</p>
-  </div>
-  <p>Experimental software may fail to send or receive messages. Keep another way to communicate in emergencies. Do not install an unverified image or one intended for the SX1262.</p>
-  <p><strong>Proposed waiver.</strong> To the extent permitted by law, I waive claims against the Meshable project and its contributors for loss of data or device function caused by the installation risks described above. This excludes rights that cannot be waived.</p>
-  <p><a href="/disclaimer">Safety disclaimer</a> · <a href="/terms">Draft terms</a></p>
-  <label class="check"><input type="checkbox" id="risk" disabled autocomplete="off" aria-describedby="risk-status"> I have reviewed the draft waiver and understand the risks of replacing my LR1121 firmware.</label>
-  <p class="small" id="risk-status" role="status">Complete the device and backup checks to review the draft.</p>
-  <button type="button" class="secondary" id="cancel-review" disabled>Cancel and clear checks</button>
-</section>
-<section class="panel step">
-  <p class="eyebrow">05 / USB CONNECTION</p>
-  <h2>Browser compatibility</h2>
-  <p>On Windows, use desktop Chrome or Edge. This preview cannot request a port or write firmware. Leave your Pager running its current firmware.</p>
-  <dl class="status-list"><div><dt>Secure context</dt><dd id="secure">Not checked</dd></div><div><dt>Web Serial API exposed</dt><dd id="serial">Not checked</dd></div><div><dt>USB permission</dt><dd>Blocked by this preview (not requested)</dd></div></dl>
-  <noscript><p>JavaScript is disabled. Installation remains locked.</p></noscript>
-</section>
-</div><aside class="panel summary"><p class="eyebrow">INSTALLATION SUMMARY</p><h2>Installation review</h2><dl class="status-list"><div><dt>Device</dt><dd id="selected-target">Not selected</dd></div><div><dt>Firmware</dt><dd>Meshable OS</dd></div><div><dt>Version</dt><dd id="selected-version">Unavailable</dd></div><div><dt>Published releases</dt><dd><!-- RELEASE_COUNT --></dd></div></dl><div class="notice" role="status"><strong>Installation is locked</strong><p>No verified firmware is available. Check back after hardware validation.</p></div><h3>Preparation checklist</h3><progress id="prep-progress" value="0" max="6" aria-label="Preparation checklist"></progress><p id="prep-status" role="status">0 of 6 preparation checks complete.</p><button type="button" disabled>Connect &amp; install</button><p class="small">The installer will not erase or write your device in this preview.</p></aside></div>
-<section class="panel step installer-extras"><h2>Other firmware and tools</h2><p>Need existing firmware now? Use the original projects’ installers and confirm your exact board variant there. These are separate firmware projects, not Meshable OS.</p><p><a href="https://flasher.meshcore.io/">MeshCore official flasher</a> &middot; <a href="https://flasher.meshtastic.org/">Meshtastic official flasher</a></p><p><a href="https://xinyuan-lilygo.github.io/LilyGoLib/web-flasher/">LILYGO Flash Lab — factory firmware and recovery</a></p><p class="small">External installers provide their own firmware; none installs Meshable OS. Match the exact LR1121 model, back up first and follow vendor recovery instructions. External availability and physical flashing are not tested here.</p><p><a href="/admin">Private admin: upload compiled candidate files</a></p><p><a href="/tools/flash-plan">Advanced: verify a complete private build file set</a></p><p><a href="/tools/file-check">Advanced: verify a local firmware file (optional)</a></p></section><script src="/static/installer.js" defer></script>
+<script src="/static/flash-console.js" defer></script>
+<div class="flash-workspace">
+  <div class="flash-steps"><!-- STAGE --></div>
+  <section class="flash-console" aria-label="Live installer console">
+    <div class="flash-heading">
+      <h2><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h7"/></svg>Live console</h2>
+      <span id="flash-time" hidden></span>
+      <button type="button" id="flash-expand" aria-pressed="false" aria-controls="flash-log">Expand log</button>
+    </div>
+    <ol id="flash-stages" aria-label="Installation stages"><li>Check</li><li>USB</li><li>Erase</li><li>Write</li><li>Verify</li><li>Boot</li></ol>
+    <div class="flash-heading flash-state"><strong role="status" id="flash-phase">Review the installation checks</strong><output id="flash-percent"></output></div>
+    <progress id="flash-progress" max="100" value="0" hidden aria-label="Current stage progress"></progress>
+    <div id="flash-log" tabindex="0" role="region" aria-label="Timestamped installer and device messages"></div>
+    <div class="flash-actions">
+      <button type="button" id="monitor-usb">Monitor USB</button>
+      <button type="button" id="flash-copy">Copy log</button>
+      <button type="button" id="flash-clear">Clear</button>
+      <label><input type="checkbox" id="flash-follow" checked> Follow</label>
+    </div>
+    <p id="log-note" class="small" role="status">Monitor USB reads device output without flashing. Review logs before sharing.</p>
+  </section>
+</div>
+<script src="/static/getting-started.js" defer></script>

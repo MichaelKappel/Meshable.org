@@ -5,6 +5,8 @@ review_state: inspected; human review pending
 Shared knowledge: see [constraints](constraints.uai), [memory-maintenance](memory-maintenance.uai), [operations](operations.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
 ## Current owner-approved build direction
+2026-12-17 controlling owner decision: [Established root deployment and firmware path](operations.uai#established-root-deployment-and-firmware-path) is authoritative. Same-host root deployment and working firmware via the live installer are the objective. One ZIP, no GitHub build/dispatch, no local installation workflow, no settings-preservation requirement on this owner's trial. Remove redundant prerequisites and pursue the real firmware/flash path. Earlier advice to use alternative environments or wait for source approval is superseded.
+
 
 Owner clarification (2026-12-13): accumulate several deeper connected local engineering rounds before next publication or deployment. Keep intermediate work as local review checkpoints against the verified base; no routine ZIP release, live compile or owner deployment for each slice. Publish/deploy only as a separately reviewed larger milestone; consolidate source version, site, tests, build instructions and handoff then. Preserve private evidence and existing locks.
 
@@ -22,7 +24,7 @@ Accepted owner intent: Meshable/meshable.org, standalone Meshtastic + MeshCore, 
 
 Implementation choices pending review: C++17/CMake, Python stdlib, static catalog, locked installer, compile-only Arduino 3.3.0 candidate, optional local developer/offline application/receipt evidence (hosted runtime must remain root-local). Prior proof reports remain authoritative for their historical slices. Retain full reports under docs, compact typed memory and safety-first stage gates. Full hardware coverage is owner-directed product scope; specific color UI, battery, backlight, BLE sleep, sensor and OTA implementation proposals remain subject to review. No upstream code/license or hardware claim. [Roadmap](../docs/long-term-memory/architecture/pager-roadmap.md#stage-gates); [conflict review](../docs/long-term-memory/research/pager-evidence-review.md#evidence-conflicts).
 
-Charger candidate (review pending): 640 mA nominal charge-current configuration with charging inhibited, no physical transport, no watchdog changes. [Evidence and scope](../docs/long-term-memory/architecture/charger-bootstrap.md#evidence-and-scope).
+Charge policy (v211, agent decision under the owner's charging report, owner review pending): stock Pager charges with REG07 watchdog off and termination/safety timer on, ICHG 640 mA, VREG 4208 mV (vendor 4288 mV not adopted until the cell datasheet confirms high-voltage chemistry), CHG_CONFIG on, OTG off; verified every 250 ms and re-applied after reset. Battery and charger telemetry is informational, never fatal; only bus custody, clock and display transport stop the session. BQ27220 capacity 1500 mAh is provisioned per gauge power-up. [Review](../docs/long-term-memory/reports/code-quality-review.md#3-findings). Historical fixture-board inhibition remains a separate path. [Evidence and scope](../docs/long-term-memory/architecture/charger-bootstrap.md#evidence-and-scope).
 
 Current implementation choice, review pending: require confirmed adapter release and explicit recovery after uncertainty; keep queued messages and avoid automatic fallback. [radio lifecycle contract](../docs/long-term-memory/architecture/radio-lifecycle.md#contract-and-failure-paths).
 
@@ -160,3 +162,5 @@ Historical unified-root quality round separates immutable source from host-owned
 ## Owner-required root-local hosting storage
 
 All Meshable-managed hosted storage remains within the canonical project root; `meshable-private/` is reserved for private candidates and future build workspace, with both Apache guards and mode 700. Fresh external harmless GET/HEAD denial is required before candidate operations. Do not recommend outside-root storage; report blockers if protection/capacity cannot be verified. Preserve build, release and installer locks.
+
+Owner decision (2026-12-17): successful eligible same-host firmware build automatically makes the exact image available on /install; no separate release step. Do not publish detached self-tests.

@@ -57,7 +57,7 @@ def valid_source(name):
     except ValueError: raise Blocked('restricted_archive_path') from None
     p = Path(name)
     allowed = name in SOURCE_FIXED or name in {'backend/' + n for n in BRAND_ASSETS} or (
-        parts[0] in SOURCE_DIRS and len(parts) > 1 and (p.suffix in SOURCE_SUFFIXES or p.name == '.gitkeep' or name == 'firmware/native-idf/sdkconfig.defaults'))
+        parts[0] in SOURCE_DIRS and len(parts) > 1 and (p.suffix in SOURCE_SUFFIXES or p.name == '.gitkeep' or name in ('firmware/native-idf/sdkconfig.defaults','firmware/native-idf/sdkconfig.deck')))
     require(allowed, 'unreviewed_archive_path')
     require(parts[0] != 'agent-file-handoff' or p.name == '.gitkeep', 'nonempty_intake_not_admitted')
     return parts

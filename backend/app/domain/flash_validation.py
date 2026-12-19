@@ -80,7 +80,7 @@ def partition_factory(data, table_offset):
 def plan_parts(plan):
     def keys(obj, expected):
         return isinstance(obj, dict) and set(obj) == set(expected.split())
-    if not keys(plan, 'schema classification device chip flash_bytes settings parts') or type(plan['schema']) is not int or plan['schema'] != 1 or plan['classification'] != CLASSIFICATION or plan['device'] != 'lilygo-tlora-pager-lr1121' or plan['chip'] != 'ESP32-S3' or plan['flash_bytes'] != LIMIT:
+    if not keys(plan, 'schema classification device chip flash_bytes settings parts') or type(plan['schema']) is not int or plan['schema'] != 1 or plan['classification'] != CLASSIFICATION or plan['device'] not in ('lilygo-tlora-pager-lr1121','lilygo-t-deck-plus-915') or plan['chip'] != 'ESP32-S3' or plan['flash_bytes'] != LIMIT:
         raise ValueError('Invalid compile-only candidate plan')
     s = plan['settings']
     if not keys(s, 'flash_mode flash_size flash_freq') or s['flash_size'] != '16MB' or s['flash_mode'] not in ('qio','qout','dio','dout') or s['flash_freq'] not in ('20m','26m','40m','80m'):

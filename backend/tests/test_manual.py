@@ -24,6 +24,7 @@ class ManualTests(unittest.TestCase):
     def setUp(self): self.portal = create_app()
     def test_routes_links_and_anchors(self):
         pages = {route: Page(self.portal.page(route)) for route in PAGE_ROUTES | {'/admin/setup'}}
+        pages["/pager-trial"] = Page(self.portal.trial.decode("utf-8"))
         for route, page in pages.items():
             with self.subTest(route=route):
                 self.assertEqual(page.headings, 1)

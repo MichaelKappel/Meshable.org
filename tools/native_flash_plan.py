@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import struct
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"backend"))
@@ -75,7 +74,7 @@ def inspect(build, config):
     actual, app = content['meshable_native_probe.bin']
     if actual != app_offset or len(app)>app_size:
         raise ValueError('Application not within factory partition')
-    return {'schema':1,'classification':CLASSIFICATION,'device':TARGET,'chip':'ESP32-S3',
+    return {'schema':1,'classification':CLASSIFICATION,'device':('lilygo-t-deck-plus-915' if Path(config).parent.parent.name.startswith('build-deck-v') else TARGET),'chip':'ESP32-S3',
             'flash_bytes':LIMIT,'settings':settings,'parts':parts}
 
 

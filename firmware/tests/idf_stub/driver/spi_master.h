@@ -41,3 +41,15 @@ inline void (*during_start)(){};
 }
 inline esp_err_t spi_bus_initialize(int host,const spi_bus_config_t* cfg,int dma){++sdk_bus_stub::starts;sdk_bus_stub::cfg=*cfg;if(sdk_bus_stub::during_start)sdk_bus_stub::during_start();return host==2&&dma==SPI_DMA_CH_AUTO?sdk_bus_stub::start_result:ESP_ERR_INVALID_STATE;}
 inline esp_err_t spi_bus_free(int host){++sdk_bus_stub::frees;return host==2?sdk_bus_stub::free_result:ESP_ERR_INVALID_STATE;}
+
+inline constexpr int SPI2_HOST=2;
+struct spi_device_interface_config_t{int clock_speed_hz{},mode{},spics_io_num{},queue_size{};};
+namespace sdk_spi_device_stub {
+inline FakeSpiDevice panel;inline unsigned adds{};inline spi_device_interface_config_t config{};
+inline esp_err_t result=ESP_OK;
+}
+inline esp_err_t spi_bus_add_device(int host,const spi_device_interface_config_t* cfg,spi_device_handle_t* out){
+    using namespace sdk_spi_device_stub;++adds;config=*cfg;
+    if(host!=SPI2_HOST||result!=ESP_OK)return ESP_ERR_INVALID_STATE;
+    *out=&panel;return ESP_OK;
+}

@@ -74,7 +74,7 @@ def inventory():
     from compile_probe import core_sources, board_sources
     paths = [p for _, p in core_sources()] + list(board_sources())
     paths += [p for p in PROJECT.rglob('*') if p.is_file() and
-              (p.suffix in ('.h','.cpp','.hpp','.txt','.cmake','.yml','.yaml','.csv') or p.name == 'sdkconfig.defaults')]
+              (p.suffix in ('.h','.cpp','.hpp','.txt','.cmake','.yml','.yaml','.csv') or p.name in ('sdkconfig.defaults','sdkconfig.deck'))]
     paths += [ROOT / p for p in ('CMakeLists.txt','tools/build_native_idf.py','tools/verify_native_receipt.py',
               'tools/compile_probe.py','tools/native_flash_plan.py','tools/prepare_native_candidate.py',
               'tools/native_build_host.py','tools/inspect_native_artifacts.py','tools/public_native_summary.py',
@@ -95,15 +95,20 @@ def check_outputs(build, config):
     build = Path(build).resolve(); config = Path(config)
     config = regular(config.parent.resolve(), config.name, 2*1024*1024)
     text = config.read_text()
-    for flag in ('CONFIG_IDF_TARGET="esp32s3"', 'CONFIG_SPIRAM=y', 'CONFIG_SPIRAM_MODE_QUAD=y',
+    deck=config.parent.parent.name.startswith('build-deck-v')
+    mode='OCT' if deck else 'QUAD'
+    for flag in ('CONFIG_IDF_TARGET="esp32s3"', 'CONFIG_SPIRAM=y', f'CONFIG_SPIRAM_MODE_{mode}=y',
                  'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y', 'CONFIG_APP_REPRODUCIBLE_BUILD=y', 'CONFIG_FATFS_LFN_HEAP=y', 'CONFIG_FATFS_MAX_LFN=64', 'CONFIG_FATFS_VOLUME_COUNT=1',
                  'CONFIG_MBEDTLS_AES_C=y', 'CONFIG_MBEDTLS_GCM_C=y', 'CONFIG_MBEDTLS_HKDF_C=y'):
         name=flag.split('=',1)[0]
         values=[line for line in text.splitlines() if line.startswith(name+'=') or line=='# '+name+' is not set']
         if values != [flag]:
             raise ValueError('Missing or duplicate required SDK configuration: ' + flag)
+    if deck:
+        if any(line.startswith('CONFIG_SPIRAM_MODE_QUAD=') and line!='CONFIG_SPIRAM_MODE_QUAD=n' for line in text.splitlines()):
+            raise ValueError('Contradictory Deck PSRAM configuration')
     oct_values=[line for line in text.splitlines() if line.startswith('CONFIG_SPIRAM_MODE_OCT=') or line=='# CONFIG_SPIRAM_MODE_OCT is not set']
-    if oct_values not in ([], ['# CONFIG_SPIRAM_MODE_OCT is not set'], ['CONFIG_SPIRAM_MODE_OCT=n']):
+    if not deck and oct_values not in ([], ['# CONFIG_SPIRAM_MODE_OCT is not set'], ['CONFIG_SPIRAM_MODE_OCT=n']):
         raise ValueError('Contradictory OCT PSRAM configuration')
     app = regular(build, 'meshable_native_probe.bin', 3*1024*1024)
     elf = regular(build, 'meshable_native_probe.elf', 128*1024*1024)
@@ -518,8 +523,9 @@ def build_probe(out, *, expected_tools=None, hosted=False):
     try:
         sdk,idf,env,observation=sdk_preflight(log)
         before=inventory(); config=out/'sdkconfig'; build=out/'build'
+        defaults=PROJECT/("sdkconfig.deck" if out.parent.name.startswith("build-deck-v") else "sdkconfig.defaults")
         command=[sys.executable,idf,'-C',PROJECT,'-B',build,'-D','IDF_TARGET=esp32s3',
-                 '-D',f'SDKCONFIG={config}','-D',f'SDKCONFIG_DEFAULTS={PROJECT / "sdkconfig.defaults"}']
+                 '-D',f'SDKCONFIG={config}','-D',f'SDKCONFIG_DEFAULTS={defaults}']
         # IDF reconfigure may run compiler identification probes; check the
         # exported tools before even configuring, then verify actual CMake
         # selections before the main build. Do not trust a stale cache.

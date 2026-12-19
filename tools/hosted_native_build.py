@@ -1,6 +1,6 @@
 """Explicit foreground setup/build operations, fixed single-use private slots.
 
-No HTTP launcher. The owner separately invokes each stage. An abandoned slot
+Fixed foreground executor; the website may invoke the current missing build. An abandoned slot
 is never automatically resumed or erased; status is evidence, not process exit.
 """
 from contextlib import contextmanager
@@ -17,7 +17,7 @@ from hosted_native_paths import hosted_base, checked_directory
 from hosted_native_process import capture
 from hosted_worker_preflight import source_identity
 from native_build_host import UPSTREAM, stage, workshop
-from app.application.hosted_native_status import read_record, build_recovery_source
+from app.application.hosted_native_status import read_record, build_recovery_source, REVISION
 
 
 # Narrow migration for the verified incoming v183 snapshot, not blanket permission
@@ -110,7 +110,8 @@ def nested_protection(slot):
 
 
 def run(operation, *, authorized=False, protection=None):
-    if not authorized or operation not in ('setup','recover-setup','build','recover-build','build-v190','build-v191','build-v192','build-v193'):
+    versioned=operation.startswith('build-') and REVISION.fullmatch(operation[6:]) is not None
+    if not authorized or (not versioned and operation not in ('setup','recover-setup','build','recover-build')):
         raise ValueError('Explicit fixed owner operation required')
     if sys.platform != 'linux' or os.geteuid() == 0:
         raise ValueError('Unprivileged Linux account required')
@@ -131,12 +132,12 @@ def run(operation, *, authorized=False, protection=None):
                 prior=recovery_source(setup,base)
                 if not nested_protection(setup):
                     raise ValueError('Existing private setup protection not verified')
-            if operation in ('build','recover-build','build-v190','build-v191','build-v192','build-v193'):
+            if (versioned or operation in ('build','recover-build')):
                 checked_directory(setup)
                 checked_directory(records)
-                if operation in ('recover-build','build-v190','build-v191','build-v192','build-v193'):
+                if (versioned or operation=='recover-build'):
                     receipt=build_recovery_source(base)
-                    if operation in ('build-v190','build-v191','build-v192','build-v193'):
+                    if versioned:
                         from app.application.hosted_native_status import owner_v188_result, checked_candidate_result
                         from app.deployment import read_expected
                         expected=read_expected(ROOT/'backend')
@@ -192,7 +193,7 @@ def run(operation, *, authorized=False, protection=None):
                 else:
                     checked_directory(sdk)
                     verify_install_python(env)
-                    prefix={'recover-build':'retry-stage-','build-v190':'v190-stage-','build-v191':'v191-stage-','build-v192':'v192-stage-','build-v193':'v193-stage-'}.get(operation,'build-stage-')
+                    prefix=operation[6:]+'-stage-' if versioned else ('retry-stage-' if operation=='recover-build' else 'build-stage-')
                     write_record(records/(prefix+'started.json'),{'stage':'started','identity':list(identity)})
                     observation=sdk_observation(sdk,env,records/(prefix+'sdk-check.log'))
                     if observation!=receipt.get('observation'):
@@ -212,8 +213,11 @@ def run(operation, *, authorized=False, protection=None):
                     result=dict(result,state='candidate-review-pending',identity=list(identity))
                 if source_identity()!=identity:
                     raise ValueError('Source changed before result')
+                if versioned and int(operation[-3:]) >= 195:
+                    from app.application.experimental_release import describe
+                    result['experimental_release'] = describe(slot, result)
                 write_record(slot/'result.json',result)
-                return {'state':result['state'],'build_authorized':False,'flashing_enabled':False}
+                return {'state':result['state'],'build_authorized':False,'flashing_enabled':bool(result.get('experimental_release'))}
             except (Exception, KeyboardInterrupt) as exc:
                 failure={'state':'interrupted' if isinstance(exc,KeyboardInterrupt) else 'failed',
                          'stage':current,'identity':list(identity),

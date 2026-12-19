@@ -6,7 +6,7 @@ import re
 from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_FIXED = {'AGENTS.md', 'README.md', '.gitignore', '.gitattributes', 'CMakeLists.txt',
+SOURCE_FIXED = {'AGENTS.md', 'README.md', '.gitignore', '.gitattributes', '.clang-format', 'CMakeLists.txt',
                 'LICENSE', 'LICENSING.md', 'TRADEMARKS.md', 'CONTRIBUTING.md', 'GOVERNANCE.md',
                 'SECURITY.md', 'COMPATIBILITY.md', 'THIRD_PARTY_NOTICES.md', 'CODE_OF_CONDUCT.md',
                 'GITHUB-IMPORT.md', 'HANDOFF-PROMPT.md', '.htaccess', 'passenger_wsgi.py', 'backend/.htaccess', 'docs/long-term-memory/research/creative-method-source.pdf', '.github/workflows/ci.yml',
@@ -54,7 +54,7 @@ def source_files(*, archival=False):
             raise ValueError('Private original excluded from public root')
         if any(x in {'__pycache__', '.venv', '.git', '.pio', 'build', 'exports', '.pytest_cache'} for x in rel.parts):
             continue
-        if rel.as_posix() in SOURCE_FIXED or rel.as_posix() in {'backend/' + name for name in BRAND_ASSETS} or (rel.parts[0] in SOURCE_DIRS and (p.suffix in SOURCE_SUFFIXES or p.name == '.gitkeep' or rel.as_posix() == 'firmware/native-idf/sdkconfig.defaults')):
+        if rel.as_posix() in SOURCE_FIXED or rel.as_posix() in {'backend/' + name for name in BRAND_ASSETS} or (rel.parts[0] in SOURCE_DIRS and (p.suffix in SOURCE_SUFFIXES or p.name == '.gitkeep' or rel.as_posix() in ('firmware/native-idf/sdkconfig.defaults','firmware/native-idf/sdkconfig.deck'))):
             # Only inert placeholders may be exported from active intake.
             if rel.parts[0] == 'agent-file-handoff' and (p.name != '.gitkeep' or p.stat().st_size):
                 raise ValueError('Unprocessed intake cannot be packaged')

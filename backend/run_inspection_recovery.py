@@ -78,7 +78,7 @@ def initialize():
 
 def checked_inputs(base):
     from app.application.hosted_native_status import read_record, build_recovery_source
-    from build_native_idf import digest, inventory, read_preflight_tools
+    from build_native_idf import digest, read_preflight_tools
     from hosted_native_paths import checked_directory
     from native_flash_plan import regular
     from verify_native_receipt import compare_receipts, verify_receipt, unique_object

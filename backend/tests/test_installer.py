@@ -7,12 +7,68 @@ class InstallerTests(unittest.TestCase):
         self.portal = test_http.PortalTests()
         self.portal.setUp()
 
+    def test_fluid_workspace_is_scoped_to_installer(self):
+        for query in ('', 'device=deck'):
+            page = self.portal.request('/install',query=query)[2]
+            self.assertEqual(page.count(b'class="installer-page"'), 1)
+            self.assertEqual(page.count(b'class="installer-screen"'), 1)
+            self.assertLess(page.index(b'class="installer-screen"'), page.index(b'<header>'))
+            self.assertLess(page.index(b'class="flash-workspace"'), page.index(b'</main></div><footer>'))
+        for path in ('/', '/getting-started', '/devices', '/docs'):
+            self.assertNotIn(b'class="installer-page"', self.portal.request(path)[2])
+
+    def test_automatic_offer_routes_and_consent(self):
+        from unittest.mock import patch
+        from app.interfaces.http import Portal
+        import json
+        base='/api/v1/experimental/'+'a'*64+'/'
+        offer=({'version':'0.1.211','device':'lilygo-tlora-pager-lr1121',
+                'channel':'experimental','manifest':base+'manifest.json'},
+               {'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':base+'bootloader.bin','offset':0}]}]},
+               {'bootloader.bin':b'fixture-only'})
+        with patch.object(Portal,'experimental_release',return_value=offer):
+            status,headers,body=self.portal.request('/install')
+            self.assertEqual(status,'200 OK')
+            self.assertIn('serial=(self)',headers['Permissions-Policy'])
+            self.assertIn(b'data-manifest=',body)
+            self.assertEqual(body.count(b'data-install-check'),4)
+            self.assertIn(b'class="installer-screen"',body)
+            self.assertIn(b'experimental-install.js',body)
+            self.assertTrue(json.loads(self.portal.request('/api/v1/releases')[2])['flashing_enabled'])
+            self.assertEqual(json.loads(self.portal.request(base+'manifest.json')[2]),offer[1])
+            self.assertEqual(self.portal.request(base+'bootloader.bin')[2],b'fixture-only')
+            self.assertEqual(self.portal.request(base+'other/bootloader.bin')[0],'404 Not Found')
+            self.assertEqual(self.portal.request(base+'bootloader.bin','HEAD')[2],b'')
+            self.assertEqual(self.portal.request(base+'bootloader.bin','POST')[0],'405 Method Not Allowed')
+            self.assertIn(b'Experimental firmware available',self.portal.request('/releases')[2])
+        self.assertEqual(self.portal.request(base+'bootloader.bin')[0],'404 Not Found')
+
+    def test_deck_installer_is_separate(self):
+        from unittest.mock import patch
+        from app.interfaces.http import Portal
+        html=self.portal.request('/install',query='device=deck')[2]
+        self.assertIn(b'data-board="deck"',html)
+        self.assertNotIn(b'data-install-check',html)
+        base='/api/v1/experimental/deck/'+'a'*64+'/'
+        offer=({'version':'0.1.211','manifest':base+'manifest.json'}, {}, {'bootloader.bin':b'deck-only'})
+        with patch.object(Portal,'experimental_release',side_effect=lambda deck=False: offer if deck else None):
+            status,h,html=self.portal.request('/install',query='device=deck&ready=1')
+            self.assertIn(b'T-Deck Plus',html)
+            self.assertEqual(html.count(b'data-install-check'),4)
+            self.assertIn(b'class="installer-screen"',html)
+            self.assertIn(b'data-version="0.1.211"',html)
+            self.assertIn(b'/experimental/deck/',html)
+            self.assertIn('serial=(self)',h['Permissions-Policy'])
+            self.assertNotIn(b'data-install-check',self.portal.request('/install')[2])
+            self.assertEqual(self.portal.request(base+'bootloader.bin')[2],b'deck-only')
+            self.assertEqual(self.portal.request(base.replace('/deck/','/')+'bootloader.bin')[0],'404 Not Found')
+
     def test_dedicated_installer(self):
         status, headers, body = self.portal.request('/install')
         self.assertEqual(status, '200 OK')
         for text in (b'id="device"', b'lilygo-tlora-pager-lr1121', b'id="prep-progress"', b'/static/installer.js', b'button type="button" disabled'):
             self.assertIn(text, body)
-        self.assertIn('serial=()', headers['Permissions-Policy'])
+        self.assertIn('serial=(self)', headers['Permissions-Policy'])
         self.assertNotIn(b'<!-- DEVICE_OPTIONS -->', body)
         self.assertNotIn(b'One device.', body)
 
@@ -25,7 +81,7 @@ class InstallerTests(unittest.TestCase):
                      b'button type="button" disabled>Connect &amp; install', b'/terms'):
             self.assertIn(text, page)
         self.assertNotIn(b'<form', page)
-        self.assertIn('serial=()', headers['Permissions-Policy'])
+        self.assertIn('serial=(self)', headers['Permissions-Policy'])
         self.assertIn(b'Meshtastic backup', self.portal.request('/recovery')[2])
         self.assertEqual(self.portal.request('/install', 'POST')[0], '405 Method Not Allowed')
 
@@ -71,13 +127,13 @@ class InstallerTests(unittest.TestCase):
         release = json.loads(self.portal.request('/api/v1/releases')[2])
         self.assertEqual(release, {'releases': [], 'flashing_enabled': False})
         self.assertIn(b'<dt>Published releases</dt><dd>0</dd>', page)
-        self.assertIn('serial=()', headers['Permissions-Policy'])
+        self.assertIn('serial=(self)', headers['Permissions-Policy'])
         self.assertEqual(self.portal.request('/tools/file-check', 'POST')[0], '405 Method Not Allowed')
 
     def test_readiness_is_not_install_approval(self):
         _, headers, page = self.portal.request('/install')
         self.assertIn(b'Blocked by this preview', page)
-        self.assertIn('serial=()', headers['Permissions-Policy'])
+        self.assertIn('serial=(self)', headers['Permissions-Policy'])
         _, _, releases = self.portal.request('/releases')
         for label in (b'Native tests only', b'ESP32 compilation', b'Physical recovery', b'Locked'):
             self.assertIn(label, releases)
@@ -96,3 +152,31 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.portal.request('/flash-plan.json')[0], '404 Not Found')
         self.assertEqual(self.portal.request('/bootloader.bin')[0], '404 Not Found')
         self.assertIn(b'https://xinyuan-lilygo.github.io/LilyGoLib/web-flasher/', self.portal.request('/install')[2])
+
+class TrialTests(unittest.TestCase):
+    def test_isolated_trial(self):
+        import hashlib, base64
+        portal = test_http.PortalTests()
+        portal.setUp()
+        status, headers, page = portal.request('/pager-trial')
+        self.assertEqual(status, '200 OK')
+        self.assertIn('serial=(self)', headers['Permissions-Policy'])
+        self.assertIn('noindex', headers['X-Robots-Tag'])
+        policy = headers['Content-Security-Policy']
+        for directive in ("connect-src 'none'", "frame-ancestors 'none'", "default-src 'none'"):
+            self.assertIn(directive, policy)
+        for tag in (b'script', b'style'):
+            content = page.split(b'<'+tag+b'>')[1].split(b'</'+tag+b'>')[0]
+            match = b"sha256-" + base64.b64encode(hashlib.sha256(content).digest())
+            self.assertIn(match, page)
+            self.assertIn(match.decode(), policy)
+        self.assertIn(b'href="/pager-trial"', portal.request('/install')[2])
+        self.assertEqual(portal.request('/pager-trial','HEAD')[2], b'')
+        for path, verb in [('/pager-trial','POST'),('/pager-trial/','GET')]:
+            self.assertIn('serial=()', portal.request(path,verb)[1]['Permissions-Policy'])
+        from unittest.mock import patch
+        with patch.object(test_http.Portal,'deployment_acceptance',return_value=({'package_match':False},{})):
+            status, headers, page = portal.request('/pager-trial')
+            self.assertTrue(status.startswith('503'))
+            self.assertIn('serial=()', headers['Permissions-Policy'])
+            self.assertNotIn(b'requestPort',page)

@@ -1,6 +1,8 @@
 # startup-packet
 record: dualmesh.startup-packet
 review_state: inspected; human review pending
+**Read first after the protected anchors:** [Established root deployment and firmware path](operations.uai#established-root-deployment-and-firmware-path). This records the already-established end-to-end owner workflow. Real firmware via the live installer is the immediate objective; all older deployment guidance is subordinate to this route. Never restart completed SDK/inspection work.
+
 
 Shared knowledge: see [agent-pickup](agent-pickup.uai), [architecture](architecture.uai), [constraints](constraints.uai), [decisions](decisions.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [next-actions](next-actions.uai), [operations](operations.uai), [progress](progress.uai), [receiver-brief](receiver-brief.uai), [risk-register](risk-register.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
@@ -55,3 +57,5 @@ Retained transparent logo: [transparent compositing](../docs/long-term-memory/re
 Retained contact capture and local label search: [host contract](../docs/long-term-memory/reports/contact-capture-label-search-proof.md#implemented-contract). Preserve exact network/address identity, reviewed capture, explicit save and unverified display. Python recognizes single trailing slash aliases only on known public pages; host authorization remains separate.
 
 ## Current native research and checked runtime handoff
+
+Owner correction: read the automatic delivery rule in [operations](operations.uai#established-root-deployment-and-firmware-path). Build success for actual experimental firmware must automatically populate the live installer; no later manual publication.

@@ -34,7 +34,7 @@ struct Graph {
         charger.power_words[pager_power::identity_register]=2;charger.power_words[pager_power::current_register]=pager_power::candidate_code;
         using namespace pager_gauge;gauge.power_words[battery_status]=8;gauge.power_words[operation_status]=0x20;
         gauge.power_words[voltage]=3900;gauge.power_words[current]=0xff9c;gauge.power_words[temperature]=2981;
-        gauge.power_words[remaining]=750;gauge.power_words[full]=1500;gauge.power_words[soc]=50;
+        gauge.power_words[remaining]=750;gauge.power_words[full]=1500;gauge.power_words[soc]=50;gauge.power_words[design_capacity]=1500;
         gauge.power_words[time_empty]=420;gauge.power_words[time_full]=0xffff;
         expander.registers[7]=pager_board::sd_detect.mask();expander.registers[1]=pager_board::sd_detect.mask();
         radio.dev.ready=true;radio.dev.response=version;radio.dev.response_size=sizeof(version);
@@ -51,21 +51,21 @@ int main(){
         CHECK(!g.board.start(1000)&&g.board.state()==State::blocked&&g.calls()==0&&g.radio.dev.queues==0&&g.owner.latches==0);e={17,1,true,true,true,true,true,true};CHECK(!g.board.start(1000));}
     {Graph g;CHECK(g.board.start(1000));for(unsigned i=0;i<3;++i){CHECK(!g.board.observation());g.step();}
      CHECK(g.board.state()==State::gauge&&g.calls()==3&&g.radio.dev.queues==0);
-     for(unsigned i=0;i<12;++i){g.step();}CHECK(g.board.state()==State::sd_detect&&g.calls()==15);
-     for(unsigned i=0;i<4;++i){CHECK(g.step()==State::sd_detect&&g.calls()==16+i&&!g.board.observation());}
-     CHECK(g.step()==State::radio_version&&g.calls()==20&&g.radio.dev.queues==0);
+     for(unsigned i=0;i<pager_gauge::Capture::steps;++i){g.step();}CHECK(g.board.state()==State::sd_detect&&g.calls()==3+pager_gauge::Capture::steps);
+     for(unsigned i=0;i<4;++i){CHECK(g.step()==State::sd_detect&&g.calls()==4+pager_gauge::Capture::steps+i&&!g.board.observation());}
+     CHECK(g.step()==State::radio_version&&g.calls()==8+pager_gauge::Capture::steps&&g.radio.dev.queues==0);
      CHECK(g.step()==State::radio_version&&g.radio.dev.queues==1);const auto* cmd=static_cast<const std::uint8_t*>(g.radio.dev.pending->tx_buffer);
      CHECK(g.radio.dev.pending->length==16&&cmd[0]==1&&cmd[1]==1);
      CHECK(g.run()==State::complete&&g.radio.dev.queues==2&&g.radio.dev.polls==2);
      const auto o=g.board.observation();CHECK(o&&o->battery.percent==50&&o->card==native_sd::IdfSdDetect::Presence::present&&o->radio.type==3&&o->radio.firmware==0x0104);
      CHECK(!g.board.start(1000));++g.owner.e.epoch;CHECK(!g.board.observation()&&g.board.state()==State::fault&&g.owner.latches==1&&g.gate.faulted());}
     // External review revocation at every I2C transfer; no partial publication or later reads.
-    for(unsigned cut=1;cut<=20;++cut){Graph g;g.owner.cut=cut;CHECK(g.board.start(1000));CHECK(g.run()==State::fault&&g.calls()==cut&&g.radio.dev.queues==0&&!g.board.observation());
+    for(unsigned cut=1;cut<=8+pager_gauge::Capture::steps;++cut){Graph g;g.owner.cut=cut;CHECK(g.board.start(1000));CHECK(g.run()==State::fault&&g.calls()==cut&&g.radio.dev.queues==0&&!g.board.observation());
         g.owner.cut=0;g.i2c.latched=false;CHECK(g.step()==State::fault&&!g.board.start(1000)&&g.calls()==cut&&g.owner.latches==1);}
     // Unexpected charger state blocks before the gauge, detector or radio.
     for(unsigned which=0;which<3;++which){Graph g;const unsigned regs[]{pager_power::identity_register,pager_power::control_register,pager_power::current_register};g.charger.power_words[regs[which]]=0xff;
         CHECK(g.board.start(1000)&&g.run()==State::fault&&g.board.reason()==Reason::charger&&g.calls()==which+1&&g.radio.dev.queues==0);}
-    {Graph g;g.gauge.power_words[pager_gauge::battery_status]=0x408;CHECK(g.board.start(1000)&&g.run()==State::fault&&g.board.reason()==Reason::gauge&&g.calls()==15&&g.radio.dev.queues==0);}
+    {Graph g;g.gauge.power_words[pager_gauge::battery_status]=0x408;CHECK(g.board.start(1000)&&g.run()==State::fault&&g.board.reason()==Reason::gauge&&g.calls()==3+pager_gauge::Capture::steps&&g.radio.dev.queues==0);}
     {Graph g;g.expander.registers[7]=0;CHECK(g.board.start(1000)&&g.run()==State::fault&&g.board.reason()==Reason::sd_detect&&g.radio.dev.queues==0);}
     {Graph g;g.expander.registers[1]=0;CHECK(g.board.start(1000)&&g.run()==State::complete&&g.board.observation()->card==native_sd::IdfSdDetect::Presence::absent);}
     {Graph g;CHECK(g.board.start(1000));++g.i2c.epoch;CHECK(g.step()==State::fault&&g.calls()==0);}

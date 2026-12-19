@@ -38,7 +38,7 @@ public:
     bool write(std::uint8_t,std::uint8_t) noexcept override { return false; }
     bool read(std::uint8_t reg,std::uint8_t& lo,std::uint8_t& hi) noexcept override {
         ++reads;unsigned value=0;
-        switch(reg) { case 0x0a:value=8;break;case 0x3a:value=32;break;case 8:value=3900;break;case 6:value=2981;break;case 0x10:value=750;break;case 0x12:value=1500;break;case 0x2c:value=50;break; }
+        switch(reg) { case 0x0a:value=8;break;case 0x3a:value=32;break;case 8:value=3900;break;case 6:value=2981;break;case 0x10:value=750;break;case 0x12:value=1500;break;case 0x2c:value=50;break;case 0x3c:value=1500;break; }
         lo=value&255;hi=value>>8;return true;
     }
 };
@@ -301,8 +301,8 @@ int main(){
      CHECK(m.activate(Network::meshcore)==Error::none&&sh.open(Screen::countdown));
      CHECK(c.key(1,true,Action::select)==ActionResult::accepted);c.key(1,false,Action::select);
      CHECK(r.tick(100).local_clock_valid&&c.countdown().state()==CountdownState::running);
-     for(unsigned i=1;i<15;++i)CHECK(r.tick(100).local_clock_valid);
-     const auto reads=p.reads;CHECK(reads==15&&sh.battery(100).battery.has_value());
+     for(unsigned i=1;i<pager_monitor::capture_steps;++i)CHECK(r.tick(100).local_clock_valid);
+     const auto reads=p.reads;CHECK(reads==pager_monitor::capture_steps&&sh.battery(100).battery.has_value());
      c.sleep();b.incoming=true;auto queued=m.enqueue(Network::meshcore,"peer","synthetic clock fault");
      const auto missing=r.tick(std::nullopt);
      CHECK(!missing.local_clock_valid&&missing.power==pager_monitor::Poll::clock_error&&
@@ -328,9 +328,9 @@ int main(){
     {Adapter a(Network::meshtastic),b(Network::meshcore);MessagingService m(a,b);Inbox in;Port p;
      pager_monitor::Monitor mon(p,p);Shell sh(m,in,mon);Controller c(sh);Alert q;Runtime r(sh,c,m,in,q);
      CHECK(m.activate(Network::meshcore)==Error::none);CHECK(c.key(1,true,Action::toggle_saver)==ActionResult::accepted);c.key(1,false,Action::toggle_saver);c.sleep();
-     for(unsigned i=0;i<15;++i){b.incoming=true;auto tick=r.tick(i);CHECK(tick.protocol==ServiceState::received&&tick.receive_error==Error::none&&tick.receive_alert_accepted&&q.services==i+1&&p.reads==i+1&&!c.awake());
-         CHECK(tick.power==(i==14?pager_monitor::Poll::sampled:pager_monitor::Poll::sampling));CHECK(sh.battery(i).battery.has_value()==(i==14));}
-     CHECK(in.pending()==15&&q.count==15&&b.service_calls==15);}
+     for(unsigned i=0;i<pager_monitor::capture_steps;++i){b.incoming=true;auto tick=r.tick(i);CHECK(tick.protocol==ServiceState::received&&tick.receive_error==Error::none&&tick.receive_alert_accepted&&q.services==i+1&&p.reads==i+1&&!c.awake());
+         CHECK(tick.power==(i==pager_monitor::capture_steps-1?pager_monitor::Poll::sampled:pager_monitor::Poll::sampling));CHECK(sh.battery(i).battery.has_value()==(i==pager_monitor::capture_steps-1));}
+     CHECK(in.pending()==pager_monitor::capture_steps&&q.count==pager_monitor::capture_steps&&b.service_calls==pager_monitor::capture_steps);}
     // Observe the clock immediately before and after optional I/O.
     {Adapter a(Network::meshtastic),b(Network::meshcore);MessagingService m(a,b);Inbox in;Port p;
      pager_monitor::Monitor mon(p,p);Shell sh(m,in,mon);Controller c(sh);Alert q;Runtime r(sh,c,m,in,q);

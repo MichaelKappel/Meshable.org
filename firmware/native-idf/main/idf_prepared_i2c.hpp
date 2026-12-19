@@ -45,10 +45,22 @@ public:
         for(std::size_t i=0;i<count;++i)out[i]=staged[i];
         return true;
     }
+    // Telemetry read: a failed transfer (NACK, timeout) returns false but does
+    // NOT latch recovery. Loss of bus custody is still checked before and
+    // after, exactly as for read(). Use only where a missed sample is harmless.
+    bool read_transient(i2c_master_dev_handle_t dev,std::uint8_t reg,std::uint8_t* out,std::size_t count) noexcept {
+        if(!dev||(dev!=first_&&dev!=second_)||!out||!count||count>2||!current())return false;
+        std::uint8_t staged[2]{};
+        if(i2c_master_transmit_receive(dev,&reg,1,staged,count,20)!=ESP_OK){++transient_failures_;return false;}
+        if(!current())return false;
+        for(std::size_t i=0;i<count;++i)out[i]=staged[i];
+        return true;
+    }
+    unsigned transient_failures() const noexcept { return transient_failures_; }
     void retire() noexcept { if(owner_)retired_=true; }
 private:
     bool fail() noexcept { if(!fault_){fault_=true;owner_->latch_recovery();}return false; }
     PreparedI2cOwner* owner_{};i2c_master_dev_handle_t first_{},second_{};
-    std::uint64_t epoch_{};bool fault_{},retired_{};
+    std::uint64_t epoch_{};bool fault_{},retired_{};unsigned transient_failures_{};
 };
 }

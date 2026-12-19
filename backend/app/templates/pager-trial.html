@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-SC4g0rA9x0isSl41cvLlE2m74yrDXFg2lYGS2wTC/rQ='; script-src 'sha256-BF177UdeGF8BIVdCOPSVnpHjmzpXDdM3nTs0gaWBxMc='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Meshable • Pager workshop</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101819;color:#f6f6ed;font:16px/1.5 system-ui,sans-serif}main{max-width:950px;margin:auto;padding:24px 4%}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #39504e;padding-bottom:20px}strong{font-size:21px;letter-spacing:-.6px}b,i,a{color:#86ebc4}i{font-style:normal}small,.tag{font:600 12px/1.5 monospace;letter-spacing:1px;text-transform:uppercase}
+h1{font-size:clamp(30px,5vw,48px);letter-spacing:-1.7px;line-height:1.1;margin:32px 0 8px}p{color:#c1d2ce;margin:8px 0 16px}nav{justify-content:start;margin:24px 0 16px}
+button,input,select{font:inherit;color:inherit;border:1px solid #52736d;border-radius:9px;padding:11px 15px;background:#122221;max-width:100%}
+button{cursor:pointer;font-weight:650}button:hover{border-color:#8dfbd0}button:disabled{opacity:.5;cursor:default}button[aria-pressed=true],.primary{color:#112822;background:#86ebc4;border-color:#86ebc4}
+:focus-visible{outline:3px solid #ffcd83;outline-offset:3px}.card{background:#1a292a;border:1px solid #364d4a;border-radius:18px;padding:clamp(16px,3vw,30px)}
+h2{margin:0 0 6px;font-size:24px;letter-spacing:-.6px}ol{padding-left:22px}li{margin:10px 0}label{display:block;margin:18px 0}input[type=checkbox]{width:18px;height:18px;accent-color:#86ebc4;vertical-align:middle}
+#status{min-height:3.5rem;padding:16px;border-radius:10px;background:#0f1e1e;color:#a3f3d3;margin:18px 0 0;overflow-wrap:anywhere}
+#status[data-state="error"]{color:#ffcd83;border:1px solid #8c6844}#status[data-state="success"]{border:1px solid #61a78d}#status[data-state="busy"]{border:1px solid #86ebc4}.usb-facts{margin:8px 0 16px;color:#c1d2ce;font-size:14px}.usb-facts strong{font-size:inherit;letter-spacing:0;color:#f6f6ed}.tag{color:#facc8c}.feed{margin:16px 0;background:#0f1d1f;border-radius:12px;padding:16px;min-height:220px;max-height:342px;overflow:auto}
+.msg{width:fit-content;max-width:87%;margin:8px 0;padding:10px 15px;border-radius:14px 14px 14px 2px;background:#2b4043;overflow-wrap:anywhere;white-space:pre-wrap}
+.mine{margin-left:auto;background:#225843;border-radius:14px 14px 2px 14px}.msg small{display:block;color:#9ce6cd;font-size:11px}
+#draft{min-width:0;flex:1}form.row{flex-wrap:nowrap}footer{margin-top:18px;color:#96ada9;font-size:14px}summary{cursor:pointer;color:#a3f3d3}details{margin-top:16px}
+@media(max-width:470px){button,select{padding:10px;font-size:14px}.feed{padding:10px}nav{gap:8px}}
+</style>
+<main id="main">
+<header><strong>MESHABLE<i>.</i></strong><small>Pager workshop</small></header>
+<h1>Try the pager.</h1>
+<p>LILYGO T-LoRa Pager LR1121 · Windows · Chrome or Edge</p>
+<nav aria-label="Workshop"><button id="checkTab" aria-pressed="true">USB connection</button><button id="demoTab" aria-pressed="false">Try messaging</button></nav>
+<noscript>JavaScript is disabled. Enable it and open this page directly in desktop Chrome or Edge to check USB.</noscript>
+<section id="check" class="card">
+<div class="row"><h2>Check the USB link</h2><span class="tag">No flash or erase</span></div>
+<p>See whether Windows detects your USB port, even when Meshtastic won't start. You can try messaging without plugging anything in.</p>
+<ol>
+<li>Close other serial tools. Use a USB data cable and connect only the pager. Stop if the battery or case feels unusually hot.</li>
+<li>Choose <b>Check USB connection</b> and select the pager in the browser’s serial port chooser. The check reads its USB identifiers without opening the port.</li>
+</ol>
+<p id="usb-capability" class="usb-facts">Browser compatibility has not been checked. JavaScript must be enabled.</p>
+<button id="find" class="primary" disabled>Check USB connection</button>
+<div id="status" role="status" aria-live="polite" aria-atomic="true">Waiting for the browser check to initialize.</div>
+<p id="usb-device" class="usb-facts" hidden></p>
+<details><summary>Optional · Check the ESP32-S3 bootloader</summary>
+<p>Use this brief test only on a known LR1121 pager in download mode. It interrupts the running program. Leave the antenna connected. Avoid extended USB power in download mode because normal charge management may be inactive.</p>
+<ol>
+<li>With the cable attached, hold BOOT, tap RESET and release BOOT. The COM number may change.</li>
+<li>Confirm below and select the pager again. The test sends only Espressif sync and chip information requests. Opening a serial port can reset the device.</li>
+<li>After the check, press RESET without BOOT and disconnect USB. This exits download mode. A successful check identifies the chip only. It cannot verify the radio, charging circuit or firmware.</li>
+</ol>
+<label><input id="ready" type="checkbox" autocomplete="off"> I have the LR1121 pager in download mode and want a one-time check.</label>
+<button id="probe" disabled>Check bootloader</button>
+</details>
+
+<details><summary>No device listed?</summary><p>In Windows Device Manager, look under Ports (COM &amp; LPT) as you reconnect. Try a second data cable and a direct USB port. The connection check lists serial ports available to the browser. Unplug and reconnect the pager to help identify its COM port. An empty list does not establish a hardware failure.</p></details>
+</section>
+<section id="demo" class="card" hidden>
+<div class="row"><h2>Field messages</h2><span class="tag">Simulation · No radio</span></div>
+<p>Write a message, switch to the other pager and reply. Each network has its own conversation. Nothing leaves this tab.</p>
+<div class="row"><select id="net" aria-label="Network"><option>Meshtastic</option><option>MeshCore</option></select><button id="swap">Switch to Ridge</button></div>
+<div class="row"><small id="who"></small><small id="counter"></small></div>
+<div class="feed" id="feed" role="log" aria-label="Simulated messages" tabindex="0"></div>
+<form id="composer" class="row" autocomplete="off"><input id="draft" aria-label="Practice message" maxlength="160" placeholder="Write a practice message"><button id="send" class="primary" disabled>Send locally</button></form>
+<p id="hint" role="status"></p>
+<button id="reset">Reset simulation</button>
+</section>
+<footer>Device workshop · No firmware included. No uploads or saved messages. Browser USB permissions may persist until revoked in site settings. <a href="https://meshable.org/install" rel="noreferrer" target="_blank">Live installer ↗</a></footer>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+function showDemo(yes) {
+  el("check").hidden = yes; el("demo").hidden = !yes;
+  el("checkTab").setAttribute("aria-pressed",String(!yes));
+  el("demoTab").setAttribute("aria-pressed",String(yes));
+}
+el("checkTab").onclick = () => {showDemo(false);el("find").focus();};
+el("demoTab").onclick = () => showDemo(true);
+const stations = ["Base", "Ridge"];
+let me, rooms;
+const room = () => rooms[el("net").selectedIndex];
+function updateDraft(){
+  const value = el("draft").value;
+  room().drafts[me] = value;
+  const size = new TextEncoder().encode(value).length;
+  el("counter").textContent = size + " / 160 demo bytes";
+  el("send").disabled = !value.trim() || size > 160;
+  el("hint").textContent = size > 160 ? "Shorten the message to send it locally." : "";
+}
+function render(){
+  const feed = el("feed");
+  feed.replaceChildren();
+  el("who").textContent = "Using pager • " + stations[me];
+  el("swap").textContent = "Switch to " + stations[1-me];
+  for(const [from,body] of room().messages) {
+    const item = document.createElement("div"), name = document.createElement("small");
+    item.className = from === me ? "msg mine" : "msg";
+    name.textContent = stations[from];
+    item.append(name,document.createTextNode(body));
+    feed.append(item);
+  }
+  feed.scrollTop = feed.scrollHeight;
+  el("draft").value = room().drafts[me];
+  updateDraft();
+}
+function resetDemo(){
+  me = 0; el("net").selectedIndex = 0;
+  rooms = ["At the lookout. Is Base listening?", "North trail is clear. Meet at the fork?"].map(text => ({messages:[[1,text]],drafts:["",""]}));
+  render();
+}
+el("swap").onclick = () => { me = 1-me; render(); };
+el("net").onchange = render; el("draft").oninput = updateDraft;
+el("reset").onclick = resetDemo;
+el("composer").onsubmit = event => {
+  event.preventDefault(); updateDraft();
+  if(el("send").disabled) return;
+  const r = room(); r.messages.push([me,r.drafts[me]]);
+  if(r.messages.length > 60) r.messages.shift();
+  r.drafts[me] = ""; render();
+  el("hint").textContent = "Delivered locally. Switch to " + stations[1-me] + " to reply.";
+  el("draft").focus();
+};
+resetDemo();
+// ESP32-S3 ROM protocol. Both constant requests contain no SLIP escape bytes.
+// No reset signals, RAM loader, erase, flash, register writes or config changes.
+const SYNC = Uint8Array.of(192,0,8,36,0,0,0,0,0,7,7,18,32,...Array(32).fill(85),192);
+const INFO = Uint8Array.of(192,0,20,0,0,0,0,0,0,192);
+function decoder(){
+  let packet = null, escape = false;
+  return byte => {
+    if(byte === 192) {
+      const complete = !escape && packet && packet.length ? packet : null;
+      packet = []; escape = false; return complete;
+    }
+    if(!packet) return null;
+    if(escape) {
+      if(byte !== 220 && byte !== 221) throw Error("frame");
+      byte = byte === 220 ? 192 : 219; escape = false;
+    } else if(byte === 219) {escape = true; return null;}
+    if(packet.length >= 64) throw Error("frame");
+    packet.push(byte); return null;
+  };
+}
+async function identify(port, limit=3500){
+  const reader = port.readable.getReader();
+  let writer, timer, expired = false, total = 0;
+  const next = decoder();
+  async function response(cmd, len){
+    for(;;){
+      const {value,done} = await reader.read();
+      if(expired || done || !value) throw Error("end");
+      total += value.length;
+      if(total > 8192) throw Error("noise");
+      for(const b of value){
+        const p = next(b);
+        if(!p || p[0] !== 1 || p[1] !== cmd) continue;
+        if(p.length !== len+8 || p[2] !== len || p[3] !== 0 || p.at(-4) || p.at(-3)) throw Error("frame");
+        return p;
+      }
+    }
+  }
+  try{
+    writer = port.writable.getWriter();
+    timer = setTimeout(() => {
+      expired = true;
+      reader.cancel().catch(()=>{});
+      writer.abort().catch(()=>{});
+    },limit);
+    await writer.write(SYNC);
+    await response(8,4);
+    if(expired) throw Error("timeout");
+    await writer.write(INFO);
+    const r = await response(20,24);
+    return r[20]===9 && r[21]===0 && r[22]===0 && r[23]===0;
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+    if(writer) writer.releaseLock();
+  }
+}
+function limitation(){
+  if(!window.isSecureContext) return "USB serial access requires a secure HTTPS page. Open https://meshable.org/pager-trial directly in desktop Chrome or Edge.";
+  if(!navigator.serial || typeof navigator.serial.requestPort !== "function") return "Web Serial is unavailable in this browser. Open this page directly in desktop Chrome or Edge on Windows, not an embedded or mobile browser.";
+  return "";
+}
+let busy = false;
+function controls(){
+  const blocked=!!limitation();
+  el("find").disabled = busy;
+  el("find").textContent = busy ? "Waiting for USB check…" : "Check USB connection";
+  el("ready").disabled = busy || blocked;
+  el("demoTab").disabled = busy;
+  el("probe").disabled = busy || blocked || !el("ready").checked;
+  el("usb-capability").textContent=blocked
+    ? "Browser USB compatibility: unavailable. " + limitation()
+    : "Browser USB compatibility: ready · HTTPS secure · Web Serial supported";
+  el("find").setAttribute("aria-busy",String(busy));
+}
+function statusText(msg,state="info"){
+  el("status").textContent = msg;
+  el("status").setAttribute("data-state",state);
+}
+const hexId = value => Number.isInteger(value) && value>=0 && value<=65535 ? "0x"+value.toString(16).padStart(4,"0").toUpperCase() : "not provided";
+async function choose(probe) {
+  if(busy) return;
+  const blocked=limitation();
+  if(blocked){statusText(blocked,"error");return;}
+  if(probe && !el("ready").checked){statusText("Confirm the download-mode check first. No port was opened.","error");return;}
+  busy = true; el("ready").checked = false; controls();
+  el("usb-device").hidden=true;el("usb-device").textContent="";
+  let port, opened = false, result, outcome="error";
+  statusText("Waiting for USB port selection. Choose your pager in the browser’s serial port dialog. If the list is empty, reconnect the cable and try again.","busy");
+  try{
+    // The visibility-only check permits the user to see USB UART bridges as
+    // well as native USB ports. The active ROM probe stays Espressif-filtered.
+    port = await navigator.serial.requestPort(probe?{filters:[{usbVendorId:0x303a}]}:{});
+    const id = port.getInfo();
+    el("usb-device").textContent="Selected serial port · USB vendor: "+hexId(id.usbVendorId)+" · USB product: "+hexId(id.usbProductId);
+    el("usb-device").hidden=false;
+    if(id.usbVendorId !== 0x303a || id.usbProductId !== 0x1001) {
+      result=probe?"The selected port is not the expected native Espressif USB Serial/JTAG interface. Port left closed.":"Serial port detected and selected. It is not the expected native USB Serial/JTAG identifier, so the pager model is unverified. Port left closed.";
+      if(!probe)outcome="success";
+    } else if(!probe) {
+      result="USB connection detected: Espressif USB Serial/JTAG. The browser can see the port. No port was opened or data written.";
+      outcome="success";
+    } else {
+      statusText("Checking for an ESP32-S3 ROM response…","busy");
+      await port.open({baudRate:115200,flowControl:"none"});
+      opened = true;
+      const matched=await identify(port);
+      result = matched ? "ESP32-S3 bootloader responded. The USB link works. Radio variant unverified." :
+        "A different chip ID responded. Stop and verify the board.";
+      if(matched)outcome="success";
+    }
+  } catch(e){
+    if(!port && (e.name==="NotFoundError" || e.name==="AbortError")) result="No port selected. The chooser was cancelled or no device was available. Reconnect the pager and try Check USB connection again.";
+    else if(!port && (e.name==="SecurityError" || e.name==="NotAllowedError")) result="USB serial permission was blocked or denied. Open this page directly in Chrome or Edge and allow serial access in the browser’s site settings.";
+    else if(!port)result="The browser could not open the USB chooser. Try desktop Chrome or Edge directly, and check browser permissions.";
+    else if(!opened)result="Could not open the port. Close other serial apps and check the cable.";
+    else result="No valid ROM reply. Check download mode and the selected port. This does not prove device failure.";
+  } finally {
+    if(opened) try{await port.close();} catch { result += " Port closure unconfirmed. Close the tab.";outcome="error"; }
+    if(probe) result += " Press RESET without BOOT and unplug USB now.";
+    busy = false; controls(); statusText(result,outcome);
+  }
+}
+el("ready").onchange = controls;
+el("find").onclick = () => choose(false);
+el("probe").onclick = () => choose(true);
+window.addEventListener("pageshow",()=>{el("ready").checked=false; controls();});
+controls();
+if(window.location?.hash==="#demo")showDemo(true);
+statusText(limitation() || "Ready. Connect your pager and choose Check USB connection to open the browser’s serial port chooser.",limitation()?"error":"info");
+</script>
+</html>

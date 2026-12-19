@@ -1,0 +1,116 @@
+#include "../native-idf/main/idf_pager_runtime.hpp"
+#include <cstdlib>
+#include <iostream>
+#include <string_view>
+using namespace meshable;
+using namespace native_pager;
+#define CHECK(x) do{if(!(x)){std::cerr<<"line "<<__LINE__<<": "#x"\n";return EXIT_FAILURE;}}while(false)
+struct Clock: pager_bus::SpiClock {
+    std::uint64_t now{};
+    bool missing{};
+    std::optional<std::uint64_t> micros()noexcept override {
+        return missing?std::nullopt:std::optional<std::uint64_t>{now+=100};
+    }
+};
+struct Board: BoardOwner {
+    FakeI2cDevice charger,gauge,keyboard;
+    FakeSpiDevice panel;
+    std::uint64_t epoch{1};
+    bool safe{true},released{true},light{},latched{},data{};
+    unsigned fail_spi_at{},transfers{},pixel_writes{},hides{},latches{};
+    std::uint8_t command{};
+    static Board* running;
+    Board(){
+        running=this;sdk_spi_stub::polling_hook=transmit;
+        charger.power_registers=true;charger.power_words[0x14]=2;
+        charger.power_words[3]=0x1a;charger.power_words[4]=32;
+        gauge.power_registers=true;
+        using namespace pager_gauge;
+        gauge.power_words[battery_status]=8;gauge.power_words[operation_status]=0x20;
+        gauge.power_words[voltage]=3800;gauge.power_words[current]=0;
+        gauge.power_words[temperature]=2982;gauge.power_words[remaining]=750;
+        gauge.power_words[full]=1500;gauge.power_words[soc]=50;gauge.power_words[design_capacity]=1500;
+        gauge.power_words[time_empty]=100;gauge.power_words[time_full]=0xffff;
+        keyboard.keyboard=true;keyboard.registers[1]=0x28;
+    }
+    ~Board(){sdk_spi_stub::polling_hook=nullptr;running=nullptr;}
+    Handles handles(){return {&charger,&gauge,&keyboard,&panel};}
+    std::optional<std::uint64_t> runtime_epoch()noexcept override{return safe&&!latched?std::optional<std::uint64_t>{epoch}:std::nullopt;}
+    bool keys_released()noexcept override{return released;}
+    std::optional<std::uint64_t> continuity_epoch(i2c_master_dev_handle_t h)noexcept override{
+        return (h==&charger||h==&gauge||h==&keyboard)?runtime_epoch():std::nullopt;
+    }
+    std::optional<std::uint64_t> continuity_epoch(spi_device_handle_t h)noexcept override{
+        return h==&panel?runtime_epoch():std::nullopt;
+    }
+    bool externally_inhibited(i2c_master_dev_handle_t h,std::uint64_t e)noexcept override{return h==&charger&&runtime_epoch()==e;}
+    void latch_recovery()noexcept override{if(!latched){latched=true;++latches;}}
+    bool data_mode(bool d)noexcept override{data=d;return safe&&!latched;}
+    bool light_visible(bool on)noexcept override{if(on&&!runtime_epoch())return false;light=on;if(!on)++hides;return true;}
+    bool light_level(unsigned p)noexcept override{return p>=25&&p<=100&&runtime_epoch().has_value();}
+    static esp_err_t transmit(spi_device_handle_t h,spi_transaction_t* t) {
+        auto& b=*running;
+        if(h!=&b.panel||!t||!t->tx_buffer||!t->length||t->length%8)return ESP_ERR_INVALID_STATE;
+        if(++b.transfers==b.fail_spi_at)return ESP_ERR_TIMEOUT;
+        const auto* bytes=static_cast<const std::uint8_t*>(t->tx_buffer);
+        if(!b.data){
+            if(t->length!=8)return ESP_ERR_INVALID_STATE;
+            b.command=bytes[0];
+            if(b.command!=0x2a&&b.command!=0x2b&&b.command!=0x2c)return ESP_ERR_INVALID_STATE;
+        }else if(b.command==0x2c){if(t->length%16)return ESP_ERR_INVALID_STATE;++b.pixel_writes;}
+        else if(t->length!=32)return ESP_ERR_INVALID_STATE;
+        return ESP_OK;
+    }
+    void press(unsigned key){keyboard.head=0;keyboard.count=2;keyboard.fifo[0]=static_cast<std::uint8_t>(0x80|key);keyboard.fifo[1]=static_cast<std::uint8_t>(key);keyboard.registers[2]=1;}
+};
+Board* Board::running=nullptr;
+pager_input::KeyMap mapping(){
+    pager_input::KeyMap map{};
+    map[0]={true,pager_app::Action::toggle_saver,0};
+    map[1]={true,pager_app::Action::screen_off,0};
+    map[2]={true,pager_app::Action::select,0};
+    return map;
+}
+struct Graph {
+    Board board;Clock clock;
+    IdfPagerRuntime app{board,board.handles(),{0,0,480,222},mapping(),clock,20000};
+    bool ticks(unsigned n){for(unsigned i=0;i<n;++i)if(app.step()==IdfPagerRuntime::State::fault)return false;return true;}
+};
+int main(){
+    using State=IdfPagerRuntime::State;using Fault=IdfPagerRuntime::Fault;
+    {Graph g;CHECK(g.app.step()==State::detached);CHECK(g.board.charger.calls==0&&g.board.transfers==0);
+     CHECK(g.app.start()&&g.app.state()==State::initial_power);
+     CHECK(g.board.charger.calls==8&&g.board.charger.writes==2&&g.board.keyboard.calls==0&&!g.board.light&&g.board.transfers==0);
+     CHECK(g.ticks(100)&&g.app.state()==State::running&&g.board.pixel_writes>0&&g.app.visible());
+     CHECK(std::string_view(g.app.frame().lines[0].data()).find("RF OFF")!=std::string_view::npos);
+     CHECK(std::string_view(g.app.frame().lines[1].data()).find("50%")!=std::string_view::npos);
+     CHECK(g.board.keyboard.count==0);
+     g.board.press(1);CHECK(g.ticks(20));
+     CHECK(std::string_view(g.app.frame().lines[0].data()).find("ENERGY SAVER ON")!=std::string_view::npos);
+     g.board.press(2);CHECK(g.ticks(20)&&g.app.frame().blank&&!g.board.light);
+     g.board.press(3);CHECK(g.ticks(100)&&!g.app.frame().blank&&g.board.light);
+     g.board.press(2);CHECK(g.ticks(20)&&g.app.frame().blank&&!g.board.light);
+     g.board.press(35);CHECK(g.ticks(100)&&!g.app.frame().blank&&g.board.light);
+     CHECK(g.app.retire()&&g.app.state()==State::retired&&!g.board.light);
+     const auto n=g.board.transfers;CHECK(g.app.step()==State::retired&&g.board.transfers==n&&!g.app.start());}
+    {Graph g;g.board.safe=false;CHECK(!g.app.start()&&g.app.fault()==Fault::admission&&g.board.charger.calls==0&&g.board.transfers==0);}
+    for(unsigned n=1;n<=8;++n){Graph g;g.board.charger.fail_at=n;CHECK(!g.app.start()&&g.app.fault()==Fault::charger&&g.board.latches==1&&g.board.transfers==0&&g.board.keyboard.calls==0);}
+    // Battery telemetry problems are shown, never fatal: an overtemperature
+    // flag or a gauge that is not ready (battery absent, USB-only) still runs.
+    {Graph g;CHECK(g.app.start());g.board.gauge.power_words[pager_gauge::battery_status]=0x408;
+     CHECK(g.ticks(100)&&g.app.state()==State::running&&g.board.light);}
+    {Graph g;CHECK(g.app.start());g.board.gauge.power_words[pager_gauge::operation_status]=0;
+     CHECK(g.ticks(100)&&g.app.state()==State::running&&g.board.light);
+     CHECK(std::string_view(g.app.frame().lines[1].data()).find("Battery unknown")==0);}
+    {Graph g;g.board.released=false;CHECK(g.app.start()&&g.ticks(30)&&g.app.state()==State::waiting_keys&&g.board.transfers==0);g.board.released=true;CHECK(g.ticks(100)&&g.app.state()==State::running);}
+    {Graph g;CHECK(g.app.start()&&g.ticks(100));++g.board.epoch;const auto n=g.board.transfers;CHECK(g.app.step()==State::fault&&g.app.fault()==Fault::continuity&&!g.board.light&&g.board.transfers==n&&g.board.latches==1);CHECK(g.app.step()==State::fault&&g.board.transfers==n);}
+    {Graph g;CHECK(g.app.start());g.board.fail_spi_at=1;CHECK(!g.ticks(30)&&g.app.fault()==Fault::display&&!g.board.light&&g.board.latches==1);}
+    {Graph g;CHECK(g.app.start()&&g.ticks(100));g.board.keyboard.fail_at=g.board.keyboard.calls+1;CHECK(!g.ticks(3)&&g.app.fault()==Fault::input&&!g.board.light);}
+    {Graph g;CHECK(g.app.start());g.clock.missing=true;CHECK(g.app.step()==State::fault&&g.app.fault()==Fault::clock&&!g.board.light);}
+    // Fixture inhibition is still re-inspected on every completed power sample.
+    {Graph g;CHECK(g.app.start()&&g.ticks(100));g.board.charger.power_words[4]=32;g.clock.now+=1000000;CHECK(!g.ticks(30)&&g.app.fault()==Fault::charger&&!g.board.light);}
+    {OfflineProtocol mt(dualmesh::Network::meshtastic),mc(dualmesh::Network::meshcore);dualmesh::MessagingService messages(mt,mc);
+     CHECK(messages.activate(dualmesh::Network::meshtastic)!=dualmesh::Error::none&&!messages.active_network());
+     CHECK(messages.activate(dualmesh::Network::meshcore)!=dualmesh::Error::none&&!messages.active_network());}
+    std::cout<<"Native Pager runtime: charger inhibition, non-fatal battery telemetry, real driver path, keys, display, offline RF, fault latching\n";
+}

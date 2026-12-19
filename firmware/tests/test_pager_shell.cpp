@@ -29,7 +29,7 @@ public:
     bool write(std::uint8_t,std::uint8_t) noexcept override { return false; }
     bool read(std::uint8_t reg,std::uint8_t& lo,std::uint8_t& hi) noexcept override {
         unsigned value=0;
-        switch(reg) { case 0x0a:value=8;break;case 0x3a:value=32;break;case 8:value=3900;break;case 6:value=2981;break;case 0x10:value=750;break;case 0x12:value=1500;break;case 0x2c:value=50;break; }
+        switch(reg) { case 0x0a:value=8;break;case 0x3a:value=32;break;case 8:value=3900;break;case 6:value=2981;break;case 0x10:value=750;break;case 0x12:value=1500;break;case 0x2c:value=50;break;case 0x3c:value=1500;break; }
         lo=value&255;hi=value>>8;return true;
     }
 };
@@ -51,7 +51,7 @@ int main() {
     CHECK(ui.status().meshtastic_pending==1 && ui.status().meshcore_pending==0);
     CHECK(ui.open(Screen::networks)); mc.fail_stop=true;
     CHECK(ui.select(Network::meshtastic)==Error::transport && ui.status().release_pending && !ui.status().active);
-    CHECK(ui.open(Screen::power));for(unsigned i=0;i<14;++i)CHECK(ui.poll(0)==pager_monitor::Poll::sampling);
+    CHECK(ui.open(Screen::power));for(unsigned i=0;i+1<pager_monitor::capture_steps;++i)CHECK(ui.poll(0)==pager_monitor::Poll::sampling);
     CHECK(ui.poll(0)==pager_monitor::Poll::sampled && ui.battery(0).battery->percent==50);
     CHECK(ui.battery(5000).gauge_state==pager_monitor::State::stale);
     CHECK(ui.open(Screen::networks));mc.fail_stop=false;CHECK(ui.offline()==Error::none && ui.select(Network::meshtastic)==Error::none);
@@ -74,6 +74,19 @@ int main() {
     Adapter a(Network::meshtastic),b(Network::meshcore);MessagingService fresh(a,b);Inbox other;Port readings;
     pager_monitor::Monitor monitor(readings,readings);Shell app(fresh,other,monitor);Controller controls(app);
     auto tap=[&](unsigned id,Action action,char c=0){auto r=controls.key(id,true,action,c);controls.key(id,false,action,c);return r;};
+    {
+        portable::Notebook book;
+        portable::Profile profile{};profile.name[0]='a';
+        book.open(portable::Read::ok,profile);
+        controls.bind_notebook(&book,0);controls.drain_profile_input();
+        tap(3,Action::character,'x');tap(1,Action::select);
+        CHECK(!book.leaving()&&!book.snapshot(5000,profile));
+        controls.profile_input_idle();tap(3,Action::character,'z');
+        CHECK(book.snapshot(5000,profile)&&std::string(profile.draft.data())=="z");
+        controls.bind_notebook(nullptr,0);controls.drain_profile_input();
+        CHECK(tap(1,Action::select)==ActionResult::consumed&&app.status().screen==Screen::home);
+        controls.profile_input_idle();
+    }
     CHECK(controls.rotate(false)==ActionResult::accepted && controls.focus_index()==home_items-1);
     CHECK(controls.rotate(true)==ActionResult::accepted && controls.focus_index()==0);
     CHECK(tap(1,Action::select)==ActionResult::accepted && app.status().screen==Screen::networks);
@@ -84,7 +97,7 @@ int main() {
     CHECK(tap(3,Action::character,'p')==ActionResult::accepted && tap(1,Action::select)==ActionResult::accepted);
     CHECK(tap(4,Action::character,'h')==ActionResult::accepted && tap(1,Action::select)==ActionResult::accepted);
     CHECK(app.status().screen==Screen::review && tap(1,Action::select)==ActionResult::rejected && fresh.pending()==0);
-    controls.sleep();CHECK(controls.rotate(true)==ActionResult::consumed);
+    controls.sleep();CHECK(controls.rotate(true)==ActionResult::consumed&&controls.awake());controls.sleep();
     CHECK(controls.key(5,true,Action::confirm)==ActionResult::consumed && controls.awake());
     CHECK(controls.key(6,true,Action::confirm)==ActionResult::consumed && fresh.pending()==0);
     CHECK(controls.rotate(true)==ActionResult::consumed);

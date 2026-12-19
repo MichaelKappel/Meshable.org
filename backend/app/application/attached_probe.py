@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import selectors
-import signal
 import subprocess
 import sys
 import time

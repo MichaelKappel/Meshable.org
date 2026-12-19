@@ -130,7 +130,7 @@ public:
         switch(reg) {
             case 0x0a:value=8;break; case 0x3a:value=32;break; case 8:value=3900;break;
             case 0x0c:value=65436;break; case 6:value=2981;break; case 0x10:value=750;break;
-            case 0x12:value=1500;break;case 0x2c:value=50;break;case 0x16:value=420;break;
+            case 0x12:value=1500;break;case 0x2c:value=50;break;case 0x16:value=420;break;case 0x3c:value=1500;break;
             case 0x18:value=65535;break;
         }
         lo=value&255;hi=value>>8;return true;
@@ -160,7 +160,9 @@ void render(Shell& ui,pager_monitor::Millis now) {
     if(s.screen==Screen::power||s.screen==Screen::diagnostics){
         if(p.battery)std::cout << "Synthetic gauge: " << p.battery->millivolts << " mV, " << p.battery->milliamps << " mA, " << p.battery->remaining_mah << '/' << p.battery->full_mah << " mAh\n";
         else std::cout << "Gauge unavailable or expired\n";
-        std::cout << "Charger observation: " << (p.charger_state==pager_monitor::State::fresh?"candidate inhibited configuration (synthetic)":"unavailable/mismatch") << '\n';
+        if(const auto c=p.charger_display())
+            std::cout << "Charger (synthetic): " << (c->external_power()?pager_power::label(c->input):"on battery") << ", " << pager_power::label(c->phase) << '\n';
+        else std::cout << "Charger (synthetic): not responding\n";
     }
 }
 class SimTone final : public TonePort {
@@ -224,7 +226,7 @@ int main(int argc,char** argv){
     meshable::simulator::StorageExecutor storage_executor(worker);
     auto tap=[&](Action action){auto r=controls.key(1,true,action);controls.key(1,false,action);return r;};
     std::cout << "Meshable Pager application simulator; no device access or RF.\n";help();
-    auto sample_power=[&]{auto result=ui.poll(now);for(unsigned i=1;i<15&&result==pager_monitor::Poll::sampling;++i)result=ui.poll(now);return result;};
+    auto sample_power=[&]{auto result=ui.poll(now);for(unsigned i=1;i<pager_monitor::capture_steps&&result==pager_monitor::Poll::sampling;++i)result=ui.poll(now);return result;};
     sample_power();render(ui,now);
     pager_storage::InitializeOffer initialize; pager_storage::MediaObservation media{}; std::uint64_t lease=0;
 #ifdef MESHABLE_HOST_PKI_FIXTURE

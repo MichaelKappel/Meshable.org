@@ -88,11 +88,11 @@ int main(){
      keyboard.keyboard=true;keyboard.registers[1]=0x28;charger.power_registers=gauge.power_registers=true;
      charger.power_words[pager_power::identity_register]=2;charger.power_words[pager_power::current_register]=pager_power::candidate_code;
      using namespace pager_gauge;gauge.power_words[battery_status]=8;gauge.power_words[operation_status]=0x20;
-     gauge.power_words[voltage]=3900;gauge.power_words[temperature]=2981;gauge.power_words[remaining]=750;gauge.power_words[full]=1500;gauge.power_words[soc]=50;
+     gauge.power_words[voltage]=3900;gauge.power_words[temperature]=2981;gauge.power_words[remaining]=750;gauge.power_words[full]=1500;gauge.power_words[soc]=50;gauge.power_words[design_capacity]=1500;
      CHECK(power.attach(owner,&charger,&gauge)&&keys.attach(owner,&keyboard,events,true));
      std::uint64_t time=0;auto step=[&]{return keys.poll_checked([&]() noexcept -> std::optional<std::uint64_t>{return ++time;},20);};
      for(int i=0;i<4;++i){CHECK(step()==Result::pending);}CHECK(step()==Result::idle);
-     for(unsigned i=0;i<15;++i)CHECK(runtime.tick(i).power==(i==14?pager_monitor::Poll::sampled:pager_monitor::Poll::sampling));
+     for(unsigned i=0;i<pager_monitor::capture_steps;++i)CHECK(runtime.tick(i).power==(i==pager_monitor::capture_steps-1?pager_monitor::Poll::sampled:pager_monitor::Poll::sampling));
      Frame frame;CHECK(shell.open(Screen::power));render_frame(frame,shell,controls,15);
      CHECK(std::string_view(frame.lines[1].data()).find("Battery 50%")!=std::string_view::npos);
      CHECK(sd.sample()==Presence::present);
