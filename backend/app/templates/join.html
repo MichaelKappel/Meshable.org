@@ -1,0 +1,54 @@
+<article class="profiles join-guide">
+  <div class="profile-intro">
+    <div>
+      <p class="eyebrow">Meshable OS / Experimental</p>
+      <h1>Join a network</h1>
+      <p class="intro">Someone gave you a Meshable tag or link. It holds a network and, often, a way to reach them. Nothing about it is sent to this website: it stays in your browser.</p>
+      <a href="#offer">What this link offers</a> · <a href="#pager">Join with a Pager</a> · <a href="#phone">Join with a phone</a> · <a href="#make">Make a network tag</a> · <a href="#privacy">Privacy</a>
+    </div>
+  </div>
+  <section id="offer"><p class="eyebrow">01 / Your invitation</p><h2>What this link offers</h2>
+    <div id="join-offer" hidden>
+      <h3 id="join-title">You are invited to a network</h3>
+      <ul id="join-facts"></ul>
+      <div id="join-legal" class="notice" hidden><strong>Only join if it is legal where you are</strong><p>The band above is legal in some countries and not others, and each radio is built for one band (433, 868 or 915 MHz). Join only if this band is permitted where you use the device and your radio supports it.</p></div>
+      <p id="join-meshtastic-tip" hidden>Using the Meshtastic app? <a id="join-meshtastic" class="action" href="https://meshtastic.org/" hidden>Add this channel to Meshtastic</a> Then message the person by their Meshtastic ID shown above.</p>
+    </div>
+    <p id="join-error" class="notice" hidden>This link is not a complete Meshable invitation. Ask for a new tag or link.</p>
+    <noscript><p>Reading the invitation needs JavaScript. You can still join by tapping the tag on a Meshable Pager.</p></noscript>
+  </section>
+  <section id="pager"><p class="eyebrow">02 / Meshable Pager</p><h2>Join with a Pager</h2>
+    <ol>
+      <li>On the Pager, press <kbd>B</kbd> on the Home screen to open <strong>Contacts</strong>. The first time, two quick questions set your name and where you are.</li>
+      <li>Choose <strong>My network and tags</strong>, then <strong>Join with an NFC tag</strong>.</li>
+      <li>Hold the tag flat against the back of the Pager. The Pager shows who invited you, the network and its band.</li>
+      <li>Press <kbd>Y</kbd> to join. The person who made the tag is added to your contacts and you can message them right away.</li>
+    </ol>
+    <p>The T-Deck Plus has no NFC reader and no LoRa yet: pair it with Bluetooth instead (<a href="/bluetooth">Bluetooth contacts</a>).</p>
+  </section>
+  <section id="phone"><p class="eyebrow">03 / Phone</p><h2>Join with a phone</h2>
+    <p>Most phones open this page when you tap the tag. If the invitation includes the network key, <strong>Add this channel to Meshtastic</strong> opens the Meshtastic app with the same channel and radio settings. Your phone then needs a Meshtastic radio paired to it.</p>
+    <p>No radio yet? <a href="/getting-started">Getting started</a> shows the devices Meshable supports.</p>
+  </section>
+  <section id="make"><p class="eyebrow">04 / Organizers</p><h2>Make a network tag</h2>
+    <p>Make a tag for a group: everyone taps it, Pagers included, and joins the same network. Pagers can also make tags themselves that add their owner as a contact (<strong>My network and tags</strong> → <strong>Make a tag to invite people</strong>).</p>
+    <label for="make-region">Where will it be used?</label>
+    <select id="make-region"></select>
+    <label for="make-preset">Radio preset</label>
+    <select id="make-preset"></select>
+    <label for="make-name">Network name (optional, up to 11 characters)</label>
+    <input id="make-name" type="text" maxlength="11" autocomplete="off" spellcheck="false" placeholder="LongFast">
+    <p><label><input id="make-private" type="checkbox"> Private network (a new secret key is made in this browser)</label></p>
+    <p><label><input id="make-include-key" type="checkbox" disabled> Put the key on the tag</label></p>
+    <div class="notice"><strong>Anyone holding a tag with the key can join and read the network</strong><p>Leave the key off to share only the band and name; people can then not read private messages. A public network needs no key: anyone nearby with Meshtastic can read it.</p></div>
+    <button id="make-build" type="button">Make the link</button> <button id="make-write" type="button" class="secondary" disabled>Write to NFC tag</button> <button id="make-copy" type="button" class="secondary" disabled>Copy link</button>
+    <label for="make-link">Link</label>
+    <input id="make-link" type="text" readonly>
+    <p id="make-status" role="status">Writing tags needs Chrome on Android and an NTAG213, NTAG215 or NTAG216 tag. iPhones can read the tags but cannot write them from a web page.</p>
+  </section>
+  <section id="privacy"><p class="eyebrow">05 / Privacy</p><h2>What the link reveals</h2>
+    <p>The part of the link after <code>#</code> never reaches meshable.org: browsers keep it on the device. It can hold a network name and band, a private key (only if its creator chose that), and the creator's name, device model and Meshtastic ID.</p>
+    <p>A Pager that joins can be reached by anyone on that network. Public channels can be read by anyone nearby with Meshtastic. This is experimental software and has not been tested on physical hardware: please <a href="https://github.com/MichaelKappel/Meshable.org/issues/new?template=device-report.yml">tell us how it went</a>.</p>
+  </section>
+</article>
+<script src="/static/join.js" defer></script>

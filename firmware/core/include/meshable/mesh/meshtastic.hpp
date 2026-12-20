@@ -1,0 +1,601 @@
+#pragma once
+// Meshtastic over-the-air facts and codecs: per-region radio limits, modem
+// presets, frequency slots, channel keys and hashes, the 16-byte packet
+// header, AES-CTR channel encryption and the few protobuf messages Meshable
+// needs (text, node info, routing acknowledgement).
+//
+// Facts only, transcribed from meshtastic/firmware 555ebe41 (2026-12-19):
+// src/mesh/RadioInterface.{h,cpp}, MeshRadio.h, Channels.{h,cpp},
+// CryptoEngine.cpp, DisplayFormatters.cpp; field numbers from
+// meshtastic/protobufs (mesh.proto, portnums.proto). No Meshtastic code is
+// copied. AES-CCM (opt-in "AEAD") channels and PKI direct messages are not
+// supported: such packets are ignored, never misread.
+#include "aes.hpp"
+#include "../contacts/radio_settings.hpp"
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+
+namespace meshable::mesh::meshtastic {
+
+using contacts::MeshtasticSettings;
+namespace mt = contacts::meshtastic;
+
+inline constexpr std::uint32_t broadcast = 0xffffffffu;
+inline constexpr std::size_t header_size = 16, max_frame = 255, max_payload = max_frame - header_size;
+inline constexpr std::uint8_t sync_word = 0x2b;
+inline constexpr std::uint8_t default_hop_limit = 3;
+// Port numbers.
+inline constexpr std::uint32_t port_text = 1, port_nodeinfo = 4, port_routing = 5;
+// Device roles and hardware models announced in node info.
+inline constexpr std::uint32_t role_client_mute = 1;
+inline constexpr std::uint32_t hw_t_deck = 50, hw_t_lora_pager = 103, hw_private = 255;
+
+// ---- regions ----------------------------------------------------------------
+struct RegionRadio {
+    std::uint8_t code;
+    std::uint16_t duty_permille;  // allowed transmit time per hour, 1000 = 100 %
+    std::int8_t power_dbm;        // regulatory ceiling before hardware limits
+    std::uint32_t spacing_hz, padding_hz;
+    std::uint16_t override_slot;  // 1-based slot used when none is chosen; 0 = hash
+    bool wide;                    // 2.4 GHz LoRa
+};
+
+inline constexpr std::array<RegionRadio, 34> region_radio{{
+    {1, 1000, 30, 0, 0, 0, false},         // US
+    {2, 100, 10, 0, 0, 0, false},          // EU_433
+    {3, 100, 27, 0, 0, 0, false},          // EU_868
+    {29, 25, 27, 400000, 37500, 0, false}, // EU_866 (lite profile)
+    {32, 100, 27, 0, 10400, 1, false},     // EU_N_868 (narrow profile)
+    {4, 1000, 19, 0, 0, 0, false},         // CN
+    {5, 1000, 13, 0, 0, 0, false},         // JP
+    {6, 1000, 30, 0, 0, 0, false},         // ANZ
+    {22, 1000, 14, 0, 0, 0, false},        // ANZ_433
+    {9, 1000, 20, 0, 0, 0, false},         // RU
+    {7, 1000, 23, 0, 0, 0, false},         // KR
+    {8, 1000, 27, 0, 0, 0, false},         // TW
+    {10, 1000, 30, 0, 0, 0, false},        // IN
+    {11, 1000, 36, 0, 0, 0, false},        // NZ_865
+    {12, 100, 27, 0, 0, 0, false},         // TH
+    {14, 100, 10, 0, 0, 0, false},         // UA_433
+    {16, 1000, 20, 0, 0, 0, false},        // MY_433
+    {17, 1000, 27, 0, 0, 0, false},        // MY_919
+    {18, 1000, 20, 0, 0, 0, false},        // SG_923
+    {19, 1000, 10, 0, 0, 0, false},        // PH_433
+    {20, 1000, 14, 0, 0, 0, false},        // PH_868
+    {21, 1000, 24, 0, 0, 0, false},        // PH_915
+    {23, 1000, 10, 0, 0, 0, false},        // KZ_433
+    {24, 1000, 30, 0, 0, 0, false},        // KZ_863
+    {25, 1000, 30, 0, 0, 0, false},        // NP_865
+    {26, 1000, 30, 0, 0, 0, false},        // BR_902
+    {13, 1000, 10, 0, 0, 0, true},         // LORA_24
+    {27, 1000, 30, 0, 2200, 26, false},    // ITU1_2M
+    {28, 1000, 30, 0, 2200, 51, false},    // ITU2_2M
+    {33, 1000, 30, 0, 2200, 33, false},    // ITU3_2M
+    {37, 1000, 30, 0, 18750, 37, false},   // ITU2_125CM
+    {34, 1000, 30, 0, 18750, 37, false},   // ITU1_70CM
+    {35, 1000, 30, 0, 18750, 137, false},  // ITU2_70CM
+    {36, 1000, 30, 0, 18750, 37, false},   // ITU3_70CM
+}};
+
+inline const RegionRadio* radio_facts(std::uint8_t code) noexcept {
+    for (const auto& r : region_radio)
+        if (r.code == code) return &r;
+    return nullptr;
+}
+
+// ---- modem presets ----------------------------------------------------------
+struct Modem {
+    std::uint32_t bandwidth_hz;
+    std::uint8_t spreading_factor, coding_rate;  // coding rate 5..8 means 4/5..4/8
+};
+
+inline Modem modem(std::uint8_t preset, bool wide) noexcept {
+    switch (preset) {
+        case mt::short_turbo: return {wide ? 1625000u : 500000u, 7, 5};
+        case mt::short_fast: return {wide ? 812500u : 250000u, 7, 5};
+        case mt::short_slow: return {wide ? 812500u : 250000u, 8, 5};
+        case mt::medium_fast: return {wide ? 812500u : 250000u, 9, 5};
+        case mt::medium_slow: return {wide ? 812500u : 250000u, 10, 5};
+        case mt::medium_turbo: return {wide ? 1625000u : 500000u, 9, 5};
+        case mt::long_turbo: return {wide ? 1625000u : 500000u, 11, 8};
+        case mt::long_moderate: return {wide ? 406250u : 125000u, 11, 8};
+        case mt::long_slow: return {wide ? 406250u : 125000u, 12, 8};
+        case mt::lite_fast: return {125000, 9, 5};
+        case mt::lite_slow: return {125000, 10, 5};
+        case mt::narrow_fast: return {62500, 7, 6};
+        case mt::narrow_slow: return {62500, 8, 6};
+        case mt::tiny_fast: return {15600, 7, 5};
+        case mt::tiny_slow: return {15600, 8, 6};
+        default: return {wide ? 812500u : 250000u, 11, 5};  // LONG_FAST
+    }
+}
+
+// Name Meshtastic uses for the default (blank) channel of a preset.
+inline const char* preset_channel_name(std::uint8_t preset) noexcept {
+    switch (preset) {
+        case mt::short_turbo: return "ShortTurbo";
+        case mt::short_slow: return "ShortSlow";
+        case mt::short_fast: return "ShortFast";
+        case mt::medium_slow: return "MediumSlow";
+        case mt::medium_fast: return "MediumFast";
+        case mt::medium_turbo: return "MediumTurbo";
+        case mt::long_slow: return "LongSlow";
+        case mt::long_fast: return "LongFast";
+        case mt::long_turbo: return "LongTurbo";
+        case mt::long_moderate: return "LongMod";
+        case mt::lite_fast: return "LiteFast";
+        case mt::lite_slow: return "LiteSlow";
+        case mt::narrow_fast: return "NarrowFast";
+        case mt::narrow_slow: return "NarrowSlow";
+        case mt::tiny_fast: return "TinyFast";
+        case mt::tiny_slow: return "TinySlow";
+        default: return "Invalid";
+    }
+}
+
+// djb2, as used for the default frequency slot.
+inline std::uint32_t djb2(const char* s) noexcept {
+    std::uint32_t h = 5381;
+    for (; s && *s; ++s) h = h * 33u + static_cast<unsigned char>(*s);
+    return h;
+}
+
+// ---- channels ---------------------------------------------------------------
+inline constexpr std::size_t channel_name_max = 11;
+inline constexpr std::array<std::uint8_t, 16> default_key{0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
+                                                          0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01};
+
+// A channel as configured: name (blank = the preset's name) and the stored
+// key: 0 bytes = no encryption, 1 byte = index into the default-key family
+// (1 = the well-known public key), 16 or 32 bytes = AES-128/256.
+struct Channel {
+    contacts::Text<channel_name_max> name{};
+    std::uint8_t key_size{1};
+    std::array<std::uint8_t, 32> key{1};
+    bool operator==(const Channel& o) const noexcept {
+        return name == o.name && key_size == o.key_size &&
+               std::memcmp(key.data(), o.key.data(), key_size) == 0;
+    }
+    bool operator!=(const Channel& o) const noexcept { return !(*this == o); }
+    bool valid() const noexcept { return key_size == 0 || key_size == 1 || key_size == 16 || key_size == 32; }
+    // The well-known default key: anyone with the same preset can read it.
+    bool public_key() const noexcept { return key_size == 0 || key_size == 1; }
+};
+
+struct Key {
+    std::uint8_t size{};  // 0 = no encryption
+    std::array<std::uint8_t, 32> bytes{};
+};
+
+inline Key expand(const Channel& c) noexcept {
+    Key k{};
+    if (c.key_size == 1) {
+        if (c.key[0] == 0) return k;
+        k.size = 16;
+        std::memcpy(k.bytes.data(), default_key.data(), 16);
+        k.bytes[15] = static_cast<std::uint8_t>(k.bytes[15] + c.key[0] - 1);
+        return k;
+    }
+    if (c.key_size == 0) return k;
+    std::memcpy(k.bytes.data(), c.key.data(), c.key_size);
+    k.size = c.key_size <= 16 ? 16 : 32;  // short keys are zero padded
+    return k;
+}
+
+inline const char* effective_name(const Channel& c, std::uint8_t preset) noexcept {
+    return c.name.empty() ? preset_channel_name(preset) : c.name.chars.data();
+}
+
+inline std::uint8_t xor_hash(const std::uint8_t* p, std::size_t n) noexcept {
+    std::uint8_t h = 0;
+    for (std::size_t i = 0; i < n; ++i) h ^= p[i];
+    return h;
+}
+inline std::uint8_t channel_hash(const Channel& c, std::uint8_t preset) noexcept {
+    const char* name = effective_name(c, preset);
+    const auto k = expand(c);
+    return static_cast<std::uint8_t>(xor_hash(reinterpret_cast<const std::uint8_t*>(name), std::strlen(name)) ^
+                                     xor_hash(k.bytes.data(), k.size));
+}
+
+// ---- radio parameters -------------------------------------------------------
+struct LoRaParams {
+    std::uint32_t frequency_hz{}, bandwidth_hz{};
+    std::uint8_t spreading_factor{}, coding_rate{};
+    std::uint16_t preamble{16};
+    std::uint8_t sync_word{meshtastic::sync_word};
+    std::int8_t power_dbm{};
+    bool wide{}, low_data_rate{};
+    std::uint16_t duty_permille{1000};
+    std::uint16_t slot{};  // 1-based slot actually used
+    bool operator==(const LoRaParams& o) const noexcept {
+        return frequency_hz == o.frequency_hz && bandwidth_hz == o.bandwidth_hz &&
+               spreading_factor == o.spreading_factor && coding_rate == o.coding_rate &&
+               preamble == o.preamble && sync_word == o.sync_word && power_dbm == o.power_dbm;
+    }
+};
+
+inline std::uint32_t slot_count(const mt::Region& r, const RegionRadio& f, std::uint32_t bw_hz) noexcept {
+    const std::uint64_t width = std::uint64_t{f.spacing_hz} + 2u * f.padding_hz + bw_hz;
+    const std::uint64_t span = (std::uint64_t{r.upper_khz} - r.lower_khz) * 1000u + f.spacing_hz;
+    return width ? static_cast<std::uint32_t>((span + width / 2) / width) : 0;  // round()
+}
+
+// Frequency and modem for these settings on this channel. Empty when the
+// settings are not set or not valid.
+inline std::optional<LoRaParams> params(const MeshtasticSettings& s, const Channel& c) noexcept {
+    if (!s.set() || !mt::valid(s) || !c.valid()) return std::nullopt;
+    const auto* r = mt::region(s.region);
+    const auto* f = radio_facts(s.region);
+    if (!r || !f) return std::nullopt;
+    const auto m = modem(s.preset, f->wide);
+    const auto slots = slot_count(*r, *f, m.bandwidth_hz);
+    if (!slots) return std::nullopt;
+    std::uint32_t slot = 0;
+    if (s.slot >= 1 && s.slot <= slots) slot = s.slot;
+    else if (f->override_slot >= 1 && f->override_slot <= slots) slot = f->override_slot;
+    else slot = djb2(effective_name(c, s.preset)) % slots + 1;
+    const std::uint64_t width = std::uint64_t{f->spacing_hz} + 2u * f->padding_hz + m.bandwidth_hz;
+    LoRaParams p{};
+    p.frequency_hz = static_cast<std::uint32_t>(std::uint64_t{r->lower_khz} * 1000u + m.bandwidth_hz / 2 +
+                                                f->padding_hz + (slot - 1) * width);
+    p.bandwidth_hz = m.bandwidth_hz;
+    p.spreading_factor = m.spreading_factor;
+    p.coding_rate = m.coding_rate;
+    p.preamble = f->wide ? 12 : 16;
+    p.power_dbm = f->power_dbm;
+    p.wide = f->wide;
+    // Low data rate optimisation when one symbol lasts 16 ms or longer.
+    p.low_data_rate = (1000000ull << m.spreading_factor) / m.bandwidth_hz >= 16000;
+    p.duty_permille = f->duty_permille;
+    p.slot = static_cast<std::uint16_t>(slot);
+    return p;
+}
+
+// Time on air of one explicit-header LoRa frame with CRC, in microseconds.
+inline std::uint64_t airtime_us(const LoRaParams& p, std::size_t bytes) noexcept {
+    if (!p.bandwidth_hz || !p.spreading_factor) return 0;
+    const std::int64_t sf = p.spreading_factor, de = p.low_data_rate ? 1 : 0;
+    const std::int64_t num = 8 * static_cast<std::int64_t>(bytes) - 4 * sf + 28 + 16;
+    const std::int64_t den = 4 * (sf - 2 * de);
+    std::int64_t symbols = 8;
+    if (num > 0 && den > 0) symbols += ((num + den - 1) / den) * p.coding_rate;
+    const std::uint64_t symbol_ns = (1000000000ull << sf) / p.bandwidth_hz;
+    const std::uint64_t preamble_ns = symbol_ns * (4u * p.preamble + 17u) / 4u;  // n + 4.25
+    return (preamble_ns + symbol_ns * static_cast<std::uint64_t>(symbols)) / 1000u;
+}
+
+// ---- header -----------------------------------------------------------------
+struct Header {
+    std::uint32_t to{}, from{}, id{};
+    std::uint8_t flags{}, channel{}, next_hop{}, relay{};
+    std::uint8_t hop_limit() const noexcept { return flags & 0x07; }
+    bool want_ack() const noexcept { return flags & 0x08; }
+    bool via_mqtt() const noexcept { return flags & 0x10; }
+};
+inline std::uint8_t flags(std::uint8_t hop_limit, bool want_ack) noexcept {
+    return static_cast<std::uint8_t>((hop_limit & 7) | (want_ack ? 0x08 : 0) | ((hop_limit & 7) << 5));
+}
+inline void put32(std::uint8_t* p, std::uint32_t v) noexcept {
+    for (unsigned i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+}
+inline std::uint32_t get32(const std::uint8_t* p) noexcept {
+    return std::uint32_t{p[0]} | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 | std::uint32_t{p[3]} << 24;
+}
+inline void put_header(const Header& h, std::uint8_t* out) noexcept {
+    put32(out, h.to);
+    put32(out + 4, h.from);
+    put32(out + 8, h.id);
+    out[12] = h.flags;
+    out[13] = h.channel;
+    out[14] = h.next_hop;
+    out[15] = h.relay;
+}
+inline Header get_header(const std::uint8_t* in) noexcept {
+    return Header{get32(in), get32(in + 4), get32(in + 8), in[12], in[13], in[14], in[15]};
+}
+
+// Nonce: packet id (LE) | 4 zero bytes | sender node (LE) | 4 zero bytes,
+// then AES-CTR with the expanded channel key. Same call decrypts.
+inline bool crypt(const Key& key, std::uint32_t from, std::uint32_t id, std::uint8_t* data,
+                  std::size_t size) noexcept {
+    if (!key.size) return true;
+    Aes aes;
+    if (!aes.set_key(key.bytes.data(), key.size)) return false;
+    std::uint8_t nonce[16]{};
+    put32(nonce, id);
+    put32(nonce + 8, from);
+    return aes.ctr(nonce, data, size);
+}
+
+// ---- protobuf ---------------------------------------------------------------
+class ProtoWriter {
+public:
+    ProtoWriter(std::uint8_t* out, std::size_t capacity) noexcept : out_(out), cap_(capacity) {}
+    void varint(std::uint64_t v) noexcept {
+        do {
+            byte(static_cast<std::uint8_t>((v & 0x7f) | (v > 0x7f ? 0x80 : 0)));
+            v >>= 7;
+        } while (v);
+    }
+    void tag(unsigned field, unsigned wire) noexcept { varint((field << 3) | wire); }
+    void field_varint(unsigned field, std::uint64_t v) noexcept {
+        tag(field, 0);
+        varint(v);
+    }
+    void field_bytes(unsigned field, const void* data, std::size_t n) noexcept {
+        tag(field, 2);
+        varint(n);
+        const auto* p = static_cast<const std::uint8_t*>(data);
+        for (std::size_t i = 0; i < n; ++i) byte(p[i]);
+    }
+    void field_fixed32(unsigned field, std::uint32_t v) noexcept {
+        tag(field, 5);
+        for (unsigned i = 0; i < 4; ++i) byte(static_cast<std::uint8_t>(v >> (8 * i)));
+    }
+    bool ok() const noexcept { return ok_; }
+    std::size_t size() const noexcept { return n_; }
+
+private:
+    void byte(std::uint8_t b) noexcept {
+        if (n_ < cap_) out_[n_++] = b;
+        else ok_ = false;
+    }
+    std::uint8_t* out_;
+    std::size_t cap_, n_{};
+    bool ok_{true};
+};
+
+class ProtoReader {
+public:
+    ProtoReader(const std::uint8_t* data, std::size_t size) noexcept : p_(data), end_(data + size) {}
+    // Next field; false at the end or on malformed input (check bad()).
+    bool next(unsigned& field, unsigned& wire) noexcept {
+        if (p_ == end_) return false;
+        std::uint64_t key = 0;
+        if (!varint(key) || (key >> 3) == 0 || (key >> 3) > 0xffff) return fail();
+        field = static_cast<unsigned>(key >> 3);
+        wire = static_cast<unsigned>(key & 7);
+        return true;
+    }
+    bool varint(std::uint64_t& v) noexcept {
+        v = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            if (p_ == end_) return fail();
+            const std::uint8_t b = *p_++;
+            v |= std::uint64_t{b & 0x7fu} << shift;
+            if (!(b & 0x80)) return true;
+        }
+        return fail();
+    }
+    bool bytes(const std::uint8_t*& data, std::size_t& n) noexcept {
+        std::uint64_t len = 0;
+        if (!varint(len) || len > static_cast<std::uint64_t>(end_ - p_)) return fail();
+        data = p_;
+        n = static_cast<std::size_t>(len);
+        p_ += n;
+        return true;
+    }
+    bool fixed32(std::uint32_t& v) noexcept {
+        if (end_ - p_ < 4) return fail();
+        v = get32(p_);
+        p_ += 4;
+        return true;
+    }
+    bool skip(unsigned wire) noexcept {
+        std::uint64_t v = 0;
+        const std::uint8_t* d = nullptr;
+        std::size_t n = 0;
+        switch (wire) {
+            case 0: return varint(v);
+            case 1:
+                if (end_ - p_ < 8) return fail();
+                p_ += 8;
+                return true;
+            case 2: return bytes(d, n);
+            case 5:
+                if (end_ - p_ < 4) return fail();
+                p_ += 4;
+                return true;
+            default: return fail();
+        }
+    }
+    bool bad() const noexcept { return bad_; }
+
+private:
+    bool fail() noexcept {
+        bad_ = true;
+        p_ = end_;
+        return false;
+    }
+    const std::uint8_t* p_;
+    const std::uint8_t* end_;
+    bool bad_{};
+};
+
+// meshtastic.Data, the decrypted payload of a channel packet.
+struct Data {
+    std::uint32_t portnum{};
+    const std::uint8_t* payload{};
+    std::size_t payload_size{};
+    std::uint32_t request_id{}, reply_id{}, emoji{};
+    bool want_response{};
+};
+
+inline std::size_t encode_data(const Data& d, std::uint8_t* out, std::size_t cap) noexcept {
+    ProtoWriter w(out, cap);
+    w.field_varint(1, d.portnum);
+    if (d.payload_size || d.portnum == port_routing) w.field_bytes(2, d.payload, d.payload_size);
+    if (d.want_response) w.field_varint(3, 1);
+    if (d.request_id) w.field_fixed32(6, d.request_id);
+    return w.ok() ? w.size() : 0;
+}
+
+inline std::optional<Data> decode_data(const std::uint8_t* in, std::size_t n) noexcept {
+    ProtoReader r(in, n);
+    Data d{};
+    unsigned field = 0, wire = 0;
+    bool has_port = false;
+    while (r.next(field, wire)) {
+        std::uint64_t v = 0;
+        if (field == 1 && wire == 0) {
+            if (!r.varint(v)) break;
+            d.portnum = static_cast<std::uint32_t>(v);
+            has_port = true;
+        } else if (field == 2 && wire == 2) {
+            if (!r.bytes(d.payload, d.payload_size)) break;
+        } else if (field == 3 && wire == 0) {
+            if (!r.varint(v)) break;
+            d.want_response = v != 0;
+        } else if (field == 6 && wire == 5) {
+            if (!r.fixed32(d.request_id)) break;
+        } else if (field == 7 && wire == 5) {
+            if (!r.fixed32(d.reply_id)) break;
+        } else if (field == 8 && wire == 5) {
+            if (!r.fixed32(d.emoji)) break;
+        } else if (!r.skip(wire)) {
+            break;
+        }
+    }
+    if (r.bad() || !has_port) return std::nullopt;
+    return d;
+}
+
+// meshtastic.User (node info).
+inline constexpr std::size_t long_name_max = 39, short_name_max = 4;
+struct User {
+    char id[10]{};  // "!xxxxxxxx"
+    contacts::Text<long_name_max> long_name{};
+    contacts::Text<short_name_max> short_name{};
+    std::uint32_t hw_model{}, role{};
+};
+
+inline void node_id(std::uint32_t node, char out[10]) noexcept {
+    static constexpr char hex[] = "0123456789abcdef";
+    out[0] = '!';
+    for (unsigned i = 0; i < 8; ++i) out[1 + i] = hex[(node >> (28 - 4 * i)) & 0xf];
+    out[9] = 0;
+}
+
+inline std::size_t encode_user(const User& u, std::uint8_t* out, std::size_t cap) noexcept {
+    ProtoWriter w(out, cap);
+    w.field_bytes(1, u.id, std::strlen(u.id));
+    w.field_bytes(2, u.long_name.chars.data(), u.long_name.size());
+    w.field_bytes(3, u.short_name.chars.data(), u.short_name.size());
+    if (u.hw_model) w.field_varint(5, u.hw_model);
+    if (u.role) w.field_varint(7, u.role);
+    return w.ok() ? w.size() : 0;
+}
+
+// Printable ASCII only; other characters (such as emoji in names) become '?'.
+template <std::size_t N>
+inline void assign_lossy(contacts::Text<N>& t, const std::uint8_t* p, std::size_t n) noexcept {
+    t = contacts::Text<N>{};
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < n && k < N; ++i) {
+        const auto c = p[i];
+        if (c >= 0x80) {
+            while (i + 1 < n && (p[i + 1] & 0xc0) == 0x80) ++i;  // one '?' per UTF-8 character
+            t.chars[k++] = '?';
+        } else {
+            t.chars[k++] = c >= 32 && c < 127 ? static_cast<char>(c) : '?';
+        }
+    }
+}
+
+inline std::optional<User> decode_user(const std::uint8_t* in, std::size_t n) noexcept {
+    ProtoReader r(in, n);
+    User u{};
+    unsigned field = 0, wire = 0;
+    while (r.next(field, wire)) {
+        const std::uint8_t* d = nullptr;
+        std::size_t len = 0;
+        std::uint64_t v = 0;
+        if (wire == 2 && (field == 1 || field == 2 || field == 3)) {
+            if (!r.bytes(d, len)) break;
+            if (field == 1 && len < sizeof u.id) {
+                std::memcpy(u.id, d, len);
+                u.id[len] = 0;
+            } else if (field == 2) {
+                assign_lossy(u.long_name, d, len);
+            } else if (field == 3) {
+                assign_lossy(u.short_name, d, len);
+            }
+        } else if (wire == 0 && (field == 5 || field == 7)) {
+            if (!r.varint(v)) break;
+            (field == 5 ? u.hw_model : u.role) = static_cast<std::uint32_t>(v);
+        } else if (!r.skip(wire)) {
+            break;
+        }
+    }
+    if (r.bad()) return std::nullopt;
+    return u;
+}
+
+// meshtastic.Routing: only error_reason (field 3). 0 = delivered.
+inline std::size_t encode_routing_ack(std::uint8_t* out, std::size_t cap) noexcept {
+    ProtoWriter w(out, cap);
+    w.field_varint(3, 0);
+    return w.ok() ? w.size() : 0;
+}
+inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in, std::size_t n) noexcept {
+    ProtoReader r(in, n);
+    unsigned field = 0, wire = 0;
+    std::uint32_t reason = 0;
+    bool seen = false;
+    while (r.next(field, wire)) {
+        std::uint64_t v = 0;
+        if (field == 3 && wire == 0) {
+            if (!r.varint(v)) break;
+            reason = static_cast<std::uint32_t>(v);
+            seen = true;
+        } else if (!r.skip(wire)) {
+            break;
+        }
+    }
+    if (r.bad()) return std::nullopt;
+    return seen ? reason : 0u;  // route request/reply variants count as no error
+}
+
+// ---- whole frames -----------------------------------------------------------
+// Builds a complete radio frame: header, then the encrypted Data message.
+inline std::size_t build(const Header& h, const Data& d, const Channel& c, std::uint8_t preset,
+                         std::uint8_t* out, std::size_t cap) noexcept {
+    if (cap < header_size) return 0;
+    const auto limit = cap - header_size < max_payload ? cap - header_size : max_payload;
+    const auto n = encode_data(d, out + header_size, limit);
+    if (!n) return 0;
+    Header hh = h;
+    hh.channel = channel_hash(c, preset);
+    put_header(hh, out);
+    if (!crypt(expand(c), hh.from, hh.id, out + header_size, n)) return 0;
+    return header_size + n;
+}
+
+struct Parsed {
+    Header header{};
+    std::array<std::uint8_t, max_payload> plain{};
+    std::size_t plain_size{};
+    Data data{};  // payload pointers refer into `plain`
+};
+
+// Decrypts and decodes a frame for this channel. Empty when the channel hash
+// differs, the frame is malformed or the payload does not decode.
+inline bool parse(const std::uint8_t* frame, std::size_t size, const Channel& c, std::uint8_t preset,
+                  Parsed& out) noexcept {
+    if (!frame || size <= header_size || size > max_frame) return false;
+    out.header = get_header(frame);
+    if (out.header.channel != channel_hash(c, preset)) return false;
+    out.plain_size = size - header_size;
+    std::memcpy(out.plain.data(), frame + header_size, out.plain_size);
+    if (!crypt(expand(c), out.header.from, out.header.id, out.plain.data(), out.plain_size)) return false;
+    const auto d = decode_data(out.plain.data(), out.plain_size);
+    if (!d) return false;
+    out.data = *d;
+    return true;
+}
+
+}  // namespace meshable::mesh::meshtastic

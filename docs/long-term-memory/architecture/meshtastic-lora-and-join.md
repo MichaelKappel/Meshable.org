@@ -1,0 +1,40 @@
+# Meshtastic LoRa, simple setup and NFC join tags — v0.1.215
+
+Authority: owner direction 2026-12-19 (below); implementation and host evidence in this repository. Truth boundary: host-tested and target-compiled only; no over-the-air, NFC or physical behaviour has been observed. Reciprocal links: [durable ledger](../../../.uai/long-term-memory.uai), [decisions](../../../.uai/decisions.uai#current-owner-approved-build-direction), [progress](../../../.uai/progress.uai#current-root-milestone), [Bluetooth contacts](bluetooth-contacts.md#next-steps), [UI foundation](ui-foundation.md#next-steps).
+
+## Product direction
+
+Owner, 2026-12-19: overhaul the UI/UX to be simple and powerful; anyone should be able to set up and use the system with no knowledge of mesh networks; connect to a network and reach a user by Bluetooth or by scanning NFC; NFC tags carry a network and a user so that one tap joins the network and makes the user reachable. Owner answers (asked once): tags are for phones and the Pager; whether a private network key goes on a tag is chosen when the tag is made; this round includes Meshtastic LoRa sending; tags are written from the Pager and from the website.
+
+## Implemented contract
+
+| Area | Behaviour |
+|---|---|
+| [AES](../../../firmware/core/include/meshable/mesh/aes.hpp) | Portable AES-128/256 encryption and counter mode. Passes FIPS-197 C.1/C.3 and SP 800-38A F.5.1 vectors. Not hardened against cache timing (it protects shared channel keys). |
+| [Meshtastic facts and codecs](../../../firmware/core/include/meshable/mesh/meshtastic.hpp) | Region radio facts (duty cycle, power limit, spacing, padding, override slot), modem presets, default-key family, channel hash, djb2 slot, integer-Hz frequency, airtime, 16-byte header, AES-CTR nonce, minimal protobuf for Data, User, Routing. Facts from meshtastic/firmware 555ebe41; no code copied. AES-CCM ("AEAD") channels and PKI direct messages are not supported and are ignored. |
+| [Node](../../../firmware/core/include/meshable/mesh/node.hpp) | One channel on one `LoRaRadio`. Direct text with want-ack (20 s), broadcast text (delivered when sent), ACK replies to direct messages, node info every 3 h (first after 15–25 s) and on request, duplicate drop by (from, id), retries reuse the packet id, client-mute (never rebroadcasts), hourly duty cycle in 60 one-minute buckets, listen-before-talk with random back-off. |
+| [Join links and tags](../../../firmware/core/include/meshable/contacts/join.hpp) | `https://meshable.org/join#` + base64url payload "MJ" v1 TLVs: settings, channel name, key (public index, 16/32 bytes) or "withheld", contact (id, model, node, name), MeshCore settings. NDEF URI record (0x04 https) in a Type 2 TLV area; capability from the CC. A typical private tag (short name, no MeshCore) fits NTAG213 (144 bytes); everything fits NTAG215. |
+| [Records](../../../firmware/core/include/meshable/contacts/book.hpp) | Contact cards carry the Meshtastic node number (TLV 3; older cards decode with 0). Contacts may be unpaired (from a tag or a Meshtastic direct message) and have a send preference (Auto, Bluetooth, Meshtastic, All). Saved record v2 adds setup-done, LoRa-allowed and the channel; v1 records still load. |
+| [App](../../../firmware/core/include/meshable/contacts/app.hpp) | First-run setup (welcome, name, "Where are you?" with place names, ready), "My network and tags" (join with tag, make a tag, start a private network / back to public, region and radio settings, LoRa on/off), "# Everyone on <channel>" chat, Send by per contact with Auto falling back from Bluetooth to Meshtastic on out-of-range, delivery when any path succeeds, duplicate suppression across paths within 120 s, new contacts from unknown direct messages named from node info, LoRa badge. Tag join shows the band and a legality notice; withheld keys keep the current channel. The key question defaults to "No". Radios and setup are opt-in for hosts (`attach_lora`, `attach_nfc`, `set_first_run_setup`); without them the Bluetooth-only behaviour is unchanged. |
+| [LR1121 driver](../../../firmware/native-idf/main/idf_lr1121.hpp) | Expander rail P0.3, reset GPIO 47, BUSY 48, IRQ 14, SPI2 CS 36 at 8 MHz. GetVersion must report type 0x03; TCXO 3.0 V (5 ms), DIO5/DIO6 RF switch (RX DIO6; TX/TX_HP DIO5), DC-DC, boosted RX gain, calibration (oscillator start failure is fatal), image calibration ±4 MHz, sync word 0x2B, explicit header, CRC, preamble 16. PA: LP to 14 dBm, HP (VBAT) to 22 dBm, HF to 13 dBm at 2.4 GHz. Bounded BUSY waits; faults power the radio down. Byte encodings follow RadioLib 7 (MIT) and the Meshtastic tlora-pager variant. |
+| [ST25R3916 driver](../../../firmware/native-idf/main/idf_st25r3916.hpp) | Expander rail P0.5, SPI2 CS 39 at 4 MHz mode 1, IRQ polled over SPI (pin assignment conflicts between sources). NFC-A 106 kbit/s: REQA, anticollision and select (up to three cascade levels, one tag), NTAG READ and WRITE with read-back verification, capability and lock checks. Receiver settings are ST datasheet values; no ST code linked. |
+| Pager integration | Board adds both SPI devices on stock boards; radios stay unpowered until needed. Header shows LORA SET UP / ON / ERROR; Home hint "B: Set up messaging" until setup is done. |
+| T-Deck Plus | First-run setup enabled; no LoRa or NFC driver (SX1262 driver not written); wording says so. |
+| Website | `/join` decodes the fragment locally, shows facts and legality notice, offers a Meshtastic app channel link (ChannelSet) when the key is known, and makes network-only tags with Web NFC (Android Chrome) or a copyable link. Home banner, Bluetooth guide, support (#lora-help, #nfc-help), devices and status updated. |
+
+## Verification
+
+- Host: `meshtastic_core` (AES vectors, frequencies, channel hash, protobuf bytes, frames, two simulated nodes: ACKed direct message, duplicate drop, channel message, node info, no-ack timeout, busy channel, EU duty-cycle limit) and `contacts_join_lora` (codec, links, NDEF/Type 2, record v2 and v1 compatibility, two simulated Pagers: setup, tag make/join, Meshtastic messaging with delivery, names from node info, channel chat, private network with key, withheld key, outsider cannot read, restart persistence, tag failures).
+- Independent oracle (not a repository dependency): frames decrypted with Python `cryptography` AES-CTR and decoded with the official `meshtastic` protobuf classes; the ACK bytes equal the official serialization; website Meshtastic links decode as the intended ChannelSet.
+- `check_join.js`: firmware-generated links decode identically in the browser, round trips, rejection, the Meshtastic link bytes, text-only rendering and the maker.
+- Full `python tools/check_project.py` on the final source: release, UBSan and ASan profiles each pass (CTest 80/80 including the two new tests; backend 238 tests, 3 skipped; tooling 273 tests; eight JavaScript checks including `check_join.js`; handoff verifier). Browser and on-host embedded stages were not run by the checker.
+- Target: clean ESP-IDF 5.5.6 builds, 0 warnings: Pager 872,176 bytes (about 17 % of the 1 MB factory partition free), T-Deck Plus 740,432 bytes (about 29 % free). The SDK in this cloud workspace was installed from the pinned v5.5.6 tag; its Python constraints file could not be downloaded (host blocked), so the environment check ran without it.
+- Fixed alongside: `Chat::erase` used a 12.7 KB stack frame on the 8 KB device task (contact removal); it now compacts in place.
+- Not verified: any LR1121 command on hardware, RF output, reception, interoperability with real Meshtastic nodes, NFC field, tag reads or writes, power draw, timing on the shared SPI bus.
+
+## Next steps
+
+1. Owner hardware test (Pager LR1121): setup, LORA ON, a message to a stock Meshtastic node on the same channel and back, a tag written by the Pager and by a phone, a tag read by the Pager and by a phone.
+2. Fix what the boot log shows; then T-Deck Plus SX1262 driver so both devices use LoRa.
+3. Rebroadcast option (client role), PKI direct messages, AEAD channels, MeshCore transport.
+4. Keep contacts across firmware updates (installer path that keeps NVS).

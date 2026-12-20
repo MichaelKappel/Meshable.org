@@ -1,0 +1,590 @@
+// Join links and NFC tags, the version 2 contacts record, and two simulated
+// Pagers that set up, exchange a join tag and message each other over
+// Meshtastic (simulated LoRa air), including private networks and channel
+// chat. Bluetooth is present but never turned on.
+#include "check.hpp"
+#include "meshable/contacts/app.hpp"
+#include <string>
+#include <vector>
+
+using namespace meshable;
+using namespace meshable::contacts;
+namespace mtm = meshable::mesh::meshtastic;
+
+namespace {
+
+Join sample_join() {
+    Join j{};
+    j.meshtastic = {1, meshtastic::long_fast, 0};
+    j.meshcore = meshcore::presets[0].settings;
+    j.channel.name.assign("Family");
+    j.channel.key_size = 16;
+    for (std::size_t i = 0; i < 16; ++i) j.channel.key[i] = static_cast<std::uint8_t>(0xa0 + i);
+    j.key = Join::Key::included;
+    j.has_contact = true;
+    for (std::size_t i = 0; i < 16; ++i) j.id[i] = static_cast<std::uint8_t>(i + 1);
+    j.model = Model::pager;
+    j.node = 0x04030201;
+    j.name.assign("Mike Kappel Pager");
+    return j;
+}
+
+void codec() {
+    auto j = sample_join();
+    std::uint8_t buf[join_payload_max];
+    auto n = encode(j, buf, sizeof buf);
+    REQUIRE(n > 0);
+    auto back = decode_join(buf, n);
+    REQUIRE(back);
+    CHECK(back->meshtastic == j.meshtastic && back->meshcore == j.meshcore && back->channel == j.channel);
+    CHECK(back->key == Join::Key::included && back->has_contact && back->id == j.id && back->node == j.node);
+    CHECK(back->name == j.name && back->model == Model::pager);
+    // Withheld key: the key bytes are not in the payload at all.
+    j.key = Join::Key::withheld;
+    n = encode(j, buf, sizeof buf);
+    back = decode_join(buf, n);
+    REQUIRE(back);
+    CHECK(back->key == Join::Key::withheld && back->channel.key_size == 1);
+    for (std::size_t i = 0; i + 4 <= n; ++i) CHECK(!(buf[i] == 0xa0 && buf[i + 1] == 0xa1 && buf[i + 2] == 0xa2));
+    // Public channel, no contact.
+    Join pub{};
+    pub.meshtastic = {3, meshtastic::long_fast, 0};
+    n = encode(pub, buf, sizeof buf);
+    back = decode_join(buf, n);
+    CHECK(back && back->key == Join::Key::public_key && !back->has_contact && back->channel.public_key());
+    // Invalid: nothing to offer, private key claimed for a public channel,
+    // bad version, wrong flag, repeated tag, truncated.
+    CHECK(!encode(Join{}, buf, sizeof buf));
+    Join wrong = pub;
+    wrong.key = Join::Key::included;
+    CHECK(!encode(wrong, buf, sizeof buf));
+    n = encode(sample_join(), buf, sizeof buf);
+    std::vector<std::uint8_t> v(buf, buf + n);
+    auto bad = v;
+    bad[2] = 2;
+    CHECK(!decode_join(bad.data(), bad.size()));
+    bad = v;
+    bad[3] = 0;
+    CHECK(!decode_join(bad.data(), bad.size()));
+    CHECK(!decode_join(v.data(), v.size() - 1));
+    bad = v;
+    bad.insert(bad.end(), {1, 4, 1, 0, 0, 0});
+    CHECK(!decode_join(bad.data(), bad.size()));
+    // Unknown TLVs are skipped.
+    bad = v;
+    bad.insert(bad.end(), {42, 2, 9, 9});
+    CHECK(decode_join(bad.data(), bad.size()));
+}
+
+void links_and_tags() {
+    const auto j = sample_join();
+    char url[256];
+    const auto n = join_url(j, url, sizeof url);
+    REQUIRE(n > 0);
+    const std::string u(url, n);
+    CHECK(u.rfind("https://meshable.org/join#", 0) == 0);
+    CHECK(u.substr(26).find_first_of("+/=") == std::string::npos);
+    auto back = parse_join_url(u);
+    CHECK(back && back->node == j.node);
+    CHECK(parse_join_url("meshable.org/join#" + u.substr(26)));
+    CHECK(parse_join_url("http://www.meshable.org/join/#" + u.substr(26)));
+    CHECK(!parse_join_url("https://example.org/join#" + u.substr(26)));
+    CHECK(!parse_join_url("https://meshable.org/join#"));
+    CHECK(!parse_join_url("https://meshable.org/join#%%%"));
+    // base64url known vector (RFC 4648 "foobar" without padding).
+    char b[16];
+    CHECK(base64url(reinterpret_cast<const std::uint8_t*>("foobar"), 6, b, sizeof b) == 8 && std::string(b) == "Zm9vYmFy");
+    CHECK(base64url(reinterpret_cast<const std::uint8_t*>("fo"), 2, b, sizeof b) == 3 && std::string(b) == "Zm8");
+    std::uint8_t raw[8];
+    CHECK(unbase64url("Zm8", raw, sizeof raw) == 2 && raw[0] == 'f' && raw[1] == 'o');
+    CHECK(unbase64url("Z", raw, sizeof raw) == 0);
+    // NDEF URI record with the https:// abbreviation, inside a Type 2 TLV.
+    std::uint8_t ndef[300], area[320];
+    const auto m = ndef_uri(u, ndef, sizeof ndef);
+    REQUIRE(m == 4 + 1 + u.size() - 8);
+    CHECK(ndef[0] == 0xd1 && ndef[3] == 'U' && ndef[4] == 0x04);
+    const auto t = type2_image(ndef, m, area, sizeof area);
+    REQUIRE(t > 0);
+    CHECK(t % 4 == 0 && area[0] == 0x03 && area[1] == m && area[2 + m] == 0xfe);
+    // This large example (long name, MeshCore too) needs an NTAG215 (496).
+    CHECK(t > 144 && t <= 496);
+    // A typical tag (private 16-byte key, short name, no MeshCore) fits an NTAG213 (144).
+    Join typical = j;
+    typical.meshcore = {};
+    typical.name.assign("Mike");
+    char tu[256];
+    std::uint8_t tn[300], ta[320];
+    const auto tl = join_url(typical, tu, sizeof tu);
+    const auto tm = ndef_uri(std::string_view(tu, tl), tn, sizeof tn);
+    CHECK(type2_image(tn, tm, ta, sizeof ta) <= 144);
+    const std::uint8_t* msg = nullptr;
+    std::size_t len = 0;
+    CHECK(type2_ndef(area, t, msg, len) && len == m);
+    char out[300];
+    CHECK(ndef_first_uri(msg, len, out, sizeof out) == u.size() && u == out);
+    // Lock control TLV before the NDEF TLV is skipped; empty tag has none.
+    std::vector<std::uint8_t> with_lock{0x01, 0x03, 0xa0, 0x0c, 0x34};
+    with_lock.insert(with_lock.end(), area, area + t);
+    CHECK(type2_ndef(with_lock.data(), with_lock.size(), msg, len) && len == m);
+    const std::uint8_t blank[8] = {0x03, 0x00, 0xfe, 0, 0, 0, 0, 0};
+    CHECK(type2_ndef(blank, 8, msg, len) && len == 0 && !ndef_first_uri(msg, len, out, sizeof out));
+    const std::uint8_t cc213[4] = {0xe1, 0x10, 0x12, 0x00}, cc215[4] = {0xe1, 0x10, 0x3e, 0x00};
+    CHECK(type2_capacity(cc213) == 144 && type2_capacity(cc215) == 496);
+}
+
+void record_v2() {
+    Saved s{};
+    s.has_identity = true;
+    for (std::size_t i = 0; i < 16; ++i) s.id[i] = static_cast<std::uint8_t>(i + 9);
+    s.name.assign("Alice");
+    s.bluetooth = true;
+    s.setup_done = true;
+    s.lora = false;
+    s.settings.meshtastic = {1, meshtastic::long_fast, 0};
+    s.channel = sample_join().channel;
+    Card paired{};
+    for (std::size_t i = 0; i < 16; ++i) paired.id[i] = static_cast<std::uint8_t>(i + 40);
+    paired.name.assign("Bob");
+    paired.node = 0x55667788;
+    Address a{};
+    a.bytes = {1, 2, 3, 4, 5, 6};
+    CHECK(s.book.put(a, paired) == ContactBook::Put::added);
+    s.book.at(0)->via = Via::all;
+    Card remote = sample_join().id == paired.id ? paired : Card{};
+    remote.id = sample_join().id;
+    remote.name.assign("Mike");
+    remote.node = 0x04030201;
+    CHECK(s.book.put_remote(remote) == ContactBook::Put::added);
+    std::vector<std::uint8_t> buf(saved_max);
+    const auto n = encode(s, buf.data(), buf.size());
+    REQUIRE(n > 0);
+    Saved back{};
+    CHECK(decode(buf.data(), n, back) == Load::ok);
+    CHECK(back.setup_done && !back.lora && back.channel == s.channel && back.book.size() == 2);
+    CHECK(back.book.at(0)->via == Via::all && back.book.at(0)->card.node == 0x55667788 && back.book.at(0)->paired());
+    CHECK(!back.book.at(1)->paired() && back.book.find_node(0x04030201));
+    // Empty addresses never match a Bluetooth lookup.
+    CHECK(!back.book.find(Address{}));
+    // A version 1 record (v0.1.214) still loads, with public channel defaults.
+    std::vector<std::uint8_t> v1{'M', 'B', 'K', 1, 3, 1, 0, 0};
+    v1.insert(v1.end(), s.id.begin(), s.id.end());
+    v1.push_back(5);
+    v1.insert(v1.end(), {'A', 'l', 'i', 'c', 'e'});
+    v1.insert(v1.end(), {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    std::uint8_t card[card_max];
+    Card old = paired;
+    old.node = 0;
+    const auto cn = encode(old, card, sizeof card);
+    v1.push_back(a.type);
+    v1.insert(v1.end(), a.bytes.begin(), a.bytes.end());
+    v1.push_back(0);
+    v1.push_back(static_cast<std::uint8_t>(cn));
+    v1.insert(v1.end(), card, card + cn);
+    const auto crc = crc32(v1.data(), v1.size());
+    for (unsigned i = 0; i < 4; ++i) v1.push_back(static_cast<std::uint8_t>(crc >> (8 * i)));
+    Saved old_back{};
+    CHECK(decode(v1.data(), v1.size(), old_back) == Load::ok);
+    CHECK(old_back.bluetooth && !old_back.setup_done && old_back.lora && old_back.channel.public_key());
+    CHECK(old_back.book.size() == 1 && old_back.book.at(0)->via == Via::automatic);
+    // Card node extension: older cards decode with node 0; new cards keep it.
+    std::uint8_t cb[card_max];
+    const auto cl = encode(paired, cb, sizeof cb);
+    auto dc = decode_card(cb, cl);
+    CHECK(dc && dc->node == 0x55667788);
+}
+
+// ---- simulated devices ------------------------------------------------------
+struct QuietLink final : Link {
+    std::uint32_t seed;
+    explicit QuietLink(std::uint32_t s) : seed(s) {}
+    bool start() noexcept override { return false; }
+    void stop() noexcept override {}
+    bool publish(const Card&) noexcept override { return true; }
+    bool trust(const Address*, std::size_t) noexcept override { return true; }
+    bool discover(bool) noexcept override { return false; }
+    bool pair(const Address&) noexcept override { return false; }
+    bool confirm(const Address&, bool) noexcept override { return false; }
+    bool send(const Address&, const Frame&, std::uint32_t) noexcept override { return false; }
+    bool forget(const Address&) noexcept override { return true; }
+    bool poll(Event&) noexcept override { return false; }
+    bool random(std::uint8_t* out, std::size_t n) noexcept override {
+        for (std::size_t i = 0; i < n; ++i) {
+            seed = seed * 1103515245u + 12345u;
+            out[i] = static_cast<std::uint8_t>(seed >> 16);
+        }
+        return true;
+    }
+};
+struct MemStore final : Store {
+    std::vector<std::uint8_t> bytes;
+    StoreRead load(Saved& out) noexcept override {
+        if (bytes.empty()) return StoreRead::empty;
+        return decode(bytes.data(), bytes.size(), out) == Load::ok ? StoreRead::ok : StoreRead::corrupt;
+    }
+    bool save(const Saved& s) noexcept override {
+        bytes.assign(saved_max, 0);
+        const auto n = encode(s, bytes.data(), bytes.size());
+        bytes.resize(n);
+        return n > 0;
+    }
+};
+struct Air;
+struct Radio final : mesh::LoRaRadio {
+    Air* air{};
+    mtm::LoRaParams p{};
+    bool on{};
+    int done{};
+    std::vector<Frame> inbox;
+    bool configure(const mtm::LoRaParams& lp) noexcept override {
+        p = lp;
+        on = true;
+        return true;
+    }
+    bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
+    bool channel_busy() noexcept override { return false; }
+    Event poll(Frame& out) noexcept override {
+        if (done) {
+            --done;
+            return Event::tx_done;
+        }
+        if (inbox.empty()) return Event::none;
+        out = inbox.front();
+        inbox.erase(inbox.begin());
+        return Event::received;
+    }
+    void sleep() noexcept override { on = false; }
+    std::int8_t max_power_dbm(bool) const noexcept override { return 22; }
+};
+struct Air {
+    std::vector<Radio*> radios;
+};
+bool Radio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
+    if (!on) return false;
+    ++done;
+    for (auto* r : air->radios)
+        if (r != this && r->on && r->p.frequency_hz == p.frequency_hz) {
+            Frame f{};
+            std::memcpy(f.data.data(), d, n);
+            f.size = n;
+            r->inbox.push_back(f);
+        }
+    return true;
+}
+struct Tag final : Nfc {
+    std::vector<std::uint8_t> area;  // the "physical" tag held to the reader
+    std::size_t capacity{496};
+    bool present{}, reading{}, writing{}, started{};
+    std::vector<std::uint8_t> pending;
+    bool start_read() noexcept override {
+        reading = started = true;
+        return true;
+    }
+    bool start_write(const std::uint8_t* a, std::size_t n) noexcept override {
+        pending.assign(a, a + n);
+        writing = started = true;
+        return true;
+    }
+    Result poll(std::uint8_t* out, std::size_t cap, std::size_t& size) noexcept override {
+        if (!present) return Result::pending;
+        if (reading) {
+            reading = false;
+            size = std::min(cap, area.size());
+            std::memcpy(out, area.data(), size);
+            return Result::read;
+        }
+        if (writing) {
+            writing = false;
+            if (pending.size() > capacity) return Result::too_small;
+            area = pending;
+            return Result::written;
+        }
+        return Result::pending;
+    }
+    void stop() noexcept override { reading = writing = started = false; }
+};
+
+struct Device {
+    QuietLink link;
+    MemStore store;
+    Radio radio;
+    mesh::Node node{radio};
+    Tag tag;
+    App app;
+    Device(std::uint32_t seed, Air& air)
+        : link(seed), app(link, store, Model::pager, Version{0, 1, 215}, pager_keys) {
+        radio.air = &air;
+        air.radios.push_back(&radio);
+        app.attach_lora(&node);
+        app.attach_nfc(&tag);
+        app.set_first_run_setup(true);
+        app.set_rows(13);
+    }
+    std::string screen() const {
+        App::Rows rows{};
+        app.draw(rows);
+        std::string s;
+        for (const auto& r : rows) s += std::string(r.data()) + "\n";
+        return s;
+    }
+    void type(const char* text, std::uint64_t now) {
+        for (; *text; ++text) app.input(Key::character, *text, now);
+    }
+};
+
+void tick(std::vector<Device*> ds, std::uint64_t& now, std::uint64_t ms) {
+    for (std::uint64_t t = 0; t < ms; t += 50) {
+        now += 50;
+        for (auto* d : ds) d->app.service(now);
+    }
+}
+
+bool has(const std::string& screen, const char* text) { return screen.find(text) != std::string::npos; }
+
+void setup(Device& d, const char* name, std::size_t region_down, std::uint64_t& now) {
+    d.app.service(now);
+    d.app.show();
+    CHECK(d.app.view() == App::View::setup);
+    CHECK(has(d.screen(), "Welcome to Meshable"));
+    d.app.input(Key::select, 0, now);
+    CHECK(has(d.screen(), "Your name"));
+    for (int i = 0; i < 20; ++i) d.app.input(Key::erase, 0, now);
+    d.type(name, now);
+    d.app.input(Key::select, 0, now);
+    CHECK(has(d.screen(), "Where are you?"));
+    CHECK(has(d.screen(), "Not now (Bluetooth only)"));
+    for (std::size_t i = 0; i < region_down; ++i) d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);
+    CHECK(has(d.screen(), "You are ready"));
+    d.app.input(Key::select, 0, now);  // Start
+    CHECK(d.app.view() == App::View::list);
+    CHECK(d.app.state().setup_done && d.app.state().name.chars.data() == std::string(name));
+}
+
+void end_to_end() {
+    Air air;
+    Device a(11, air), b(22, air);
+    std::uint64_t now = 1000;
+    setup(a, "Alice", 1, now);  // first region in the list: US
+    setup(b, "Bob", 1, now);
+    tick({&a, &b}, now, 200);
+    CHECK(a.app.lora_state() == App::Lora::on && b.app.lora_state() == App::Lora::on);
+    CHECK(a.radio.p.frequency_hz == 906875000u);
+    char badge[16];
+    a.app.lora_badge(badge, sizeof badge);
+    CHECK(std::string(badge) == "LORA ON");
+    auto screen = a.screen();
+    CHECK(has(screen, "Contacts") && has(screen, "# LongFast") && has(screen, "My network and tags"));
+    CHECK(has(screen, "LORA ON"));
+
+    // Alice makes a tag (public channel: no key question).
+    a.app.input(Key::down, 0, now);  // Pair
+    a.app.input(Key::down, 0, now);  // My network
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.view() == App::View::network);
+    screen = a.screen();
+    CHECK(has(screen, "Channel: LongFast (public)") && has(screen, "Your Meshtastic ID: !"));
+    a.app.input(Key::down, 0, now);  // Make a tag
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.tag_stage() == App::TagStage::writing && has(a.screen(), "Hold a blank NTAG tag"));
+    a.tag.present = true;
+    tick({&a, &b}, now, 100);
+    CHECK(a.app.tag_stage() == App::TagStage::written && has(a.screen(), "Tag ready"));
+    CHECK(!a.tag.area.empty() && a.tag.area.size() <= 144);
+    a.app.input(Key::select, 0, now);
+    a.app.input(Key::back, 0, now);
+
+    // Bob joins with Alice's tag.
+    b.tag.area = a.tag.area;
+    b.app.input(Key::down, 0, now);
+    b.app.input(Key::down, 0, now);
+    b.app.input(Key::select, 0, now);  // My network
+    b.app.input(Key::select, 0, now);  // Join with an NFC tag
+    CHECK(b.app.tag_stage() == App::TagStage::reading && has(b.screen(), "Hold the tag flat"));
+    tick({&a, &b}, now, 500);
+    CHECK(b.app.tag_stage() == App::TagStage::reading);
+    b.tag.present = true;
+    tick({&a, &b}, now, 100);
+    CHECK(b.app.tag_stage() == App::TagStage::offer);
+    screen = b.screen();
+    CHECK(has(screen, "From Alice") && has(screen, "Network: LongFast") && has(screen, "Public channel"));
+    b.app.input(Key::character, 'y', now);
+    CHECK(b.app.view() == App::View::list && b.app.state().book.size() == 1);
+    const auto* alice = b.app.state().book.at(0);
+    CHECK(alice->card.name.chars.data() == std::string("Alice") && !alice->paired());
+    CHECK(alice->card.node == a.app.node_number());
+
+    // Bob messages Alice: Auto picks Meshtastic (not paired). The cursor is
+    // already on the new contact.
+    CHECK(b.app.cursor() == 1);
+    b.app.input(Key::select, 0, now);
+    CHECK(b.app.view() == App::View::contact && has(b.screen(), "Send by: Auto"));
+    b.app.input(Key::select, 0, now);  // Message
+    b.type("hi Alice", now);
+    b.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 4000);
+    // Alice gets a new contact for Bob (direct message from someone new).
+    CHECK(a.app.state().book.size() == 1);
+    const auto* bob = a.app.state().book.at(0);
+    CHECK(bob->card.node == b.app.node_number());
+    CHECK(a.app.unread() == 1);
+    bool delivered = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i)
+        if (b.app.chat().at(i)->status == Status::delivered) delivered = true;
+    CHECK(delivered);
+    // After Bob's node info arrives, Alice sees his chosen name.
+    tick({&a, &b}, now, mesh::Node::first_info_ms + 12000);
+    CHECK(std::string(a.app.state().book.at(0)->card.name.chars.data()) == "Bob");
+    CHECK(a.app.state().book.at(0)->heard_on(Network::meshtastic));
+
+    // Channel chat: Alice writes to everyone; Bob sees it with her name.
+    a.app.hide();
+    a.app.show();
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.view() == App::View::chat && has(a.screen(), "# LongFast - everyone nearby"));
+    CHECK(has(a.screen(), "Public: anyone nearby can read this"));
+    a.type("hello all", now);
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 3000);
+    bool channel_line = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i) {
+        const auto* e = b.app.chat().at(i);
+        if (e->peer == App::everyone_id() && std::string(e->text.chars.data()) == "Alice: hello all") channel_line = true;
+    }
+    CHECK(channel_line);
+
+    // Alice starts a private network and makes a tag with the key.
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // My network
+    CHECK(a.app.view() == App::View::network);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);  // Start a private network
+    a.app.input(Key::select, 0, now);
+    CHECK(has(a.screen(), "Start a private network?"));
+    a.app.input(Key::character, 'y', now);
+    CHECK(!a.app.state().channel.public_key() && a.app.state().channel.name.chars.data() == std::string("Alice"));
+    tick({&a, &b}, now, 200);
+    CHECK(a.radio.p.frequency_hz != 906875000u || a.radio.p.slot != 20);  // the name moves the slot
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::down, 0, now);  // Make a tag
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.tag_stage() == App::TagStage::key_choice && has(a.screen(), "No, contact and band only"));
+    // The default answer is "No": the key is shared only on purpose.
+    a.tag.area.clear();
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 100);
+    auto withheld = parse_join_url([&] {
+        const std::uint8_t* msg = nullptr;
+        std::size_t len = 0;
+        static char url[300];
+        type2_ndef(a.tag.area.data(), a.tag.area.size(), msg, len);
+        ndef_first_uri(msg, len, url, sizeof url);
+        return std::string_view(url);
+    }());
+    CHECK(withheld && withheld->key == Join::Key::withheld);
+    a.app.input(Key::select, 0, now);  // done: back on "Make a tag"
+    a.app.input(Key::select, 0, now);  // Make a tag again
+    a.app.input(Key::up, 0, now);      // "Yes, include the key"
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 100);
+    CHECK(has(a.screen(), "It holds your private key"));
+    // Bob taps it and joins the private network.
+    b.tag.area = a.tag.area;
+    b.tag.present = true;
+    CHECK(b.app.offer_join([&] {
+        const std::uint8_t* msg = nullptr;
+        std::size_t len = 0;
+        static char url[300];
+        type2_ndef(b.tag.area.data(), b.tag.area.size(), msg, len);
+        ndef_first_uri(msg, len, url, sizeof url);
+        return std::string_view(url);
+    }()));
+    CHECK(has(b.screen(), "Private network key included"));
+    b.app.input(Key::select, 0, now);
+    CHECK(b.app.state().channel == a.app.state().channel);
+    tick({&a, &b}, now, 300);
+    CHECK(a.radio.p.frequency_hz == b.radio.p.frequency_hz);
+    // A private channel message reaches Bob; an outsider on LongFast hears nothing.
+    Device c(33, air);
+    setup(c, "Carol", 1, now);
+    tick({&a, &b, &c}, now, 200);
+    a.app.hide();
+    a.app.show();
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::up, 0, now);
+    a.app.input(Key::select, 0, now);
+    a.type("secret", now);
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b, &c}, now, 3000);
+    bool bob_has = false, carol_has = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i)
+        if (std::string(b.app.chat().at(i)->text.chars.data()) == "Alice: secret") bob_has = true;
+    for (std::size_t i = 0; i < c.app.chat().size(); ++i)
+        if (std::string(c.app.chat().at(i)->text.chars.data()).find("secret") != std::string::npos) carol_has = true;
+    CHECK(bob_has && !carol_has);
+    // Saved state survives a restart.
+    Device a2(11, air);
+    a2.store.bytes = a.store.bytes;
+    a2.app.service(now);
+    CHECK(a2.app.state().setup_done && a2.app.state().channel == a.app.state().channel);
+    CHECK(a2.app.state().book.size() == a.app.state().book.size());
+}
+
+void tag_failures() {
+    Air air;
+    Device d(44, air);
+    std::uint64_t now = 1;
+    setup(d, "Dee", 1, now);
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);
+    d.app.input(Key::select, 0, now);  // Join
+    tick({&d}, now, App::tag_ms + 100);
+    CHECK(d.app.tag_stage() == App::TagStage::failed && has(d.screen(), "No tag found"));
+    CHECK(!d.tag.started);
+    // A tag that is not a join tag.
+    d.app.input(Key::select, 0, now);  // try again
+    d.tag.area = {0x03, 0x00, 0xfe, 0x00};
+    d.tag.present = true;
+    tick({&d}, now, 100);
+    CHECK(has(d.screen(), "not a Meshable join tag"));
+    // Too small for the data.
+    d.app.input(Key::back, 0, now);
+    d.tag.capacity = 16;
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);  // Make a tag
+    tick({&d}, now, 100);
+    CHECK(has(d.screen(), "too small"));
+    // Leaving the screen stops the reader.
+    d.tag.present = false;
+    d.app.input(Key::select, 0, now);
+    CHECK(d.tag.started);
+    d.app.input(Key::back, 0, now);
+    CHECK(!d.tag.started);
+    // Setup without LoRa: "Not now" keeps the radio off.
+    Device e(55, air);
+    setup(e, "Eve", 0, now);
+    tick({&e}, now, 100);
+    CHECK(e.app.lora_state() == App::Lora::no_region && !e.radio.on);
+    CHECK(!has(e.screen(), "# LongFast"));
+}
+
+}  // namespace
+
+int main() {
+    codec();
+    links_and_tags();
+    record_v2();
+    end_to_end();
+    tag_failures();
+    return meshable_test::summary("contacts_join");
+}
