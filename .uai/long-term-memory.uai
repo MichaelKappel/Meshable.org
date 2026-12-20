@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.214 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.216 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -2480,7 +2480,7 @@ authority: implemented source and SDK-double tests; physical evidence pending
 
 stable_id: dualmesh.bluetooth-contacts
 path: docs/long-term-memory/architecture/bluetooth-contacts.md
-sha256: c61fdca027a7e0c0539065df4b7b1ac2aec222e414043efa1a2aa1e78701cdeb
+sha256: 15f9047098c5dbfb6d1642310fbfe72460a25e52bbdb3c01856cc442cd4ecf65
 label: [Bluetooth contacts, pairing and radio-settings match](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract)
 routing_summary: v213 owner direction, portable contacts module, NimBLE adapter, Pager and T-Deck integration, security and privacy, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations and ESP-IDF target builds
@@ -2488,6 +2488,28 @@ review_evidence: [verification](../docs/long-term-memory/architecture/bluetooth-
 truth_boundary: host simulation and target compile evidence only; no over-the-air Bluetooth or physical device verification
 review_status: pending human review
 source_identity: meshable-os 0.1.213 local continuation
+
+stable_id: dualmesh.meshtastic-lora-and-join
+path: docs/long-term-memory/architecture/meshtastic-lora-and-join.md
+sha256: 17bba4e5f9df243e9fd0520ee28f01c37d4d981b65372e2c467ff58b509ff5c8
+label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)
+routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node, join link/NDEF/Type 2 codec, record v2, setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
+authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
+review_evidence: [verification](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#verification)
+truth_boundary: host simulation, oracle and target compile evidence only; no over-the-air LoRa, NFC or physical device verification
+review_status: pending human review
+source_identity: meshable-os 0.1.216 local continuation
+
+stable_id: dualmesh.variant-reports-intake
+path: docs/long-term-memory/research/variant-reports-intake.md
+sha256: 9f65444963acbb9299c2abf67706fa32823a7d50b87ed21dc5096ad31648551a
+label: [Device variant reports V01-V02](../docs/long-term-memory/research/variant-reports-intake.md#claim-dispositions)
+routing_summary: Pager and T-Deck variant research reports: exact byte inventory, reading coverage, primary-source checks, claim dispositions, owner routing
+authority: owner-supplied reports 2026-12-19 (UAIX integrate-accepted); claims checked against Meshtastic 555ebe41, LilyGoLib 7d81fa36 and RadioLib
+review_evidence: [primary-source checks](../docs/long-term-memory/research/variant-reports-intake.md#primary-source-checks)
+truth_boundary: report claims are evidence, not authority; no physical verification; inline figures not reviewed; UAIX live guidance not fetched
+review_status: pending human review
+source_identity: meshable-os 0.1.216 local continuation
 
 stable_id: dualmesh.code-quality-review
 path: docs/long-term-memory/reports/code-quality-review.md

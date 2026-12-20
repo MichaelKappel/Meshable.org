@@ -56,7 +56,7 @@ class DiscoveryTests(unittest.TestCase):
         # Honest scope: the legality warning, no LoRa sending, untested hardware,
         # the install erase and the exact MeshCore preset values.
         for term in ('Only switch if it is legal where you are', 'amateur radio license',
-                     'LoRa sending is not in this version', 'not yet tested on physical hardware',
+                     'sends over Meshtastic LoRa', 'not yet tested on physical hardware',
                      'erases the whole device', '910.525 MHz, 62.5 kHz, SF7, CR5',
                      'numeric comparison', 'fixed Bluetooth address', 'issues/new?template=device-report.yml'):
             self.assertIn(term, guide)
@@ -64,6 +64,30 @@ class DiscoveryTests(unittest.TestCase):
         support = self.request('/support')[2].decode()
         self.assertIn('id="bluetooth-help"', support)
         self.assertIn('href="/bluetooth"', support)
+
+    def test_join_page(self):
+        home = self.request('/')[2].decode()
+        self.assertIn('href="/join"', home)
+        status, headers, data = self.request('/join')
+        self.assertEqual(status, '200 OK')
+        page = data.decode()
+        self.assertIn('<h1>Join a network</h1>', page)
+        for anchor in ('offer', 'pager', 'phone', 'make', 'privacy'):
+            self.assertEqual(page.count(f'id="{anchor}"'), 1)
+            self.assertIn(f'href="#{anchor}"', page)
+        # The invitation lives only in the fragment; the page renders it locally.
+        for term in ('never reaches meshable.org', 'Only join if it is legal where you are',
+                     'Anyone holding a tag with the key can join and read the network',
+                     'Chrome on Android', 'has no NFC reader', 'issues/new?template=device-report.yml',
+                     'src="/static/join.js', 'id="join-offer" hidden'):
+            self.assertIn(term, page)
+        status, _, script = self.request('/static/join.js')
+        self.assertEqual(status, '200 OK')
+        self.assertIn(b'MeshableJoin', script)
+        support = self.request('/support')[2].decode()
+        for anchor in ('lora-help', 'nfc-help'):
+            self.assertIn(f'id="{anchor}"', support)
+        self.assertIn('href="/join"', support)
 
     def test_canonical_sitemap_and_page_metadata(self):
         xml = ElementTree.fromstring(self.request('/sitemap.xml')[2])

@@ -118,3 +118,27 @@ Anyone redistributing a firmware image must keep this notice.
   and the rule that frequency, bandwidth and spreading factor must match: the
   official MeshCore FAQ (`docs/faq.md`, meshcore-dev/MeshCore main at
   0ec908371c9e3e6c9244edff323990cfcf794a88) and community configuration guides.
+
+## Facts used by Meshtastic LoRa and NFC join tags (no code imported, v0.1.215)
+
+- Meshtastic over-the-air facts: region duty cycles, power limits, profile
+  spacing and padding, override slots, modem presets, slot hashing (djb2),
+  frequency formula, default channel key, channel hash, packet header layout
+  and AES-CTR nonce, transcribed as facts from meshtastic/firmware
+  555ebe419135d4f9daab63f62f9188fe95f736a8 (`src/mesh/RadioInterface.{h,cpp}`,
+  `MeshRadio.h`, `Channels.{h,cpp}`, `CryptoEngine.cpp`,
+  `DisplayFormatters.cpp`). Protobuf field numbers from meshtastic/protobufs
+  65c3d2893dae5685ac835695d998d217d541bf6d (`mesh.proto`, `portnums.proto`, `channel.proto`,
+  `apponly.proto`, `config.proto`). Meshable's encoders are its own.
+- LR1121 command opcodes, parameter layouts, IRQ bits, TCXO delay units and
+  PA selection: Semtech's documented command set as used by RadioLib
+  (jgromes/RadioLib 4790154a305195bd5bda4429835d0b0b12a14ca8, MIT). Pager LR1121 TCXO voltage and DIO5/DIO6 RF
+  switch table: Meshtastic `variants/esp32s3/tlora-pager` and LilyGoLib
+  `src/LilyGo_LoRa_Pager.cpp` (7d81fa3690783fb5f97ae11e1c11b052af63c486).
+- ST25R3916 register addresses, direct command codes, interrupt bits and the
+  NFC-A 106 kbit/s receiver settings: values from the ST25R3916 datasheet as
+  listed in ST's RFAL port (stm32duino/ST25R3916 f2617beece4cf513a50ee4f22972cee9e642bb6f). No ST code is
+  included; NTAG21x and NFC Forum Type 2 / NDEF facts are from the public
+  NXP and NFC Forum specifications.
+- AES (FIPS-197) is implemented from the standard; test vectors are from
+  FIPS-197 Appendix C and NIST SP 800-38A F.5.1.

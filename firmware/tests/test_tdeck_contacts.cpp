@@ -66,7 +66,7 @@ int main() {
     // Bluetooth contacts is the home screen; the trackball interrupts are wired.
     for (const int pin : deck::trackball::pins) CHECK(handlers[static_cast<std::size_t>(pin)] != nullptr);
     CHECK(rig.row(0) == "Bluetooth contacts");
-    CHECK(rig.shows("Meshable 0.1.213 | LoRa and GNSS off"));
+    CHECK(rig.shows("Meshable 0.1.216 | LoRa off | GNSS off"));
     CHECK(rig.shows("> + Pair a nearby device"));
     CHECK(rig.shows("Trackball: move  Click: open  Left: back"));
     // Two pulses are not a step; three are.

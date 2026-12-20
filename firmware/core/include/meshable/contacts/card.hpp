@@ -66,15 +66,16 @@ struct Card {
     Version firmware{};
     Name name{};
     RadioSettings settings{};
+    std::uint32_t node{};  // Meshtastic node number; 0 = unknown (older firmware)
     bool operator==(const Card& o) const noexcept {
         return id == o.id && model == o.model && firmware == o.firmware && name == o.name &&
-               settings == o.settings;
+               settings == o.settings && node == o.node;
     }
     bool operator!=(const Card& o) const noexcept { return !(*this == o); }
 };
 
 namespace detail {
-inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2;
+inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2, tag_node = 3;
 
 inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
     w.u8(tag_meshtastic);
@@ -93,9 +94,10 @@ inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
 // Reads extensions to the end of the buffer. Unknown tags are skipped;
 // a known tag with the wrong length, a repeated tag or a truncated record
 // rejects the whole record. Settings values are range-checked later, so a
-// peer on a newer release with unknown regions is still accepted.
-inline bool get_settings(Reader& r, RadioSettings& out) noexcept {
-    bool seen_mt = false, seen_mc = false;
+// peer on a newer release with unknown regions is still accepted. The node
+// number extension is read only for cards (node != nullptr).
+inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nullptr) noexcept {
+    bool seen_mt = false, seen_mc = false, seen_node = false;
     while (r.remaining()) {
         std::uint8_t tag{}, len{};
         if (!r.u8(tag) || !r.u8(len) || len > r.remaining()) return false;
@@ -111,6 +113,10 @@ inline bool get_settings(Reader& r, RadioSettings& out) noexcept {
             if (!r.u32(out.meshcore.frequency_khz) || !r.u32(out.meshcore.bandwidth_hz) ||
                 !r.u8(out.meshcore.spreading_factor) || !r.u8(out.meshcore.coding_rate))
                 return false;
+        } else if (tag == tag_node && node) {
+            if (seen_node || len != 4) return false;
+            seen_node = true;
+            if (!r.u32(*node)) return false;
         } else if (!r.take(len)) {
             return false;
         }
@@ -139,7 +145,12 @@ inline std::size_t encode(const Card& c, std::uint8_t* out, std::size_t capacity
     w.u8(static_cast<std::uint8_t>(c.name.size()));
     w.bytes(c.name.chars.data(), c.name.size());
     detail::put_settings(w, c.settings);
-    return w.size();
+    if (c.node) {
+        w.u8(detail::tag_node);
+        w.u8(4);
+        w.u32(c.node);
+    }
+    return w.ok() ? w.size() : 0;
 }
 
 inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t size) noexcept {
@@ -156,7 +167,7 @@ inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t siz
     if (!name || !printable(name, len) || is_zero(card.id)) return std::nullopt;
     card.model = model == 1 || model == 2 ? static_cast<Model>(model) : Model::unknown;
     std::memcpy(card.name.chars.data(), name, len);
-    if (!detail::get_settings(r, card.settings)) return std::nullopt;
+    if (!detail::get_settings(r, card.settings, &card.node)) return std::nullopt;
     return card;
 }
 

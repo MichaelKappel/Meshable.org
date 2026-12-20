@@ -18,6 +18,8 @@ public:
     IdfPagerSession(const IdfPagerSession&)=delete;
     IdfPagerSession& operator=(const IdfPagerSession&)=delete;
     State state()const noexcept{return state_;}
+    // The board owner, for the radio and NFC adapters (same task only).
+    IdfPagerBoard& board()noexcept{return board_;}
     IdfPagerRuntime::Fault runtime_fault()const noexcept{
         return runtime_?runtime_->fault():IdfPagerRuntime::Fault::none;
     }

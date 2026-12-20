@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 // Conversation history and delivery policy for Bluetooth messages.
 // History is kept in RAM only and is cleared by a restart.
 #include "link.hpp"
@@ -167,18 +168,31 @@ public:
         return n;
     }
 
+    // In place: a copy of the whole log (about 12 KB) would overflow the
+    // 8 KB device task stack.
     void erase(const DeviceId& peer) noexcept {
-        std::array<Entry, capacity> kept{};
-        std::size_t n = 0;
-        for (std::size_t i = 0; i < size_; ++i) {
-            const auto& e = items_[(head_ + i) % capacity];
-            if (e.peer != peer) kept[n++] = e;
-        }
-        items_ = kept;
+        std::rotate(items_.begin(), items_.begin() + static_cast<std::ptrdiff_t>(head_), items_.end());
         head_ = 0;
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < size_; ++i)
+            if (items_[i].peer != peer) {
+                if (n != i) items_[n] = items_[i];
+                ++n;
+            }
+        for (std::size_t i = n; i < size_; ++i) items_[i] = Entry{};
         size_ = n;
         for (std::size_t i = 0; i < seen_size_; ++i)
             if (seen_[i].peer == peer) seen_[i] = Seen{};
+    }
+
+    // The outgoing message with this token, if still kept.
+    const Entry* find(std::uint32_t token) const noexcept {
+        if (!token) return nullptr;
+        for (std::size_t i = 0; i < size_; ++i) {
+            const auto& e = items_[(head_ + i) % capacity];
+            if (e.direction == Direction::outgoing && e.token == token) return &e;
+        }
+        return nullptr;
     }
 
 private:

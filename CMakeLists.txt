@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.214 LANGUAGES CXX)
+project(Meshable VERSION 0.1.216 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -132,9 +132,10 @@ if(BUILD_TESTING)
     target_compile_options(test_power_policy PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion)
   endif()
   add_test(NAME power_policy_contract COMMAND test_power_policy)
-  # Bluetooth contacts: card/message/storage codecs, radio settings, chat log,
-  # and two simulated devices running the app end to end.
-  foreach(contacts_test test_contacts test_contacts_app test_ui)
+  # Contacts: card/message/storage codecs, radio settings, chat log, two
+  # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
+  # frames, simulated LoRa nodes) and join links/NFC tags end to end.
+  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -146,6 +147,8 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME contacts_contract COMMAND test_contacts)
   add_test(NAME contacts_app_two_device COMMAND test_contacts_app)
+  add_test(NAME meshtastic_core COMMAND test_meshtastic)
+  add_test(NAME contacts_join_lora COMMAND test_contacts_join)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
   add_test(NAME ui_foundation COMMAND test_ui)
   add_executable(test_power_monitor firmware/tests/test_power_monitor.cpp)

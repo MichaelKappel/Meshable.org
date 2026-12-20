@@ -38,6 +38,6 @@ Numeric comparison protects pairing against a relay in the middle only if both u
 
 1. Owner hardware test: pair the Pager and T-Deck Plus, compare codes, exchange messages, try out-of-range retry, Bluetooth off/on and contact removal; report the boot log if anything fails.
 2. Keep contacts across firmware updates: an installer "update" path that leaves NVS intact.
-3. Meshtastic and MeshCore transports with "Send on: Bluetooth / Meshtastic / MeshCore / All", using the stored settings and `App::heard()`; refresh contact cards over Bluetooth when devices meet.
+3. Meshtastic part done in v0.1.215 on the Pager LR1121 (Send by: Auto / Bluetooth / Meshtastic / All, `App::heard()` from LoRa, cards carry the Meshtastic node); see [Meshtastic LoRa and join tags](meshtastic-lora-and-join.md#implemented-contract). Still open: MeshCore transport, card refresh over Bluetooth when devices meet.
 4. Unify the Pager's per-network workspace contacts with these person-centric contacts.
 5. Consider resolvable private addresses for Bluetooth privacy, and a larger app partition before adding LoRa stacks.

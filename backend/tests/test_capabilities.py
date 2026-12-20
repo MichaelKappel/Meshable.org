@@ -34,12 +34,16 @@ class CapabilityTests(unittest.TestCase):
         self.assertNotIn('/status#cap-release', contribute)
         self.assertEqual(next(c for c in CAPABILITIES if c.id == 'release').maturity, 'locked')
 
-    def test_detached_radio_identity_evidence_is_not_physical_support(self):
+    def test_radio_evidence_is_not_physical_support(self):
+        # v0.1.215: a real LR1121 driver and Meshtastic node replace the
+        # detached probe, but nothing has been observed over the air.
         radio = next(c for c in CAPABILITIES if c.id == 'radio')
         self.assertEqual(radio.maturity, 'unvalidated')
-        self.assertIn('read-only version probe', radio.evidence)
-        self.assertIn('explicit status/error inspection', radio.evidence)
-        self.assertIn('no physical RF', radio.evidence)
+        self.assertIn('untested on hardware', radio.evidence)
+        self.assertIn('official Meshtastic classes', radio.evidence)
+        self.assertIn('MeshCore is not implemented', radio.evidence)
+        self.assertIn('SX1262', radio.evidence)
+        self.assertIn('untested on hardware', radio.evidence)
         self.assertIn('exclusive SPI reservation', self.portal.page('/docs/controls'))
         self.assertFalse(self.portal.release_status()['flashing_enabled'])
 

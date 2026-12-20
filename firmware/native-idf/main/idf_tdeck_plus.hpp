@@ -11,6 +11,7 @@
 #include "meshable/contacts/app.hpp"
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
+#include "idf_sx1262.hpp"
 #include <atomic>
 #include <optional>
 
@@ -33,9 +34,10 @@ inline constexpr std::uint32_t threshold = 3;
 inline constexpr std::int64_t settle_us = 400000;  // forget partial rolls
 }  // namespace trackball
 
-class Session {
+class Session final : public native_radio::Sx1262Board {
     portable::Service storage_;
-    spi_device_handle_t lcd_{};
+    spi_device_handle_t lcd_{},radio_{};
+    bool started_{};
     i2c_master_bus_handle_t bus_{};
     i2c_master_dev_handle_t keys_{};
     using Line=std::array<char,41>;
@@ -93,8 +95,10 @@ class Session {
         if(app_screen()){
             app_->draw(screen_);
             for(unsigned i=0;i<screen_.count&&i<13;++i){rows_[i]=screen_.rows[i].text;roles_[i]=screen_.rows[i].role;}
-            char status[41];
-            std::snprintf(status,sizeof status," Meshable %s | LoRa and GNSS off",meshable::version_text);
+            char status[72];
+            char lora[16];app_->lora_badge(lora,sizeof lora);
+            std::snprintf(status,sizeof status," Meshable %s | %s | GNSS off",meshable::version_text,
+                          app_->lora_state()==contacts::App::Lora::absent?"LoRa off":lora);
             line(13,status);roles_[13]=ui::Role::muted;
             const char* problem=!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":
                 storage_.unavailable()?" SD unavailable - notes in RAM only":nullptr;
@@ -183,6 +187,9 @@ public:
         if(spi_bus_initialize(SPI2_HOST,&spi,SPI_DMA_CH_AUTO)!=ESP_OK)return false;
         if(!storage_.start(39)&&!output(39,1))return false;
         if(spi_bus_add_device(SPI2_HOST,&dev,&lcd_)!=ESP_OK||!cmd(1))return false;
+        // SX1262 (CS 9, mode 0, 8 MHz) on the same bus; idle until LoRa is set up.
+        spi_device_interface_config_t radio{};radio.clock_speed_hz=8000000;radio.spics_io_num=9;radio.queue_size=1;
+        if(spi_bus_add_device(SPI2_HOST,&radio,&radio_)!=ESP_OK)radio_=nullptr;
         wait(160);
         if(!cmd(0x11))return false;
         wait(130);
@@ -195,8 +202,11 @@ public:
         trackball_ok_=start_trackball();
         if(app_){app_->set_extra("Notes (RAM only)");app_->show();}
         if(!render(true)||gpio_set_level(pin(42),1)!=ESP_OK)return false;
-        lit_=true;last_input_=esp_timer_get_time();return true;
+        lit_=true;started_=true;last_input_=esp_timer_get_time();return true;
     }
+    // LoRa radio owner (idf_sx1262.hpp): same task, after start().
+    bool radio_ready()noexcept override{return started_&&radio_;}
+    spi_device_handle_t radio_spi()noexcept override{return radio_;}
     bool step(){
         const bool pressed=gpio_get_level(pin(0))==0;
         bool changed=false,click=false;

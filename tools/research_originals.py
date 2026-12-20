@@ -42,6 +42,9 @@ def reviewed_image_false_positive(rel, data, match):
     from ui_research import reviewed_ui_image_collision
     if reviewed_ui_image_collision(rel, data, match):
         return True
+    from variant_research import reviewed_variant_image_collision
+    if reviewed_variant_image_collision(rel, data, match):
+        return True
     from returned_research import RAW as RETURNED_RAW
     if rel.parent == RETURNED_RAW:
         end = data.find(b'\n', match.end())

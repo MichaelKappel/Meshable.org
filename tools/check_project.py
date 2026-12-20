@@ -22,6 +22,8 @@ def run(args, cwd=ROOT, **kwargs):
 REQUIRED_LINUX_TESTS = frozenset("""
 messaging_contract
 ui_foundation
+meshtastic_core
+contacts_join_lora
 inbox_contract
 bringup_host_contract
 charger_probe_host_contract
@@ -925,7 +927,7 @@ def main():
                 run([sys.executable, ROOT/'tools/coverage_report.py', build, '--simulator'])
         run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], ROOT/'backend')
         run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tools', '-p', 'test_*.py', '-v'])
-        for script in ('check_installer.js', 'check_file.js', 'check_flash_plan.js', 'check_manual.js', 'check_support.js', 'check_learn.js', 'check_deployment_check.js'):
+        for script in ('check_installer.js', 'check_file.js', 'check_flash_plan.js', 'check_manual.js', 'check_support.js', 'check_learn.js', 'check_deployment_check.js', 'check_join.js'):
             run(['node', ROOT/'backend/tests'/script])
         run([sys.executable, ROOT/'tools/verify_handoff.py'])
         if args.browser:

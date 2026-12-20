@@ -31,8 +31,14 @@ CAPABILITIES = (
                'Pager LR1121 is the flagship development target; physical boot and recovery have not been validated.',
                'Review power rails, charger, pin/IRQ ownership and recovery before any authorized boot.', '/devices', 'Identify board variants and review hardware documentation; do not flash.'),
     Capability('radio', 'Native mesh interoperability', 'unvalidated',
-               'Public protocol fixture checks and detached LR1121 read-only version probe with exclusive two-phase SPI reservation, plus explicit status/error inspection and checked BUSY/descriptor completion; terminal radio retirement and bounded dispatcher handoff SDK-double tested; prepared radio continuity epoch and checked SPI output custody; no physical RF, bridge or simultaneous single-radio reception.',
-               'Integrate and validate native MeshCore and Meshtastic under applicable regional rules.', '/docs/messaging', 'Review protocol and driver boundaries without real transmissions.'),
+               'v0.1.215 Pager LR1121 and, from v0.1.216, the T-Deck Plus SX1262 (sub-GHz) join one Meshtastic channel: region frequency slots, modem presets, channel '
+               'hash and AES-CTR channel encryption match Meshtastic values (906.875 MHz US Long Fast, 869.525 MHz '
+               'EU 868, channel hash 8; protobuf bytes checked against the official Meshtastic classes); direct '
+               'messages with acknowledgement, channel messages and node info; client-mute role, hourly duty-cycle '
+               'limit, listen-before-talk. Host-tested with simulated radios and target builds; the LR1121 and SX1262 '
+               'drivers and over-the-air interoperability are untested on hardware. MeshCore is not implemented. NFC join tags (ST25R3916, NTAG21x) are experimental.',
+               'Owner hardware test: two devices, then a stock Meshtastic node; measure range and airtime.', '/join',
+               'Test a Pager or T-Deck Plus with a Meshtastic node on the same channel and file a device report with the boot log.'),
     Capability('security', 'Production identity and private storage', 'unvalidated',
                'Host public-fixture cryptography, synthetic vault tests and isolated authenticated workspace research using OpenSSL 3 and Mbed TLS candidate (API-double tested only) are not production trust; normal simulator storage remains plaintext.',
                'Compile the actual provider, measure resources, vet entropy and production key custody, rollback and recovery.', '/docs/storage', 'Review security design without posting secrets or exploit details.'),

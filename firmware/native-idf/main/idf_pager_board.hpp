@@ -2,6 +2,8 @@
 #include "idf_pager_i2c_bus.hpp"
 #include "idf_pager_runtime.hpp"
 #include "pager_panel_startup.hpp"
+#include "idf_lr1121.hpp"
+#include "idf_st25r3916.hpp"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
@@ -28,7 +30,8 @@ public:
 // Sole board owner for the offline Pager UI. GPIO, SPI and I2C are allocated
 // here; no other task may use them. Power admission is checked throughout
 // the session. Fault paths stop new traffic and turn the light off.
-class IdfPagerBoard final:public BoardOwner,private PanelStartupOwner {
+class IdfPagerBoard final:public BoardOwner,private PanelStartupOwner,
+                          public native_radio::RadioBoard,public native_nfc::NfcBoard {
 public:
     explicit IdfPagerBoard(BoardCommissioning& authority)noexcept
         :authority_(authority),bus_(authority){}
@@ -73,8 +76,31 @@ public:
         panel_cfg.mode=0;panel_cfg.spics_io_num=pager_board::display_cs;panel_cfg.queue_size=1;
         if(spi_bus_add_device(SPI2_HOST,&panel_cfg,&panel_)!=ESP_OK||!panel_||!current())return fail();
         if(!panel_boot_.initialize(*this,panel_)||!current()||!authority_.service_software_power(epoch_))return fail();
+        if(authority_.stock_board()){
+            // LR1121 (8 MHz, mode 0) and ST25R3916 (4 MHz, mode 1) share SPI2.
+            // Both stay unpowered until the contacts app asks for them.
+            spi_device_interface_config_t radio_cfg{};
+            radio_cfg.clock_speed_hz=8*1000*1000;radio_cfg.mode=0;
+            radio_cfg.spics_io_num=pager_board::radio_cs;radio_cfg.queue_size=1;
+            spi_device_interface_config_t nfc_cfg{};
+            nfc_cfg.clock_speed_hz=4*1000*1000;nfc_cfg.mode=1;
+            nfc_cfg.spics_io_num=pager_board::nfc_cs;nfc_cfg.queue_size=1;
+            if(spi_bus_add_device(SPI2_HOST,&radio_cfg,&radio_spi_)!=ESP_OK)radio_spi_=nullptr;
+            if(spi_bus_add_device(SPI2_HOST,&nfc_cfg,&nfc_spi_)!=ESP_OK)nfc_spi_=nullptr;
+        }
         opening_=false;ready_=true;return true;
     }
+    // Radio and NFC owners (see idf_lr1121.hpp, idf_st25r3916.hpp).
+    bool radio_ready()noexcept override{return radio_spi_&&runtime_epoch().has_value();}
+    bool radio_power(bool on)noexcept override{
+        return runtime_epoch().has_value()&&masked(i2c_.expander,2,0x08,on?0x08:0);
+    }
+    spi_device_handle_t radio_spi()noexcept override{return radio_spi_;}
+    bool nfc_ready()noexcept override{return nfc_spi_&&runtime_epoch().has_value();}
+    bool nfc_power(bool on)noexcept override{
+        return runtime_epoch().has_value()&&masked(i2c_.expander,2,0x20,on?0x20:0);
+    }
+    spi_device_handle_t nfc_spi()noexcept override{return nfc_spi_;}
     Handles handles()noexcept{
         return runtime_epoch()?Handles{i2c_.charger,i2c_.gauge,i2c_.keyboard,panel_}:Handles{};
     }
@@ -228,7 +254,7 @@ private:
     portable::Service storage_;
     contacts::App* bluetooth_{};
     BoardCommissioning& authority_;IdfPagerI2cBus bus_;I2cHandles i2c_{};
-    IdfPagerPanelStartup panel_boot_;spi_device_handle_t panel_{};
+    IdfPagerPanelStartup panel_boot_;spi_device_handle_t panel_{},radio_spi_{},nfc_spi_{};
     std::uint64_t epoch_{};unsigned target_level_{12};
     bool used_{},opening_{},ready_{},fault_{},light_gpio_{},lit_{},keyboard_released_{};
 };

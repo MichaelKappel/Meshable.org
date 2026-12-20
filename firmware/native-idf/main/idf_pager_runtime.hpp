@@ -211,13 +211,14 @@ public:
                     std::memcpy(header,bt_screen_.rows[0].text.data(),title);
                     std::memcpy(header+title,tail,std::strlen(tail)+1);
                 }else if(bt){
-                    char badge[16]{};
+                    char badge[16]{},lora[16]{};
                     bt->badge(badge,sizeof badge);
-                    std::snprintf(header,sizeof header,"Meshable | %s | %s | LORA OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
-                                  badge,no_sd?" | NO SD":"",power);
+                    bt->lora_badge(lora,sizeof lora);
+                    std::snprintf(header,sizeof header,"Meshable | %s | %s | %s%s | %s",saver?"SAVER ON":"SAVER OFF",
+                                  badge,lora,no_sd?" | NO SD":"",power);
                     if(std::strlen(header)>=pager_app::Frame::cols)
-                        std::snprintf(header,sizeof header,"%s | %s | LORA OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
-                                      badge,no_sd?" | NO SD":"",power);
+                        std::snprintf(header,sizeof header,"%s | %s | %s%s | %s",saver?"SAVER ON":"SAVER OFF",
+                                      badge,lora,no_sd?" | NO SD":"",power);
                 }else std::snprintf(header,sizeof header,"Meshable | %s | RF OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
                               no_sd?" | NO SD":"",power);
                 frame_.put(0,header);
@@ -242,7 +243,8 @@ public:
                 const auto unread=bt->unread();
                 char count[16]{};
                 if(unread)std::snprintf(count,sizeof count," (%u new)",static_cast<unsigned>(unread>99?99:unread));
-                std::snprintf(hint,sizeof hint,"B: Bluetooth contacts%s%s",count,
+                std::snprintf(hint,sizeof hint,"B: %s%s%s",bt->lora_state()==contacts::App::Lora::absent?
+                              "Bluetooth contacts":!bt->state().setup_done?"Set up messaging":"Contacts and LoRa",count,
                               storage&&storage->present()?" | P: SD notes":"");
                 frame_.put(12,hint);
             }

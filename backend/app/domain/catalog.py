@@ -16,8 +16,10 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                     'a second on USB, that is outside the normal timeout; report it. From v0.1.211 the top row '
                     'shows CHARGING, CHARGED or ON BATTERY. From v0.1.213 it also shows BT OFF, BT ON or how many '
                     'Bluetooth messages are new. From v0.1.214 Bluetooth contacts use one larger text size (8 rows); '
-                    'turn the wheel to scroll when a screen holds more. Disconnect if startup fails or the device '
-                    'heats up.',
+                    'turn the wheel to scroll when a screen holds more. From v0.1.215 press B to set up '
+                    'messaging: your name and where you are. The Pager then joins the public Meshtastic '
+                    'channel over LoRa, and NFC join tags add a network and a contact in one tap (experimental, '
+                    'not yet tested on hardware). Disconnect if startup fails or the device heats up.',
            'display': ['CAPS → Controls', 'ALT → Back'],
            'control': ['↕ Turn', '● Click'],
            'keyboard': ['Q W E R T Y U I O P', 'A S D F G H J K L ↵', 'ALT Z X C V B N M ⌫'],
@@ -31,9 +33,11 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                           'choose the highlighted item.',
                        'CAPS and ALT': 'CAPS opens Controls. ALT goes back. These keys have special roles in '
                                        'this preview.',
-                       'B · Bluetooth contacts': 'On the Home screen, press B to pair with a nearby Meshable '
-                                                 'device and message your contacts. P starts pairing inside '
-                                                 'Bluetooth contacts. Bluetooth starts off until you use it.',
+                       'B · Contacts': 'On the Home screen, press B for contacts. The first time it asks '
+                                       'your name and where you are. Then message people over Meshtastic '
+                                       'LoRa or Bluetooth, tap an NFC join tag, or pair with a nearby '
+                                       'Meshable device (P starts pairing). Bluetooth starts off until '
+                                       'you use it.',
                        'Letters, Space and Backspace': 'Type lowercase letters and spaces in editable '
                                                        'fields. Backspace removes a character. Full symbol '
                                                        'and modifier support is pending.',
@@ -46,12 +50,14 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                        'wheel and tap RESET once. This restarts the device and clears temporary work. BOOT '
                        'is for recovery only. To enter download mode, hold BOOT, tap RESET, then release '
                        'BOOT. To return to Meshable, tap RESET with BOOT released.',
-           'warning': 'Experimental firmware. Charging is limited to 640 mA and 4.208 V and the LoRa radio '
-                      'stays off. Bluetooth runs only after you turn it on in Bluetooth contacts. The charger '
-                      'uses its own defaults until the firmware starts. Use supervised USB power and disconnect '
-                      'on unexpected heat or startup failure.',
-           'after': 'Press RESET with keys released. Look for BT OFF and LORA OFF in the top row. Turn the wheel '
-                    'to navigate and press to select. Press B for Bluetooth contacts.'},
+           'warning': 'Experimental firmware. Charging is limited to 640 mA and 4.208 V. The LoRa radio '
+                      'transmits only after you choose where you are, and only to send your messages, '
+                      'acknowledge messages to you and announce your name every three hours. The NFC reader '
+                      'is powered only while reading or writing a tag. Bluetooth runs only after you turn it '
+                      'on. The charger uses its own defaults until the firmware starts. Use supervised USB '
+                      'power and disconnect on unexpected heat or startup failure.',
+           'after': 'Press RESET with keys released. Look for BT OFF and LORA SET UP in the top row. Turn the '
+                    'wheel to navigate and press to select. Press B to set up messaging.'},
  'deck': {'wake': 'Press or roll the trackball, or tap a letter. A new message also lights the screen.',
           'intro': 'From v0.1.213 the T-Deck Plus opens on Bluetooth contacts; RAM notes are the last item in '
                    'the list. From v0.1.214 an SD card without a profile adds Set up SD card to that list '
@@ -77,8 +83,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
           'recovery': 'Check that the switch is on and the trackball is free. Connect USB-C. Holding the '
                       'center button while connecting USB can start download mode. Release it and tap RST to '
                       'restart. A restart clears RAM-only notes.',
-          'warning': 'This build has not been tested on physical T-Deck Plus hardware. Touch, LoRa and GNSS '
-                     'are inactive.',
+          'warning': 'This build has not been tested on physical T-Deck Plus hardware. Meshtastic LoRa on the '
+                     'SX1262 is experimental and off until you choose a region; touch and GNSS are inactive.',
           'after': 'Release the trackball and press RST. Bluetooth contacts opens first: choose + Pair a '
                    'nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
                    'and message history.'}}
@@ -93,13 +99,15 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
 REPOSITORY = 'https://github.com/MichaelKappel/Meshable.org'
 REPORT_URL = REPOSITORY + '/issues/new?template=device-report.yml'
 TESTER_URL = REPOSITORY + '/issues/new?template=beta-tester.yml'
-BUILDS = {'pager': 'Pager build (LoRa off, Bluetooth contacts)', 'deck': 'T-Deck build (LoRa off, Bluetooth contacts)'}
+BUILDS = {'pager': 'Pager build (Meshtastic LoRa on LR1121, NFC tags, Bluetooth contacts)', 'deck': 'T-Deck build (Meshtastic LoRa on SX1262, Bluetooth contacts)'}
 STATUS_LABELS = {'verified': 'Verified', 'unverified': 'Unverified'}
 
 _PAGER_SAME_BOARD = ('Same Pager board and pin map as the LR1121 version; only the LoRa radio module differs. '
-                     'That radio stays off in this preview; Bluetooth uses the ESP32-S3.')
-_DECK_SAME_BOARD = ('Same T-Deck Plus board; the LoRa frequency and GNSS module (u-blox MIA-M10Q or '
-                    'L76K) are not used by this preview.')
+                     'When you set up LoRa, the Pager build asks the radio chip what it is once and continues '
+                     'only for an LR1121; any other module is powered down again and the top row shows '
+                     'LORA ERROR. It never transmits on this version. Bluetooth and NFC use other chips.')
+_DECK_SAME_BOARD = ('Same T-Deck Plus board and SX1262 radio; choose the region that matches your '
+                    'antenna and frequency. The GNSS module (u-blox MIA-M10Q or L76K) is not used by this preview.')
 
 
 def _pager(key, radio, detail, **extra):
@@ -124,15 +132,13 @@ VARIANTS = {
                     verified_in='0.1.211', verified_on='2026-12-18', verified_by='project owner',
                     note='The project owner installs and runs each experimental build on this version.'),
     'pager-sx1262': _pager('pager-sx1262', 'SX1262', 'SX1262 (433, 868, 915 or 920 MHz)',
-                           status='unverified', note=_PAGER_SAME_BOARD + ' Its reset line is held low.'),
+                           status='unverified', note=_PAGER_SAME_BOARD),
     'pager-sx1280': _pager('pager-sx1280', 'SX1280', 'SX1280 (2.4 GHz)',
-                           status='unverified', note=_PAGER_SAME_BOARD + ' Its reset line is held low.'),
+                           status='unverified', note=_PAGER_SAME_BOARD),
     'pager-cc1101': _pager('pager-cc1101', 'CC1101', 'CC1101 (Sub-GHz FSK/OOK)',
-                           status='unverified', note=_PAGER_SAME_BOARD + ' Meshable never sends commands '
-                           'to it; the shared reset line is held low.'),
+                           status='unverified', note=_PAGER_SAME_BOARD),
     'pager-si4432': _pager('pager-si4432', 'SI4432', 'SI4432 (Sub-GHz ISM)',
-                           status='unverified', note=_PAGER_SAME_BOARD + ' Its shutdown line is held '
-                           'low, so the radio may idle rather than power down; it never transmits.'),
+                           status='unverified', note=_PAGER_SAME_BOARD),
     'deck': _deck('deck', 'T-Deck Plus', '915 MHz', 'lilygo-t-deck-plus-915', 'SX1262 915 MHz',
                   'The build was made on this version; no physical test has been reported yet. ' + _DECK_SAME_BOARD,
                   'I have the LILYGO T-Deck Plus 915 MHz, not a Pager, T-Deck Pro or T-Deck Max.'),
@@ -147,8 +153,8 @@ VARIANTS = {
                         'display and power pins used by the T-Deck build, which is untested on it.',
                         'I have the original LILYGO T-Deck (no GPS), not a T-Deck Plus, Pro or Max.'),
                   instructions={'warning': 'Unverified on the original T-Deck. The T-Deck build uses only '
-                                           'the keyboard, trackball, display, backlight and the ESP32-S3 '
-                                           'Bluetooth radio. Report your result.'}),
+                                           'the keyboard, trackball, display, backlight, the ESP32-S3 '
+                                           'Bluetooth radio and, once a region is chosen, the SX1262 LoRa radio on the same pins. Report your result.'}),
 }
 
 

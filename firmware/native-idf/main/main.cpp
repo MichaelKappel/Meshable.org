@@ -10,13 +10,19 @@
 #include "idf_contact_store.hpp"
 extern "C" void app_main(){
     ESP_LOGI("meshable","Offline runtime: %s","MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
-    // Bluetooth contacts: NVS-backed record and the NimBLE link. LoRa stays off.
+    // Contacts: NVS-backed record, the NimBLE link and Meshtastic LoRa.
     static meshable::native_bt::IdfContactStore contacts_store;
     static meshable::native_bt::IdfBluetooth bluetooth;
     static meshable::contacts::App contacts_app(bluetooth,contacts_store,meshable::contacts::Model::tdeck_plus,
                                                 meshable::firmware_version,meshable::contacts::deck_keys);
+    contacts_app.set_first_run_setup(true);
     if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");
     static meshable::deck::Session session(&contacts_app);
+    // Meshtastic LoRa on the SX1262 (experimental). The radio stays in reset
+    // until the user has chosen a region; no NFC reader on this device.
+    static meshable::native_radio::IdfSx1262 lora_radio(session);
+    static meshable::mesh::Node lora_node(lora_radio);
+    contacts_app.attach_lora(&lora_node);
     if(session.start()){
         ESP_LOGI("meshable","Meshable display ready: %s","T-Deck Plus");
         while(session.step())vTaskDelay(pdMS_TO_TICKS(20)+1);
@@ -106,7 +112,7 @@ extern "C" void app_main(){
     using namespace meshable::native_pager;
     // Actual stock runtime, not a synthetic probe. Large graph remains static.
     // Portable SD notes; contacts and Bluetooth bonds in internal NVS.
-    // Bluetooth LE only when the user turns it on; LoRa radio and audio off.
+    // Bluetooth LE only when the user turns it on; LoRa after region setup; audio off.
     // PMIC configured first.
     static StockPagerCommissioning stock;
     static meshable::native_bt::IdfContactStore contacts_store;
@@ -114,6 +120,16 @@ extern "C" void app_main(){
     static meshable::contacts::App contacts_app(bluetooth,contacts_store,meshable::contacts::Model::pager,
                                                 meshable::firmware_version,meshable::contacts::pager_keys);
     static IdfPagerSession session(stock,&contacts_app);
+    // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay
+    // unpowered until the contacts app needs them; LoRa transmits only once
+    // the user has chosen a region and only when sending a message, an
+    // acknowledgement or this device's node info.
+    static meshable::native_radio::IdfLr1121 lora_radio(session.board());
+    static meshable::mesh::Node lora_node(lora_radio);
+    static meshable::native_nfc::IdfSt25r3916 nfc_reader(session.board());
+    contacts_app.attach_lora(&lora_node);
+    contacts_app.attach_nfc(&nfc_reader);
+    contacts_app.set_first_run_setup(true);
     // Identify this offline application in both the image and USB boot log.
     ESP_LOGI("meshable","Pager offline runtime: %s","MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
     if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");
