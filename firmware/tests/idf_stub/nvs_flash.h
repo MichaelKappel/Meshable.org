@@ -10,5 +10,5 @@ inline esp_err_t nvs_flash_init(){
     return r;
 }
 inline esp_err_t nvs_flash_erase(){
-    ++sdk_nvs_stub::erases;sdk_nvs_stub::contacts=sdk_nvs_stub::Default{};sdk_nvs_stub::init_result=ESP_OK;return ESP_OK;
+    ++sdk_nvs_stub::erases;sdk_nvs_stub::contacts=sdk_nvs_stub::Default{};sdk_nvs_stub::meshkey=sdk_nvs_stub::Default{};sdk_nvs_stub::init_result=ESP_OK;return ESP_OK;
 }

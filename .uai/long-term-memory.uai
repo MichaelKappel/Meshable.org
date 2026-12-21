@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.221 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.222 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -2491,14 +2491,14 @@ source_identity: meshable-os 0.1.213 local continuation
 
 stable_id: dualmesh.meshtastic-lora-and-join
 path: docs/long-term-memory/architecture/meshtastic-lora-and-join.md
-sha256: c6230e366eace228a7d78a0f204b708ca1f2018416c88a1c620186c686fa095f
+sha256: dc10ece400c4f228b1075f7b8604c04320f1eb09a08b0b6c5011f5a8890a0f95
 label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)
-routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
+routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), v222 PKI direct messages (X25519, SHA-256, AES-256-CCM), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
 review_evidence: [verification](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#verification)
 truth_boundary: host simulation, oracle and target compile evidence only; no over-the-air LoRa, NFC or physical device verification
 review_status: pending human review
-source_identity: meshable-os 0.1.221 local continuation
+source_identity: meshable-os 0.1.222 local continuation
 
 stable_id: dualmesh.variant-reports-intake
 path: docs/long-term-memory/research/variant-reports-intake.md
@@ -2548,11 +2548,11 @@ source_identity: meshable-os 0.1.214
 
 stable_id: dualmesh.visual-language
 path: docs/long-term-memory/architecture/visual-language.md
-sha256: 94acbdff9076fa114a008af67bd79b5d1dcfd8c44793c895fea9fad01a8f87eb
+sha256: 21cb1d27278b9c4875194d8ff887ce2b445e8585d57016d79420718c32297c32
 label: [Visual language and ease of use](../docs/long-term-memory/architecture/visual-language.md#elements)
 routing_summary: v0.1.218 UI deep dive: findings (LoRa waited for Bluetooth, setup name dropped, Pager opened on shell, clipped prose), decisions (front door, Bluetooth once, colour by section), elements (title bands, chips, keycaps, avatars, bubbles, icons), Spleen 8x16, verification, next steps
 authority: owner direction 2026-12-20 ("easy to operate… more color and more distinctive UI elements")
 review_evidence: [verification](../docs/long-term-memory/architecture/visual-language.md#verification)
 truth_boundary: host-rendered and contrast-computed only; nothing seen on a physical panel
 review_status: pending human review
-source_identity: meshable-os 0.1.221 local continuation
+source_identity: meshable-os 0.1.222 local continuation

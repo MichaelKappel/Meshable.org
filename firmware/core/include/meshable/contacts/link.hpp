@@ -71,6 +71,18 @@ class Store {
 public:
     virtual StoreRead load(Saved& out) noexcept = 0;
     virtual bool save(const Saved& state) noexcept = 0;
+    // The Meshtastic private key (v0.1.222), kept apart from the contacts
+    // record so firmware that reads only the record is unaffected. Hosts with
+    // nowhere to keep it return false: the app then uses the key for this run
+    // only.
+    virtual bool load_secret(std::array<std::uint8_t, 32>& out) noexcept {
+        (void)out;
+        return false;
+    }
+    virtual bool save_secret(const std::array<std::uint8_t, 32>& key) noexcept {
+        (void)key;
+        return false;
+    }
 
 protected:
     ~Store() = default;

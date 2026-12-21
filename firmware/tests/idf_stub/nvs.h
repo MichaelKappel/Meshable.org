@@ -24,9 +24,15 @@ namespace sdk_nvs_stub {
 struct Default {
     bool initialized{},open_fail{},commit_fail{};
     std::size_t length{};std::array<std::uint8_t,4096> bytes{},pending{};std::size_t pending_length{};
-    bool present{},space{};unsigned commits{};
+    bool present{},space{};unsigned commits{};bool pending_set{};
 };
 inline Default contacts{};
+inline Default meshkey{};  // v0.1.222: the Meshtastic private key beside the record
+inline Default* blob(const char* key){
+    if(!std::strcmp(key,"contacts"))return &contacts;
+    if(!std::strcmp(key,"meshkey"))return &meshkey;
+    return nullptr;
+}
 }
 inline esp_err_t nvs_open_from_partition(const char* partition,const char* name,nvs_open_mode_t mode,nvs_handle_t* out){
     auto& s=sdk_nvs_stub::state;++s.opens;
@@ -36,8 +42,9 @@ inline esp_err_t nvs_open_from_partition(const char* partition,const char* name,
 }
 inline esp_err_t nvs_get_blob(nvs_handle_t handle,const char* key,void* out,std::size_t* length){
     if(handle==2){
-        auto& d=sdk_nvs_stub::contacts;
-        if(std::strcmp(key,"contacts"))return ESP_ERR_INVALID_STATE;
+        auto* dp=sdk_nvs_stub::blob(key);
+        if(!dp)return ESP_ERR_INVALID_STATE;
+        auto& d=*dp;
         if(!d.present)return ESP_ERR_NVS_NOT_FOUND;
         if(*length<d.length)return ESP_ERR_NVS_INVALID_LENGTH;
         std::memcpy(out,d.bytes.data(),d.length);*length=d.length;return ESP_OK;
@@ -48,9 +55,10 @@ inline esp_err_t nvs_get_blob(nvs_handle_t handle,const char* key,void* out,std:
 }
 inline esp_err_t nvs_set_blob(nvs_handle_t handle,const char* key,const void* bytes,std::size_t length){
     if(handle==2){
-        auto& d=sdk_nvs_stub::contacts;
-        if(std::strcmp(key,"contacts")||length>d.pending.size())return ESP_ERR_INVALID_STATE;
-        std::memcpy(d.pending.data(),bytes,length);d.pending_length=length;return ESP_OK;
+        auto* dp=sdk_nvs_stub::blob(key);
+        if(!dp||length>dp->pending.size())return ESP_ERR_INVALID_STATE;
+        auto& d=*dp;
+        std::memcpy(d.pending.data(),bytes,length);d.pending_length=length;d.pending_set=true;return ESP_OK;
     }
     auto& s=sdk_nvs_stub::state;++s.sets;
     if(handle!=1||!s.held||!s.writable||std::strcmp(key,"checkpoint")||length!=s.pending.size())return ESP_ERR_INVALID_STATE;
@@ -62,7 +70,9 @@ inline esp_err_t nvs_commit(nvs_handle_t handle){
     if(handle==2){
         auto& d=sdk_nvs_stub::contacts;++d.commits;
         if(d.commit_fail)return ESP_ERR_INVALID_STATE;
-        d.bytes=d.pending;d.length=d.pending_length;d.present=true;return ESP_OK;
+        for(auto* b:{&sdk_nvs_stub::contacts,&sdk_nvs_stub::meshkey})
+            if(b->pending_set){b->bytes=b->pending;b->length=b->pending_length;b->present=true;b->pending_set=false;}
+        return ESP_OK;
     }
     auto& s=sdk_nvs_stub::state;++s.commits;
     if(handle!=1||!s.held||!s.writable||!s.pending_set)return ESP_ERR_INVALID_STATE;

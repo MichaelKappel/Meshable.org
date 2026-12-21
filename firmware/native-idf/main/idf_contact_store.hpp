@@ -1,7 +1,9 @@
 #pragma once
 // Contacts record in the ESP32-S3's internal NVS partition (namespace
-// "meshable", key "contacts"). NimBLE keeps Bluetooth bonds in the same
-// partition. A web install erases the whole chip, which clears both.
+// "meshable", key "contacts"), and from v0.1.222 the Meshtastic private key
+// beside it (key "meshkey", 32 bytes), never inside the record. NimBLE keeps
+// Bluetooth bonds in the same partition. A full web install erases the whole
+// chip, which clears all of them; "Keep contacts and settings" keeps them.
 #include "meshable/contacts/link.hpp"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -52,9 +54,28 @@ public:
         return ok;
     }
 
+    bool load_secret(std::array<std::uint8_t, 32>& out) noexcept override {
+        if (!ready_) return false;
+        nvs_handle_t h{};
+        if (nvs_open(space, NVS_READONLY, &h) != ESP_OK) return false;
+        std::size_t size = out.size();
+        const esp_err_t e = nvs_get_blob(h, secret_key, out.data(), &size);
+        nvs_close(h);
+        return e == ESP_OK && size == out.size();
+    }
+    bool save_secret(const std::array<std::uint8_t, 32>& value) noexcept override {
+        if (!ready_) return false;
+        nvs_handle_t h{};
+        if (nvs_open(space, NVS_READWRITE, &h) != ESP_OK) return false;
+        const bool ok = nvs_set_blob(h, secret_key, value.data(), value.size()) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+        return ok;
+    }
+
 private:
     static constexpr const char* space = "meshable";
     static constexpr const char* key = "contacts";
+    static constexpr const char* secret_key = "meshkey";
     bool ready_{};
     std::uint8_t buffer_[contacts::saved_max]{};
 };

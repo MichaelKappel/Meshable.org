@@ -278,6 +278,20 @@ struct MemStore final : Store {
         bytes.resize(n);
         return n > 0;
     }
+    // v0.1.222: the Meshtastic private key, beside the record.
+    bool has_secret{};
+    std::array<std::uint8_t, 32> secret{};
+    unsigned secret_saves{};
+    bool load_secret(std::array<std::uint8_t, 32>& out) noexcept override {
+        if (has_secret) out = secret;
+        return has_secret;
+    }
+    bool save_secret(const std::array<std::uint8_t, 32>& key) noexcept override {
+        secret = key;
+        has_secret = true;
+        ++secret_saves;
+        return true;
+    }
 };
 struct Air;
 struct Radio final : mesh::LoRaRadio {
@@ -484,6 +498,13 @@ void end_to_end() {
     for (std::size_t i = 0; i < b.app.chat().size(); ++i)
         if (b.app.chat().at(i)->status == Status::delivered) delivered = true;
     CHECK(delivered);
+    // v0.1.222: Bob waited for Alice's key, so the message was private, and
+    // his chat with her shows the lock.
+    CHECK(a.node.pki() && b.node.pki() && b.node.knows_key(a.app.node_number()));
+    CHECK(b.node.stats().pki_sent >= 1 && a.node.stats().pki_received >= 1);
+    ui::Page page{};
+    b.app.draw(page);  // with markup: the title's icon is the lock
+    CHECK(b.app.view() == App::View::chat && std::string(page.title.text.data()).find(ui::ic::lock) != std::string::npos);
     // After Bob's node info arrives, Alice sees his chosen name.
     tick({&a, &b}, now, mesh::Node::first_info_ms + 12000);
     CHECK(std::string(a.app.state().book.at(0)->card.name.chars.data()) == "Bob");
@@ -697,6 +718,80 @@ void cold_start_setup() {
     CHECK(reloaded.has_identity && reloaded.name.view() == "Sam");
 }
 
+// v0.1.222: the Meshtastic key pair is made once from true random numbers,
+// kept beside the record, and used again after a restart. A device updated
+// from v0.1.221 (ID but no key) switches Bluetooth on just to make one.
+void mesh_key() {
+    Air air;
+    ColdLink link;
+    MemStore store;
+    Radio radio;
+    radio.air = &air;
+    air.radios.push_back(&radio);
+    mesh::Node node{radio};
+    std::uint64_t now = 1000;
+    {
+        App app(link, store, Model::pager, Version{0, 1, 222}, pager_keys);
+        app.attach_lora(&node);
+        app.set_first_run_setup(true);
+        app.set_rows(13);
+        app.service(now);
+        app.show();
+        app.input(Key::select, 0, now);
+        for (const char* c = "Kim"; *c; ++c) app.input(Key::character, *c, now);
+        app.input(Key::select, 0, now);
+        app.input(Key::down, 0, now);  // United States
+        app.input(Key::select, 0, now);
+        app.input(Key::select, 0, now);  // Start
+        for (int i = 0; i < 20; ++i) app.service(now += 100);
+        // One Bluetooth start made both the ID and the key.
+        CHECK(link.starts == 1 && node.running() && node.pki());
+        CHECK(store.has_secret && store.secret_saves == 1);
+        CHECK(node.public_key() == mesh::x25519::public_key(store.secret));
+        CHECK(store.secret[0] % 8 == 0 && (store.secret[31] & 0xc0) == 0x40);  // clamped
+        // The key is not in the contacts record.
+        CHECK(std::search(store.bytes.begin(), store.bytes.end(), store.secret.begin(), store.secret.end()) ==
+              store.bytes.end());
+        node.stop();
+    }
+    const auto public_key = mesh::x25519::public_key(store.secret);
+    // Restart: the stored key, no Bluetooth needed.
+    {
+        ColdLink cold;
+        Radio r2;
+        r2.air = &air;
+        mesh::Node n2{r2};
+        App app(cold, store, Model::pager, Version{0, 1, 222}, pager_keys);
+        app.attach_lora(&n2);
+        for (int i = 0; i < 10; ++i) app.service(now += 100);
+        CHECK(cold.starts == 0 && n2.running() && n2.pki() && n2.public_key() == public_key);
+        CHECK(store.secret_saves == 1);
+        n2.stop();
+    }
+    // Updated from v0.1.221: the record has an ID, there is no key yet, and
+    // Bluetooth is off. It is switched on once for the key and off again.
+    {
+        MemStore old;
+        old.bytes = store.bytes;
+        Saved check{};
+        REQUIRE(decode(old.bytes.data(), old.bytes.size(), check) == Load::ok && !check.bluetooth);
+        ColdLink cold;
+        Radio r3;
+        r3.air = &air;
+        mesh::Node n3{r3};
+        App app(cold, old, Model::pager, Version{0, 1, 222}, pager_keys);
+        app.attach_lora(&n3);
+        app.service(now += 100);
+        CHECK(n3.running() && !n3.pki());  // LoRa does not wait for the key
+        for (int i = 0; i < 20; ++i) app.service(now += 100);
+        CHECK(cold.starts == 1 && !cold.on && app.power() == App::Power::off);
+        // (ColdLink's "random" bytes are a fixed sequence, so the key repeats.)
+        CHECK(old.has_secret && old.secret_saves == 1 && n3.running() && n3.pki() &&
+              n3.public_key() == mesh::x25519::public_key(old.secret));
+        n3.stop();
+    }
+}
+
 }  // namespace
 
 // v0.1.221: "Help relay messages" in My network, off by default, saved and
@@ -741,5 +836,6 @@ int main() {
     narrow_radio();
     cold_start_setup();
     relay_option();
+    mesh_key();
     return meshable_test::summary("contacts_join");
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.221 LANGUAGES CXX)
+project(Meshable VERSION 0.1.222 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -135,7 +135,7 @@ if(BUILD_TESTING)
   # Contacts: card/message/storage codecs, radio settings, chat log, two
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
-  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join)
+  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -149,9 +149,11 @@ if(BUILD_TESTING)
   add_test(NAME contacts_app_two_device COMMAND test_contacts_app)
   add_test(NAME meshtastic_core COMMAND test_meshtastic)
   add_test(NAME contacts_join_lora COMMAND test_contacts_join)
+  # SHA-256, X25519 and AES-CCM for Meshtastic PKI direct messages (v0.1.222).
+  add_test(NAME pki_crypto COMMAND test_pki_crypto)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
   add_test(NAME ui_foundation COMMAND test_ui)
-  # Screen gallery (v0.1.221): real app screens painted to PNG for both
+  # Screen gallery (v0.1.222): real app screens painted to PNG for both
   # devices with the shipped renderer; a design-review tool and a smoke test
   # that every scripted screen renders.
   add_executable(meshable_ui_gallery tools/ui_gallery/ui_gallery.cpp)
@@ -392,7 +394,7 @@ if(BUILD_TESTING AND UNIX)
   target_compile_options(test_pager_panel_startup PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME pager_panel_startup_stub_contract COMMAND test_pager_panel_startup)
 
-  # ALT chords on the Pager key map (v0.1.221).
+  # ALT chords on the Pager key map (v0.1.222).
   add_executable(test_pager_chords firmware/tests/test_pager_chords.cpp)
   target_include_directories(test_pager_chords PRIVATE firmware/tests firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
   target_link_libraries(test_pager_chords PRIVATE dualmesh_core)

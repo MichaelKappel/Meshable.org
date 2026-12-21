@@ -23,6 +23,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                     'colour-coded screens; the older Home screen is the Device tools item, and B there brings '
                     'you back. From v0.1.221 hold ALT and press a second key for the steps that had no key: '
                     'ALT+Enter confirms, ALT+X discards, ALT+D removes. Each screen shows the key it needs. '
+                    'From v0.1.222 direct Meshtastic messages are private (a lock shows in the chat) and work '
+                    'with current Meshtastic devices. '
                     'Disconnect if startup fails or the device heats up.',
            'display': ['CAPS → Controls', 'ALT → Back', 'ALT+Enter → Confirm'],
            'control': ['↕ Turn', '● Click'],

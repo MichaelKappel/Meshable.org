@@ -79,6 +79,10 @@ Markup is zero-width: bytes 0x01–0x1F are style codes and 0x80–0x9B are icon
 - Tests: new CTest `pager_chords` (raw TCA8418 bytes through the real map: ALT tap on release, repeated press, ALT+Enter and ALT + wheel cancel a countdown without going back, letters still type including chord letters, ALT + unassigned key is nothing, ALT+X opens the discard review, ALT+E toggles Energy Saver, ALT+Space sleeps, a waking ALT is not Back, a wheel turn cancels the tap, a fault forgets the held ALT, plain maps keep Back on press); `pager_tools_pages` gains translation checks and a running-countdown golden 0x43255f04; networks golden 0xea6c858f and compose 0x0e1e2f28 replace v0.1.220's after review. Gallery 42 screens (`pager-10-tools-timer-running`).
 - v0.1.221 target: clean ESP-IDF 5.5.6 builds, 0 warnings: Pager 894,352 bytes (15 % free), T-Deck Plus 757,072 bytes (28 % free). Full `tools/check_project.py` passes in release, UBSan and ASan profiles (CTest 84/84; backend 238 tests, 3 skipped; tooling 278; JavaScript checks).
 
+## v0.1.222 additions
+
+- A contact's chat title shows the lock icon instead of the chat bubble when Meshtastic messages to them are private (both keys known); the contact page adds "Private: only they can read your messages" (strong) or "Private once their device answers" (muted). Published chat screenshots (`screen-pager-chat.png`, `screen-deck-chat.png`) regenerated on purpose: only the title icon changed.
+
 ## Next steps
 
 1. Owner looks at both devices: colours on the real panels, the chips and keycaps at arm's length, and whether the first-start flow (welcome, name, region, LoRa on) is clear without help.

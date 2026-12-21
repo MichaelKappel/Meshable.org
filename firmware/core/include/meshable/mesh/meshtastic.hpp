@@ -8,9 +8,20 @@
 // src/mesh/RadioInterface.{h,cpp}, MeshRadio.h, Channels.{h,cpp},
 // CryptoEngine.cpp, DisplayFormatters.cpp; field numbers from
 // meshtastic/protobufs (mesh.proto, portnums.proto). No Meshtastic code is
-// copied. AES-CCM (opt-in "AEAD") channels and PKI direct messages are not
-// supported: such packets are ignored, never misread.
+// copied. AES-CCM (opt-in "AEAD") channels are not supported: such packets
+// are ignored, never misread.
+//
+// PKI direct messages (v0.1.222): X25519 between the two nodes' keys, the
+// AES-256 key is SHA-256 of the shared secret, AES-256-CCM with an 8-byte tag
+// and a 13-byte nonce = packet id (LE) | extra nonce (LE) | sender (LE) | 0;
+// the frame is header (channel hash 0) | ciphertext | tag | extra nonce (LE).
+// Sources: meshtastic/firmware .github/copilot-instructions.md (develop),
+// meshtastic-sdk docs/protocol.md section 10; checked against Python
+// `cryptography` and the official `meshtastic` protobuf package.
 #include "aes.hpp"
+#include "ccm.hpp"
+#include "sha256.hpp"
+#include "x25519.hpp"
 #include "../contacts/radio_settings.hpp"
 #include <array>
 #include <cstddef>
@@ -424,8 +435,25 @@ struct Data {
     std::size_t payload_size{};
     std::uint32_t request_id{}, reply_id{}, emoji{};
     bool want_response{};
+    std::uint32_t bitfield{};  // field 9: bit 0 ok to MQTT, bit 1 want response
 };
 
+// Bytes encode_data writes for `d` (no buffer needed).
+inline std::size_t data_size(const Data& d) noexcept {
+    auto varint = [](std::uint64_t v) noexcept {
+        std::size_t n = 1;
+        while (v >= 0x80) {
+            v >>= 7;
+            ++n;
+        }
+        return n;
+    };
+    std::size_t n = 1 + varint(d.portnum);
+    if (d.payload_size || d.portnum == port_routing) n += 1 + varint(d.payload_size) + d.payload_size;
+    if (d.want_response) n += 2;
+    if (d.request_id) n += 5;
+    return n;
+}
 inline std::size_t encode_data(const Data& d, std::uint8_t* out, std::size_t cap) noexcept {
     ProtoWriter w(out, cap);
     w.field_varint(1, d.portnum);
@@ -457,6 +485,10 @@ inline std::optional<Data> decode_data(const std::uint8_t* in, std::size_t n) no
             if (!r.fixed32(d.reply_id)) break;
         } else if (field == 8 && wire == 5) {
             if (!r.fixed32(d.emoji)) break;
+        } else if (field == 9 && wire == 0) {
+            if (!r.varint(v)) break;
+            d.bitfield = static_cast<std::uint32_t>(v);
+            if (d.bitfield & 2) d.want_response = true;  // newer firmware sends it here
         } else if (!r.skip(wire)) {
             break;
         }
@@ -472,6 +504,8 @@ struct User {
     contacts::Text<long_name_max> long_name{};
     contacts::Text<short_name_max> short_name{};
     std::uint32_t hw_model{}, role{};
+    bool has_public_key{};  // field 8: X25519 public key, exactly 32 bytes
+    std::array<std::uint8_t, 32> public_key{};
 };
 
 inline void node_id(std::uint32_t node, char out[10]) noexcept {
@@ -488,6 +522,7 @@ inline std::size_t encode_user(const User& u, std::uint8_t* out, std::size_t cap
     w.field_bytes(3, u.short_name.chars.data(), u.short_name.size());
     if (u.hw_model) w.field_varint(5, u.hw_model);
     if (u.role) w.field_varint(7, u.role);
+    if (u.has_public_key) w.field_bytes(8, u.public_key.data(), u.public_key.size());
     return w.ok() ? w.size() : 0;
 }
 
@@ -528,6 +563,12 @@ inline std::optional<User> decode_user(const std::uint8_t* in, std::size_t n) no
         } else if (wire == 0 && (field == 5 || field == 7)) {
             if (!r.varint(v)) break;
             (field == 5 ? u.hw_model : u.role) = static_cast<std::uint32_t>(v);
+        } else if (wire == 2 && field == 8) {
+            if (!r.bytes(d, len)) break;
+            if (len == u.public_key.size()) {  // any other length is not a key: ignored
+                std::memcpy(u.public_key.data(), d, len);
+                u.has_public_key = true;
+            }
         } else if (!r.skip(wire)) {
             break;
         }
@@ -537,10 +578,14 @@ inline std::optional<User> decode_user(const std::uint8_t* in, std::size_t n) no
 }
 
 // meshtastic.Routing: only error_reason (field 3). 0 = delivered.
-inline std::size_t encode_routing_ack(std::uint8_t* out, std::size_t cap) noexcept {
+inline constexpr std::uint32_t routing_pki_failed = 34, routing_pki_unknown_pubkey = 35;
+inline std::size_t encode_routing_error(std::uint32_t reason, std::uint8_t* out, std::size_t cap) noexcept {
     ProtoWriter w(out, cap);
-    w.field_varint(3, 0);
+    w.field_varint(3, reason);
     return w.ok() ? w.size() : 0;
+}
+inline std::size_t encode_routing_ack(std::uint8_t* out, std::size_t cap) noexcept {
+    return encode_routing_error(0, out, cap);
 }
 inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in, std::size_t n) noexcept {
     ProtoReader r(in, n);
@@ -581,7 +626,71 @@ struct Parsed {
     std::array<std::uint8_t, max_payload> plain{};
     std::size_t plain_size{};
     Data data{};  // payload pointers refer into `plain`
+    bool pki{};   // decrypted with the sender's key, not the channel key
 };
+
+// ---- PKI direct messages ------------------------------------------------------
+inline constexpr std::size_t pki_tag = 8, pki_overhead = pki_tag + 4, pki_max_data = max_payload - pki_overhead;
+using PkiKey = std::array<std::uint8_t, 32>;  // AES-256 key for one pair of nodes
+
+// SHA-256 of the X25519 secret between our private key and their public
+// key. Empty for a key that gives an all-zero secret (small order).
+inline std::optional<PkiKey> pki_key(const x25519::Key& ours_private, const x25519::Key& theirs_public) noexcept {
+    const auto secret = x25519::scalarmult(ours_private, theirs_public);
+    if (x25519::is_zero(secret)) return std::nullopt;
+    return Sha256::of(secret.data(), secret.size());
+}
+inline void pki_nonce(std::uint32_t id, std::uint32_t extra, std::uint32_t from, std::uint8_t out[ccm::nonce_size]) noexcept {
+    put32(out, id);
+    put32(out + 4, extra);
+    put32(out + 8, from);
+    out[12] = 0;
+}
+// A direct message encrypted for one node: channel hash 0, Data encrypted
+// with AES-256-CCM, then the tag and the extra nonce.
+inline std::size_t build_pki(const Header& h, const Data& d, const PkiKey& key, std::uint32_t extra_nonce,
+                             std::uint8_t* out, std::size_t cap) noexcept {
+    if (cap < header_size + pki_overhead) return 0;
+    const auto room = cap - header_size - pki_overhead;
+    const auto limit = room < pki_max_data ? room : pki_max_data;
+    const auto n = encode_data(d, out + header_size, limit);
+    if (!n) return 0;
+    Header hh = h;
+    hh.channel = 0;
+    put_header(hh, out);
+    Aes aes;
+    std::uint8_t nonce[ccm::nonce_size];
+    pki_nonce(hh.id, extra_nonce, hh.from, nonce);
+    std::uint8_t* body = out + header_size;
+    if (!aes.set_key(key.data(), key.size()) ||
+        !ccm::encrypt(aes, nonce, nullptr, 0, body, n, body, body + n, pki_tag))
+        return 0;
+    put32(body + n + pki_tag, extra_nonce);
+    return header_size + n + pki_overhead;
+}
+// True for a frame that may be a PKI direct message (channel hash 0 and
+// room for the tag and extra nonce); the key decides.
+inline bool maybe_pki(const std::uint8_t* frame, std::size_t size) noexcept {
+    return frame && size > header_size + pki_overhead && size <= max_frame && frame[13] == 0;
+}
+inline bool parse_pki(const std::uint8_t* frame, std::size_t size, const PkiKey& key, Parsed& out) noexcept {
+    if (!maybe_pki(frame, size)) return false;
+    out.header = get_header(frame);
+    const auto n = size - header_size - pki_overhead;
+    const std::uint8_t* body = frame + header_size;
+    Aes aes;
+    std::uint8_t nonce[ccm::nonce_size];
+    pki_nonce(out.header.id, get32(body + n + pki_tag), out.header.from, nonce);
+    if (!aes.set_key(key.data(), key.size()) ||
+        !ccm::decrypt(aes, nonce, nullptr, 0, body, n, body + n, pki_tag, out.plain.data()))
+        return false;
+    out.plain_size = n;
+    const auto d = decode_data(out.plain.data(), out.plain_size);
+    if (!d) return false;
+    out.data = *d;
+    out.pki = true;
+    return true;
+}
 
 // Decrypts and decodes a frame for this channel. Empty when the channel hash
 // differs, the frame is malformed or the payload does not decode.
@@ -590,6 +699,7 @@ inline bool parse(const std::uint8_t* frame, std::size_t size, const Channel& c,
     if (!frame || size <= header_size || size > max_frame) return false;
     out.header = get_header(frame);
     if (out.header.channel != channel_hash(c, preset)) return false;
+    out.pki = false;
     out.plain_size = size - header_size;
     std::memcpy(out.plain.data(), frame + header_size, out.plain_size);
     if (!crypt(expand(c), out.header.from, out.header.id, out.plain.data(), out.plain_size)) return false;

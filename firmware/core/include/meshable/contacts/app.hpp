@@ -1544,6 +1544,11 @@ private:
             char id[10];
             mesh::meshtastic::node_id(c->card.node, id);
             ui::addf(p, Role::muted, "Meshtastic ID %s", id);
+            // v0.1.222: direct messages are private once their key is known.
+            if (lora_->pki())
+                p.add(private_to(*c) ? Role::strong : Role::muted,
+                      private_to(*c) ? "Private: only they can read your messages"
+                                     : "Private once their device answers");
         }
         if (const auto* text = notice()) p.add_footer(Role::warn, text);
         else if (const auto u = chat_.unread(c->card.id)) {
@@ -1673,7 +1678,7 @@ private:
         } else {
             p.tone = ui::hue_of(c->card.name.chars.data());
             fit(text, sizeof text, "%s%s", c->card.name.chars.data(), any_mismatch(*c) ? "   ! LoRa settings differ" : "");
-            title(p, ui::ic::chat, text);
+            title(p, private_to(*c) ? ui::ic::lock : ui::ic::chat, text);  // lock: private over LoRa
         }
         // Newest at the bottom. Find where the latest `keep` lines begin, then
         // add them oldest to newest, re-wrapping one message at a time.
@@ -1823,8 +1828,49 @@ private:
     }
 
     // ---- LoRa (Meshtastic) ----------------------------------------------------
+    // True when direct Meshtastic messages to this contact are encrypted for
+    // them alone (both sides have keys).
+    bool private_to(const Contact& c) const noexcept {
+        return lora_ && lora_->running() && lora_->pki() && c.card.node &&
+               c.card.node != mesh::meshtastic::broadcast && lora_->knows_key(c.card.node);
+    }
+    // ---- Meshtastic key pair (v0.1.222) -----------------------------------------
+    // Loaded from the store, or made once from true random numbers, which
+    // need Bluetooth running: switched on for that if it is off, and off
+    // again afterwards. Without it LoRa still works, without private
+    // messages.
+    void ensure_mesh_key() noexcept {
+        if (mesh_key_ready_ || !lora_) return;
+        if (!key_load_tried_) {
+            key_load_tried_ = true;
+            mesh::x25519::Key k{};
+            if (store_.load_secret(k) && !mesh::x25519::is_zero(k)) {
+                mesh_key_ = mesh::x25519::private_key(k);
+                mesh_key_ready_ = true;
+                return;
+            }
+        }
+        mesh::x25519::Key r{};
+        if (!link_.random(r.data(), r.size()) || mesh::x25519::is_zero(r)) {
+            if (power_ == Power::off && !key_radio_tried_) {
+                key_radio_tried_ = true;
+                key_radio_on_ = true;
+                power_on();
+            }
+            return;
+        }
+        mesh_key_ = mesh::x25519::private_key(r);
+        mesh_key_ready_ = true;
+        (void)store_.save_secret(mesh_key_);  // still used for this run if saving fails
+        if (key_radio_on_) {
+            key_radio_on_ = false;
+            if (!saved_.bluetooth) power_off();
+        }
+    }
     mesh::NodeConfig lora_config() const noexcept {
         mesh::NodeConfig cfg{};
+        cfg.pki = mesh_key_ready_;
+        cfg.private_key = mesh_key_;
         cfg.settings = saved_.settings.meshtastic;
         cfg.channel = saved_.channel;
         cfg.node = node_number();
@@ -1841,7 +1887,7 @@ private:
     }
     static bool same_config(const mesh::NodeConfig& a, const mesh::NodeConfig& b) noexcept {
         return a.settings == b.settings && a.channel == b.channel && a.node == b.node &&
-               a.user.long_name == b.user.long_name;
+               a.user.long_name == b.user.long_name && a.pki == b.pki && a.private_key == b.private_key;
     }
     void service_lora() noexcept {
         if (!lora_) return;
@@ -1855,6 +1901,7 @@ private:
             power_on();
         }
         const bool wanted = saved_.lora && saved_.settings.meshtastic.set() && saved_.has_identity && node_number();
+        if (wanted) ensure_mesh_key();
         if (!wanted) {
             if (lora_->running()) lora_->stop();
             lora_failed_ = false;
@@ -1880,7 +1927,8 @@ private:
         switch (f) {
             case mesh::Node::Failure::no_ack: return Failure::out_of_range;
             case mesh::Node::Failure::busy: return Failure::busy;
-            case mesh::Node::Failure::rejected: return Failure::rejected;
+            case mesh::Node::Failure::rejected:
+            case mesh::Node::Failure::no_key: return Failure::rejected;
             default: return Failure::link_lost;
         }
     }
@@ -2674,6 +2722,9 @@ private:
     Join offer_{};
     Name name_draft_{};
     bool identity_radio_tried_{};
+    // Meshtastic private key (v0.1.222); never shown, never in the record.
+    mesh::x25519::Key mesh_key_{};
+    bool mesh_key_ready_{}, key_load_tried_{}, key_radio_tried_{}, key_radio_on_{};
 };
 
 }  // namespace meshable::contacts

@@ -150,3 +150,22 @@ Anyone redistributing a firmware image must keep this notice.
   NXP and NFC Forum specifications.
 - AES (FIPS-197) is implemented from the standard; test vectors are from
   FIPS-197 Appendix C and NIST SP 800-38A F.5.1.
+
+## Cryptography for Meshtastic private messages (v0.1.222, no code imported)
+
+`firmware/core/include/meshable/mesh/x25519.hpp` is written for Meshable
+after the design of TweetNaCl's `crypto_scalarmult` (Daniel J. Bernstein,
+Bernard van Gastel, Wesley Janssen, Tanja Lange, Peter Schwabe and Sjaak
+Smetsers; https://tweetnacl.cr.yp.to/, public domain): 16 limbs of 16 bits and
+a constant-time Montgomery ladder, with the carry rewritten to avoid shifting
+negative values. `sha256.hpp` follows FIPS 180-4 and `ccm.hpp` RFC 3610 /
+NIST SP 800-38C. They are checked against the published test vectors (FIPS
+180-4 examples, RFC 7748 sections 5.2 and 6.1, RFC 3610 packet vector 1) and,
+outside the repository, against Python `cryptography` 50.0.1.
+
+The Meshtastic PKI frame layout (X25519, SHA-256 of the shared secret,
+AES-256-CCM with an 8-byte tag and the extra-nonce trailer) is taken as facts
+from the meshtastic/firmware developer notes (`.github/copilot-instructions.md`,
+develop branch) and the meshtastic-sdk protocol reference (section 10); field
+numbers and routing error codes from meshtastic/protobufs. No Meshtastic code
+is copied.

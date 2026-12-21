@@ -26,6 +26,7 @@ ui_gallery_smoke
 ui_screens_published
 pager_tools_pages
 pager_chords
+pki_crypto
 meshtastic_core
 contacts_join_lora
 inbox_contract

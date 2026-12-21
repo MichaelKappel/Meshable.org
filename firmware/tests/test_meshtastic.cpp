@@ -5,6 +5,8 @@
 #include "check.hpp"
 #include "meshable/mesh/node.hpp"
 #include <cstring>
+#include <cstdlib>
+#include <cstdio>
 #include <string>
 #include <vector>
 #include <memory>
@@ -470,7 +472,8 @@ void relay_limits() {
     Air air;
     SimRadio ra, rb;
     ra.air = rb.air = &air;
-    air.radios = {&ra, &rb};
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
     Node a(ra), b(rb);
     std::uint64_t now = 1000;
     CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x2000b, "B"), now));
@@ -501,6 +504,320 @@ void relay_limits() {
     run(a, b, now, 30000);
     for (std::uint32_t k = 0; k < 4; ++k) CHECK(sent_id(rb, 0x6000 + k) == 0);  // all gave way or were left
     for (std::uint32_t k = 0; k < 6; ++k) CHECK(sent_id(rb, 0x7000 + k) == 1);
+}
+
+// ---- v0.1.222 PKI direct messages --------------------------------------------
+std::vector<std::uint8_t> unhex(const char* h) {
+    std::vector<std::uint8_t> out;
+    auto v = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
+    for (; h[0] && h[1]; h += 2) out.push_back(static_cast<std::uint8_t>(v(h[0]) << 4 | v(h[1])));
+    return out;
+}
+x25519::Key key32(const char* h) {
+    x25519::Key k{};
+    const auto v = unhex(h);
+    std::copy(v.begin(), v.begin() + 32, k.begin());
+    return k;
+}
+// Vectors made with Python `cryptography` 50.0.1 (X25519, AESCCM) and the
+// official `meshtastic` protobuf package: Data(TEXT_MESSAGE_APP, "hello PKI")
+// from !0001000a to !0002000b, id 0x12345678, extra nonce 0xdeadbeef.
+constexpr const char* a_priv = "1011111111111111111111111111111111111111111111111111111111111151";
+constexpr const char* a_pub = "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13";
+constexpr const char* b_priv = "2022222222222222222222222222222222222222222222222222222222222262";
+constexpr const char* b_pub = "0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20";
+constexpr const char* pair_key = "87761d37d177f04e89f5be840cf86164f0b7acd0ef9bb434b27389573229929f";
+constexpr const char* oracle_frame =
+    "0b0002000a000100785634126b00000aa603afd702d5e04f2203571f6e645319ef787b1b14efbeadde";
+
+void pki_codec() {
+    const auto a = key32(a_priv), b = key32(b_priv);
+    CHECK(x25519::public_key(a) == key32(a_pub) && x25519::public_key(b) == key32(b_pub));
+    const auto ab = meshtastic::pki_key(a, key32(b_pub)), ba = meshtastic::pki_key(b, key32(a_pub));
+    REQUIRE(ab && ba);
+    CHECK(*ab == *ba && *ab == key32(pair_key));
+    // Our frame equals the oracle's byte for byte.
+    meshtastic::Header h{};
+    h.to = 0x2000b;
+    h.from = 0x1000a;
+    h.id = 0x12345678;
+    h.flags = meshtastic::flags(3, true);
+    h.relay = 0x0a;
+    const char* text = "hello PKI";
+    meshtastic::Data d{};
+    d.portnum = meshtastic::port_text;
+    d.payload = reinterpret_cast<const std::uint8_t*>(text);
+    d.payload_size = std::strlen(text);
+    std::uint8_t frame[meshtastic::max_frame];
+    const auto n = meshtastic::build_pki(h, d, *ab, 0xdeadbeef, frame, sizeof frame);
+    const auto expected = unhex(oracle_frame);
+    CHECK(n == expected.size() && std::equal(expected.begin(), expected.end(), frame));
+    CHECK(frame[13] == 0 && n == meshtastic::header_size + 13 + meshtastic::pki_overhead);
+    // The oracle's frame decrypts; any changed byte or the wrong key fails.
+    meshtastic::Parsed p;
+    CHECK(meshtastic::parse_pki(expected.data(), expected.size(), *ba, p) && p.pki);
+    CHECK(p.header.id == 0x12345678 && p.data.portnum == meshtastic::port_text &&
+          std::string(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size) == "hello PKI");
+    // The id and sender are in the nonce, the rest is authenticated by the
+    // tag. (The receiver and flags are not: Meshtastic binds only id and from.)
+    for (const std::size_t at : {std::size_t{4}, std::size_t{8}, std::size_t{20}, expected.size() - 9, expected.size() - 1}) {
+        auto bad = expected;
+        bad[at] ^= 0x40;
+        CHECK(!meshtastic::parse_pki(bad.data(), bad.size(), *ba, p));
+    }
+    auto wrong = *ba;
+    wrong[0] ^= 1;
+    CHECK(!meshtastic::parse_pki(expected.data(), expected.size(), wrong, p));
+    CHECK(!meshtastic::parse_pki(expected.data(), meshtastic::header_size + meshtastic::pki_overhead, *ba, p));
+    // A small-order public key gives no key.
+    CHECK(!meshtastic::pki_key(a, x25519::Key{}));
+    // Node info with a public key, as the official protobuf serializes it.
+    const auto official = unhex(
+        "0a092130303031303030611205416c6963651a04303030612867380142207b4e909bbe7ffe44c465a220037d608ee35897d31ef9"
+        "72f07f74892cb0f73f13");
+    const auto u = meshtastic::decode_user(official.data(), official.size());
+    REQUIRE(u);
+    CHECK(u->has_public_key && u->public_key == key32(a_pub) && u->role == 1 && u->hw_model == 103);
+    std::uint8_t ours[120];
+    CHECK(meshtastic::encode_user(*u, ours, sizeof ours) == official.size() &&
+          std::equal(official.begin(), official.end(), ours));
+    // A key of the wrong length is not a key; the rest still decodes.
+    auto short_key = official;
+    short_key[official.size() - 33] = 31;  // field 8 length
+    short_key.pop_back();
+    const auto u2 = meshtastic::decode_user(short_key.data(), short_key.size());
+    CHECK(u2 && !u2->has_public_key && std::string(u2->long_name.chars.data()) == "Alice");
+    // data_size() is exactly what encode_data() writes.
+    {
+        std::uint8_t buf[meshtastic::max_payload];
+        std::uint8_t big[200];
+        std::memset(big, 'x', sizeof big);
+        for (const std::size_t len : {std::size_t{0}, std::size_t{1}, std::size_t{127}, std::size_t{128}, std::size_t{200}})
+            for (const bool want : {false, true})
+                for (const std::uint32_t req : {0u, 0x12345678u})
+                    for (const std::uint32_t port : {meshtastic::port_text, meshtastic::port_routing, 300u}) {
+                        meshtastic::Data x{};
+                        x.portnum = port;
+                        x.payload = big;
+                        x.payload_size = len;
+                        x.want_response = want;
+                        x.request_id = req;
+                        CHECK(meshtastic::data_size(x) == meshtastic::encode_data(x, buf, sizeof buf));
+                    }
+        CHECK(meshtastic::data_size(d) == 13);
+    }
+    // want_response in the bitfield (newer firmware).
+    const auto bits = unhex("08044802");
+    const auto dd = meshtastic::decode_data(bits.data(), bits.size());
+    CHECK(dd && dd->want_response && dd->bitfield == 2 && dd->portnum == meshtastic::port_nodeinfo);
+}
+
+NodeConfig config_pki(std::uint32_t node, const char* name, const char* priv_hex) {
+    auto c = config(node, name);
+    c.pki = true;
+    c.private_key = key32(priv_hex);
+    return c;
+}
+// What a radio sent, decoded with the channel key (empty for PKI frames).
+std::vector<meshtastic::Parsed> channel_frames(const SimRadio& r, const NodeConfig& c) {
+    std::vector<meshtastic::Parsed> out;
+    out.reserve(r.sent.size());  // no reallocation: payload pointers point into each element
+    for (const auto& f : r.sent) {
+        meshtastic::Parsed p;
+        if (!meshtastic::parse(f.data(), f.size(), c.channel, c.settings.preset, p)) continue;
+        const auto offset = static_cast<std::size_t>(p.data.payload - p.plain.data());
+        out.push_back(p);
+        out.back().data.payload = out.back().plain.data() + offset;
+    }
+    return out;
+}
+
+void pki_nodes() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    const auto ca = config_pki(0x1000a, "Alice", a_priv), cb = config_pki(0x2000b, "Bob", b_priv);
+    CHECK(a.start(ca, now) && b.start(cb, now));
+    CHECK(a.pki() && a.public_key() == key32(a_pub) && a.config().user.has_public_key);
+    CHECK(!a.knows_key(0x2000b));
+    // First message: Alice asks for Bob's node info and waits for his key.
+    CHECK(a.send_text(0x2000b, "secret", 0x5151, 1));
+    run(a, b, now, 6000);
+    CHECK(a.knows_key(0x2000b) && b.knows_key(0x1000a));
+    CHECK(a.stats().key_requests == 1 && a.stats().pki_sent == 1 && b.stats().pki_received == 1);
+    bool got = false, delivered = false;
+    Node::Event e{};
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text) got = e.pki && std::string(e.text.chars.data()) == "secret";
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::delivered && e.token == 1) delivered = true;
+    CHECK(got && delivered);
+    // On air: the request asked for a response; Bob's reply carries its id
+    // and his key; the message itself is not readable with the channel key.
+    const auto a_plain = channel_frames(ra, ca), b_plain = channel_frames(rb, cb);
+    std::uint32_t request = 0;
+    for (const auto& p : a_plain)
+        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.want_response && p.header.to == 0x2000b) request = p.header.id;
+    bool replied = false;
+    for (const auto& p : b_plain)
+        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.request_id == request && request) {
+            const auto u = meshtastic::decode_user(p.data.payload, p.data.payload_size);
+            replied = u && u->has_public_key && u->public_key == key32(b_pub);
+        }
+    CHECK(request && replied);
+    std::size_t pki_frames = 0;
+    for (const auto& f : ra.sent) {
+        pki_frames += f[13] == 0 ? 1 : 0;
+        CHECK(std::search(f.begin(), f.end(), "secret", "secret" + 6) == f.end());
+    }
+    CHECK(pki_frames == 1);
+    // Later messages go private at once, no waiting.
+    const auto before = ra.sent.size();
+    CHECK(a.send_text(0x2000b, "again", 0x5252, 2));
+    run(a, b, now, 1500);
+    CHECK(ra.sent.size() == before + 1 && ra.sent.back()[13] == 0 && a.stats().key_requests == 1);
+    while (a.poll(e)) {
+    }
+    while (b.poll(e)) {
+    }
+
+    // A PKI message from a node Bob has no key for: Bob says so and asks.
+    const auto c_priv = x25519::private_key(key32("3333333333333333333333333333333333333333333333333333333333333333"));
+    const auto c_to_b = meshtastic::pki_key(c_priv, key32(b_pub));
+    REQUIRE(c_to_b);
+    meshtastic::Header h{};
+    h.to = 0x2000b;
+    h.from = 0x3000c;
+    h.id = 0x7777;
+    h.flags = meshtastic::flags(3, true);
+    meshtastic::Data d{};
+    d.portnum = meshtastic::port_text;
+    d.payload = reinterpret_cast<const std::uint8_t*>("who am i");
+    d.payload_size = 8;
+    LoRaRadio::Frame f{};
+    f.size = meshtastic::build_pki(h, d, *c_to_b, 42, f.data.data(), f.data.size());
+    rb.inbox.push_back(f);
+    run(a, b, now, 3000);
+    CHECK(b.stats().key_naks == 1 && !b.knows_key(0x3000c));
+    bool nak = false, asked = false;
+    for (const auto& p : channel_frames(rb, cb)) {
+        if (p.header.to != 0x3000c) continue;
+        if (p.data.portnum == meshtastic::port_routing && p.data.request_id == 0x7777)
+            nak = meshtastic::decode_routing_error(p.data.payload, p.data.payload_size) ==
+                  meshtastic::routing_pki_unknown_pubkey;
+        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.want_response) asked = true;
+    }
+    CHECK(nak && asked);
+    // Keys are pinned: a second, different key for a known node is ignored,
+    // and nobody can claim our own key.
+    auto info_from = [&](std::uint32_t from, std::uint32_t id, const x25519::Key& k) {
+        meshtastic::User u{};
+        meshtastic::node_id(from, u.id);
+        u.long_name.assign("X");
+        u.has_public_key = true;
+        u.public_key = k;
+        std::uint8_t user[120];
+        meshtastic::Data dd{};
+        dd.portnum = meshtastic::port_nodeinfo;
+        dd.payload = user;
+        dd.payload_size = meshtastic::encode_user(u, user, sizeof user);
+        meshtastic::Header hh{};
+        hh.to = meshtastic::broadcast;
+        hh.from = from;
+        hh.id = id;
+        hh.flags = meshtastic::flags(3, false);
+        LoRaRadio::Frame ff{};
+        ff.size = meshtastic::build(hh, dd, cb.channel, cb.settings.preset, ff.data.data(), ff.data.size());
+        return ff;
+    };
+    rb.inbox.push_back(info_from(0x3000c, 0x8001, x25519::public_key(c_priv)));
+    rb.inbox.push_back(info_from(0x3000c, 0x8002, key32(a_pub)));
+    rb.inbox.push_back(info_from(0x4000d, 0x8003, key32(b_pub)));  // Bob's own key
+    run(a, b, now, 500);
+    CHECK(b.knows_key(0x3000c) && b.stats().key_mismatches == 1 && !b.knows_key(0x4000d));
+    // Now Carol's private message reads.
+    h.id = 0x7778;
+    f.size = meshtastic::build_pki(h, d, *c_to_b, 43, f.data.data(), f.data.size());
+    rb.inbox.push_back(f);
+    run(a, b, now, 500);
+    bool carol = false;
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text && e.from == 0x3000c) carol = e.pki && std::string(e.text.chars.data()) == "who am i";
+    CHECK(carol);
+}
+
+// The receiver lost our key (it restarted): it refuses with
+// PKI_UNKNOWN_PUBKEY, we send our node info and the message once more.
+void pki_retry_after_nak() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    std::uint64_t now = 1000;
+    const auto ca = config_pki(0x1000a, "Alice", a_priv), cb = config_pki(0x2000b, "Bob", b_priv);
+    Node a(ra);
+    CHECK(a.start(ca, now));
+    {
+        Node b(rb);
+        CHECK(b.start(cb, now));
+        CHECK(a.send_text(0x2000b, "one", 0x6161, 1));
+        run(a, b, now, 6000);
+        CHECK(a.knows_key(0x2000b));
+        b.stop();
+    }
+    Node b2(rb);  // same keys, no memory of Alice's
+    CHECK(b2.start(cb, now) && !b2.knows_key(0x1000a));
+    Node::Event e{};
+    while (a.poll(e)) {
+    }
+    CHECK(a.send_text(0x2000b, "two", 0x6262, 2));
+    run(a, b2, now, 10000);
+    bool delivered = false, failed = false, got = false;
+    while (a.poll(e)) {
+        if (e.kind == Node::EventKind::delivered && e.token == 2) delivered = true;
+        if (e.kind == Node::EventKind::failed && e.token == 2) failed = true;
+    }
+    while (b2.poll(e))
+        if (e.kind == Node::EventKind::text) got = e.pki && std::string(e.text.chars.data()) == "two";
+    CHECK(b2.stats().key_naks == 1 && b2.knows_key(0x1000a));
+    CHECK(got && delivered && !failed);
+}
+
+// A node without keys (older Meshtastic or PKI off): after the wait, the
+// direct message goes out on the channel key and is acknowledged.
+void pki_fallback() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    CHECK(a.start(config_pki(0x1000a, "Alice", a_priv), now) && b.start(config(0x2000b, "Old"), now));
+    CHECK(a.send_text(0x2000b, "plain", 0x7171, 1));
+    run(a, b, now, Node::key_wait_ms - 1000);
+    Node::Event e{};
+    bool early = false;
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text) early = true;
+    CHECK(!early && !a.knows_key(0x2000b));
+    run(a, b, now, 5000);
+    bool got = false, delivered = false;
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text) got = !e.pki && std::string(e.text.chars.data()) == "plain";
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::delivered && e.token == 1) delivered = true;
+    CHECK(got && delivered && a.stats().pki_sent == 0);
+    // Channel messages never wait for keys.
+    CHECK(a.send_text(meshtastic::broadcast, "all", 0x7272, 2));
+    const auto before = ra.sent.size();
+    run(a, b, now, 1500);
+    CHECK(ra.sent.size() > before);
 }
 
 void duty_cycle() {
@@ -541,6 +858,10 @@ int main() {
     relaying();
     relay_contention();
     relay_limits();
+    pki_codec();
+    pki_nodes();
+    pki_retry_after_nak();
+    pki_fallback();
     duty_cycle();
     return meshable_test::summary("meshtastic_core");
 }
