@@ -788,9 +788,10 @@ void pki_retry_after_nak() {
     CHECK(got && delivered && !failed);
 }
 
-// A node without keys (older Meshtastic or PKI off): after the wait, the
-// direct message goes out on the channel key and is acknowledged.
-void pki_fallback() {
+// v0.1.223: no channel-key fallback for direct texts, and channel-encrypted
+// texts to us are refused, as stock 2.7.15+ does (Router.cpp "Rejecting
+// legacy DM" / "refuse legacy DM", firmware develop 0144c00a).
+void pki_no_legacy() {
     Air air;
     SimRadio ra, rb;
     ra.air = rb.air = &air;
@@ -800,24 +801,301 @@ void pki_fallback() {
     std::uint64_t now = 1000;
     CHECK(a.start(config_pki(0x1000a, "Alice", a_priv), now) && b.start(config(0x2000b, "Old"), now));
     CHECK(a.send_text(0x2000b, "plain", 0x7171, 1));
-    run(a, b, now, Node::key_wait_ms - 1000);
+    run(a, b, now, Node::key_wait_ms + 5000);
     Node::Event e{};
-    bool early = false;
+    bool got = false, no_key = false;
     while (b.poll(e))
-        if (e.kind == Node::EventKind::text) early = true;
-    CHECK(!early && !a.knows_key(0x2000b));
-    run(a, b, now, 5000);
+        if (e.kind == Node::EventKind::text) got = true;
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::failed && e.token == 1) no_key = e.failure == Node::Failure::no_key;
+    CHECK(!got && no_key && a.stats().pki_sent == 0);
+    // The keyless node's direct text to Alice is refused: no message, no ACK.
+    CHECK(b.send_text(0x1000a, "legacy", 0x7272, 2));
+    run(a, b, now, Node::ack_timeout_ms + 3000);
+    bool shown = false, b_failed = false;
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::text) shown = true;
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::failed && e.token == 2) b_failed = e.failure == Node::Failure::no_ack;
+    CHECK(!shown && b_failed && a.stats().legacy_refused == 1);
+    // Channel messages are unaffected, both ways.
+    CHECK(a.send_text(meshtastic::broadcast, "all", 0x7373, 3) && b.send_text(meshtastic::broadcast, "too", 0x7474, 4));
+    run(a, b, now, 3000);
+    bool a_heard = false, b_heard = false;
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::text && e.to == meshtastic::broadcast) a_heard = true;
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text && e.to == meshtastic::broadcast) b_heard = true;
+    CHECK(a_heard && b_heard);
+}
+
+// Stock relay details: relay byte 0x00 -> 0xFF, next_hop cleared, client
+// delay = 2 x CWmax slots + random(0, 2^CWsize) slots (RadioInterface.cpp).
+void stock_relay_rules() {
+    CHECK(last_byte(0x12345600) == 0xff && last_byte(0x1234560a) == 0x0a);
+    meshtastic::LoRaParams lf{};
+    lf.spreading_factor = 11;
+    lf.bandwidth_hz = 250000;
+    CHECK(Node::slot_time_ms(lf) == 28);  // LONG_FAST: 2.5 * 8.192 + 7.6
+    meshtastic::LoRaParams turbo{};
+    turbo.spreading_factor = 11;
+    turbo.bandwidth_hz = 500000;
+    CHECK(Node::slot_time_ms(turbo) == 17);  // LONG_TURBO
+    CHECK(Node::cw_size(-20) == 3 && Node::cw_size(10) == 8 && Node::cw_size(7) == 7 && Node::cw_size(-15) == 3 &&
+          Node::cw_size(0) == 6);
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x22200, "B"), now));  // B ends in 0x00
+    CHECK(b.slot_ms() == 28);
+    b.set_relay(true);
+    // A frame for someone else, next_hop naming B (0xFF), heard at SNR +7.
+    meshtastic::Header h{};
+    h.to = 0x30003;
+    h.from = 0x1000a;
+    h.id = 0x9191;
+    h.flags = meshtastic::flags(3, false);
+    h.next_hop = 0xff;
+    meshtastic::Data d{};
+    d.portnum = meshtastic::port_text;
+    d.payload = reinterpret_cast<const std::uint8_t*>("hop");
+    d.payload_size = 3;
+    LoRaRadio::Frame f{};
+    const auto cb = config(0x22200, "B");
+    f.size = meshtastic::build(h, d, cb.channel, cb.settings.preset, f.data.data(), f.data.size());
+    f.snr_db = 7;
+    rb.inbox.push_back(f);
+    const auto start = now;
+    std::uint64_t sent_at = 0;
+    for (int i = 0; i < 200 && !sent_at; ++i) {
+        now += 25;
+        b.service(now);
+        if (!rb.sent.empty()) sent_at = now;
+    }
+    REQUIRE(sent_at);
+    // Never before the routers' window; within it plus 2^7 slots.
+    CHECK(sent_at - start >= 2u * 8u * 28u && sent_at - start <= 2u * 8u * 28u + 128u * 28u + 75u);
+    const auto& out = rb.sent.back();
+    CHECK(out[15] == 0xff && out[14] == 0 && (out[12] & 7) == 2);
+}
+
+// Licensed (amateur) regions: no encryption, no keys, no relaying.
+void licensed_mode() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    auto ca = config_pki(0x1000a, "K1ABC", a_priv);
+    ca.licensed = true;
+    ca.relay = true;
+    auto cb = config(0x2000b, "K2XYZ");
+    cb.licensed = true;
+    CHECK(a.start(ca, now) && b.start(cb, now));
+    CHECK(!a.pki() && !a.relaying() && !a.config().user.has_public_key && a.config().channel.key_size == 0);
+    a.set_relay(true);
+    CHECK(!a.relaying());
+    CHECK(a.send_text(0x2000b, "plain text", 0x8181, 1));
+    run(a, b, now, 3000);
+    Node::Event e{};
     bool got = false, delivered = false;
     while (b.poll(e))
-        if (e.kind == Node::EventKind::text) got = !e.pki && std::string(e.text.chars.data()) == "plain";
+        if (e.kind == Node::EventKind::text) got = !e.pki;
     while (a.poll(e))
         if (e.kind == Node::EventKind::delivered && e.token == 1) delivered = true;
-    CHECK(got && delivered && a.stats().pki_sent == 0);
-    // Channel messages never wait for keys.
-    CHECK(a.send_text(meshtastic::broadcast, "all", 0x7272, 2));
-    const auto before = ra.sent.size();
+    CHECK(got && delivered);
+    // The text is readable on air (no key): it appears in the frame.
+    bool visible = false;
+    for (const auto& fr : ra.sent)
+        visible = visible || std::search(fr.begin(), fr.end(), "plain text", "plain text" + 10) != fr.end();
+    CHECK(visible);
+}
+
+// Learned keys can be saved and restored: a restarted node keeps them pinned.
+void key_persistence() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    std::uint64_t now = 1000;
+    std::array<Node::PinnedKey, Node::peers_capacity> saved{};
+    std::size_t count = 0;
+    const auto ca = config_pki(0x1000a, "Alice", a_priv), cb = config_pki(0x2000b, "Bob", b_priv);
+    {
+        Node a(ra), b(rb);
+        CHECK(a.start(ca, now) && b.start(cb, now));
+        const auto epoch = a.key_epoch();
+        CHECK(a.send_text(0x2000b, "first", 0x9a9a, 1));
+        run(a, b, now, 6000);
+        CHECK(a.key_epoch() != epoch);
+        count = a.pinned_keys(saved);
+        CHECK(count == 1 && saved[0].node == 0x2000b && saved[0].key == key32(b_pub));
+        a.stop();
+        b.stop();
+    }
+    ra.sent.clear();
+    Node a2(ra), b2(rb);
+    CHECK(a2.start(ca, now) && b2.start(cb, now));
+    for (std::size_t i = 0; i < count; ++i) a2.restore_key(saved[i].node, saved[i].key);
+    CHECK(a2.knows_key(0x2000b));
+    // A different key for Bob is still refused after the restore (pinned).
+    a2.restore_key(0x2000b, x25519::public_key(x25519::private_key(key32("4444444444444444444444444444444444444444444444444444444444444444"))));
+    CHECK(a2.stats().key_mismatches == 1 && a2.knows_key(0x2000b));
+    // The first message after the restart goes private at once: no request.
+    CHECK(a2.send_text(0x2000b, "again", 0x9b9b, 2));
+    run(a2, b2, now, 1500);
+    CHECK(a2.stats().key_requests == 0 && a2.stats().pki_sent == 1);
+}
+
+// v0.1.224: AEAD channels and ACK proofs, against vectors made with Python
+// `cryptography` 50.0.1 (AESCCM, HMAC) and the official protobuf encoding.
+void aead_and_ack_proofs() {
+    const char* jefe = "what do ya want for nothing?";
+    const auto mac = hmac_sha256(reinterpret_cast<const std::uint8_t*>("Jefe"), 4,
+                                 {{reinterpret_cast<const std::uint8_t*>(jefe), std::strlen(jefe)}});
+    const auto rfc4231 = unhex("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    CHECK(std::equal(rfc4231.begin(), rfc4231.end(), mac.begin()));
+    // ACK proof: Bob (0x2000b) acknowledges Alice's 0x12345678.
+    const auto pair = key32(pair_key);
+    const std::uint8_t plain[] = {0x18, 0x00};
+    const auto proof = meshtastic::ack_proof(pair, 0x2000b, 0x1000a, 0x12345678, plain, 2);
+    const auto expected = unhex("60b1cdb2243f415c");
+    CHECK(std::equal(expected.begin(), expected.end(), proof.begin()));
+    std::uint8_t routing[16];
+    const auto rn = meshtastic::encode_routing_with_proof(0, proof, routing, sizeof routing);
+    const auto wire = unhex("1800220860b1cdb2243f415c");
+    CHECK(rn == wire.size() && std::equal(wire.begin(), wire.end(), routing));
+    std::uint8_t rest[24];
+    std::size_t rest_size = sizeof rest;
+    const auto split = meshtastic::split_ack_proof(routing, rn, rest, rest_size);
+    CHECK(split && *split == proof && rest_size == 2 && rest[0] == 0x18 && rest[1] == 0);
+    CHECK(meshtastic::decode_routing_error(routing, rn) == 0u);
+    // AEAD frame on the default LongFast channel equals the oracle's.
+    const auto lf = config(0x1000a, "A").settings.preset;
+    meshtastic::Channel ch{};
+    ch.aead = true;
+    meshtastic::Channel plain_ch{};
+    CHECK(meshtastic::channel_hash(plain_ch, lf) == 0x08);
+    CHECK(meshtastic::channel_hash(ch, lf) == 0xa6);
+    meshtastic::Header h{};
+    h.to = meshtastic::broadcast;
+    h.from = 0x1000a;
+    h.id = 0x01020304;
+    h.flags = meshtastic::flags(3, false);
+    h.relay = 0x0a;
+    meshtastic::Data d{};
+    d.portnum = meshtastic::port_text;
+    d.payload = reinterpret_cast<const std::uint8_t*>("hello AEAD");
+    d.payload_size = 10;
+    std::uint8_t frame[meshtastic::max_frame];
+    const auto n = meshtastic::build(h, d, ch, lf, frame, sizeof frame);
+    const auto oracle = unhex("ffffffff0a0001000403020163a6000a0a61d0bcabf2f0db43cd82ceee0e65f6403efcf8060d08395ad1");
+    CHECK(n == oracle.size() && std::equal(oracle.begin(), oracle.end(), frame));
+    meshtastic::Parsed p;
+    CHECK(meshtastic::parse(oracle.data(), oracle.size(), ch, lf, p) &&
+          std::string(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size) == "hello AEAD");
+    CHECK(!meshtastic::parse(oracle.data(), oracle.size(), plain_ch, lf, p));
+    auto relayed = oracle;
+    relayed[12] = static_cast<std::uint8_t>(relayed[12] - 1);  // hop limit, relay and next hop may change
+    relayed[14] = 0x33;
+    relayed[15] = 0x44;
+    CHECK(meshtastic::parse(relayed.data(), relayed.size(), ch, lf, p));
+    for (const std::size_t at : {std::size_t{0}, std::size_t{4}, std::size_t{8}, std::size_t{18}, oracle.size() - 1}) {
+        auto bad = oracle;  // receiver, sender, id, ciphertext, tag
+        bad[at] ^= 0x01;
+        CHECK(!meshtastic::parse(bad.data(), bad.size(), ch, lf, p));
+    }
+    // Nodes: an AEAD channel talks to itself, a plain node with the same name
+    // and key hears nothing.
+    Air air;
+    SimRadio ra, rb, rc;
+    for (auto* r : {&ra, &rb, &rc}) {
+        r->air = &air;
+        air.radios.push_back(r);
+    }
+    Node a(ra), b(rb), c(rc);
+    std::uint64_t now = 1000;
+    auto ca = config(0x1000a, "A"), cb = config(0x2000b, "B");
+    ca.channel.aead = cb.channel.aead = true;
+    CHECK(a.start(ca, now) && b.start(cb, now) && c.start(config(0x3000c, "C"), now));
+    CHECK(a.send_text(meshtastic::broadcast, "sealed", 0x5a5a, 1));
+    for (int i = 0; i < 60; ++i) {
+        now += 50;
+        a.service(now);
+        b.service(now);
+        c.service(now);
+    }
+    Node::Event e{};
+    bool b_got = false, c_got = false;
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text) b_got = std::string(e.text.chars.data()) == "sealed";
+    while (c.poll(e))
+        if (e.kind == Node::EventKind::text) c_got = true;
+    CHECK(b_got && !c_got && c.stats().ignored >= 1);
+}
+
+// An ACK for a private message carries a proof; a forged one is ignored.
+void ack_proof_nodes() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    const auto ca = config_pki(0x1000a, "Alice", a_priv), cb = config_pki(0x2000b, "Bob", b_priv);
+    CHECK(a.start(ca, now) && b.start(cb, now));
+    CHECK(a.send_text(0x2000b, "prove it", 0x6a6a, 1));
+    run(a, b, now, 6000);
+    Node::Event e{};
+    bool proven = false;
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::delivered && e.token == 1) proven = e.proven;
+    CHECK(proven && a.stats().acks_proven == 1);
+    while (b.poll(e)) {
+    }
+    // Bob goes deaf; an ACK with a wrong proof arrives from "Bob".
+    rb.configured = false;
+    CHECK(a.send_text(0x2000b, "second", 0x6b6b, 2));
     run(a, b, now, 1500);
-    CHECK(ra.sent.size() > before);
+    auto ack_from_bob = [&](std::uint32_t id, const meshtastic::AckProof& pr) {
+        std::uint8_t routing[16];
+        meshtastic::Data dd{};
+        dd.portnum = meshtastic::port_routing;
+        dd.payload = routing;
+        dd.payload_size = meshtastic::encode_routing_with_proof(0, pr, routing, sizeof routing);
+        dd.request_id = 0x6b6b;
+        meshtastic::Header hh{};
+        hh.to = 0x1000a;
+        hh.from = 0x2000b;
+        hh.id = id;
+        hh.flags = meshtastic::flags(3, false);
+        LoRaRadio::Frame ff{};
+        ff.size = meshtastic::build(hh, dd, ca.channel, ca.settings.preset, ff.data.data(), ff.data.size());
+        return ff;
+    };
+    meshtastic::AckProof wrong{};
+    wrong.fill(0x42);
+    ra.inbox.push_back(ack_from_bob(0x7001, wrong));
+    run(a, b, now, 500);
+    bool delivered = false;
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::delivered && e.token == 2) delivered = true;
+    CHECK(!delivered && a.stats().ack_proofs_bad == 1);
+    // The right proof is accepted.
+    const std::uint8_t plain[] = {0x18, 0x00};
+    ra.inbox.push_back(ack_from_bob(0x7002, meshtastic::ack_proof(key32(pair_key), 0x2000b, 0x1000a, 0x6b6b, plain, 2)));
+    run(a, b, now, 500);
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::delivered && e.token == 2) delivered = e.proven;
+    CHECK(delivered && a.stats().acks_proven == 2);
 }
 
 void duty_cycle() {
@@ -861,7 +1139,12 @@ int main() {
     pki_codec();
     pki_nodes();
     pki_retry_after_nak();
-    pki_fallback();
+    pki_no_legacy();
+    stock_relay_rules();
+    licensed_mode();
+    key_persistence();
+    aead_and_ack_proofs();
+    ack_proof_nodes();
     duty_cycle();
     return meshable_test::summary("meshtastic_core");
 }

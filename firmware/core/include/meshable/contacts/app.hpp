@@ -1867,8 +1867,40 @@ private:
             if (!saved_.bluetooth) power_off();
         }
     }
+    // ---- learned Meshtastic keys across restarts (v0.1.223) ---------------------
+    // Record "meshpeers": version 1 | count | count x (node LE32 | key 32).
+    static constexpr const char* peers_blob = "meshpeers";
+    static constexpr std::size_t peers_max = 2 + mesh::Node::peers_capacity * 36;
+    void restore_peers() noexcept {
+        std::uint8_t buf[peers_max];
+        std::size_t n = sizeof buf;
+        if (store_.load_blob(peers_blob, buf, n) && n >= 2 && buf[0] == 1 && n == 2u + buf[1] * 36u &&
+            buf[1] <= mesh::Node::peers_capacity)
+            for (std::size_t i = 0; i < buf[1]; ++i) {
+                const std::uint8_t* e = buf + 2 + i * 36;
+                mesh::x25519::Key k{};
+                std::memcpy(k.data(), e + 4, k.size());
+                lora_->restore_key(mesh::meshtastic::get32(e), k);
+            }
+        peers_epoch_ = lora_->key_epoch();
+    }
+    void save_peers() noexcept {
+        std::array<mesh::Node::PinnedKey, mesh::Node::peers_capacity> keys{};
+        const auto count = lora_->pinned_keys(keys);
+        std::uint8_t buf[peers_max];
+        buf[0] = 1;
+        buf[1] = static_cast<std::uint8_t>(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            mesh::meshtastic::put32(buf + 2 + i * 36, keys[i].node);
+            std::memcpy(buf + 6 + i * 36, keys[i].key.data(), 32);
+        }
+        (void)store_.save_blob(peers_blob, buf, 2 + count * 36);  // kept in RAM if this fails
+        peers_epoch_ = lora_->key_epoch();
+    }
     mesh::NodeConfig lora_config() const noexcept {
         mesh::NodeConfig cfg{};
+        const auto* region = meshtastic::region(saved_.settings.meshtastic.region);
+        cfg.licensed = region && region->licensed;
         cfg.pki = mesh_key_ready_;
         cfg.private_key = mesh_key_;
         cfg.settings = saved_.settings.meshtastic;
@@ -1917,8 +1949,18 @@ private:
                 }
             }
         }
-        // Relaying changes without restarting the radio.
-        if (lora_->running() && lora_->relaying() != saved_.relay) lora_->set_relay(saved_.relay);
+        // Relaying changes without restarting the radio (never in licensed regions).
+        if (lora_->running() && lora_->relaying() != saved_.relay && !lora_applied_.licensed)
+            lora_->set_relay(saved_.relay);
+        // Learned keys: restored once the node runs with a key, saved when new.
+        if (lora_->running() && lora_->pki()) {
+            if (!peers_restored_) {
+                peers_restored_ = true;
+                restore_peers();
+            } else if (lora_->key_epoch() != peers_epoch_) {
+                save_peers();
+            }
+        }
         lora_->service(now_);
         mesh::Node::Event e{};
         for (unsigned i = 0; i < 8 && lora_->poll(e); ++i) lora_event(e);
@@ -2724,7 +2766,8 @@ private:
     bool identity_radio_tried_{};
     // Meshtastic private key (v0.1.222); never shown, never in the record.
     mesh::x25519::Key mesh_key_{};
-    bool mesh_key_ready_{}, key_load_tried_{}, key_radio_tried_{}, key_radio_on_{};
+    bool mesh_key_ready_{}, key_load_tried_{}, key_radio_tried_{}, key_radio_on_{}, peers_restored_{};
+    std::uint32_t peers_epoch_{};
 };
 
 }  // namespace meshable::contacts

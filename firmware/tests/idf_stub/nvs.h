@@ -28,9 +28,11 @@ struct Default {
 };
 inline Default contacts{};
 inline Default meshkey{};  // v0.1.222: the Meshtastic private key beside the record
+inline Default meshpeers{};  // v0.1.223: learned Meshtastic keys
 inline Default* blob(const char* key){
     if(!std::strcmp(key,"contacts"))return &contacts;
     if(!std::strcmp(key,"meshkey"))return &meshkey;
+    if(!std::strcmp(key,"meshpeers"))return &meshpeers;
     return nullptr;
 }
 }
@@ -70,7 +72,7 @@ inline esp_err_t nvs_commit(nvs_handle_t handle){
     if(handle==2){
         auto& d=sdk_nvs_stub::contacts;++d.commits;
         if(d.commit_fail)return ESP_ERR_INVALID_STATE;
-        for(auto* b:{&sdk_nvs_stub::contacts,&sdk_nvs_stub::meshkey})
+        for(auto* b:{&sdk_nvs_stub::contacts,&sdk_nvs_stub::meshkey,&sdk_nvs_stub::meshpeers})
             if(b->pending_set){b->bytes=b->pending;b->length=b->pending_length;b->present=true;b->pending_set=false;}
         return ESP_OK;
     }

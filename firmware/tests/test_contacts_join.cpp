@@ -6,6 +6,7 @@
 #include "meshable/contacts/app.hpp"
 #include <string>
 #include <vector>
+#include <map>
 #include <algorithm>
 
 using namespace meshable;
@@ -292,6 +293,19 @@ struct MemStore final : Store {
         ++secret_saves;
         return true;
     }
+    // v0.1.223: named records ("meshpeers").
+    std::map<std::string, std::vector<std::uint8_t>> blobs;
+    bool load_blob(const char* name, std::uint8_t* out, std::size_t& size) noexcept override {
+        const auto it = blobs.find(name);
+        if (it == blobs.end() || it->second.size() > size) return false;
+        std::copy(it->second.begin(), it->second.end(), out);
+        size = it->second.size();
+        return true;
+    }
+    bool save_blob(const char* name, const std::uint8_t* data, std::size_t size) noexcept override {
+        blobs[name].assign(data, data + size);
+        return true;
+    }
 };
 struct Air;
 struct Radio final : mesh::LoRaRadio {
@@ -502,6 +516,15 @@ void end_to_end() {
     // his chat with her shows the lock.
     CHECK(a.node.pki() && b.node.pki() && b.node.knows_key(a.app.node_number()));
     CHECK(b.node.stats().pki_sent >= 1 && a.node.stats().pki_received >= 1);
+    // v0.1.223: Bob saved Alice's key beside his record ("meshpeers": 1 | n | node | key).
+    tick({&a, &b}, now, 100);
+    {
+        const auto& peers = b.store.blobs["meshpeers"];
+        bool has_alice = false;
+        for (std::size_t i = 2; i + 36 <= peers.size(); i += 36)
+            has_alice = has_alice || mesh::meshtastic::get32(peers.data() + i) == a.app.node_number();
+        CHECK(peers.size() >= 38 && peers[0] == 1 && has_alice);
+    }
     ui::Page page{};
     b.app.draw(page);  // with markup: the title's icon is the lock
     CHECK(b.app.view() == App::View::chat && std::string(page.title.text.data()).find(ui::ic::lock) != std::string::npos);

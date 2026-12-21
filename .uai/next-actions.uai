@@ -8,6 +8,8 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 ## Current maintenance priority
 
+Research batch MRR-1c44de4c (A01-A10) returned and was ingested on 2026-12-21; see B1C44 under research-backed guidance.
+
 v222 next: (1) owner sends a direct message each way between a Pager (or T-Deck Plus) and a stock Meshtastic node on current firmware: the first may take a few seconds while keys are swapped; the chat should show a lock and the Meshtastic app the device's public key; (2) everything still open from v221 and earlier (ALT chords, Help relay messages, keep-data update, new look on the panels, first start, Pager to T-Deck Plus, boot-log chip, NFC tags, GitHub device reports); (3) agent: AEAD channels, DM acknowledgement proofs and the MeshCore transport; never automatic bridging.
 
 v221 next: (1) owner installs v221 and tries the ALT chords on the Pager (ALT+Enter cancels a running countdown, ALT+X discards a draft in Compose, ALT tapped still goes back, ALT+Space turns the screen off) and "Help relay messages" under My network (three devices in a line, or a Pager between two stock Meshtastic nodes out of each other's range); (2) everything still open from v220 and v219 (keep-data update, new look on the panels, first start, Pager to T-Deck Plus and stock Meshtastic messages, boot-log chip, NFC tags, GitHub device reports); (3) agent: PKI direct messages, AEAD channels and the MeshCore transport; never automatic bridging.
@@ -86,6 +88,7 @@ P0 testing continuation: the public-root gate is in current source; verify actua
 
 ## Research-backed domain guidance
 Status labels describe local disposition, not independent source verification or physical evidence.
+- **B1C44** (ingested 2026-12-21): research batch MRR-1c44de4c returned complete (A01-A10). Follow-ups in order: (1) owner field tests with the A06 protocol; (2) done in v0.1.224: Meshtastic ACK proofs; (3) v0.1.224 built AEAD channels in codec and node, still to make selectable (record, join tags, UI); (4) installer keep-data checks from A09 (security info, chip and board identity, MD5); (5) Pager key legend and Back latency check from A07; (6) randomness without Bluetooth (A08); (7) regulatory review of A10 before any power change; (8) MeshCore transport from A03/A04 after verifying its sources. [intake](../docs/long-term-memory/research/batch-1c44-reports-intake.md#finding-dispositions).
 - **R01-ROADMAP** (proposal): Deliver physical input and shell first, then Hub/search, accessible themes and field workflows; keep GNSS/NFC and other flagship functions in scope. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Handheld%20UI%20Design.md#5-implementation-priority-roadmap-for-meshable-os-v10).
 
 Portal: configure the optional admin privately, validate hosting HTTPS and Authorization forwarding, obtain actual complete compile-only SDK file set. Private signed review implemented; production release manifest/signing, dependency-pinned serial transport, hardware/recovery gates and explicit promotion remain pending; do not publish compile-only candidates.

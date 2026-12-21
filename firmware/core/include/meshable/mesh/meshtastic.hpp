@@ -167,8 +167,11 @@ struct Channel {
     contacts::Text<channel_name_max> name{};
     std::uint8_t key_size{1};
     std::array<std::uint8_t, 32> key{1};
+    // AES-CCM ("AEAD") channel, firmware 2.8.1+ (v0.1.224): authenticated,
+    // unreadable by nodes with the setting off. Needs a key (ignored without).
+    bool aead{};
     bool operator==(const Channel& o) const noexcept {
-        return name == o.name && key_size == o.key_size &&
+        return name == o.name && key_size == o.key_size && aead == o.aead &&
                std::memcmp(key.data(), o.key.data(), key_size) == 0;
     }
     bool operator!=(const Channel& o) const noexcept { return !(*this == o); }
@@ -209,8 +212,11 @@ inline std::uint8_t xor_hash(const std::uint8_t* p, std::size_t n) noexcept {
 inline std::uint8_t channel_hash(const Channel& c, std::uint8_t preset) noexcept {
     const char* name = effective_name(c, preset);
     const auto k = expand(c);
-    return static_cast<std::uint8_t>(xor_hash(reinterpret_cast<const std::uint8_t*>(name), std::strlen(name)) ^
-                                     xor_hash(k.bytes.data(), k.size));
+    const auto h = static_cast<std::uint8_t>(xor_hash(reinterpret_cast<const std::uint8_t*>(name), std::strlen(name)) ^
+                                             xor_hash(k.bytes.data(), k.size));
+    // AEAD channels get their own hash (stock Channels.cpp: hash ^ 0xAE), so
+    // nodes with the setting off never try to read them.
+    return c.aead && k.size ? static_cast<std::uint8_t>(h ^ 0xae) : h;
 }
 
 // ---- radio parameters -------------------------------------------------------
@@ -363,7 +369,9 @@ private:
 
 class ProtoReader {
 public:
-    ProtoReader(const std::uint8_t* data, std::size_t size) noexcept : p_(data), end_(data + size) {}
+    ProtoReader(const std::uint8_t* data, std::size_t size) noexcept : begin_(data), p_(data), end_(data + size) {}
+    // Bytes consumed so far.
+    std::size_t position() const noexcept { return static_cast<std::size_t>(p_ - begin_); }
     // Next field; false at the end or on malformed input (check bad()).
     bool next(unsigned& field, unsigned& wire) noexcept {
         if (p_ == end_) return false;
@@ -423,6 +431,7 @@ private:
         p_ = end_;
         return false;
     }
+    const std::uint8_t* begin_;
     const std::uint8_t* p_;
     const std::uint8_t* end_;
     bool bad_{};
@@ -587,6 +596,63 @@ inline std::size_t encode_routing_error(std::uint32_t reason, std::uint8_t* out,
 inline std::size_t encode_routing_ack(std::uint8_t* out, std::size_t cap) noexcept {
     return encode_routing_error(0, out, cap);
 }
+// ---- ACK proofs (firmware 2.8.1+, v0.1.224) ---------------------------------------
+// Routing.ack_proof (field 4): the first 8 bytes of
+// HMAC-SHA256(pair key, "ack" | LE32(ack.from) | LE32(ack.to) | LE32(request_id) | routing),
+// where `routing` is the encoded Routing message without field 4. Advisory:
+// stock reports it and never requires it (mesh.proto AckProofStatus;
+// CryptoEngine.cpp ackProofCompute, firmware develop 0144c00a).
+using AckProof = std::array<std::uint8_t, 8>;
+inline AckProof ack_proof(const std::array<std::uint8_t, 32>& pair_key, std::uint32_t ack_from, std::uint32_t ack_to,
+                          std::uint32_t request_id, const std::uint8_t* routing, std::size_t routing_size) noexcept {
+    std::uint8_t ids[15] = {'a', 'c', 'k'};
+    put32(ids + 3, ack_from);
+    put32(ids + 7, ack_to);
+    put32(ids + 11, request_id);
+    const auto mac = hmac_sha256(pair_key.data(), pair_key.size(), {{ids, sizeof ids}, {routing, routing_size}});
+    AckProof p{};
+    std::memcpy(p.data(), mac.data(), p.size());
+    return p;
+}
+// Routing{error_reason, ack_proof}: field 3 then field 4, as protobuf orders them.
+inline std::size_t encode_routing_with_proof(std::uint32_t reason, const AckProof& proof, std::uint8_t* out,
+                                             std::size_t cap) noexcept {
+    ProtoWriter w(out, cap);
+    w.field_varint(3, reason);
+    w.field_bytes(4, proof.data(), proof.size());
+    return w.ok() ? w.size() : 0;
+}
+// The proof carried by a Routing message, and that message without it.
+inline std::optional<AckProof> split_ack_proof(const std::uint8_t* in, std::size_t n, std::uint8_t* rest,
+                                               std::size_t& rest_size) noexcept {
+    ProtoReader r(in, n);
+    unsigned field = 0, wire = 0;
+    std::optional<AckProof> proof;
+    std::size_t kept = 0;
+    std::size_t start = 0;
+    while (r.next(field, wire)) {
+        const std::uint8_t* d = nullptr;
+        std::size_t len = 0;
+        if (field == 4 && wire == 2) {
+            if (!r.bytes(d, len)) break;
+            if (len == 8) {
+                AckProof p{};
+                std::memcpy(p.data(), d, 8);
+                proof = p;
+            }
+        } else {
+            if (!r.skip(wire)) break;
+            const auto end = r.position();
+            if (kept + (end - start) > rest_size) return std::nullopt;
+            std::memcpy(rest + kept, in + start, end - start);
+            kept += end - start;
+        }
+        start = r.position();
+    }
+    if (r.bad()) return std::nullopt;
+    rest_size = kept;
+    return proof;
+}
 inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in, std::size_t n) noexcept {
     ProtoReader r(in, n);
     unsigned field = 0, wire = 0;
@@ -606,18 +672,49 @@ inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in,
     return seen ? reason : 0u;  // route request/reply variants count as no error
 }
 
+// ---- AEAD channel encryption (firmware 2.8.1+, v0.1.224) ------------------------
+// AES-CCM with the expanded channel key, 13-byte nonce LE32(id) | 0 | LE32(from) | 0,
+// associated data LE32(from) | LE32(to) (relay fields stay free to change),
+// and a 12-byte tag after the ciphertext. Source: meshtastic/firmware develop
+// 0144c00a CryptoEngine.cpp 580-619 and 680-700, CryptoEngine.h 152-155.
+inline constexpr std::size_t aead_tag = 12;
+inline void aead_inputs(const Header& h, std::uint8_t nonce[ccm::nonce_size], std::uint8_t aad[8]) noexcept {
+    std::memset(nonce, 0, ccm::nonce_size);
+    put32(nonce, h.id);
+    put32(nonce + 8, h.from);
+    put32(aad, h.from);
+    put32(aad + 4, h.to);
+}
+inline bool aead_seal(const Key& key, const Header& h, std::uint8_t* data, std::size_t n) noexcept {
+    Aes aes;
+    std::uint8_t nonce[ccm::nonce_size], aad[8];
+    aead_inputs(h, nonce, aad);
+    return aes.set_key(key.bytes.data(), key.size) && ccm::encrypt(aes, nonce, aad, 8, data, n, data, data + n, aead_tag);
+}
+inline bool aead_open(const Key& key, const Header& h, const std::uint8_t* in, std::size_t n, std::uint8_t* out) noexcept {
+    Aes aes;
+    std::uint8_t nonce[ccm::nonce_size], aad[8];
+    aead_inputs(h, nonce, aad);
+    return aes.set_key(key.bytes.data(), key.size) && ccm::decrypt(aes, nonce, aad, 8, in, n, in + n, aead_tag, out);
+}
+
 // ---- whole frames -----------------------------------------------------------
 // Builds a complete radio frame: header, then the encrypted Data message.
 inline std::size_t build(const Header& h, const Data& d, const Channel& c, std::uint8_t preset,
                          std::uint8_t* out, std::size_t cap) noexcept {
     if (cap < header_size) return 0;
-    const auto limit = cap - header_size < max_payload ? cap - header_size : max_payload;
+    const auto key = expand(c);
+    const std::size_t tag = c.aead && key.size ? aead_tag : 0;
+    if (cap < header_size + tag) return 0;
+    const auto room = cap - header_size - tag;
+    const auto limit = room < max_payload - tag ? room : max_payload - tag;
     const auto n = encode_data(d, out + header_size, limit);
     if (!n) return 0;
     Header hh = h;
     hh.channel = channel_hash(c, preset);
     put_header(hh, out);
-    if (!crypt(expand(c), hh.from, hh.id, out + header_size, n)) return 0;
+    if (tag) return aead_seal(key, hh, out + header_size, n) ? header_size + n + tag : 0;
+    if (!crypt(key, hh.from, hh.id, out + header_size, n)) return 0;
     return header_size + n;
 }
 
@@ -700,9 +797,16 @@ inline bool parse(const std::uint8_t* frame, std::size_t size, const Channel& c,
     out.header = get_header(frame);
     if (out.header.channel != channel_hash(c, preset)) return false;
     out.pki = false;
-    out.plain_size = size - header_size;
-    std::memcpy(out.plain.data(), frame + header_size, out.plain_size);
-    if (!crypt(expand(c), out.header.from, out.header.id, out.plain.data(), out.plain_size)) return false;
+    const auto key = expand(c);
+    if (c.aead && key.size) {
+        if (size <= header_size + aead_tag) return false;
+        out.plain_size = size - header_size - aead_tag;
+        if (!aead_open(key, out.header, frame + header_size, out.plain_size, out.plain.data())) return false;
+    } else {
+        out.plain_size = size - header_size;
+        std::memcpy(out.plain.data(), frame + header_size, out.plain_size);
+        if (!crypt(key, out.header.from, out.header.id, out.plain.data(), out.plain_size)) return false;
+    }
     const auto d = decode_data(out.plain.data(), out.plain_size);
     if (!d) return false;
     out.data = *d;

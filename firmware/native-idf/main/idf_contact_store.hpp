@@ -72,6 +72,23 @@ public:
         return ok;
     }
 
+    bool load_blob(const char* name, std::uint8_t* out, std::size_t& size) noexcept override {
+        if (!ready_ || !name || !out) return false;
+        nvs_handle_t h{};
+        if (nvs_open(space, NVS_READONLY, &h) != ESP_OK) return false;
+        const esp_err_t e = nvs_get_blob(h, name, out, &size);
+        nvs_close(h);
+        return e == ESP_OK;
+    }
+    bool save_blob(const char* name, const std::uint8_t* data, std::size_t size) noexcept override {
+        if (!ready_ || !name || !data) return false;
+        nvs_handle_t h{};
+        if (nvs_open(space, NVS_READWRITE, &h) != ESP_OK) return false;
+        const bool ok = nvs_set_blob(h, name, data, size) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+        return ok;
+    }
+
 private:
     static constexpr const char* space = "meshable";
     static constexpr const char* key = "contacts";

@@ -171,6 +171,9 @@ def verify(*, archival=False):
     from variant_research import verify_variants
     variant_originals = verify_variants(ROOT)
     raw_originals |= variant_originals
+    from batch_research import verify_batch
+    batch_originals = verify_batch(ROOT)
+    raw_originals |= batch_originals
     files = [p for p in files if p not in raw_originals]
     from research_routes import verify_routes
     topic_count, owner_count = verify_routes(ROOT, heading_slugs)
@@ -218,7 +221,7 @@ def verify(*, archival=False):
         for p in bucket.iterdir():
             require(p.is_file() and not p.is_symlink() and p.stat().st_size == 0, f'Non-inert placeholder: {p}')
     mode = 'Private archival' if archival else 'Public root (private original intentionally absent)'
-    print(f'{mode}: handoff checks passed: {len(actual)} active records, {links} local links, {len(pointers)} checksummed durable pointers; 8 original engineering reports and {len(hardware_originals)} hardware originals ({hardware_figures} inline PNGs, {hardware_sections} spans, {hardware_focused} focused); {topic_count} research topics in {owner_count} owning records; {section_count} inventoried research spans, {focused_count} non-triage dispositions; {log_count} exact execution logs; 8 returned originals ({returned_figures} inline figures, {returned_spans} spans, {returned_routes} routes); {len(native_originals)} native research originals ({native_spans} spans, {native_figures} embedded figures); {len(ui_originals)} UI/UX research originals ({ui_spans} spans, {ui_figures} figures, {ui_routes} routes in {ui_owners} owners); {len(variant_originals)} device-variant originals; structural checks only; intake placeholder-only.')
+    print(f'{mode}: handoff checks passed: {len(actual)} active records, {links} local links, {len(pointers)} checksummed durable pointers; 8 original engineering reports and {len(hardware_originals)} hardware originals ({hardware_figures} inline PNGs, {hardware_sections} spans, {hardware_focused} focused); {topic_count} research topics in {owner_count} owning records; {section_count} inventoried research spans, {focused_count} non-triage dispositions; {log_count} exact execution logs; 8 returned originals ({returned_figures} inline figures, {returned_spans} spans, {returned_routes} routes); {len(native_originals)} native research originals ({native_spans} spans, {native_figures} embedded figures); {len(ui_originals)} UI/UX research originals ({ui_spans} spans, {ui_figures} figures, {ui_routes} routes in {ui_owners} owners); {len(variant_originals)} device-variant originals; {len(batch_originals)} research batch 1c44 originals; structural checks only; intake placeholder-only.')
 
 
 if __name__ == '__main__':

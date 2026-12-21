@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
+#include <utility>
 
 namespace meshable::mesh {
 
@@ -98,5 +100,28 @@ private:
     std::size_t used_{};
     std::uint64_t total_{};
 };
+
+// HMAC-SHA256 (RFC 2104) over the concatenation of up to four parts.
+inline Sha256::Digest hmac_sha256(const std::uint8_t* key, std::size_t key_size,
+                                  std::initializer_list<std::pair<const std::uint8_t*, std::size_t>> parts) noexcept {
+    std::uint8_t k[64]{};
+    if (key_size > 64) {
+        const auto d = Sha256::of(key, key_size);
+        std::memcpy(k, d.data(), d.size());
+    } else if (key_size) {
+        std::memcpy(k, key, key_size);
+    }
+    std::uint8_t pad[64];
+    for (int i = 0; i < 64; ++i) pad[i] = static_cast<std::uint8_t>(k[i] ^ 0x36);
+    Sha256 inner;
+    inner.update(pad, 64);
+    for (const auto& p : parts) inner.update(p.first, p.second);
+    const auto ih = inner.finish();
+    for (int i = 0; i < 64; ++i) pad[i] = static_cast<std::uint8_t>(k[i] ^ 0x5c);
+    Sha256 outer;
+    outer.update(pad, 64);
+    outer.update(ih.data(), ih.size());
+    return outer.finish();
+}
 
 }  // namespace meshable::mesh

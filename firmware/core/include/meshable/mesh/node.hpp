@@ -25,6 +25,17 @@
 // Current stock Meshtastic refuses direct messages to and from nodes without
 // a key, so this is what makes direct messages work with them.
 //
+// v0.1.223, from research batch MRR-1c44de4c checked against meshtastic/
+// firmware develop 0144c00a (2026-12-21): relays wait like stock clients
+// (slot time from SF and bandwidth, CWmin 3, CWmax 8, after a router-clearance
+// offset of 2 x CWmax slots), clear next_hop and use the stock relay byte
+// (0x00 becomes 0xFF). With keys, a direct text never falls back to the
+// channel key and a channel-encrypted text to us is refused ("Rejecting
+// legacy DM", CVE-2025-53627), exactly as stock 2.7.15+ does. Learned keys
+// can be exported and restored so they survive a restart. In licensed
+// (amateur) regions the node sends nothing encrypted: no channel key, no
+// keys, no relaying (stock Channels::ensureLicensedOperation).
+//
 // Transmission obeys the region's hourly duty-cycle limit and waits while
 // the channel is busy. One owner task calls service(), send_text() and
 // poll(); nothing blocks. The first message to a new node costs one X25519
@@ -72,7 +83,17 @@ struct NodeConfig {
     // x25519::private_key makes it). The public key is derived from it.
     bool pki{};
     x25519::Key private_key{};
+    // Amateur-licensed region: plain text only (encryption is not allowed),
+    // no relaying. Overrides pki, relay and the channel key.
+    bool licensed{};
 };
+
+// The relay/next-hop byte for a node: its low byte, 0x00 mapped to 0xFF
+// (0 means "no relay" / "no preference"; stock getLastByteOfNodeNum).
+inline std::uint8_t last_byte(std::uint32_t node) noexcept {
+    const auto b = static_cast<std::uint8_t>(node & 0xff);
+    return b ? b : 0xff;
+}
 
 // Node numbers 0-3 and 0xffffffff are reserved by Meshtastic.
 inline bool valid_node(std::uint32_t n) noexcept { return n >= 4 && n != meshtastic::broadcast; }
@@ -91,10 +112,14 @@ public:
         std::int16_t rssi_dbm{};
         std::int8_t snr_db{};
         bool pki{};  // text: arrived encrypted for this node alone
+        // delivered: the acknowledgement proved it came from the receiver
+        // (ACK proof made with the pair key, firmware 2.8.1+).
+        bool proven{};
     };
     struct Stats {
         std::uint32_t sent{}, received{}, ignored{}, acks{}, relayed{}, relays_cancelled{}, relays_skipped{};
-        std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{};
+        std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{}, legacy_refused{};
+        std::uint32_t acks_proven{}, ack_proofs_bad{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
     };
@@ -106,8 +131,13 @@ public:
     static constexpr std::uint64_t key_wait_ms = 15000, key_request_gap_ms = 5 * 60 * 1000,
                                    info_reply_gap_ms = 60 * 1000;
     static constexpr std::size_t queue_capacity = 6, events_capacity = 12, relay_capacity = 2, peers_capacity = 16;
-    // Contention slot for relays; the window grows with the signal strength.
-    static constexpr std::uint32_t relay_slot_ms = 60;
+    // Stock contention window bounds (RadioInterface.h CWmin/CWmax).
+    static constexpr int cw_min = 3, cw_max = 8;
+    // One learned key, for saving across restarts.
+    struct PinnedKey {
+        std::uint32_t node{};
+        x25519::Key key{};
+    };
 
     explicit Node(LoRaRadio& radio) noexcept : radio_(radio) {}
     Node(const Node&) = delete;
@@ -128,8 +158,14 @@ public:
         }
         const bool same_key = cfg_.pki == cfg.pki && cfg_.private_key == cfg.private_key;
         cfg_ = cfg;
-        cfg_.user.has_public_key = cfg.pki;
-        if (cfg.pki) {
+        if (cfg_.licensed) {  // nothing encrypted on amateur bands, no relaying
+            cfg_.pki = false;
+            cfg_.relay = false;
+            cfg_.channel.key = {};
+            cfg_.channel.key_size = 0;
+        }
+        cfg_.user.has_public_key = cfg_.pki;
+        if (cfg_.pki) {
             if (!same_key || public_key_ == x25519::Key{}) public_key_ = x25519::public_key(cfg.private_key);
             cfg_.user.public_key = public_key_;
         } else {
@@ -138,6 +174,7 @@ public:
         if (!same_key)
             for (auto& peer : peers_) peer.shared_state = Shared::unknown;  // keys derived from the old one
         params_ = *p;
+        slot_ms_ = slot_time_ms(params_);
         running_ = true;
         now_ = now;
         next_info_ = now + first_info_ms + jitter(10000);
@@ -157,6 +194,7 @@ public:
     // Turns relaying on or off without restarting the radio. Off drops any
     // relay still waiting.
     void set_relay(bool on) noexcept {
+        if (cfg_.licensed) on = false;
         cfg_.relay = on;
         cfg_.user.role = on ? meshtastic::role_client : meshtastic::role_client_mute;
         if (on) return;
@@ -174,6 +212,31 @@ public:
         const auto* p = find(node);
         return p && p->has_key;
     }
+    // Learned keys (first key per node), to save across restarts, and a
+    // counter that changes whenever one is learned.
+    std::size_t pinned_keys(std::array<PinnedKey, peers_capacity>& out) const noexcept {
+        std::size_t n = 0;
+        for (const auto& p : peers_)
+            if (p.node && p.has_key) out[n++] = PinnedKey{p.node, p.key};
+        return n;
+    }
+    std::uint32_t key_epoch() const noexcept { return key_epoch_; }
+    // Restores a saved key: pinned exactly as if heard in node info.
+    void restore_key(std::uint32_t node, const x25519::Key& key) noexcept {
+        if (valid_node(node)) learn_key(node, key);
+    }
+    // Stock slot time in ms: CAD of 2 symbols (SX126x) plus 7.6 ms of
+    // propagation, turnaround and MAC time; 2.4 GHz adds the SX128x/LR11xx
+    // post-scan window (RadioInterface::computeSlotTimeMsec).
+    static std::uint32_t slot_time_ms(const meshtastic::LoRaParams& p) noexcept {
+        if (!p.bandwidth_hz) return 1;
+        const double symbol_ms = static_cast<double>(1u << p.spreading_factor) / (p.bandwidth_hz / 1000.0);
+        const double cad = p.wide ? 4.0 + (2.0 * p.spreading_factor + 3.0) / 32.0 : 2.5;  // max(2.25, 2 + 0.5)
+        return static_cast<std::uint32_t>(cad * symbol_ms + 7.6);
+    }
+    // Stock CWsize: Arduino map(snr, -20, 10, CWmin, CWmax), integer, unclamped.
+    static int cw_size(int snr) noexcept { return (snr + 20) * (cw_max - cw_min) / 30 + cw_min; }
+    std::uint32_t slot_ms() const noexcept { return slot_ms_; }
     const meshtastic::LoRaParams& params() const noexcept { return params_; }
     const NodeConfig& config() const noexcept { return cfg_; }
     const Stats& stats() const noexcept { return stats_; }
@@ -300,9 +363,22 @@ private:
     Peer& peer(std::uint32_t node) noexcept {
         Peer* p = find(node);
         if (!p) {
-            p = &peers_[0];
+            // Free slot first, then the oldest entry without a key, and only
+            // then the oldest keyed one (keys are what must survive).
+            p = nullptr;
             for (auto& q : peers_)
-                if (!q.node || q.used < p->used) p = &q;
+                if (!q.node) {
+                    p = &q;
+                    break;
+                }
+            if (!p)
+                for (auto& q : peers_)
+                    if (!q.has_key && (!p || q.used < p->used)) p = &q;
+            if (!p) {
+                p = &peers_[0];
+                for (auto& q : peers_)
+                    if (q.used < p->used) p = &q;
+            }
             *p = Peer{};
             p->node = node;
         }
@@ -319,6 +395,7 @@ private:
         p.has_key = true;
         p.key = key;
         p.shared_state = Shared::unknown;
+        ++key_epoch_;
     }
     const meshtastic::PkiKey* shared_key(std::uint32_t node) noexcept {
         Peer* p = find(node);
@@ -365,7 +442,7 @@ private:
         o.header.from = cfg_.node;
         o.header.id = id;
         o.header.flags = meshtastic::flags(meshtastic::default_hop_limit, want_ack);
-        o.header.relay = static_cast<std::uint8_t>(cfg_.node & 0xff);
+        o.header.relay = last_byte(cfg_.node);
         o.portnum = d.portnum;
         o.request_id = d.request_id;
         o.want_response = d.want_response;
@@ -422,7 +499,7 @@ private:
         if (!cfg_.relay || h.hop_limit() == 0 || h.to == cfg_.node) return;
         // Next-hop routing (Meshtastic 2.6): a packet meant for one relay is
         // left to it; 0 means "no preference" and floods.
-        const auto mine = static_cast<std::uint8_t>(cfg_.node & 0xff);
+        const auto mine = last_byte(cfg_.node);
         if (h.next_hop && h.next_hop != mine) return;
         if (f.size <= meshtastic::header_size || f.size > meshtastic::max_frame) return;
         if (relays_queued() >= relay_capacity || queued_ == queue_capacity) {
@@ -434,16 +511,19 @@ private:
         std::memcpy(o.frame.data(), f.data.data(), f.size);
         o.size = f.size;
         o.frame[12] = static_cast<std::uint8_t>((f.data[12] & ~0x07u) | ((h.hop_limit() - 1) & 0x07u));
+        o.frame[14] = 0;  // no next-hop preference: we learn no routes (stock NextHopRouter)
         o.frame[15] = mine;
         o.id = h.id;
         o.to = h.to;
         o.from = h.from;
         o.relay = true;
-        // Weaker signal: probably farther away, so it repeats sooner (the
-        // contention window is 2^2..2^7 slots for SNR -20..+10 dB).
-        const int snr = f.snr_db < -20 ? -20 : f.snr_db > 10 ? 10 : f.snr_db;
-        const unsigned cw = 2u + static_cast<unsigned>((snr + 20) * 5 / 30);
-        o.not_before = now_ + relay_slot_ms + jitter((1u << cw) * relay_slot_ms);
+        // As a stock client: after the routers' window (2 x CWmax slots),
+        // a random number of slots below 2^CWsize; a weaker signal (probably
+        // farther away) gives a smaller window, so it repeats sooner.
+        int cw = cw_size(f.snr_db);
+        if (cw < 0) cw = 0;
+        if (cw > 16) cw = 16;
+        o.not_before = now_ + 2u * cw_max * slot_ms_ + std::uint64_t{jitter(1u << cw)} * slot_ms_;
     }
     // Someone else repeated it first: ours is no longer needed.
     void cancel_relay(std::uint32_t from, std::uint32_t id) noexcept {
@@ -480,9 +560,14 @@ private:
         for (std::size_t i = 0; i < queued_; ++i) {
             auto& q = queue_[i];
             if (q.sent || now_ < q.not_before) continue;
-            // A private message waits for the receiver's key, then goes out
-            // the old way.
-            if (q.pki && !q.relay && now_ < q.key_deadline && !shared_key(q.to)) continue;
+            // A private message waits for the receiver's key. Stock refuses
+            // channel-encrypted text DMs (2.7.15+), so without a key it fails.
+            if (q.pki && !q.relay && !shared_key(q.to)) {
+                if (now_ < q.key_deadline) continue;
+                if (q.token) emit_failed(q.token, q.id, Failure::no_key);
+                drop(i);
+                return;
+            }
             if (!build(q)) {
                 if (q.token) emit_failed(q.token, q.id, Failure::rejected);
                 drop(i);
@@ -584,6 +669,10 @@ private:
         if (h.to != meshtastic::broadcast && !to_me) return;  // someone else's direct message
         push(Event{EventKind::heard, h.from, h.to, 0, h.id, Failure::none, {}, {}, f.rssi_dbm, f.snr_db});
         const auto& d = p.data;
+        if (cfg_.pki && to_me && !p.pki && d.portnum == meshtastic::port_text) {
+            ++stats_.legacy_refused;  // stock "Rejecting legacy DM" (CVE-2025-53627): no event, no ACK
+            return;
+        }
         if (d.portnum == meshtastic::port_text && d.payload_size) {
             Event e{EventKind::text, h.from, h.to, 0, h.id};
             meshtastic::assign_lossy(e.text, d.payload, d.payload_size);
@@ -591,7 +680,7 @@ private:
             e.snr_db = f.snr_db;
             e.pki = p.pki;
             push(e);
-            if (to_me && h.want_ack()) acknowledge(h);
+            if (to_me && h.want_ack()) acknowledge(h, p.pki);
         } else if (d.portnum == meshtastic::port_nodeinfo) {
             if (const auto u = meshtastic::decode_user(d.payload, d.payload_size)) {
                 if (u->has_public_key) learn_key(h.from, u->public_key);
@@ -607,7 +696,24 @@ private:
                 auto& q = queue_[i];
                 if (q.id != d.request_id || !q.want_ack) continue;
                 if (reason && *reason == 0) {
-                    push(Event{EventKind::delivered, h.from, q.to, q.token, q.id});
+                    // An ACK proof, when present, must match: a wrong one is
+                    // someone with the channel key pretending; keep waiting.
+                    Event done{EventKind::delivered, h.from, q.to, q.token, q.id};
+                    if (q.pki) {
+                        std::uint8_t rest[24];
+                        std::size_t rest_size = sizeof rest;
+                        const auto proof = meshtastic::split_ack_proof(d.payload, d.payload_size, rest, rest_size);
+                        if (proof) {
+                            const auto* k = shared_key(h.from);
+                            if (!k || meshtastic::ack_proof(*k, h.from, h.to, d.request_id, rest, rest_size) != *proof) {
+                                ++stats_.ack_proofs_bad;
+                                break;
+                            }
+                            done.proven = true;
+                            ++stats_.acks_proven;
+                        }
+                    }
+                    push(done);
                 } else if (reason && *reason == meshtastic::routing_pki_unknown_pubkey && q.pki && !q.retried &&
                            !(transmitting_ && sending_ == i)) {
                     // They lacked our key: send it, then the message once
@@ -630,11 +736,28 @@ private:
         }
     }
 
-    void acknowledge(const meshtastic::Header& h) noexcept { refuse(h, 0); }
+    // An ACK for a private message carries the proof made with our pair key
+    // (firmware 2.8.1+), so nobody else with the channel key can fake it.
+    void acknowledge(const meshtastic::Header& h, bool pki) noexcept {
+        const auto* k = pki ? shared_key(h.from) : nullptr;
+        if (!k) {
+            refuse(h, 0);
+            return;
+        }
+        std::uint8_t plain[4];
+        const auto pn = meshtastic::encode_routing_error(0, plain, sizeof plain);
+        const auto proof = meshtastic::ack_proof(*k, cfg_.node, h.from, h.id, plain, pn);
+        std::uint8_t routing[16];
+        const auto n = meshtastic::encode_routing_with_proof(0, proof, routing, sizeof routing);
+        send_routing(h, routing, n);
+    }
     // A routing reply to `h`: 0 acknowledges, anything else is a NAK.
     void refuse(const meshtastic::Header& h, std::uint32_t reason) noexcept {
         std::uint8_t routing[4];
         const auto n = meshtastic::encode_routing_error(reason, routing, sizeof routing);
+        send_routing(h, routing, n);
+    }
+    void send_routing(const meshtastic::Header& h, const std::uint8_t* routing, std::size_t n) noexcept {
         meshtastic::Data d{};
         d.portnum = meshtastic::port_routing;
         d.payload = routing;
@@ -708,7 +831,7 @@ private:
     std::array<Seen, 64> seen_{};
     std::size_t seen_next_{};
     std::array<Peer, peers_capacity> peers_{};
-    std::uint32_t use_clock_{};
+    std::uint32_t use_clock_{}, key_epoch_{}, slot_ms_{1};
     std::array<Event, events_capacity> events_{};
     std::size_t events_size_{};
     std::uint64_t now_{}, next_info_{};

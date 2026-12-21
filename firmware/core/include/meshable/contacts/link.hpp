@@ -83,6 +83,21 @@ public:
         (void)key;
         return false;
     }
+    // Small named records beside the contacts record (v0.1.223: "meshpeers",
+    // the Meshtastic keys learned from other nodes). `size` is the capacity
+    // on input and the length read on output. Default: nowhere to keep them.
+    virtual bool load_blob(const char* name, std::uint8_t* out, std::size_t& size) noexcept {
+        (void)name;
+        (void)out;
+        (void)size;
+        return false;
+    }
+    virtual bool save_blob(const char* name, const std::uint8_t* data, std::size_t size) noexcept {
+        (void)name;
+        (void)data;
+        (void)size;
+        return false;
+    }
 
 protected:
     ~Store() = default;

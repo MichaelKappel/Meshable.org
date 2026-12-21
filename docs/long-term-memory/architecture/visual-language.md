@@ -83,6 +83,15 @@ Markup is zero-width: bytes 0x01–0x1F are style codes and 0x80–0x9B are icon
 
 - A contact's chat title shows the lock icon instead of the chat bubble when Meshtastic messages to them are private (both keys known); the contact page adds "Private: only they can read your messages" (strong) or "Private once their device answers" (muted). Published chat screenshots (`screen-pager-chat.png`, `screen-deck-chat.png`) regenerated on purpose: only the title icon changed.
 
+## v0.1.223 research findings
+
+Report A07 of research batch MRR-1c44de4c ([intake](../research/batch-1c44-reports-intake.md#finding-dispositions)); recorded proposals, not verified by the receiver, nothing changed yet:
+
+- LILYGO documents the Pager's bottom-left modifier as the "left orange button", not "ALT", and the printed legends vary by revision (A07-F001). Keycaps must match the real key: check a photo of the owner's Pager before renaming "ALT" in hints.
+- Two-key chords cannot ghost on the TCA8418 (A07-F003), so ALT chords are electrically sound on the Pager. The T-Deck Plus keyboard cannot report a held ALT (A07-F005); the T-Deck keeps its own keys and needs no chords.
+- Back on release adds the key-hold time (about 80 to 150 ms) to every Back (A07-F011); a timed alternative (Back on press unless another key follows quickly) is a candidate.
+- Accessibility (ETSI EN 301 549 clause 5.9) asks for a sequential alternative to any simultaneous key action (A07-F010): for example ALT tapped twice opening an actions list, or a sticky ALT.
+
 ## Next steps
 
 1. Owner looks at both devices: colours on the real panels, the chips and keycaps at arm's length, and whether the first-start flow (welcome, name, region, LoRa on) is clear without help.
