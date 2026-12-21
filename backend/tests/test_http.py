@@ -150,8 +150,8 @@ class PortalTests(unittest.TestCase):
     def test_portal_version(self):
         status, headers, body = self.request('/api/v1/status')
         self.assertEqual(status, '200 OK')
-        self.assertEqual(json.loads(body), {'portal_version': '0.1.213', 'kind': 'development-preview', 'documented_source_version': '0.1.213'})
-        self.assertIn(b'Meshable OS v0.1.213', self.request('/install')[2])
+        self.assertEqual(json.loads(body), {'portal_version': '0.1.221', 'kind': 'development-preview', 'documented_source_version': '0.1.221'})
+        self.assertIn(b'Meshable OS v0.1.221', self.request('/install')[2])
         self.assertEqual(headers['Cache-Control'], 'no-store')
         self.assertEqual(self.request('/api/v1/status', 'POST')[0], '405 Method Not Allowed')
 
@@ -230,6 +230,16 @@ class PortalTests(unittest.TestCase):
                 # PNG IHDR color type 6: actual RGBA, not a white matte.
                 self.assertEqual(body[:8], b'\x89PNG\r\n\x1a\n')
                 self.assertEqual(body[25], 6)
+        # Device screenshots: served as PNG, listed in the identity, shown on Getting started.
+        for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network',
+                     'pager-device-tools', 'deck-contacts', 'deck-chat'):
+            status, headers, body = self.request(f'/static/screen-{name}.png')
+            self.assertEqual((status, headers['Content-Type']), ('200 OK', 'image/png'))
+            self.assertEqual(sha256(body).hexdigest(), identity['files'][f'app/static/screen-{name}.png'])
+            self.assertLess(len(body), 20_000)
+        status, _, page = self.request('/getting-started')
+        self.assertIn(b'What you will see', page)
+        self.assertIn(b'/static/screen-pager-welcome.png', page)
         for path in ('/','/docs','/install'):
             page=self.request(path)[2]
             for name in ('meshable-logo.png','favicon-16.png','favicon-32.png'):
@@ -247,7 +257,7 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(status, '200 OK')
                 self.assertIn(heading, body)
                 self.assertNotIn(b'<!-- SOURCE_VERSION -->', body)
-                self.assertIn(b'Meshable OS v0.1.213', body)
+                self.assertIn(b'Meshable OS v0.1.221', body)
                 self.assertIn(b'/terms', body)
                 self.assertIn(b'/privacy', body)
                 self.assertIn('serial=()', headers['Permissions-Policy'])

@@ -7,7 +7,7 @@ const DeploymentCheck = (() => {
   const fixed = ['.htaccess','DEPLOY.md','START-HERE.md','passenger_wsgi.py','requirements.txt','review_candidate.py','run.py','setup_admin.py','setup_diagnostics.py','verify_deployment.py','source_bootstrap.py','run_attached_probe.py','run_hosted_native.py'];
   const panelEntries = ['run_sdk_setup.py', 'run_sdk_recovery.py', 'run_firmware_build.py', 'run_verify_site.py'];
   const inspectionEntries = ['run_inspection_recovery.py'];
-  const brandAssets = ['app/static/meshable-logo.png','app/static/favicon-16.png','app/static/favicon-32.png','app/static/meshable-hero.webp'];
+  const brandAssets = ['app/static/meshable-logo.png','app/static/favicon-16.png','app/static/favicon-32.png','app/static/meshable-hero.webp',...['pager-welcome','pager-contacts','pager-chat','pager-pairing','pager-network','pager-device-tools','deck-contacts','deck-chat'].map(n=>'app/static/screen-'+n+'.png')];
   const required = [...fixed.filter(name=>name!=='source_bootstrap.py'&&name!=='run_attached_probe.py'&&name!=='run_hosted_native.py'),'app/interfaces/http.py'];
   function object(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function keys(v, names) { return object(v) && Object.keys(v).sort().join('|') === names.slice().sort().join('|'); }

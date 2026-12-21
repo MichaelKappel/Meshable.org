@@ -33,8 +33,8 @@ std::uint32_t fnv(const std::vector<ui::Pixel>& px) {
 std::vector<ui::Pixel> paint(const ui::Tier& tier, const ui::Screen& s) {
     std::vector<ui::Pixel> px(std::size_t{tier.width} * tier.height, ui::night.surface);
     for (std::size_t r = 0; r < s.count && r < tier.rows; ++r)
-        ui::render_row(tier, ui::night, std::string_view(s.rows[r].text.data(), ui::page_cols), s.rows[r].role, 0,
-                       tier.cell_h, px.data() + r * tier.cell_h * tier.width);
+        ui::render_row(tier, ui::night, std::string_view(s.rows[r].text.data()), s.rows[r].role, 0,
+                       tier.cell_h, px.data() + r * tier.cell_h * tier.width, s.tone);
     return px;
 }
 
@@ -63,10 +63,15 @@ void shot(const char* name, const ui::Tier& tier, const ui::Screen& s, std::uint
     CHECK(h == expected);
 }
 
-std::string_view row(const ui::Screen& s, std::size_t r) { return s.rows[r].text.data(); }
+// A row as a reader sees it (markup dropped).
+std::string row(const ui::Screen& s, std::size_t r) {
+    char out[ui::line_bytes + 1];
+    ui::plain(s.rows[r].text.data(), out, sizeof out);
+    return out;
+}
 bool shows(const ui::Screen& s, std::string_view text) {
     for (std::size_t r = 0; r < s.count; ++r)
-        if (row(s, r).find(text) != std::string_view::npos) return true;
+        if (row(s, r).find(text) != std::string::npos) return true;
     return false;
 }
 
@@ -106,47 +111,129 @@ void fonts() {
 }
 
 void renderer() {
-    // T-Deck regression: every glyph column is drawn (v0.1.213 lost the left one).
+    // T-Deck: Spleen 8x16 'H' (stems in glyph columns 0-1 and 5-6), drawn
+    // one pixel in from the left edge; every glyph column is drawn.
     std::vector<ui::Pixel> px(320 * 16);
     ui::render_row(ui::deck, ui::night, "H", ui::Role::text, 0, 16, px.data());
-    for (std::size_t y = 1; y <= 14; ++y) {
-        CHECK(px[y * 320 + 1] == ui::night.text && px[y * 320 + 5] == ui::night.text);
-        CHECK(px[y * 320 + 0] == ui::night.surface && px[y * 320 + 6] == ui::night.surface);
+    for (std::size_t y = 2; y <= 11; ++y) {
+        CHECK(px[y * 320 + 1] == ui::night.text && px[y * 320 + 2] == ui::night.text);
+        CHECK(px[y * 320 + 6] == ui::night.text && px[y * 320 + 7] == ui::night.text);
+        CHECK(px[y * 320 + 0] == ui::night.surface && px[y * 320 + 8] == ui::night.surface);
     }
-    // Legible focus: rail, top and bottom border on the 27 px row; the '>' becomes the rail.
+    // Legible focus: hue rail, tinted fill, and a chevron in place of '>'.
     px.assign(480 * 27, 0);
     ui::render_row(ui::pager_legible, ui::night, "> Message", ui::Role::focus, 0, 27, px.data());
-    CHECK(px[0] == ui::night.accent && px[26 * 480 + 200] == ui::night.accent && px[13 * 480 + 479] == ui::night.accent);
-    CHECK(px[13 * 480 + 3] == ui::night.accent && px[13 * 480 + 6] == ui::night.raised);
-    bool marker = false;  // no '>' glyph pixels in column 0 beyond the rail
-    for (std::size_t y = 1; y < 26; ++y)
-        for (std::size_t x = 4; x < 12; ++x) marker |= px[y * 480 + x] == ui::night.accent;
-    CHECK(!marker);
-    // Edit is the inverse of text, distinct from focus without colour alone.
+    const auto rail = ui::night.hue(ui::mint), tint = ui::night.tint(ui::mint);
+    CHECK(px[0] == rail && px[13 * 480 + 3] == rail && px[26 * 480] == rail);
+    CHECK(px[13 * 480 + 479] == tint && px[26 * 480 + 200] == tint && tint != ui::night.surface);
+    bool chevron = false;  // the chevron is drawn in the rail colour beside the rail
+    for (std::size_t y = 6; y < 22; ++y)
+        for (std::size_t x = 5; x < 14; ++x) chevron |= px[y * 480 + x] == rail;
+    CHECK(chevron);
+    // Another section hue changes the rail and tint, nothing else.
+    ui::render_row(ui::pager_legible, ui::night, "> Message", ui::Role::focus, 0, 27, px.data(), ui::violet);
+    CHECK(px[0] == ui::night.hue(ui::violet) && px[13 * 480 + 479] == ui::night.tint(ui::violet));
+    // Edit: field fill with an underline in the section hue (not colour alone: caret too).
     ui::render_row(ui::pager_legible, ui::night, "> hi_", ui::Role::edit, 0, 27, px.data());
-    CHECK(px[1 * 480 + 300] == ui::night.accent && px[0] == ui::night.accent);
-    bool ink = false;
-    for (std::size_t y = 6; y < 21; ++y)
-        for (std::size_t x = 12; x < 48; ++x) ink |= px[y * 480 + x] == ui::night.surface;
-    CHECK(ink);
-    // Scanlines past the cell are surface; strips match a whole-row paint.
-    std::vector<ui::Pixel> whole(480 * 27), part(480 * 4);
-    ui::render_row(ui::pager_legible, ui::night, "Freq 906.875 MHz", ui::Role::strong, 0, 27, whole.data());
-    for (std::size_t first = 0; first < 27; first += 4) {
-        ui::render_row(ui::pager_legible, ui::night, "Freq 906.875 MHz", ui::Role::strong, first, 4, part.data());
-        for (std::size_t i = 0; i < part.size(); ++i) {
-            const auto y = first + i / 480;
-            CHECK(part[i] == (y < 27 ? whole[y * 480 + i % 480] : ui::night.surface));
+    CHECK(px[1 * 480 + 300] == ui::night.field() && px[26 * 480 + 300] == rail && px[25 * 480 + 300] == rail);
+    // Title band: the section hue with dark ink.
+    ui::render_row(ui::pager_legible, ui::night, "Contacts", ui::Role::title, 0, 27, px.data(), ui::amber);
+    CHECK(px[0] == ui::night.hue(ui::amber) && px[26 * 480 + 479] == ui::night.hue(ui::amber));
+    bool dark = false;
+    for (std::size_t y = 4; y < 20; ++y)
+        for (std::size_t x = 2; x < 14; ++x) dark |= px[y * 480 + x] == ui::night.surface;
+    CHECK(dark);
+    // Scanlines past the cell are surface; strips match a whole-row paint,
+    // markup included.
+    const char* marked = "\x02 OK \x01 \x83 \x12" "AB\x01 \x08\x08 hi \x01\x01";
+    for (const char* text : {"Freq 906.875 MHz", marked}) {
+        std::vector<ui::Pixel> whole(480 * 27), part(480 * 4);
+        ui::render_row(ui::pager_legible, ui::night, text, ui::Role::strong, 0, 27, whole.data());
+        for (std::size_t first = 0; first < 27; first += 4) {
+            ui::render_row(ui::pager_legible, ui::night, text, ui::Role::strong, first, 4, part.data());
+            for (std::size_t i = 0; i < part.size(); ++i) {
+                const auto y = first + i / 480;
+                CHECK(part[i] == (y < 27 ? whole[y * 480 + i % 480] : ui::night.surface));
+            }
         }
     }
-    // Every role's ink on its fill clears WCAG AA with margin (computed, sRGB).
+    // Every role's ink on its fill reaches 7:1 in every section hue (computed, sRGB).
     double least = 100;
-    for (auto role : {ui::Role::text, ui::Role::strong, ui::Role::muted, ui::Role::warn, ui::Role::title,
-                      ui::Role::saver, ui::Role::focus, ui::Role::edit, ui::Role::hint}) {
-        const auto s = ui::night.style(role);
-        least = std::min(least, contrast(s.ink, s.fill));
-    }
+    for (std::uint8_t tone = 0; tone < ui::hue_count; ++tone)
+        for (auto role : {ui::Role::text, ui::Role::strong, ui::Role::muted, ui::Role::warn, ui::Role::title,
+                          ui::Role::saver, ui::Role::focus, ui::Role::edit, ui::Role::hint}) {
+            const auto st = ui::night.style(role, tone);
+            least = std::min(least, contrast(st.ink, st.fill));
+        }
     CHECK(least >= 7.0);
+    // Chips (dark ink on each hue), coloured ink on the surface, text in both
+    // bubbles, and keycaps: all at least 7:1.
+    for (std::uint8_t h = 0; h < ui::hue_count; ++h) {
+        CHECK(contrast(ui::night.surface, ui::night.hue(h)) >= 7.0);
+        CHECK(contrast(ui::night.text, ui::night.tint(h)) >= 7.0);
+    }
+    CHECK(contrast(ui::night.text, ui::night.bubble_in()) >= 7.0);
+    CHECK(contrast(ui::night.surface, ui::night.keycap()) >= 7.0);
+}
+
+// Inline markup: chips, avatars, icons and bubbles are zero-width codes that
+// never change the 40-column grid, survive as plain words, and paint fills.
+void markup() {
+    using namespace meshable::ui;
+    const std::string row = std::string("> ") + mk::ok + " BT ON " + mk::end + " " + ic::plus + " Pair";
+    CHECK(visible(row.c_str()) == 2 + 7 + 1 + 1 + 5);
+    char out[64];
+    plain(row.c_str(), out, sizeof out);
+    CHECK(std::string(out) == ">  BT ON  Pair");  // the icon goes with its following space
+    // Line clips by visible columns, keeping markup.
+    Line l{};
+    std::string wide(1, mk::ok);
+    wide += std::string(45, 'x');
+    l.set(Role::text, wide.c_str());
+    CHECK(l.columns() == page_cols && static_cast<unsigned char>(l.text[0]) == 0x02);
+    // spread: right part flush to the last column, left clipped first.
+    spread(l, Role::title, (std::string(1, ic::people) + " Contacts").c_str(), "87% ");
+    CHECK(l.columns() == page_cols);
+    plain(l.text.data(), out, sizeof out);
+    CHECK(std::string(out).find("Contacts") == 0 && std::string(out).rfind("87% ") + 4 == std::string(out).size());
+    // para wraps at word boundaries.
+    Page p{};
+    CHECK(para(p, Role::text, "Anyone nearby with Meshtastic can read it and also reply to it.") == 2);
+    CHECK(std::string(p.body[0].text.data()) == "Anyone nearby with Meshtastic can read" &&
+          std::string(p.body[1].text.data()) == "it and also reply to it.");
+    // A green chip fills its cells (inset), with dark ink; plain text stays green-free.
+    std::vector<Pixel> px(480 * 27);
+    const std::string chip = std::string(" ") + mk::ok + " ON " + mk::end;
+    render_row(pager_legible, night, chip, Role::text, 0, 27, px.data());
+    CHECK(px[13 * 480 + 2 + 12 + 2] == night.hue(green) && px[0] == night.surface && px[13 * 480 + 300] == night.surface);
+    CHECK(px[1 * 480 + 2 + 12 + 6] == night.surface);  // inset: not the full cell height
+    // Keycaps: hint rows draw "Enter" as a chip and hide the colon.
+    render_row(pager_legible, night, " Enter: open", Role::hint, 0, 27, px.data());
+    CHECK(px[23 * 480 + 2 + 12 + 2] == night.keycap());  // below the glyph, inside the chip
+    bool colon = false;
+    for (std::size_t y = 4; y < 22; ++y)
+        for (std::size_t x = 2 + 6 * 12 + 4; x < 2 + 7 * 12; ++x) colon |= px[y * 480 + x] == night.muted;  // past the 3 px chip pad
+    CHECK(!colon);
+    // Bubbles: tinted fill; doubled codes round the first and last rows.
+    const std::string bubble = std::string(1, mk::out) + mk::out + " hi " + mk::end + mk::end;
+    render_row(pager_legible, night, bubble, Role::text, 0, 27, px.data(), violet);
+    CHECK(px[13 * 480 + 2 + 12] == night.tint(violet) && px[0 * 480 + 2 + 12] == night.surface);
+    // Icons draw in the span's ink on both sizes.
+    render_row(pager_legible, night, std::string(1, ic::check), Role::strong, 0, 27, px.data(), sky);
+    bool icon = false;
+    for (std::size_t i = 0; i < px.size(); ++i) icon |= px[i] == night.hue(sky);
+    CHECK(icon);
+    std::vector<Pixel> small(320 * 16);
+    render_row(deck, night, std::string(1, ic::bt), Role::strong, 0, 16, small.data(), pink);
+    icon = false;
+    for (auto v : small) icon |= v == night.hue(pink);
+    CHECK(icon);
+    // Avatars: stable hue per name, two initials.
+    char two[3];
+    initials("alex kim", two);
+    CHECK(std::string(two) == "AK" && hue_of("Alex") == hue_of("Alex") && hue_of("Alex") < hue_count);
+    initials("Sam", two);
+    CHECK(std::string(two) == "SA");
 }
 
 void layout_rules() {
@@ -171,7 +258,7 @@ void layout_rules() {
     p.anchor = 6;  // "line 3"
     ui::layout(p, 4, s);
     CHECK(row(s, 2).find("line 3") == 0 && s.hidden_above == 2 && s.hidden_below == 0);
-    CHECK(s.rows[1].text[39] == '^' && row(s, 1).find("line 2") == 0);
+    CHECK(row(s, 1).size() == 40 && row(s, 1)[39] == '^' && row(s, 1).find("line 2") == 0);
     // Footers are pinned above the hint; bottom keeps the newest lines.
     p.anchor = ui::Page::none;
     p.bottom = true;
@@ -181,7 +268,7 @@ void layout_rules() {
     // The reader's scroll is clamped to what exists.
     p.scroll = -100;
     ui::layout(p, 5, s);
-    CHECK(row(s, 1).find("line 0") == 0 && s.hidden_above == 0 && s.rows[2].text[39] == 'v');
+    CHECK(row(s, 1).find("line 0") == 0 && s.hidden_above == 0 && row(s, 2)[39] == 'v');
     p.scroll = 100;
     ui::layout(p, 5, s);
     CHECK(row(s, 2).find("line 3") == 0 && s.hidden_below == 0);
@@ -232,8 +319,8 @@ void pager_legible_screens() {
     auto s = screen(a);
     CHECK(s.count == 8 && row(s, 0) == "Pair a nearby device" && shows(s, "482 913"));
     CHECK(shows(s, "Does the other screen show this code?") && shows(s, "Only say yes if both codes match."));
-    CHECK(row(s, 7) == "Y or Enter: yes   N or ALT: no" && !s.hidden_above && !s.hidden_below);
-    shot("pager_code", ui::pager_legible, s, 0x4ed4b990);
+    CHECK(row(s, 7) == " Y or Enter: yes   N or ALT: no" && !s.hidden_above && !s.hidden_below);
+    shot("pager_code", ui::pager_legible, s, 0xe242e48b);
     a.key(Key::select);
     b.tick();
     b.key(Key::character, 'y');
@@ -245,12 +332,12 @@ void pager_legible_screens() {
     // Compare: the question and its legal notice stay visible; Up reveals details.
     s = screen(b);
     CHECK(row(s, 0) == "Settings differ: Pager 3F10" && shows(s, "Switch to their settings? Only if legal"));
-    CHECK(shows(s, "902-928 MHz.") && s.hidden_above > 0 && s.rows[1].text[39] == '^');
-    CHECK(row(s, 7) == "Y: switch   N: keep mine");
-    shot("pager_compare", ui::pager_legible, s, 0x78b5526e);
+    CHECK(shows(s, "902-928 MHz.") && s.hidden_above > 0 && row(s, 1)[39] == '^');
+    CHECK(row(s, 7) == " Y: switch   N: keep mine");
+    shot("pager_compare", ui::pager_legible, s, 0x9f54b7fa);
     for (int i = 0; i < 10; ++i) b.key(Key::up);
     s = screen(b);
-    CHECK(s.hidden_above == 0 && shows(s, "Meshtastic: differs") && s.rows[6].text[39] == 'v');
+    CHECK(s.hidden_above == 0 && shows(s, "Meshtastic: differs") && row(s, 6)[39] == 'v');
     b.key(Key::down);
     CHECK(screen(b).hidden_above == 1);  // one press, one line: no overshoot to unwind
     b.key(Key::character, 'n');
@@ -261,11 +348,11 @@ void pager_legible_screens() {
     s = screen(b);
     CHECK(row(s, 0) == "Bluetooth contacts" && s.rows[0].role == ui::Role::title);
     CHECK(shows(s, "Pager 3F10") && s.rows[6].role == ui::Role::warn && row(s, 6) == "! = radio settings differ");
-    CHECK(row(s, 7) == "Wheel: move  Enter: open  ALT: back");
+    CHECK(row(s, 7) == " Wheel: move  Enter: open  ALT: back");
     std::size_t focused = 0;
     for (std::size_t r = 1; r < 6; ++r) focused += s.rows[r].role == ui::Role::focus;
     CHECK(focused == 1);
-    shot("pager_home", ui::pager_legible, s, 0x678a8581);
+    shot("pager_home", ui::pager_legible, s, 0xa072c9a2);
     // Chat: newest at the bottom, delivery line and the draft (Edit) pinned.
     CHECK(b.choose("Pager 3F10"));
     b.key(Key::select);
@@ -275,8 +362,14 @@ void pager_legible_screens() {
     a.tick();
     b.type("hi");
     s = screen(b);
-    CHECK(shows(s, "Me: On my way, see you at 10:42") && row(s, 6) == "> hi_" && s.rows[6].role == ui::Role::edit);
-    shot("pager_chat", ui::pager_legible, s, 0xba262853);
+    // My message is a right-aligned bubble; its delivery mark is an icon (green checks) beside it.
+    CHECK(shows(s, "On my way, see you at 10:42") && row(s, 6) == "> hi_" && s.rows[6].role == ui::Role::edit);
+    bool bubble = false;
+    for (std::size_t r = 1; r < 6; ++r)
+        bubble |= std::string(s.rows[r].text.data()).find(ui::mk::out) != std::string::npos &&
+                  row(s, r).find("On my way") > 5;
+    CHECK(bubble);
+    shot("pager_chat", ui::pager_legible, s, 0x3d9be207);
 }
 
 void deck_screens() {
@@ -288,7 +381,7 @@ void deck_screens() {
     d.tick();
     auto s = screen(d);
     CHECK(s.count == 13 && shows(s, "  Notes (RAM only)") && shows(s, "  Set up SD card"));
-    shot("deck_home", ui::deck, s, 0xb619781d);
+    shot("deck_home", ui::deck, s, 0x973b5c5d);
     // The second extra item reports once and hands control back to the host.
     CHECK(d.choose("Set up SD card"));
     CHECK(!d.app.active() && d.app.take_extra2() && !d.app.take_extra2() && !d.app.take_extra());
@@ -302,6 +395,7 @@ void deck_screens() {
 int main() {
     fonts();
     renderer();
+    markup();
     layout_rules();
     pager_legible_screens();
     deck_screens();

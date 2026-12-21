@@ -29,7 +29,7 @@ struct KeyLabels {
     const char* older;  // scrolls the conversation back
 };
 inline constexpr KeyLabels pager_keys{"Wheel", "Enter", "ALT", "Enter", "Wheel up"};
-inline constexpr KeyLabels deck_keys{"Trackball", "Click", "Left", "Enter", "Up"};
+inline constexpr KeyLabels deck_keys{"Roll", "Click", "Left", "Enter", "Up"};
 
 class App {
 public:
@@ -82,6 +82,8 @@ public:
         if (lora_->running()) return Lora::on;
         return lora_failed_ ? Lora::failed : Lora::off;
     }
+    // Bluetooth and LoRa status chips for a device status row (markup).
+    void status_line(char* out, std::size_t size) const noexcept { status_chips(out, size); }
     // Short LoRa status for a device header.
     void lora_badge(char* out, std::size_t size) const noexcept {
         switch (lora_state()) {
@@ -281,7 +283,11 @@ public:
         ui::Screen screen{};
         draw(scratch_);
         ui::layout(scratch_, rows.size(), screen);
-        for (std::size_t i = 0; i < rows.size(); ++i) rows[i] = screen.rows[i].text;
+        // Markup (chips, icons, colour) dropped: text exactly as a reader sees it.
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            rows[i].fill(0);
+            ui::plain(screen.rows[i].text.data(), rows[i].data(), rows[i].size());
+        }
     }
 
     // Test and adapter visibility.
@@ -389,13 +395,15 @@ private:
             note("Could not create a device ID.");
             return;
         }
-        char name[name_max + 1];
-        const std::uint8_t hi = self_.empty() ? id[1] : self_.bytes[1], lo = self_.empty() ? id[0] : self_.bytes[0];
-        fit(name, sizeof name, "%s %02X%02X",
-                      model_ == Model::tdeck_plus ? "T-Deck" : model_ == Model::pager ? "Pager" : "Meshable",
-                      hi, lo);
+        // A name chosen in setup (before the radio could make an ID) is kept.
+        if (saved_.name.empty()) {
+            char name[name_max + 1];
+            const std::uint8_t hi = self_.empty() ? id[1] : self_.bytes[1], lo = self_.empty() ? id[0] : self_.bytes[0];
+            fit(name, sizeof name, "%s %02X%02X",
+                model_ == Model::tdeck_plus ? "T-Deck" : model_ == Model::pager ? "Pager" : "Meshable", hi, lo);
+            saved_.name.assign(name);
+        }
         saved_.id = id;
-        saved_.name.assign(name);
         saved_.has_identity = true;
         persist();
     }
@@ -470,6 +478,13 @@ private:
         bool bluetooth{}, lora{};
     };
     bool lora_running() const noexcept { return lora_ && lora_->running(); }
+    // A 2.4 GHz region on a radio that cannot use it (SX1262) is refused at
+    // the picker rather than ending in LORA ERROR.
+    bool region_usable(std::uint8_t code) const noexcept {
+        if (!lora_ || lora_->supports_wide()) return true;
+        const auto* f = mesh::meshtastic::radio_facts(code);
+        return !f || !f->wide;
+    }
     Route route_for(const Contact& c) const noexcept {
         Route r{};
         const bool bt = c.paired() && power_ == Power::on;
@@ -1077,6 +1092,7 @@ private:
                 next.meshtastic = MeshtasticSettings{};
             } else {
                 const auto& r = meshtastic::regions[pick_ - 1];
+                if (!region_usable(r.code)) return;  // footer explains
                 if (next.meshtastic.region != r.code) {
                     next.meshtastic.region = r.code;
                     next.meshtastic.slot = 0;
@@ -1124,6 +1140,90 @@ private:
         p.hint.set(Role::hint, text);
     }
     static void hint(ui::Page& p, const char* text) noexcept { p.hint.set(Role::hint, text); }
+
+    // ---- visual language (v0.1.218) ---------------------------------------
+    // Section hues: each part of the app keeps one colour for its title band,
+    // focus and emphasis, so people learn where they are at a glance.
+    static constexpr std::uint8_t tone_home = ui::mint, tone_pair = ui::sky, tone_network = ui::violet,
+                                  tone_tag = ui::pink, tone_settings = ui::amber, tone_setup = ui::cyan,
+                                  tone_danger = ui::coral;
+    // Title band: icon, a space, then the words.
+    static void title(ui::Page& p, char icon, const char* text) noexcept {
+        char t[ui::line_bytes + 1];
+        fit(t, sizeof t, "%c %s", icon, text);
+        p.title.set(Role::title, t);
+    }
+    // " [icon ]WORDS " in a coloured chip; `kind` is a ui::mk chip code.
+    static std::size_t chip(char* out, std::size_t size, char kind, char icon, const char* words) noexcept {
+        if (icon) fit(out, size, "%c %c %s %c", kind, icon, words, ui::mk::end);
+        else fit(out, size, "%c %s %c", kind, words, ui::mk::end);
+        return std::strlen(out);
+    }
+    // Two-letter initials in the person's own colour.
+    static void avatar(char* out, std::size_t size, const char* name) noexcept {
+        char two[3];
+        ui::initials(name, two);
+        fit(out, size, "%c%-2s%c", ui::mk::avatar(ui::hue_of(name)), two, ui::mk::end);
+    }
+    // An icon drawn in one hue, then back to the row's colour.
+    static void tinted(char* out, std::size_t size, std::uint8_t hue, char icon) noexcept {
+        fit(out, size, "%c%c%c", ui::mk::ink(hue), icon, ui::mk::end);
+    }
+    // Bluetooth and LoRa as status chips: green when working, amber when it
+    // needs setting up, coral when broken, grey when off. Words always say it.
+    void status_chips(char* out, std::size_t size) const noexcept {
+        char bt[24], lo[24];
+        const char bt_kind = power_ == Power::on       ? ui::mk::ok
+                             : power_ == Power::failed ? ui::mk::danger
+                             : power_ == Power::off    ? ui::mk::key
+                                                       : ui::mk::warn;
+        chip(bt, sizeof bt, bt_kind, ui::ic::bt,
+             power_ == Power::on       ? "BT ON"
+             : power_ == Power::failed ? "BT ERROR"
+             : power_ == Power::off    ? "BT OFF"
+                                       : "BT ...");
+        if (!lora_) {
+            fit(out, size, "%s", bt);
+            return;
+        }
+        const auto ls = lora_state();
+        const char lo_kind = ls == Lora::on          ? ui::mk::ok
+                             : ls == Lora::failed    ? ui::mk::danger
+                             : ls == Lora::no_region ? ui::mk::warn
+                                                     : ui::mk::key;
+        char words[16];
+        lora_badge(words, sizeof words);
+        chip(lo, sizeof lo, lo_kind, ui::ic::lora, words);
+        fit(out, size, "%s %s", bt, lo);
+    }
+    // A notice as amber text, wrapped to as many rows as it needs.
+    static void warn_lines(ui::Page& p, const char* text) noexcept { ui::para(p, Role::warn, text); }
+    // Count badge for unread messages ("3 new"), right-aligned by the caller.
+    static void unread_chip(char* out, std::size_t size, std::size_t n) noexcept {
+        if (!n) {
+            if (size) out[0] = 0;
+            return;
+        }
+        char words[12];
+        fit(words, sizeof words, "%u new", static_cast<unsigned>(n > 99 ? 99 : n));
+        chip(out, size, ui::mk::danger, 0, words);
+    }
+    // One list row: focus mark, then `left`, with `right` at the far edge.
+    static std::size_t row(ui::Page& p, bool focus, const char* left, const char* right) noexcept {
+        char text[ui::line_bytes + 1], edge[32];
+        fit(text, sizeof text, "%c %s", focus ? '>' : ' ', left);
+        fit(edge, sizeof edge, "%s%s", right ? right : "", right && *right ? " " : "");  // one column clear of the edge
+        ui::Line l{};
+        ui::spread(l, focus ? Role::focus : Role::text, text, edge);
+        return p.add(l.role, l.text.data());
+    }
+    // A menu row with a coloured icon.
+    static std::size_t menu(ui::Page& p, bool focus, std::uint8_t hue, char icon, const char* words) noexcept {
+        char left[ui::line_bytes + 1], ic[4];
+        tinted(ic, sizeof ic, hue, icon);
+        fit(left, sizeof left, "%s %s", ic, words);
+        return row(p, focus, left, nullptr);
+    }
     // Text views scroll with up/down; lists move their cursor instead.
     bool text_view() const noexcept {
         return view_ == View::compare || view_ == View::remove ||
@@ -1147,12 +1247,12 @@ private:
     }
 
     void draw_list(ui::Page& p) const noexcept {
-        p.title.set(Role::title, lora_ ? "Contacts" : "Bluetooth contacts");
+        p.tone = tone_home;
+        title(p, ui::ic::people, lora_ ? "Contacts" : "Bluetooth contacts");
         if (lora_) {
-            char bt[16], lo[16];
-            badge(bt, sizeof bt);
-            lora_badge(lo, sizeof lo);
-            ui::addf(p, lora_state() == Lora::failed ? Role::warn : Role::strong, "%s   %s", bt, lo);
+            char chips[ui::line_bytes + 1];
+            status_chips(chips, sizeof chips);
+            p.add(Role::text, chips);
         } else {
             p.add(power_ == Power::on ? Role::strong : power_ == Power::failed ? Role::warn : Role::text,
                   power_ == Power::on         ? "Bluetooth ON - contacts can reach you"
@@ -1160,42 +1260,46 @@ private:
                   : power_ == Power::failed   ? "Bluetooth failed - restart the device"
                                               : "Bluetooth OFF");
         }
-        if (const auto* n = notice()) p.add(Role::warn, n);
+        if (const auto* n = notice()) warn_lines(p, n);
         else if (!saved_.book.size()) p.add(Role::muted, nfc_ ? "No contacts yet. Pair or tap a tag." : "No contacts yet. Pair one below.");
         else p.gap();
         const std::size_t count = items();
         const std::size_t cursor = cursor_ < count ? cursor_ : count - 1;
         for (std::size_t i = 0; i < count; ++i) {
             const bool focus = i == cursor;
-            const char mark = focus ? '>' : ' ';
-            const auto role = focus ? Role::focus : Role::text;
             std::size_t index = 0, at = ui::Page::none;
+            char left[ui::line_bytes + 1], right[24];
             switch (item(i, index)) {
                 case Item::contact: {
+                    // Initials in their colour, name, how they can be reached, unread count.
                     const auto& c = *saved_.book.at(index);
-                    const auto n = chat_.unread(c.card.id);
-                    char tail[12] = "";
-                    if (n) fit(tail, sizeof tail, "%u new", static_cast<unsigned>(n > 99 ? 99 : n));
-                    at = ui::addf(p, role, "%c %-20s %-8s%s", mark, c.card.name.chars.data(), tail,
-                                  any_mismatch(c) ? " !" : "");
+                    char face[8], via[12];
+                    avatar(face, sizeof face, c.card.name.chars.data());
+                    fit(via, sizeof via, "%c%s%s%s%c", ui::mk::ink_muted, c.paired() ? " " : "",
+                        c.paired() ? "\x80" : "", lora_ && c.card.node ? " \x81" : "", ui::mk::end);
+                    fit(left, sizeof left, "%s %s%s%s", face, c.card.name.chars.data(), via,
+                        any_mismatch(c) ? " !" : "");
+                    unread_chip(right, sizeof right, chat_.unread(c.card.id));
+                    at = row(p, focus, left, right);
                     break;
                 }
-                case Item::pair: at = ui::addf(p, role, "%c + Pair a nearby device", mark); break;
-                case Item::settings: at = ui::addf(p, role, "%c My radio settings", mark); break;
-                case Item::network: at = ui::addf(p, role, "%c My network and tags", mark); break;
+                case Item::pair: at = menu(p, focus, ui::sky, ui::ic::plus, "Pair a nearby device"); break;
+                case Item::settings: at = menu(p, focus, ui::amber, ui::ic::gear, "My radio settings"); break;
+                case Item::network: at = menu(p, focus, ui::violet, ui::ic::lora, "My network and tags"); break;
                 case Item::everyone: {
-                    const auto n = chat_.unread(everyone_id());
-                    char tail[12] = "";
-                    if (n) fit(tail, sizeof tail, "%u new", static_cast<unsigned>(n > 99 ? 99 : n));
-                    at = ui::addf(p, role, "%c # %-18s %s", mark, channel_label(), tail);
+                    // The channel: # and a globe (public) or a lock (private), in violet.
+                    fit(left, sizeof left, "%c%c%c%c %s", ui::mk::avatar(ui::violet), ui::ic::hash,
+                        saved_.channel.public_key() ? ui::ic::globe : ui::ic::lock, ui::mk::end, channel_label());
+                    unread_chip(right, sizeof right, chat_.unread(everyone_id()));
+                    at = row(p, focus, left, right);
                     break;
                 }
                 case Item::power:
-                    at = ui::addf(p, role, "%c Turn Bluetooth %s", mark,
-                                  power_ == Power::off || power_ == Power::failed ? "on" : "off");
+                    at = menu(p, focus, ui::sky, ui::ic::bt,
+                              power_ == Power::off || power_ == Power::failed ? "Turn Bluetooth on" : "Turn Bluetooth off");
                     break;
-                case Item::extra: at = ui::addf(p, role, "%c %s", mark, extra_); break;
-                case Item::extra2: at = ui::addf(p, role, "%c %s", mark, extra2_); break;
+                case Item::extra: at = menu(p, focus, ui::amber, ui::ic::tools, extra_); break;
+                case Item::extra2: at = menu(p, focus, ui::amber, ui::ic::note, extra2_); break;
             }
             if (focus) p.anchor = at;
         }
@@ -1225,7 +1329,8 @@ private:
     }
 
     void draw_pairing(ui::Page& p) const noexcept {
-        p.title.set(Role::title, "Pair a nearby device");
+        p.tone = tone_pair;
+        title(p, ui::ic::bt, "Pair a nearby device");
         p.scroll = text_scroll();
         if (saved_.has_identity) ui::addf(p, Role::muted, "This device: %s", saved_.name.chars.data());
         p.gap();
@@ -1239,7 +1344,7 @@ private:
                 p.add(Role::text, "Keep both devices close together.");
                 p.gap();
                 if (!found_size_) {
-                    p.add(Role::strong, "Searching...");
+                    ui::addf(p, Role::strong, "%c Searching...", ui::ic::clock);
                 } else if (found_size_ == 1) {
                     ui::addf(p, Role::strong, "Found %s", found_[0].name.chars.data());
                     p.add(Role::text, "Connecting...");
@@ -1265,20 +1370,22 @@ private:
                 p.gap();
                 p.add(Role::text, "Does the other screen show this code?");
                 p.gap();
-                ui::addf(p, Role::strong, "             %03u %03u", static_cast<unsigned>(code_ / 1000),
-                         static_cast<unsigned>(code_ % 1000));
+                // The code as one large chip, centred: the thing to compare.
+                ui::addf(p, Role::text, "              %c %03u %03u %c", ui::mk::info,
+                         static_cast<unsigned>(code_ / 1000), static_cast<unsigned>(code_ % 1000), ui::mk::end);
                 p.gap();
                 p.add(Role::warn, "Only say yes if both codes match.");
                 fit(text, sizeof text, "Y or %s: yes   N or %s: no", keys_.select, keys_.back);
                 hint(p, text);
                 return;
             case Stage::accepted:
-                p.add(Role::strong, "Code confirmed.");
+                ui::addf(p, Role::strong, "%c Code confirmed.", ui::ic::check);
                 p.gap();
                 p.add(Role::text, "Confirm the code on the other device.");
                 break;
             case Stage::done:
-                ui::addf(p, Role::strong, "Paired with %s.", peer_name_.chars.data());
+                ui::addf(p, Role::text, "%c%c%c Paired with %s.", ui::mk::ink_ok, ui::ic::check, ui::mk::end,
+                         peer_name_.chars.data());
                 p.add(Role::text, "Saved to contacts.");
                 p.gap();
                 p.add(Role::text, "You can message them now.");
@@ -1337,8 +1444,9 @@ private:
         if (!c) return;
         const bool differ = any_mismatch(*c);
         char text[64];
+        p.tone = differ ? tone_settings : tone_pair;
         fit(text, sizeof text, "%s: %s", differ ? "Settings differ" : "Settings", c->card.name.chars.data());
-        p.title.set(Role::title, text);
+        title(p, differ ? ui::ic::alert : ui::ic::gear, text);
         // The question and its legal notice stay in view; Up reveals the details.
         p.bottom = true;
         p.scroll = text_scroll();
@@ -1400,20 +1508,25 @@ private:
     void draw_contact(ui::Page& p) const noexcept {
         const auto* c = current();
         if (!c) return;
-        p.title.set(Role::title, c->card.name.chars.data());
+        // Their own colour runs through their screens.
+        p.tone = ui::hue_of(c->card.name.chars.data());
+        title(p, ui::ic::person, c->card.name.chars.data());
         // Actions first, so the primary one is always in view.
         for (std::size_t i = 0; i < actions(); ++i) {
             const bool focus = i == action_;
-            const char mark = focus ? '>' : ' ';
-            const auto role = focus ? Role::focus : Role::text;
             std::size_t at = 0;
+            char words[40];
             switch (action(i)) {
-                case Action::message: at = ui::addf(p, role, "%c Message", mark); break;
-                case Action::send_by: at = ui::addf(p, role, "%c Send by: %s", mark, via_name(c->via)); break;
-                case Action::settings:
-                    at = ui::addf(p, role, "%c %s", mark, can_adopt(*c) ? "Switch to their settings" : "Radio settings");
+                case Action::message: at = menu(p, focus, p.tone, ui::ic::chat, "Message"); break;
+                case Action::send_by:
+                    fit(words, sizeof words, "Send by: %s", via_name(c->via));
+                    at = menu(p, focus, ui::violet, ui::ic::send, words);
                     break;
-                case Action::remove: at = ui::addf(p, role, "%c Remove contact", mark); break;
+                case Action::settings:
+                    at = menu(p, focus, ui::amber, ui::ic::gear,
+                              can_adopt(*c) ? "Switch to their settings" : "Radio settings");
+                    break;
+                case Action::remove: at = menu(p, focus, ui::coral, ui::ic::cross, "Remove contact"); break;
             }
             if (focus) p.anchor = at;
         }
@@ -1434,9 +1547,10 @@ private:
         }
         if (const auto* text = notice()) p.add_footer(Role::warn, text);
         else if (const auto u = chat_.unread(c->card.id)) {
-            char unread[40];
-            fit(unread, sizeof unread, "%u new message%s", static_cast<unsigned>(u), u == 1 ? "" : "s");
-            p.add_footer(Role::strong, unread);
+            char unread[40], words[24];
+            fit(words, sizeof words, "%u new message%s", static_cast<unsigned>(u), u == 1 ? "" : "s");
+            chip(unread, sizeof unread, ui::mk::danger, ui::ic::chat, words);
+            p.add_footer(Role::text, unread);
         }
         keys_hint(p, "choose");
     }
@@ -1445,8 +1559,9 @@ private:
         const auto* c = current();
         if (!c) return;
         char text[64];
+        p.tone = tone_danger;
         fit(text, sizeof text, "Remove %s?", c->card.name.chars.data());
-        p.title.set(Role::title, text);
+        title(p, ui::ic::alert, text);
         p.scroll = text_scroll();
         p.gap();
         p.add(Role::warn, "Deletes the contact, the Bluetooth");
@@ -1456,66 +1571,93 @@ private:
         hint(p, text);
     }
 
-    static const char* status_word(const Entry& e) noexcept {
+    // Delivery state beside my last bubble row: an icon, plus words when it
+    // needs attention ("waiting", "not sent").
+    static void status_mark(const Entry& e, char* out, std::size_t size) noexcept {
         switch (e.status) {
-            case Status::sending: return " - sending";
-            case Status::delivered: return " - delivered";
-            case Status::waiting: return " - waiting";
-            case Status::failed: return " - not sent";
+            case Status::delivered: fit(out, size, " %c%c%c", ui::mk::ink_ok, ui::ic::checks, ui::mk::end); return;
+            case Status::sending: fit(out, size, " %c%c%c", ui::mk::ink_muted, ui::ic::clock, ui::mk::end); return;
+            case Status::waiting:
+                fit(out, size, " %c%c waiting%c", ui::mk::ink(ui::amber), ui::ic::clock, ui::mk::end);
+                return;
+            case Status::failed:
+                fit(out, size, " %c%c not sent%c", ui::mk::ink_danger, ui::ic::alert, ui::mk::end);
+                return;
             case Status::received: break;
         }
-        return "";
+        if (size) out[0] = 0;
     }
 
-    // One message laid out in 40-column rows: breaks at spaces, splits only
-    // words longer than a row, and keeps the delivery status in one piece.
+    // One message as a chat bubble: mine on the right in the section tint,
+    // theirs on the left. Words wrap at 28 columns; the bubble is a rectangle
+    // as wide as its longest row. Channel messages keep "Name:" in that
+    // sender's colour.
+    static constexpr std::size_t bubble_cols = 27;  // leaves room for " ! not sent" and the edge
     struct Wrapped {
-        std::array<std::array<char, 41>, 8> rows{};
+        std::array<std::array<char, ui::line_bytes + 1>, 8> rows{};
         std::size_t count{};
     };
-    static void wrap(const Entry& e, const Name& name, Wrapped& out) noexcept {
-        char text[text_max + name_max + 4];
-        if (e.direction == Direction::incoming && name.empty())
-            fit(text, sizeof text, "%s", e.text.chars.data());  // channel lines carry their sender
-        else
-            fit(text, sizeof text, "%s: %s",
-                e.direction == Direction::outgoing ? "Me" : name.chars.data(), e.text.chars.data());
-        const char* status = status_word(e);
-        std::size_t col = 0;
-        bool full = false;
-        auto newline = [&]() noexcept {
-            if (out.count < out.rows.size()) ++out.count;
-            else full = true;  // the rest does not fit; drop it
-            col = 0;
-        };
-        auto put = [&](const char* word, std::size_t n) noexcept {
-            if (!out.count) out.count = 1;
-            while (n && !full) {
-                if (col && col + n > 40) newline();
-                if (full) return;
-                const auto room = 40 - col, take = n < room ? n : room;
-                std::memcpy(out.rows[out.count - 1].data() + col, word, take);
-                col += take;
-                word += take;
-                n -= take;
-                if (n) newline();
+    static void wrap(const Entry& e, bool channel, Wrapped& out) noexcept {
+        char lines[8][bubble_cols + 1]{};
+        std::size_t nl = 0, widest = 0;
+        const char* t = e.text.chars.data();
+        while (*t && nl < 8) {
+            while (*t == ' ') ++t;
+            if (!*t) break;
+            const std::size_t len = std::strlen(t);
+            std::size_t take = len;
+            if (len > bubble_cols) {
+                take = bubble_cols;
+                while (take > 0 && t[take] != ' ') --take;
+                if (take == 0) take = bubble_cols;
             }
-        };
-        for (const char* p = text; *p;) {
-            const char* end = p;
-            while (*end && *end != ' ') ++end;
-            put(p, static_cast<std::size_t>(end - p));
-            p = end;
-            if (*p == ' ') {
-                if (col && col < 40) put(" ", 1);
-                ++p;
-            }
+            std::memcpy(lines[nl], t, take);
+            lines[nl][take] = 0;
+            widest = take > widest ? take : widest;
+            ++nl;
+            t += take;
         }
-        if (*status) {
-            const auto n = std::strlen(status);
-            if (col + n > 40) newline();
-            if (col == 0) ++status;  // no leading space on a fresh row
-            put(status, std::strlen(status));
+        if (!nl) nl = 1;
+        const bool mine = e.direction == Direction::outgoing;
+        char mark[24];
+        status_mark(e, mark, sizeof mark);
+        const std::size_t mark_cols = ui::visible(mark);
+        // Sender prefix in channel messages ("Alex: ..."): coloured on the first row.
+        std::size_t prefix = 0;
+        if (channel && !mine)
+            if (const char* colon = std::strstr(lines[0], ": ")) prefix = static_cast<std::size_t>(colon - lines[0]) + 1;
+        for (std::size_t k = 0; k < nl; ++k) {
+            const char code = mine ? ui::mk::out : ui::mk::in;
+            char body[ui::line_bytes + 1]{};
+            std::size_t b = 0;
+            body[b++] = code;
+            if (k == 0) body[b++] = code;  // first row of the message
+            body[b++] = ' ';
+            const std::size_t len = std::strlen(lines[k]);
+            for (std::size_t i = 0; i < len; ++i) {
+                if (k == 0 && prefix && i == 0) {
+                    char sender[bubble_cols + 1]{};
+                    std::memcpy(sender, lines[0], prefix - 1);
+                    body[b++] = ui::mk::ink(ui::hue_of(sender));
+                }
+                body[b++] = lines[k][i];
+                if (k == 0 && prefix && i + 1 == prefix) body[b++] = ui::mk::ink_text;
+            }
+            for (std::size_t i = len; i < widest; ++i) body[b++] = ' ';
+            body[b++] = ' ';
+            body[b++] = ui::mk::end;
+            if (k + 1 == nl) body[b++] = ui::mk::end;  // last row of the message
+            auto& row = out.rows[out.count];
+            if (mine) {
+                // Right-aligned: the delivery mark sits beside the last row.
+                const std::size_t width = widest + 2 + mark_cols + 1, pad = width < ui::page_cols ? ui::page_cols - width : 0;
+                fit(row.data(), row.size(), "%*s%s%s", static_cast<int>(pad), "", body,
+                    k + 1 == nl ? mark : "");
+            } else {
+                fit(row.data(), row.size(), "%s", body);
+            }
+            ++out.count;
+            if (out.count == out.rows.size()) return;
         }
     }
 
@@ -1523,11 +1665,16 @@ private:
         const auto* c = current();
         if (!c) return;
         char text[64];
-        if (c->card.id == everyone_id())
-            fit(text, sizeof text, "# %s - everyone nearby", channel_label());
-        else
+        const bool channel = c->card.id == everyone_id();
+        if (channel) {
+            p.tone = tone_network;
+            fit(text, sizeof text, "%s - everyone nearby", channel_label());
+            title(p, ui::ic::hash, text);
+        } else {
+            p.tone = ui::hue_of(c->card.name.chars.data());
             fit(text, sizeof text, "%s%s", c->card.name.chars.data(), any_mismatch(*c) ? "   ! LoRa settings differ" : "");
-        p.title.set(Role::title, text);
+            title(p, ui::ic::chat, text);
+        }
         // Newest at the bottom. Find where the latest `keep` lines begin, then
         // add them oldest to newest, re-wrapping one message at a time.
         constexpr std::size_t keep = 24;
@@ -1542,7 +1689,7 @@ private:
                 continue;
             }
             w = Wrapped{};
-            wrap(*e, shown_name(*c), w);
+            wrap(*e, channel, w);
             if (last == none) last = i;
             first = i;
             drop = used + w.count > keep ? used + w.count - keep : 0;
@@ -1558,9 +1705,8 @@ private:
             const auto* e = chat_.at(i);
             if (e->peer != c->card.id) continue;
             w = Wrapped{};
-            wrap(*e, shown_name(*c), w);
-            const auto role = e->status == Status::failed ? Role::warn : Role::text;
-            for (std::size_t k = i == first ? drop : 0; k < w.count; ++k) p.add(role, w.rows[k].data());
+            wrap(*e, channel, w);
+            for (std::size_t k = i == first ? drop : 0; k < w.count; ++k) p.add(Role::text, w.rows[k].data());
         }
         p.bottom = true;
         p.pack_bottom = true;
@@ -1591,7 +1737,8 @@ private:
 
     void draw_settings(ui::Page& p) const noexcept {
         const auto& s = saved_.settings;
-        p.title.set(Role::title, "My radio settings");
+        p.tone = tone_settings;
+        title(p, ui::ic::gear, "My radio settings");
         char text[40];
         const auto* r = meshtastic::region(s.meshtastic.region);
         describe(s.meshcore, text, sizeof text);
@@ -1609,7 +1756,7 @@ private:
             if (focus) p.anchor = at;
         }
         p.gap();
-        if (const auto* n = notice()) p.add(Role::warn, n);
+        if (const auto* n = notice()) warn_lines(p, n);
         p.add(Role::muted, "Choose the region where you are.");
         p.add(Role::muted, "Contacts see changes when you next");
         p.add(Role::muted, "message them.");
@@ -1625,7 +1772,8 @@ private:
     void draw_pick(ui::Page& p) const noexcept {
         const auto count = choices();
         const char* titles[] = {"Meshtastic region", "Meshtastic preset", "MeshCore settings"};
-        p.title.set(Role::title, titles[setting_]);
+        p.tone = tone_settings;
+        title(p, ui::ic::gear, titles[setting_]);
         p.add(Role::muted, setting_ == 0 ? "Choose where you use the radio." : "Both devices must use the same.");
         for (std::size_t i = 0; i < count; ++i) {
             char label[40];
@@ -1639,8 +1787,9 @@ private:
             char lo[12], hi[12], text[40];
             mhz(reg.lower_khz, lo, sizeof lo);
             mhz(reg.upper_khz, hi, sizeof hi);
-            fit(text, sizeof text, "%s-%s MHz%s", lo, hi, reg.licensed ? " - license needed" : "");
-            p.add_footer(reg.licensed ? Role::warn : Role::muted, text);
+            fit(text, sizeof text, "%s-%s MHz%s", lo, hi,
+                !region_usable(reg.code) ? " - not on this radio" : reg.licensed ? " - license needed" : "");
+            p.add_footer(reg.licensed || !region_usable(reg.code) ? Role::warn : Role::muted, text);
         }
         char text[64];
         fit(text, sizeof text, "%s: choose  %s: cancel", keys_.select, keys_.back);
@@ -1686,7 +1835,8 @@ private:
         cfg.user.hw_model = model_ == Model::pager      ? mesh::meshtastic::hw_t_lora_pager
                             : model_ == Model::tdeck_plus ? mesh::meshtastic::hw_t_deck
                                                           : mesh::meshtastic::hw_private;
-        cfg.user.role = mesh::meshtastic::role_client_mute;
+        cfg.relay = saved_.relay;
+        cfg.user.role = saved_.relay ? mesh::meshtastic::role_client : mesh::meshtastic::role_client_mute;
         return cfg;
     }
     static bool same_config(const mesh::NodeConfig& a, const mesh::NodeConfig& b) noexcept {
@@ -1695,6 +1845,15 @@ private:
     }
     void service_lora() noexcept {
         if (!lora_) return;
+        // The Meshtastic node number comes from the device ID, which needs
+        // true random numbers, which need a radio running: start Bluetooth
+        // once so LoRa is not left waiting after setup. Bluetooth can be
+        // turned off again afterwards; the ID is kept.
+        if (saved_.lora && saved_.settings.meshtastic.set() && !saved_.has_identity && power_ == Power::off &&
+            !identity_radio_tried_) {
+            identity_radio_tried_ = true;
+            power_on();
+        }
         const bool wanted = saved_.lora && saved_.settings.meshtastic.set() && saved_.has_identity && node_number();
         if (!wanted) {
             if (lora_->running()) lora_->stop();
@@ -1711,6 +1870,8 @@ private:
                 }
             }
         }
+        // Relaying changes without restarting the radio.
+        if (lora_->running() && lora_->relaying() != saved_.relay) lora_->set_relay(saved_.relay);
         lora_->service(now_);
         mesh::Node::Event e{};
         for (unsigned i = 0; i < 8 && lora_->poll(e); ++i) lora_event(e);
@@ -2039,8 +2200,8 @@ private:
     }
 
     // ---- network ---------------------------------------------------------------
-    enum class NetItem : std::uint8_t { join, make, private_net, public_net, radio, lora };
-    std::size_t net_items(std::array<NetItem, 6>& out) const noexcept {
+    enum class NetItem : std::uint8_t { join, make, private_net, public_net, radio, lora, relay };
+    std::size_t net_items(std::array<NetItem, 7>& out) const noexcept {
         std::size_t n = 0;
         if (nfc_) {
             out[n++] = NetItem::join;
@@ -2051,10 +2212,11 @@ private:
         }
         out[n++] = NetItem::radio;
         if (lora_) out[n++] = NetItem::lora;
+        if (lora_) out[n++] = NetItem::relay;
         return n;
     }
     void network_input(Key key) noexcept {
-        std::array<NetItem, 6> list{};
+        std::array<NetItem, 7> list{};
         const auto n = net_items(list);
         if (network_cursor_ >= n) network_cursor_ = n - 1;
         if (key == Key::up || key == Key::down) {
@@ -2085,6 +2247,13 @@ private:
             case NetItem::lora:
                 saved_.lora = !saved_.lora;
                 persist();
+                break;
+            case NetItem::relay:
+                saved_.relay = !saved_.relay;
+                persist();
+                note(saved_.relay ? "Relaying: messages you hear go one hop further. Uses more battery."
+                                  : "Relaying off: only your own messages are sent.",
+                     View::network);
                 break;
         }
     }
@@ -2117,10 +2286,12 @@ private:
                     const auto n = name_draft_.size();
                     if (n) name_draft_.chars[n - 1] = 0;
                 } else if (key == Key::select) {
-                    if (!name_draft_.empty() && name_draft_ != saved_.name && saved_.has_identity) {
+                    // Kept even before the device ID exists (it needs the radio
+                    // running); ensure_identity() then keeps this name.
+                    if (!name_draft_.empty() && name_draft_ != saved_.name) {
                         saved_.name = name_draft_;
                         persist();
-                        publish();
+                        if (saved_.has_identity) publish();
                     }
                     setup_step_ = 2;
                 } else if (key == Key::back) {
@@ -2136,6 +2307,7 @@ private:
                         next.meshtastic = MeshtasticSettings{};
                     } else {
                         const auto& r = meshtastic::regions[region_cursor_ - 1];
+                        if (!region_usable(r.code)) return;  // footer explains
                         next.meshtastic = MeshtasticSettings{r.code, r.default_preset, 0};
                     }
                     apply_settings(next);
@@ -2210,16 +2382,24 @@ private:
         char text[64];
         switch (setup_step_) {
             case 0:
-                p.title.set(Role::title, "Welcome to Meshable");
+                p.tone = tone_setup;
+                title(p, ui::ic::sun, "Welcome to Meshable");
                 p.add(Role::strong, "Message people nearby without");
                 p.add(Role::strong, "phones, cell service or internet.");
                 p.gap();
                 p.add(Role::text, "Two quick questions and you are set.");
+                {
+                    char one[24], two[24];
+                    chip(one, sizeof one, ui::mk::tone, ui::ic::person, "1 Name");
+                    chip(two, sizeof two, ui::mk::tone, ui::ic::globe, "2 Region");
+                    ui::addf(p, Role::text, "%s %c%c%c %s", one, ui::mk::ink_muted, ui::ic::chevron, ui::mk::end, two);
+                }
                 fit(text, sizeof text, "%s: start  %s: skip", keys_.select, keys_.back);
                 hint(p, text);
                 return;
             case 1:
-                p.title.set(Role::title, "1 of 2: Your name");
+                p.tone = tone_setup;
+                title(p, ui::ic::person, "1 of 2: Your name");
                 p.add(Role::text, "What should people see as your name?");
                 p.add(Role::muted, "Type it, then press Enter.");
                 p.gap();
@@ -2229,7 +2409,8 @@ private:
                 hint(p, text);
                 return;
             case 2: {
-                p.title.set(Role::title, "2 of 2: Where are you?");
+                p.tone = tone_setup;
+                title(p, ui::ic::globe, "2 of 2: Where are you?");
                 p.add(Role::muted, "Sets the legal radio band.");
                 const auto count = meshtastic::regions.size() + 1;
                 for (std::size_t i = 0; i < count; ++i) {
@@ -2244,31 +2425,36 @@ private:
                     }
                     if (focus) p.anchor = at;
                 }
-                if (region_cursor_ > 0 && meshtastic::regions[region_cursor_ - 1].licensed)
+                if (region_cursor_ > 0 && !region_usable(meshtastic::regions[region_cursor_ - 1].code))
+                    p.add_footer(Role::warn, "This device's radio has no 2.4 GHz.");
+                else if (region_cursor_ > 0 && meshtastic::regions[region_cursor_ - 1].licensed)
                     p.add_footer(Role::warn, "Needs an amateur radio license.");
                 fit(text, sizeof text, "%s: choose  %s: back", keys_.select, keys_.back);
                 hint(p, text);
                 return;
             }
             default: {
-                p.title.set(Role::title, "You are ready");
+                p.tone = tone_setup;
+                title(p, ui::ic::check, "You are ready");
                 if (saved_.settings.meshtastic.set() && !lora_) {
-                    p.add(Role::text, "Region saved. This device sends over");
-                    p.add(Role::text, "Bluetooth; LoRa comes in a later version.");
+                    ui::para(p, Role::text, "Region saved. This device sends over Bluetooth; LoRa comes in a later version.");
                 } else if (saved_.settings.meshtastic.set()) {
-                    ui::addf(p, Role::text, "You are on the public channel %s.", channel_label());
-                    p.add(Role::muted, "Anyone nearby with Meshtastic can read it.");
+                    fit(text, sizeof text, "You are on the public channel %s.", channel_label());
+                    ui::para(p, Role::text, text);
+                    ui::para(p, Role::muted, "Anyone nearby on Meshtastic can read it.");
                 } else {
                     p.add(Role::text, "Bluetooth only for now. Set a region");
                     p.add(Role::text, "later in My network to use LoRa.");
                 }
                 const char* labels[3] = {"Start", nfc_ ? "Join with an NFC tag" : "Pair a nearby device",
                                          "Pair a nearby device"};
+                const char icons[3] = {ui::ic::chat, nfc_ ? ui::ic::nfc : ui::ic::bt, ui::ic::bt};
+                const std::uint8_t hues[3] = {ui::mint, nfc_ ? ui::pink : ui::sky, ui::sky};
                 const std::size_t n = nfc_ ? 3 : 2;
                 for (std::size_t i = 0; i < n; ++i) {
                     const bool focus = i == setup_cursor_;
-                    const auto at = ui::addf(p, focus ? Role::focus : Role::text, "%c %s", focus ? '>' : ' ',
-                                             i == n - 1 && n == 2 ? labels[2] : labels[i]);
+                    const std::size_t k = i == n - 1 && n == 2 ? 2 : i;
+                    const auto at = menu(p, focus, hues[k], icons[k], labels[k]);
                     if (focus) p.anchor = at;
                 }
                 keys_hint(p, "choose");
@@ -2278,28 +2464,46 @@ private:
     }
 
     void draw_network_view(ui::Page& p) const noexcept {
-        p.title.set(Role::title, "My network");
-        std::array<NetItem, 6> list{};
+        p.tone = tone_network;
+        title(p, ui::ic::lora, "My network");
+        std::array<NetItem, 7> list{};
         const auto n = net_items(list);
         for (std::size_t i = 0; i < n; ++i) {
             const bool focus = i == network_cursor_;
-            const char mark = focus ? '>' : ' ';
-            const auto role = focus ? Role::focus : Role::text;
             std::size_t at = 0;
             switch (list[i]) {
-                case NetItem::join: at = ui::addf(p, role, "%c Join with an NFC tag", mark); break;
-                case NetItem::make: at = ui::addf(p, role, "%c Make a tag to invite people", mark); break;
-                case NetItem::private_net: at = ui::addf(p, role, "%c Start a private network", mark); break;
-                case NetItem::public_net: at = ui::addf(p, role, "%c Go back to the public channel", mark); break;
-                case NetItem::radio: at = ui::addf(p, role, "%c Region and radio settings", mark); break;
-                case NetItem::lora: at = ui::addf(p, role, "%c Turn LoRa %s", mark, saved_.lora ? "off" : "on"); break;
+                case NetItem::join: at = menu(p, focus, ui::pink, ui::ic::nfc, "Join with an NFC tag"); break;
+                case NetItem::make: at = menu(p, focus, ui::pink, ui::ic::plus, "Make a tag to invite people"); break;
+                case NetItem::private_net: at = menu(p, focus, ui::violet, ui::ic::lock, "Start a private network"); break;
+                case NetItem::public_net: at = menu(p, focus, ui::violet, ui::ic::globe, "Go back to the public channel"); break;
+                case NetItem::radio: at = menu(p, focus, ui::amber, ui::ic::gear, "Region and radio settings"); break;
+                case NetItem::lora:
+                    at = menu(p, focus, ui::violet, ui::ic::power, saved_.lora ? "Turn LoRa off" : "Turn LoRa on");
+                    break;
+                case NetItem::relay: {
+                    char words[ui::line_bytes + 1], state[16], ic[4];
+                    chip(state, sizeof state, saved_.relay ? ui::mk::ok : ui::mk::key, 0, saved_.relay ? "ON" : "OFF");
+                    tinted(ic, sizeof ic, ui::violet, ui::ic::link);
+                    fit(words, sizeof words, "%s Help relay messages", ic);
+                    // One more clear column: the scroll cue shares this row's edge.
+                    char edge[20];
+                    fit(edge, sizeof edge, "%s ", state);
+                    at = row(p, focus, words, edge);
+                    break;
+                }
             }
             if (focus) p.anchor = at;
         }
         p.gap();
-        if (const auto* text = notice()) p.add(Role::warn, text);
-        ui::addf(p, Role::strong, "Channel: %s (%s)", channel_label(),
-                 saved_.channel.public_key() ? "public" : "private");
+        if (const auto* text = notice()) warn_lines(p, text);
+        {
+            char kind[24], line[ui::line_bytes + 1];
+            const bool open = saved_.channel.public_key();
+            chip(kind, sizeof kind, open ? ui::mk::info : ui::mk::tone, open ? ui::ic::globe : ui::ic::lock,
+                 open ? "public" : "private");
+            fit(line, sizeof line, "Channel: %s %s", channel_label(), kind);
+            p.add(Role::strong, line);
+        }
         char settings[40];
         describe(saved_.settings.meshtastic, settings, sizeof settings);
         ui::addf(p, Role::text, "Radio: %s", settings);
@@ -2324,7 +2528,8 @@ private:
 
     void draw_offer(ui::Page& p) const noexcept {
         const auto& j = offer_;
-        p.title.set(Role::title, "Join from tag?");
+        p.tone = tone_tag;
+        title(p, ui::ic::nfc, "Join from tag?");
         p.bottom = true;
         p.scroll = text_scroll();
         if (j.has_contact) ui::addf(p, Role::strong, "From %s", j.name.chars.data());
@@ -2352,17 +2557,18 @@ private:
 
     void draw_tag(ui::Page& p) const noexcept {
         char text[64];
+        p.tone = tag_stage_ == TagStage::private_confirm ? tone_network : tone_tag;
         switch (tag_stage_) {
             case TagStage::offer: draw_offer(p); return;
             case TagStage::reading:
-                p.title.set(Role::title, "Join with a tag");
+                title(p, ui::ic::nfc, "Join with a tag");
                 p.add(Role::strong, "Hold the tag flat against the back");
                 p.add(Role::strong, "of the Pager, near the middle.");
                 p.gap();
-                p.add(Role::text, "Looking for a tag...");
+                ui::addf(p, Role::text, "%c Looking for a tag...", ui::ic::clock);
                 break;
             case TagStage::key_choice: {
-                p.title.set(Role::title, "Put your network key on the tag?");
+                title(p, ui::ic::key, "Put your network key on the tag?");
                 p.add(Role::text, "Yes: anyone holding the tag can join");
                 p.add(Role::text, "and read your private network.");
                 p.add(Role::text, "No: it shares your contact and radio");
@@ -2370,34 +2576,36 @@ private:
                 const char* labels[2] = {"Yes, include the key", "No, contact and band only"};
                 for (std::size_t i = 0; i < 2; ++i) {
                     const bool focus = i == key_cursor_;
-                    const auto at = ui::addf(p, focus ? Role::focus : Role::text, "%c %s", focus ? '>' : ' ', labels[i]);
+                    const auto at = i == 0 ? menu(p, focus, ui::amber, ui::ic::key, labels[i])
+                                           : menu(p, focus, ui::pink, ui::ic::person, labels[i]);
                     if (focus) p.anchor = at;
                 }
                 keys_hint(p, "choose");
                 return;
             }
             case TagStage::writing:
-                p.title.set(Role::title, "Make a tag");
+                title(p, ui::ic::nfc, "Make a tag");
                 p.add(Role::strong, "Hold a blank NTAG tag flat against");
                 p.add(Role::strong, "the back of the Pager.");
                 p.gap();
-                p.add(Role::text, include_key_ ? "Writing network, key and contact..." : "Writing network and contact...");
+                ui::addf(p, Role::text, "%c %s", ui::ic::clock,
+                         include_key_ ? "Writing network, key and contact..." : "Writing network and contact...");
                 p.add(Role::muted, "The tag's old content is replaced.");
                 break;
             case TagStage::written:
-                p.title.set(Role::title, "Tag ready");
+                title(p, ui::ic::check, "Tag ready");
                 p.add(Role::strong, "Anyone can tap it with a phone or a");
                 p.add(Role::strong, "Pager to join and contact you.");
-                if (include_key_) p.add(Role::warn, "It holds your private key: keep it safe.");
+                if (include_key_) ui::addf(p, Role::warn, "%c Holds your private key: keep it safe.", ui::ic::key);
                 keys_hint(p, "done");
                 return;
             case TagStage::failed:
-                p.title.set(Role::title, "Tag");
-                p.add(Role::warn, tag_message_ ? tag_message_ : "That did not work.");
+                title(p, ui::ic::alert, "Tag");
+                warn_lines(p, tag_message_ ? tag_message_ : "That did not work.");
                 keys_hint(p, "try again");
                 return;
             case TagStage::private_confirm:
-                p.title.set(Role::title, "Start a private network?");
+                title(p, ui::ic::lock, "Start a private network?");
                 p.add(Role::text, "A new secret key is made on this");
                 p.add(Role::text, "device. Only people you give a tag");
                 p.add(Role::text, "with the key can read it.");
@@ -2405,7 +2613,7 @@ private:
                 hint(p, "Y: start   N: cancel");
                 return;
             case TagStage::idle:
-                p.title.set(Role::title, "Tag");
+                title(p, ui::ic::nfc, "Tag");
                 break;
         }
         fit(text, sizeof text, "%s: cancel", keys_.back);
@@ -2465,6 +2673,7 @@ private:
     std::size_t tag_bytes_{}, key_cursor_{}, network_cursor_{}, setup_step_{}, setup_cursor_{}, region_cursor_{};
     Join offer_{};
     Name name_draft_{};
+    bool identity_radio_tried_{};
 };
 
 }  // namespace meshable::contacts

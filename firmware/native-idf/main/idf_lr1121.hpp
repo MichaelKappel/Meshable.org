@@ -1,5 +1,6 @@
 #pragma once
-// LR1121 LoRa radio for the stock T-LoRa Pager (experimental, v0.1.215).
+// LR1121 LoRa radio for the stock T-LoRa Pager (experimental, v0.1.215; chip
+// selection with the SX1262 driver in idf_pager_radio.hpp from v0.1.217).
 //
 // Implements mesh::LoRaRadio for the Meshtastic node: reset, TCXO (3.0 V),
 // RF switch on DIO5/DIO6, DC-DC regulator, calibration, LoRa modem and packet
@@ -16,6 +17,7 @@
 // radio to standby and removes its power rail.
 #include "meshable/mesh/node.hpp"
 #include "bus/pager_pins.hpp"
+#include "idf_radio_board.hpp"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_timer.h"
@@ -24,17 +26,6 @@
 #include <cstring>
 
 namespace meshable::native_radio {
-
-// What the radio needs from the board owner.
-class RadioBoard {
-public:
-    virtual bool radio_ready() noexcept = 0;            // board running, bus healthy
-    virtual bool radio_power(bool on) noexcept = 0;     // expander rail
-    virtual spi_device_handle_t radio_spi() noexcept = 0;
-
-protected:
-    ~RadioBoard() = default;
-};
 
 class IdfLr1121 final : public mesh::LoRaRadio {
 public:
@@ -189,6 +180,9 @@ public:
         fault_ = fault_reported_ = false;
     }
     std::uint16_t firmware() const noexcept { return firmware_; }
+    // True after GetVersion answered with another chip type (not a fault:
+    // the Pager radio selector then tries the SX1262 driver).
+    bool wrong_chip() const noexcept { return wrong_chip_; }
 
 private:
     static void be32(std::uint8_t* p, std::uint32_t v) noexcept {
@@ -304,6 +298,7 @@ private:
         return irq;
     }
     bool power_up() noexcept {
+        wrong_chip_ = false;
         for (int pin : {pager_board::radio_busy, pager_board::radio_irq}) {
             gpio_config_t in{};
             in.pin_bit_mask = std::uint64_t{1} << pin;
@@ -320,7 +315,9 @@ private:
         if (!wait_busy(500)) return false;
         powered_ = true;
         std::uint8_t version[4]{};
-        if (!read(0x0101, nullptr, 0, version, 4) || version[1] != 0x03) return false;  // 0x03 = LR1121
+        if (!read(0x0101, nullptr, 0, version, 4)) return false;
+        wrong_chip_ = version[1] != 0x03;  // 0x03 = LR1121
+        if (wrong_chip_) return false;
         firmware_ = static_cast<std::uint16_t>(version[2] << 8 | version[3]);
         std::uint8_t errors[2]{};
         const std::uint8_t tcxo[4] = {0x06, 0x00, 0x00, 163};  // 3.0 V, 5 ms in 30.52 us steps
@@ -343,7 +340,7 @@ private:
 
     RadioBoard& board_;
     mesh::meshtastic::LoRaParams params_{};
-    bool powered_{}, configured_{}, transmitting_{}, fault_{}, fault_reported_{};
+    bool powered_{}, configured_{}, transmitting_{}, fault_{}, fault_reported_{}, wrong_chip_{};
     std::int64_t tx_deadline_{}, busy_since_{};
     std::uint16_t firmware_{};
     std::uint8_t buffer_[2 + 256]{};

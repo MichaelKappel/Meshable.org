@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.216"
+SOURCE_VERSION = "0.1.221"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
     ('getting-started', 'Getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
@@ -88,7 +88,7 @@ class Portal:
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.trial = load(ROOT / 'templates/pager-trial.html')
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')]}
+                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(f'screen-{name}.png', 'image/png') for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-device-tools', 'deck-contacts', 'deck-chat')]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
                          for name in ('join', 'bluetooth', 'portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
@@ -257,7 +257,7 @@ class Portal:
         for d in devices:
             status, manufacturer, name, platform, radio = map(escape, (d.status, d.manufacturer, d.name, d.platform, d.radio))
             label = 'Verified' if d.status == 'verified' else 'Unverified'
-            build_note = ('Experimental build: Meshtastic LoRa, NFC join tags and Bluetooth contacts.' if d.radio.startswith('LR1121') and 'Pager' in d.name
+            build_note = ('Experimental build: Meshtastic LoRa, NFC join tags and Bluetooth contacts.' if d.radio.startswith(('LR1121', 'SX1262')) and 'Pager' in d.name
                           else 'Experimental build: Bluetooth contacts; LoRa off (this radio has no driver yet).' if 'Pager' in d.name
                           else 'Experimental build: Meshtastic LoRa on the SX1262 and Bluetooth contacts (no NFC reader).')
             cards.append(f'<article class="panel"><div class="tag {status}">{label}</div><h3>{manufacturer} {name}</h3><p>{platform} &middot; {radio}</p><p>{build_note}</p></article>')

@@ -244,4 +244,4 @@ Routes from the [UI/UX research intake](../docs/long-term-memory/research/ui-res
 
 ## Device variant reports V01-V02
 
-- T-Deck Plus hardware check for v0.1.216: with a region chosen, the top row leaves LORA SET UP; a stock Meshtastic node on the same channel receives a channel message and acknowledges a direct message; a unit without the LoRa module shows LORA ERROR and Bluetooth contacts still work. [Review](../docs/long-term-memory/research/variant-reports-intake.md#claim-dispositions)
+- T-Deck Plus hardware check for v0.1.216: with a region chosen, the top row leaves LORA SET UP; a stock Meshtastic node on the same channel receives a channel message and acknowledges a direct message; a unit without the LoRa module shows LORA ERROR and Bluetooth contacts still work. v0.1.217 Pager: boot log names the chip ("LoRa radio: LR1121" or "SX1262"); an SX1262 Pager is offered no 2.4 GHz region and joins the same channel as the LR1121 Pager. [Review](../docs/long-term-memory/research/variant-reports-intake.md#claim-dispositions)

@@ -1,5 +1,6 @@
 #pragma once
 #include "font_spleen_12x24.hpp"
+#include "font_spleen_8x16.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -45,4 +46,6 @@ inline constexpr Font compact{8, 16, glyphs::compact_8x16.data()};
 // Spleen 12x24: 15 px capitals with 2 px stems. On the 227 PPI Pager that is
 // 1.68 mm, about 16.5 arcmin at 35 cm (the cited legibility floor is 16).
 inline constexpr Font legible{12, 24, glyphs::spleen_12x24};
+// Spleen 8x16: the T-Deck Plus text font from v0.1.218 (10 px capitals, 1 px stems).
+inline constexpr Font text8x16{8, 16, glyphs::spleen_8x16};
 }  // namespace meshable::ui

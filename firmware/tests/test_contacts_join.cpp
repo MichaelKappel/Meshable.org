@@ -6,6 +6,7 @@
 #include "meshable/contacts/app.hpp"
 #include <string>
 #include <vector>
+#include <algorithm>
 
 using namespace meshable;
 using namespace meshable::contacts;
@@ -165,6 +166,25 @@ void record_v2() {
     CHECK(!back.book.at(1)->paired() && back.book.find_node(0x04030201));
     // Empty addresses never match a Bluetooth lookup.
     CHECK(!back.book.find(Address{}));
+    // v0.1.221 "Help relay messages" is flag 16 of the same record version.
+    // Off (the default) keeps the bytes exactly as before, so older firmware
+    // still loads them; on sets only that bit.
+    CHECK(!back.relay && buf[3] == 2 && (buf[4] & 16) == 0);
+    Saved relaying = s;
+    relaying.relay = true;
+    std::vector<std::uint8_t> on(saved_max);
+    const auto m = encode(relaying, on.data(), on.size());
+    REQUIRE(m == n);
+    CHECK(on[4] == (buf[4] | 16));
+    CHECK(std::equal(on.begin() + 5, on.begin() + static_cast<std::ptrdiff_t>(n) - 4, buf.begin() + 5));
+    Saved relay_back{};
+    CHECK(decode(on.data(), m, relay_back) == Load::ok && relay_back.relay && !relay_back.lora);
+    // Unknown flags are still refused.
+    std::vector<std::uint8_t> bad(on.begin(), on.begin() + static_cast<std::ptrdiff_t>(m));
+    bad[4] |= 32;
+    const auto bad_crc = crc32(bad.data(), bad.size() - 4);
+    for (unsigned i = 0; i < 4; ++i) bad[bad.size() - 4 + i] = static_cast<std::uint8_t>(bad_crc >> (8 * i));
+    CHECK(decode(bad.data(), bad.size(), relay_back) == Load::corrupt);
     // A version 1 record (v0.1.214) still loads, with public channel defaults.
     std::vector<std::uint8_t> v1{'M', 'B', 'K', 1, 3, 1, 0, 0};
     v1.insert(v1.end(), s.id.begin(), s.id.end());
@@ -215,6 +235,37 @@ struct QuietLink final : Link {
         return true;
     }
 };
+// Like the device: no true random numbers until Bluetooth is running.
+struct ColdLink final : Link {
+    bool on{}, told{};
+    unsigned starts{};
+    bool start() noexcept override {
+        ++starts;
+        on = true;
+        return true;
+    }
+    void stop() noexcept override { on = false; }
+    bool publish(const Card&) noexcept override { return true; }
+    bool trust(const Address*, std::size_t) noexcept override { return true; }
+    bool discover(bool) noexcept override { return false; }
+    bool pair(const Address&) noexcept override { return false; }
+    bool confirm(const Address&, bool) noexcept override { return false; }
+    bool send(const Address&, const Frame&, std::uint32_t) noexcept override { return false; }
+    bool forget(const Address&) noexcept override { return true; }
+    bool poll(Event& e) noexcept override {
+        if (!on || told) return false;
+        told = true;
+        e = Event{};
+        e.kind = EventKind::started;
+        e.peer.bytes = {0x10, 0x3f, 0x11, 0x22, 0x33, 0x44};
+        return true;
+    }
+    bool random(std::uint8_t* out, std::size_t n) noexcept override {
+        if (!on) return false;
+        for (std::size_t i = 0; i < n; ++i) out[i] = static_cast<std::uint8_t>(0x5a + i * 7);
+        return true;
+    }
+};
 struct MemStore final : Store {
     std::vector<std::uint8_t> bytes;
     StoreRead load(Saved& out) noexcept override {
@@ -233,6 +284,7 @@ struct Radio final : mesh::LoRaRadio {
     Air* air{};
     mtm::LoRaParams p{};
     bool on{};
+    bool wide{true};  // false models an SX1262 (no 2.4 GHz)
     int done{};
     std::vector<Frame> inbox;
     bool configure(const mtm::LoRaParams& lp) noexcept override {
@@ -254,6 +306,7 @@ struct Radio final : mesh::LoRaRadio {
     }
     void sleep() noexcept override { on = false; }
     std::int8_t max_power_dbm(bool) const noexcept override { return 22; }
+    bool supports_wide() const noexcept override { return wide; }
 };
 struct Air {
     std::vector<Radio*> radios;
@@ -373,7 +426,7 @@ void end_to_end() {
     a.app.lora_badge(badge, sizeof badge);
     CHECK(std::string(badge) == "LORA ON");
     auto screen = a.screen();
-    CHECK(has(screen, "Contacts") && has(screen, "# LongFast") && has(screen, "My network and tags"));
+    CHECK(has(screen, "Contacts") && has(screen, "LongFast") && has(screen, "My network and tags"));
     CHECK(has(screen, "LORA ON"));
 
     // Alice makes a tag (public channel: no key question).
@@ -382,7 +435,7 @@ void end_to_end() {
     a.app.input(Key::select, 0, now);
     CHECK(a.app.view() == App::View::network);
     screen = a.screen();
-    CHECK(has(screen, "Channel: LongFast (public)") && has(screen, "Your Meshtastic ID: !"));
+    CHECK(has(screen, "Channel: LongFast") && has(screen, "public") && has(screen, "Your Meshtastic ID: !"));
     a.app.input(Key::down, 0, now);  // Make a tag
     a.app.input(Key::select, 0, now);
     CHECK(a.app.tag_stage() == App::TagStage::writing && has(a.screen(), "Hold a blank NTAG tag"));
@@ -444,7 +497,7 @@ void end_to_end() {
     a.app.input(Key::up, 0, now);
     a.app.input(Key::up, 0, now);
     a.app.input(Key::select, 0, now);
-    CHECK(a.app.view() == App::View::chat && has(a.screen(), "# LongFast - everyone nearby"));
+    CHECK(a.app.view() == App::View::chat && has(a.screen(), "LongFast - everyone nearby"));
     CHECK(has(a.screen(), "Public: anyone nearby can read this"));
     a.type("hello all", now);
     a.app.input(Key::select, 0, now);
@@ -494,7 +547,7 @@ void end_to_end() {
     a.app.input(Key::up, 0, now);      // "Yes, include the key"
     a.app.input(Key::select, 0, now);
     tick({&a, &b}, now, 100);
-    CHECK(has(a.screen(), "It holds your private key"));
+    CHECK(has(a.screen(), "Holds your private key"));
     // Bob taps it and joins the private network.
     b.tag.area = a.tag.area;
     b.tag.present = true;
@@ -578,7 +631,106 @@ void tag_failures() {
     CHECK(!has(e.screen(), "# LongFast"));
 }
 
+// A radio without 2.4 GHz (SX1262): the setup picker refuses the 2.4 GHz
+// region with an explanation, and a sub-GHz region still works.
+void narrow_radio() {
+    Air air;
+    Device d(66, air);
+    d.radio.wide = false;
+    std::uint64_t now = 1000;
+    std::size_t wide_at = 0;
+    for (std::size_t i = 0; i < meshtastic::regions.size(); ++i)
+        if (mtm::radio_facts(meshtastic::regions[i].code) && mtm::radio_facts(meshtastic::regions[i].code)->wide)
+            wide_at = i + 1;
+    CHECK(wide_at > 0);
+    d.app.service(now);
+    d.app.show();
+    d.app.input(Key::select, 0, now);
+    d.type("Sam", now);
+    d.app.input(Key::select, 0, now);
+    CHECK(has(d.screen(), "Where are you?"));
+    for (std::size_t i = 0; i < wide_at; ++i) d.app.input(Key::down, 0, now);
+    CHECK(has(d.screen(), "has no 2.4 GHz"));
+    d.app.input(Key::select, 0, now);
+    CHECK(has(d.screen(), "Where are you?") && !d.app.state().settings.meshtastic.set());
+    for (std::size_t i = 0; i < wide_at - 1; ++i) d.app.input(Key::up, 0, now);  // first region: US
+    CHECK(!has(d.screen(), "has no 2.4 GHz"));
+    d.app.input(Key::select, 0, now);
+    CHECK(has(d.screen(), "You are ready"));
+    d.app.input(Key::select, 0, now);
+    tick({&d}, now, 100);
+    CHECK(d.radio.on && !d.radio.p.wide && d.app.lora_state() == App::Lora::on);
+}
+
+// v0.1.218 regression: on a new device Bluetooth is off, so no device ID
+// exists yet. The name typed in setup must be kept, and LoRa must start
+// after setup (Bluetooth starts once to make the ID).
+void cold_start_setup() {
+    Air air;
+    ColdLink link;
+    MemStore store;
+    Radio radio;
+    radio.air = &air;
+    air.radios.push_back(&radio);
+    mesh::Node node{radio};
+    App app(link, store, Model::pager, Version{0, 1, 218}, pager_keys);
+    app.attach_lora(&node);
+    app.set_first_run_setup(true);
+    app.set_rows(13);
+    std::uint64_t now = 1000;
+    app.service(now);
+    app.show();
+    CHECK(app.view() == App::View::setup && !app.state().has_identity);
+    app.input(Key::select, 0, now);
+    for (const char* c = "Sam"; *c; ++c) app.input(Key::character, *c, now);
+    app.input(Key::select, 0, now);
+    CHECK(app.state().name.view() == "Sam");  // kept before any ID exists
+    app.input(Key::down, 0, now);             // United States
+    app.input(Key::select, 0, now);
+    app.input(Key::select, 0, now);           // Start
+    for (int i = 0; i < 20; ++i) app.service(now += 100);
+    CHECK(link.starts == 1 && app.state().has_identity && app.state().name.view() == "Sam");
+    CHECK(app.lora_state() == App::Lora::on && radio.on);
+    // Turning Bluetooth off afterwards keeps the ID and LoRa.
+    Saved reloaded{};
+    REQUIRE(decode(store.bytes.data(), store.bytes.size(), reloaded) == Load::ok);
+    CHECK(reloaded.has_identity && reloaded.name.view() == "Sam");
+}
+
 }  // namespace
+
+// v0.1.221: "Help relay messages" in My network, off by default, saved and
+// applied to the running node without restarting the radio.
+void relay_option() {
+    Air air;
+    Device a(33, air);
+    std::uint64_t now = 1000;
+    setup(a, "Ann", 1, now);
+    tick({&a}, now, 200);
+    CHECK(a.app.lora_state() == App::Lora::on && !a.node.relaying() && !a.app.state().relay);
+    const auto freq = a.radio.p.frequency_hz;
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // My network
+    CHECK(a.app.view() == App::View::network);
+    for (int i = 0; i < 5; ++i) a.app.input(Key::down, 0, now);
+    auto screen = a.screen();
+    CHECK(has(screen, "> ") && has(screen, "Help relay messages") && has(screen, "OFF"));
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.state().relay);
+    CHECK(has(a.screen(), "Relaying: messages you hear"));
+    tick({&a}, now, 100);
+    CHECK(a.node.relaying() && a.node.running() && a.radio.p.frequency_hz == freq);
+    CHECK(a.node.config().user.role == mesh::meshtastic::role_client);
+    a.app.input(Key::select, 0, now);
+    CHECK(!a.app.state().relay && has(a.screen(), "Relaying off"));
+    tick({&a}, now, 100);
+    CHECK(!a.node.relaying() && a.node.running());
+    // Saved: a restart keeps the choice.
+    a.app.input(Key::select, 0, now);
+    Saved loaded{};
+    CHECK(a.store.load(loaded) == StoreRead::ok && loaded.relay);
+}
 
 int main() {
     codec();
@@ -586,5 +738,8 @@ int main() {
     record_v2();
     end_to_end();
     tag_failures();
+    narrow_radio();
+    cold_start_setup();
+    relay_option();
     return meshable_test::summary("contacts_join");
 }

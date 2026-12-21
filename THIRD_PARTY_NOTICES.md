@@ -67,7 +67,15 @@ does not copy or modify its source. The NimBLE NOTICE file states:
 Anyone redistributing a firmware image must keep this notice and provide the
 Apache License 2.0 text (https://www.apache.org/licenses/LICENSE-2.0).
 
-## Spleen 12x24 bitmap font (glyph data compiled into firmware images)
+## Spleen 12x24 and 8x16 bitmap fonts (glyph data compiled into firmware images)
+
+From 0.1.218 the images also contain the printable ASCII glyphs of Spleen 8x16
+(https://github.com/fcambus/spleen, commit a4ae62c845208929ec25e609ff6cfe22925af05d,
+file `spleen-8x16.bdf`, SHA-256
+`f74bbf03d508791629f3b0ba37926851a7c5cd78f4fc069e7a270447d82c48dd`), converted
+unchanged into `firmware/core/include/meshable/ui/font_spleen_8x16.hpp` by
+`tools/ui_font_8x16.py`, under the same licence as below. Meshable's icons
+(`firmware/core/include/meshable/ui/markup.hpp`) are original pixel art.
 
 From 0.1.214 the Pager and T-Deck Plus firmware images contain the printable
 ASCII glyphs of Spleen 12x24 by Frederic Cambus

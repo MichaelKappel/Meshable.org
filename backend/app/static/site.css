@@ -201,3 +201,4 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 .bt-screens pre{margin:0;font-size:.78rem;line-height:1.35;white-space:pre-wrap;background:none;padding:0;color:inherit}
 .bt-screens figcaption{grid-column:1/-1;font-size:.8rem;opacity:.75}
 @media (max-width:640px){.bt-screens{grid-template-columns:1fr}}
+.screen-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin:18px 0 26px}.screen-shot{margin:0;min-width:0}.screen-shot img{display:block;width:100%;height:auto;image-rendering:pixelated;border:6px solid #070a0c;border-radius:10px;box-shadow:0 0 0 1px #53656c}.screen-shot figcaption{color:var(--muted);font-size:.85rem;margin-top:6px}

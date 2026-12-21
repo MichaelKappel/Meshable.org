@@ -256,6 +256,18 @@ public:
         if(bt_&&bt_->active()){bt_->input(forward?contacts::Key::down:contacts::Key::up,0,bt_time_);return ActionResult::consumed;}
         return move(forward) ? ActionResult::accepted : ActionResult::rejected;
     }
+    // The edge of a modifier key (ALT on the Pager) or of a key held with
+    // it but without a chord: wake and held-key protection only, no action.
+    // True when the press was live input (awake, not draining, not part of
+    // a wake), so a later tap of the modifier may act.
+    bool modifier(unsigned id, bool pressed) noexcept {
+        ++input_revision_;
+        const bool was_awake = awake();
+        const bool allowed = gate_.edge(id, pressed);
+        if (!was_awake && awake()) activity_ = true;
+        if (allowed) activity_ = true;
+        return allowed && !draining_;
+    }
     ActionResult key(unsigned id, bool pressed, Action action, char character = 0) noexcept {
         ++input_revision_;
         const bool was_awake = awake();

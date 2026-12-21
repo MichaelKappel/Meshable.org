@@ -1,4 +1,5 @@
 #pragma once
+#include "markup.hpp"
 #include "theme.hpp"
 #include <array>
 #include <cstdarg>
@@ -12,16 +13,25 @@
 // newest line) stays visible, with ^ and v marking hidden lines.
 namespace meshable::ui {
 inline constexpr std::size_t page_cols = 40;
+inline constexpr std::size_t line_bytes = 72;  // 40 visible columns plus markup
 
 struct Line {
-    std::array<char, page_cols + 1> text{};
+    std::array<char, line_bytes + 1> text{};
     Role role{Role::text};
+    // Copies `s`, clipping at 40 visible columns (markup is zero-width).
     void set(Role r, const char* s) noexcept {
         role = r;
         text.fill(0);
-        for (std::size_t i = 0; s && i < page_cols && s[i]; ++i) text[i] = s[i];  // clips at 40
+        std::size_t cols = 0;
+        for (std::size_t i = 0; s && s[i] && i < line_bytes; ++i) {
+            const bool shows = is_visible(static_cast<unsigned char>(s[i]));
+            if (shows && cols == page_cols) break;
+            text[i] = s[i];
+            cols += shows;
+        }
     }
     std::size_t size() const noexcept { return std::strlen(text.data()); }
+    std::size_t columns() const noexcept { return visible(text.data()); }
 };
 
 struct Page {
@@ -36,6 +46,7 @@ struct Page {
     bool bottom{};             // no anchor: keep the newest (last) lines visible
     bool pack_bottom{};        // short bodies sit just above the footer (chat)
     int scroll{};              // reader's offset from the anchored window, in lines
+    std::uint8_t tone{mint};   // section hue: title band, focus, strong text
 
     void clear() noexcept { *this = Page{}; }
     // Returns the new line's index, or none when the body is full.
@@ -59,6 +70,7 @@ struct Screen {
     static constexpr std::size_t max_rows = 15;
     std::array<Line, max_rows> rows{};
     std::size_t count{}, hidden_above{}, hidden_below{};
+    std::uint8_t tone{mint};
 };
 
 // Which body lines a device shows. `keep` lists body indices after spacing
@@ -96,9 +108,15 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
     const Window w = window(page, rows);
     out = Screen{};
     out.count = w.rows;
+    out.tone = page.tone;
     out.rows[0] = page.title;
-    out.rows[w.rows - 1] = page.hint;
-    out.rows[w.rows - 1].role = page.hint.role == Role::text ? Role::hint : page.hint.role;
+    // Key hints start one column in, so the first keycap has room to its left.
+    {
+        char hint[line_bytes + 2]{' '};
+        std::memcpy(hint + 1, page.hint.text.data(), page.hint.size());
+        out.rows[w.rows - 1].set(page.hint.role == Role::text ? Role::hint : page.hint.role,
+                                 page.hint.columns() + 2 <= page_cols && page.hint.size() ? hint : page.hint.text.data());
+    }
     for (std::size_t i = 0; i < w.footers; ++i) out.rows[w.rows - 1 - w.footers + i] = page.footer[i];
     const std::size_t shown = w.kept - w.start < w.view ? w.kept - w.start : w.view;
     const std::size_t top = page.pack_bottom ? 1 + w.view - shown : 1;
@@ -107,15 +125,74 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
         out.hidden_above = w.start;
         out.hidden_below = w.kept - w.start - w.view;
     }
-    // Hidden-line cues in the last column of the first and last body rows.
+    // Hidden-line cues in the last visible column of the first and last body
+    // rows (any open style span is closed first).
     auto cue = [&](std::size_t r, char c) noexcept {
-        auto& t = out.rows[r].text;
-        for (std::size_t i = 0; i + 1 < page_cols; ++i)
-            if (!t[i]) t[i] = ' ';
-        t[page_cols - 1] = c;
+        char text[line_bytes + 1]{};
+        const auto& t = out.rows[r].text;
+        std::size_t n = 0, cols = 0;
+        for (std::size_t i = 0; t[i] && n + 3 < line_bytes; ++i) {
+            const bool shows = is_visible(static_cast<unsigned char>(t[i]));
+            if (shows && cols + 1 == page_cols) break;
+            text[n++] = t[i];
+            cols += shows;
+        }
+        text[n++] = mk::end;
+        while (cols + 1 < page_cols && n + 1 < line_bytes) {
+            text[n++] = ' ';
+            ++cols;
+        }
+        text[n] = c;
+        out.rows[r].set(out.rows[r].role, text);
     };
     if (out.hidden_above) cue(1, '^');
     if (out.hidden_below) cue(w.view, 'v');
+}
+
+// Adds `text` as word-wrapped lines of at most 40 columns (plain text only).
+// Returns the number of lines added.
+// `width` below 40 leaves room before the scroll cue in the last column.
+inline std::size_t para(Page& page, Role role, const char* text, std::size_t width = page_cols) noexcept {
+    if (width == 0 || width > page_cols) width = page_cols;
+    std::size_t added = 0;
+    while (text && *text) {
+        while (*text == ' ') ++text;
+        if (!*text) break;
+        const std::size_t len = std::strlen(text);
+        std::size_t take = len;
+        if (len > width) {
+            take = width;
+            while (take > 0 && text[take] != ' ') --take;
+            if (take == 0) take = width;  // one long word: split it
+        }
+        char line[page_cols + 1]{};
+        std::memcpy(line, text, take);
+        if (page.add(role, line) == Page::none) break;
+        ++added;
+        text += take;
+    }
+    return added;
+}
+// Fills `line` with `left` and `right` aligned to the far edge (40 columns),
+// clipping `left` first. Both may carry markup.
+inline void spread(Line& line, Role role, const char* left, const char* right) noexcept {
+    char text[line_bytes + 1]{};
+    const std::size_t rc = visible(right), room = page_cols > rc ? page_cols - rc : 0;
+    const std::size_t max_left = rc && room ? room - 1 : room;  // one space before `right`
+    std::size_t n = 0, cols = 0;
+    for (std::size_t i = 0; left && left[i] && n < line_bytes; ++i) {
+        const bool shows = is_visible(static_cast<unsigned char>(left[i]));
+        if (shows && cols == max_left) break;
+        text[n++] = left[i];
+        cols += shows;
+    }
+    if (n < line_bytes) text[n++] = mk::end;
+    while (cols < room && n < line_bytes) {
+        text[n++] = ' ';
+        ++cols;
+    }
+    for (std::size_t i = 0; right && right[i] && n < line_bytes; ++i) text[n++] = right[i];
+    line.set(role, text);
 }
 
 // printf into one 40-column line, truncating safely.
@@ -123,7 +200,7 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
 __attribute__((format(printf, 3, 4)))
 #endif
 inline std::size_t addf(Page& page, Role role, const char* format, ...) noexcept {
-    char scratch[160];
+    char scratch[200];
     va_list args;
     va_start(args, format);
     const int n = std::vsnprintf(scratch, sizeof scratch, format, args);

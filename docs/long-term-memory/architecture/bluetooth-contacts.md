@@ -37,7 +37,7 @@ Numeric comparison protects pairing against a relay in the middle only if both u
 ## Next steps
 
 1. Owner hardware test: pair the Pager and T-Deck Plus, compare codes, exchange messages, try out-of-range retry, Bluetooth off/on and contact removal; report the boot log if anything fails.
-2. Keep contacts across firmware updates: an installer "update" path that leaves NVS intact.
+2. Done in v0.1.219: the web installer's **Keep contacts and settings** option (on by default) reads the device's partition table and skips the full chip erase when it is byte-identical, so NVS (contacts, pairings, device ID, name, settings) survives an update; a different layout, or the box unticked, erases everything after confirmation. The firmware store erases NVS only on an NVS format change (`ESP_ERR_NVS_NEW_VERSION_FOUND`, e.g. a future ESP-IDF major update). Checked by `backend/tests/check_experimental_install.js` (keep and layout scenarios); not run against a real device.
 3. Meshtastic part done in v0.1.215 on the Pager LR1121 (Send by: Auto / Bluetooth / Meshtastic / All, `App::heard()` from LoRa, cards carry the Meshtastic node); see [Meshtastic LoRa and join tags](meshtastic-lora-and-join.md#implemented-contract). Still open: MeshCore transport, card refresh over Bluetooth when devices meet.
 4. Unify the Pager's per-network workspace contacts with these person-centric contacts.
 5. Consider resolvable private addresses for Bluetooth privacy, and a larger app partition before adding LoRa stacks.

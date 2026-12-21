@@ -22,6 +22,10 @@ def run(args, cwd=ROOT, **kwargs):
 REQUIRED_LINUX_TESTS = frozenset("""
 messaging_contract
 ui_foundation
+ui_gallery_smoke
+ui_screens_published
+pager_tools_pages
+pager_chords
 meshtastic_core
 contacts_join_lora
 inbox_contract

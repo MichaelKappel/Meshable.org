@@ -294,6 +294,18 @@ struct Device {
             if (std::strstr(row.data(), needle)) return true;
         return false;
     }
+    // A row that reads `text` and also carries `icon` (state shown by icon,
+    // such as a delivered message's check marks).
+    bool shows_with(const char* text, char icon) const {
+        meshable::ui::Screen s{};
+        app.draw(s);
+        for (std::size_t r = 0; r < s.count; ++r) {
+            char plain[meshable::ui::line_bytes + 1];
+            meshable::ui::plain(s.rows[r].text.data(), plain, sizeof plain);
+            if (std::strstr(plain, text) && std::strchr(s.rows[r].text.data(), icon)) return true;
+        }
+        return false;
+    }
     // Moves the list cursor to the row containing `label` and selects it.
     bool choose(const char* label) {
         for (int i = 0; i < 40; ++i) key(Key::up);

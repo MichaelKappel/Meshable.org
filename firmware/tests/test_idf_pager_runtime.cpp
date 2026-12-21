@@ -135,17 +135,21 @@ int main(){
         auto ticks=[&](unsigned n){for(unsigned i=0;i<n;++i)if(app.step()==State::fault)return false;return true;};
         auto row=[&](unsigned r){return std::string_view(app.frame().lines[r].data());};
         // What the panel shows: legible contacts rows, or the shell frame.
-        auto shown=[&](unsigned r){return std::string_view(app.shown().text[r].data());};
+        // Rows as a reader sees them (markup dropped).
+        std::array<std::array<char,ui::line_bytes+1>,15> plain_rows{};
+        auto shown=[&](unsigned r){ui::plain(app.shown().text[r].data(),plain_rows[r].data(),plain_rows[r].size());return std::string_view(plain_rows[r].data());};
         auto shows=[&](std::string_view text){for(unsigned r=0;r<app.shown().tier->rows;++r)if(shown(r).find(text)!=std::string_view::npos)return true;return false;};
         auto legible=[&]{return app.shown().tier==&ui::pager_legible;};
         CHECK(app.start()&&ticks(100)&&app.state()==State::running);
-        CHECK(row(12).find("B: Bluetooth contacts")==0);
-        CHECK(!legible());
+        CHECK(row(12).find("B: Bluetooth contacts")==0);  // the compact frame is still built underneath
+        // v0.1.219: Device tools Home is shown on the legible tier, same items and focus.
+        CHECK(legible()&&shown(0).find("Device tools")==0&&shows("Networks")&&shows("SAVER OFF")&&shows("B: Meshable"));
+        CHECK(app.shown().roles[0]==ui::Role::title&&app.shown().tone==ui::amber);
         board.press(4);CHECK(ticks(20)&&bt.active());
         // One legible size: 8 rows of 40 columns, title band, key hint last.
-        CHECK(legible()&&bt.rows()==8&&shows("Bluetooth OFF")&&shows("+ Pair a nearby device"));
+        CHECK(legible()&&bt.rows()==8&&shows("Bluetooth OFF")&&shows("Pair a nearby device"));
         CHECK(shown(0).find("Bluetooth contacts")==0&&app.shown().roles[0]==ui::Role::title);
-        CHECK(shown(7).find("Wheel: move")==0&&app.shown().roles[7]==ui::Role::hint);
+        CHECK(shown(7).find(" Wheel: move")==0&&app.shown().roles[7]==ui::Role::hint);
         CHECK(ticks(120)&&app.visible());  // a full legible paint completes and lights the panel
         board.press(1);CHECK(ticks(10)&&row(0).find("SAVER ON")!=std::string_view::npos);  // saver shortcut still works
         CHECK(shown(0).find("SAVER")!=std::string_view::npos&&app.shown().roles[0]==ui::Role::saver);
@@ -166,7 +170,12 @@ int main(){
         CHECK(bt.state().book.size()==1&&shows("Paired with T-Deck 3F20."));
         board.press(5);CHECK(ticks(10)&&shows("T-Deck 3F20"));
         board.press(5);CHECK(ticks(10)&&!bt.active());  // ALT again leaves the app
-        CHECK(row(12).find("B: Bluetooth contacts")==0&&!legible());
+        CHECK(row(12).find("B: Bluetooth contacts")==0&&legible()&&shown(0).find("Device tools")==0);
+        // v0.1.220: every other Device tools screen is legible too, from the shell's own frame.
+        board.press(3);CHECK(ticks(20)&&row(3).find("> Meshtastic")==0);
+        CHECK(legible()&&shown(0).find("Networks")!=std::string_view::npos&&shows("> Meshtastic")&&shows("Offline / Recover"));
+        CHECK(app.shown().tone==ui::violet&&shows("ALT")&&!shows("independent of display"));
+        board.press(5);CHECK(ticks(20)&&legible()&&shown(0).find("Device tools")==0);
         // Screen off, then the T-Deck writes: the Pager lights up.
         board.press(2);CHECK(ticks(20)&&app.frame().blank&&!board.light);
         other.key(contacts::Key::back);

@@ -30,6 +30,7 @@ inline constexpr std::uint8_t default_hop_limit = 3;
 // Port numbers.
 inline constexpr std::uint32_t port_text = 1, port_nodeinfo = 4, port_routing = 5;
 // Device roles and hardware models announced in node info.
+inline constexpr std::uint32_t role_client = 0;  // repeats packets (relay on)
 inline constexpr std::uint32_t role_client_mute = 1;
 inline constexpr std::uint32_t hw_t_deck = 50, hw_t_lora_pager = 103, hw_private = 255;
 

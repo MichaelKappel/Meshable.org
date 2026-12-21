@@ -289,7 +289,7 @@ void messaging_delivery_and_retry() {
     a.key(Key::select);
     a.tick();
     b.tick();
-    CHECK(a.shows("Me: hi there - delivered"));
+    CHECK(a.shows_with("hi there", meshable::ui::ic::checks));  // delivered: green check marks
     CHECK(b.app.unread() == 1 && b.app.arrivals() == 1);
     char badge[16];
     b.app.badge(badge, sizeof badge);
@@ -302,7 +302,7 @@ void messaging_delivery_and_retry() {
     a.type("are you there");
     a.key(Key::select);
     a.tick();
-    CHECK(a.shows("are you there - waiting"));
+    CHECK(a.shows("are you there") && a.shows_with("waiting", meshable::ui::ic::clock));
     CHECK(a.shows("Not delivered yet - out of range"));
     const auto sends = a.link.sends;
     a.tick(5000);
@@ -317,8 +317,8 @@ void messaging_delivery_and_retry() {
     a.tick();
     a.tick();
     b.tick();
-    CHECK(a.shows("are you there - delivered"));
-    CHECK(b.shows("Pager 3F10: are you there"));
+    CHECK(a.shows_with("are you there", meshable::ui::ic::checks));
+    CHECK(b.shows("are you there"));
     // Chat view marks messages read.
     CHECK(b.app.unread() == 0);
     // Delivered duplicates are suppressed.
@@ -568,7 +568,7 @@ void extra_item_and_screens_stay_clean() {
     a.app.set_extra("Notes (RAM only)");
     a.app.show();
     a.tick();
-    CHECK(a.shows("Trackball: move  Click: open  Left: back"));
+    CHECK(a.shows("Roll: move  Click: open  Left: back"));
     CHECK(a.choose("Notes (RAM only)"));
     CHECK(!a.app.active() && a.app.take_extra() && !a.app.take_extra());
     a.app.show();
@@ -609,7 +609,7 @@ void extra_item_and_screens_stay_clean() {
     b.key(Key::back);
     CHECK(b.choose("T-Deck 3F10"));
     b.key(Key::select);
-    CHECK(b.shows("T-Deck 3F10: a message long enough"));
+    CHECK(b.shows("a message long enough"));
 }
 
 }  // namespace

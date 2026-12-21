@@ -29,12 +29,23 @@ struct Rig {
         }
         return true;
     }
+    // Rows as a reader sees them (chips, icons and colour codes dropped).
+    static std::string plain(const char* raw) {
+        char out[ui::line_bytes + 1];
+        ui::plain(raw, out, sizeof out);
+        return out;
+    }
     bool shows(std::string_view text) const {
         for (const auto& row : session.screen())
-            if (std::string_view(row.data()).find(text) != std::string_view::npos) return true;
+            if (plain(row.data()).find(text) != std::string::npos) return true;
         return false;
     }
-    std::string_view row(unsigned r) const { return session.screen()[r].data(); }
+    bool shows_icon(char icon) const {
+        for (const auto& row : session.screen())
+            if (std::string_view(row.data()).find(icon) != std::string_view::npos) return true;
+        return false;
+    }
+    std::string row(unsigned r) const { return plain(session.screen()[r].data()); }
     void roll(int pin) {
         sdk_gpio_stub::pulse(pin, 3);
         step();
@@ -66,13 +77,13 @@ int main() {
     // Bluetooth contacts is the home screen; the trackball interrupts are wired.
     for (const int pin : deck::trackball::pins) CHECK(handlers[static_cast<std::size_t>(pin)] != nullptr);
     CHECK(rig.row(0) == "Bluetooth contacts");
-    CHECK(rig.shows("Meshable 0.1.216 | LoRa off | GNSS off"));
-    CHECK(rig.shows("> + Pair a nearby device"));
-    CHECK(rig.shows("Trackball: move  Click: open  Left: back"));
+    CHECK(rig.shows("BT OFF") && rig.shows("v0.1.221"));  // status chips, version right
+    CHECK(rig.shows("> Pair a nearby device"));
+    CHECK(rig.shows("Roll: move  Click: open  Left: back"));
     // Two pulses are not a step; three are.
     pulse(15, 2);
     rig.step();
-    CHECK(rig.shows("> + Pair a nearby device"));
+    CHECK(rig.shows("> Pair a nearby device"));
     pulse(15, 1);
     rig.step();
     CHECK(rig.shows("> My radio settings"));
@@ -123,7 +134,7 @@ int main() {
     rig.key('\r');
     rig.step();
     rig.pager.tick();
-    CHECK(rig.shows("Me: Hello, Pager! - delivered"));
+    CHECK(rig.shows("Hello, Pager!") && rig.shows_icon(ui::ic::checks));
     CHECK(rig.pager.app.unread() == 1);
 
     // Screen times out; a reply from the Pager lights it up again.
@@ -138,7 +149,7 @@ int main() {
     rig.pager.tick();
     rig.step(2);
     CHECK(levels[42]);
-    CHECK(rig.shows("Pager 3F10: got it"));
+    CHECK(rig.shows("got it"));
     rig.session.dark();
     CHECK(!levels[42]);
     return meshable_test::summary("tdeck_contacts");

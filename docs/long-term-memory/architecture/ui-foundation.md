@@ -35,6 +35,9 @@ Strip painting with input sampled between strips (U03-SAMPLING), the wake-only f
 
 ## Next steps
 
+v0.1.218 adds colour by section, chips, keycaps, avatars, bubbles, icons and Spleen 8×16 on the T-Deck and Pager device tools: see the [visual language record](visual-language.md#elements).
+
+
 1. Owner checks on hardware: Bluetooth contacts on the Pager at normal reading distance, the T-Deck Plus letters and focus rail, and whether switching into or out of contacts shows a visible tear (U03-TEAR).
 2. Move the Pager shell to the legible tier screen by screen, Home first, as `ui::Page` views; update the published manual examples alongside, since `tools/check_manual_examples.py` runs them against the simulator.
 3. Then the interaction items: Navigate/Edit for every editable value, per-context key tables, flat state-gated menus and digit-cursor numeric entry.

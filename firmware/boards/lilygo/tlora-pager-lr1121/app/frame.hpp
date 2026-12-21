@@ -303,7 +303,7 @@ inline void render_frame(Frame& frame, Shell& shell, const Controller& controls,
             frame.put(2,"Countdown | RAM only | Not a safety alarm");
             switch(timer.state()){
                 case CountdownState::ready:
-                    std::snprintf(line,sizeof(line),"> %u minutes",timer.minutes());frame.put(4,line,true);
+                    std::snprintf(line,sizeof(line),"> %u minute%s",timer.minutes(),timer.minutes()==1?"":"s");frame.put(4,line,true);
                     frame.put(6,"Wheel: duration | Select: start");break;
                 case CountdownState::starting:
                 case CountdownState::running: {

@@ -11,20 +11,33 @@ namespace meshable::native_pager {
 // Vendor landscape orientation 0: MADCTL E8, 480x222 in 480x320 GRAM.
 inline constexpr native_display::PanelWindow pager_window{0,49,480,320};
 
-// Base physical QWERTY mapping. For the offline preview, ALT is Back,
-// CAPS opens Controls, Enter selects, and backspace erases. Full modifiers
-// and symbols are not yet implemented.
+// Base physical QWERTY mapping. Enter selects, CAPS opens Controls and
+// backspace erases. ALT is Back when tapped and, held, makes the next key a
+// chord (v0.1.221) for the actions the Pager has no key of its own for:
+//   ALT+Enter (or ALT + wheel press) Confirm   ALT+X Discard   ALT+D Dismiss
+//   ALT+S Save draft   ALT+R Resume draft   ALT+N View network
+//   ALT+E Energy Saver   ALT+Space Screen off
+// Letters keep typing text on every screen. Symbols are not yet implemented.
 constexpr pager_input::KeyMap pager_base_map() noexcept {
     using A=pager_app::Action;
     pager_input::KeyMap result{};
     constexpr char rows[]="qwertyuiopasdfghjkl\nzxcvbnm";
     for(unsigned i=0;i<19;++i)result[i]={true,A::character,rows[i]};
     result[19]={true,A::select,0};
-    result[20]={true,A::back,0};
+    result[20]={true,A::back,0,true};
     result[28]={true,A::control_center,0};
     for(unsigned i=0;i<7;++i)result[21+i]={true,A::character,rows[20+i]};
     result[29]={true,A::erase,0};
     result[30]={true,A::character,' '};
+    auto chord=[&result](unsigned key,A action){result[key].chorded=true;result[key].chord=action;};
+    chord(19,A::confirm);
+    chord(22,A::discard);       // x
+    chord(12,A::dismiss);       // d
+    chord(11,A::save_draft);    // s
+    chord(3,A::resume_draft);   // r
+    chord(26,A::view_network);  // n
+    chord(2,A::toggle_saver);   // e
+    chord(30,A::screen_off);    // space
     return result;
 }
 

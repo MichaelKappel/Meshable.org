@@ -57,7 +57,7 @@ class DiscoveryTests(unittest.TestCase):
         # the install erase and the exact MeshCore preset values.
         for term in ('Only switch if it is legal where you are', 'amateur radio license',
                      'sends over Meshtastic LoRa', 'not yet tested on physical hardware',
-                     'erases the whole device', '910.525 MHz, 62.5 kHz, SF7, CR5',
+                     'Keep contacts and settings', '910.525 MHz, 62.5 kHz, SF7, CR5',
                      'numeric comparison', 'fixed Bluetooth address', 'issues/new?template=device-report.yml'):
             self.assertIn(term, guide)
         self.assertNotIn('<!-- ', guide.split('<article class="profiles bluetooth-guide">')[1].split('</article>')[0])

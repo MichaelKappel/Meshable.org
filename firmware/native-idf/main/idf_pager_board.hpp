@@ -2,7 +2,7 @@
 #include "idf_pager_i2c_bus.hpp"
 #include "idf_pager_runtime.hpp"
 #include "pager_panel_startup.hpp"
-#include "idf_lr1121.hpp"
+#include "idf_radio_board.hpp"
 #include "idf_st25r3916.hpp"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"

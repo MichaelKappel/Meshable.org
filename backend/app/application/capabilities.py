@@ -31,7 +31,7 @@ CAPABILITIES = (
                'Pager LR1121 is the flagship development target; physical boot and recovery have not been validated.',
                'Review power rails, charger, pin/IRQ ownership and recovery before any authorized boot.', '/devices', 'Identify board variants and review hardware documentation; do not flash.'),
     Capability('radio', 'Native mesh interoperability', 'unvalidated',
-               'v0.1.215 Pager LR1121 and, from v0.1.216, the T-Deck Plus SX1262 (sub-GHz) join one Meshtastic channel: region frequency slots, modem presets, channel '
+               'v0.1.215 Pager LR1121, from v0.1.216 the T-Deck Plus SX1262 and from v0.1.217 the Pager SX1262 (sub-GHz, chip found at first start) join one Meshtastic channel: region frequency slots, modem presets, channel '
                'hash and AES-CTR channel encryption match Meshtastic values (906.875 MHz US Long Fast, 869.525 MHz '
                'EU 868, channel hash 8; protobuf bytes checked against the official Meshtastic classes); direct '
                'messages with acknowledgement, channel messages and node info; client-mute role, hourly duty-cycle '

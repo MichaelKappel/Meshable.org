@@ -58,6 +58,9 @@
     if (!ready() || attempt!==generation) return;
     if (!ui.lock()) return ui.line('USB','Stop monitoring before installing.','warn');
     const target=id('guide-device').selectedOptions[0].textContent;
+    // Update (v0.1.219): keep contacts, device ID and settings when the device
+    // already has exactly this partition layout; otherwise erase everything.
+    const keep=id('keep-data')?.checked!==false;
     let transport, port, erased=false, verified=false, phase='USB connection';
     container.hidden=true;
     checks.forEach(c=>c.disabled=true);
@@ -75,15 +78,34 @@
       const fresh=await (await request(path,AbortSignal.timeout(20000))).json();
       if(!valid(fresh)||JSON.stringify(fresh.builds[0].parts)!==JSON.stringify(parts))
         throw Error('Build changed. Reload before installing.');
-      if (!ready() || attempt!==generation || !window.confirm('Erase the entire flash and install Meshable '+version+' on '+target+'? All existing firmware, keys, messages and settings will be lost. The ESP32-S3 chip cannot identify the board variant.'))
-        throw Error('Cancelled before erase.');
+      let erase=true;
+      if(keep){
+        phase='layout check';
+        ui.line('KEEP','Reading the partition layout on the device…');
+        const current=await loader.readFlash(parts[1].offset,parts[1].bytes);
+        const same=current?.length===files[1].data.length&&files[1].data.every((b,i)=>current[i]===b);
+        erase=!same;
+        ui.line('KEEP',same?'Same layout: contacts, device ID and settings stay on the device.':
+          'Different layout on the device: this install must erase everything.',same?'ok':'warn');
+      }
+      const question=erase?
+        'Erase the entire flash and install Meshable '+version+' on '+target+'? All existing firmware, keys, messages and settings will be lost. The ESP32-S3 chip cannot identify the board variant.':
+        'Update '+target+' to Meshable '+version+' and keep contacts, the device ID and settings? The bootloader, partition table and app are replaced; saved data is not erased. The ESP32-S3 chip cannot identify the board variant.';
+      if (!ready() || attempt!==generation || !window.confirm(question))
+        throw Error(erase?'Cancelled before erase.':'Cancelled before update.');
       writing=true;
-      phase='erase'; erased=true;
       status.textContent='Keep USB connected and leave this tab open until verification finishes.';
-      ui.stage(2,'Erasing flash');
-      ui.line('ERASE','Full chip erase started. The screen may go dark.','warn');
-      await loader.eraseFlash();
-      ui.line('ERASE','Flash erased.','ok');
+      if(erase){
+        phase='erase'; erased=true;
+        ui.stage(2,'Erasing flash');
+        ui.line('ERASE','Full chip erase started. The screen may go dark.','warn');
+        await loader.eraseFlash();
+        ui.line('ERASE','Flash erased.','ok');
+      }else{
+        erased=true;  // writing starts now: a stop leaves the device needing a retry
+        ui.stage(2,'Keeping saved data');
+        ui.line('KEEP','No full erase: only the three images are rewritten.','ok');
+      }
       phase='write';
       let last=-1, bucket=-1;
       ui.stage(3,'Writing bootloader',0);
@@ -169,11 +191,12 @@
       if(attempt!==generation||!ready()||signal.aborted)return;
       if(!tool.ESPLoader||!tool.Transport)throw Error('USB tool unavailable.');
       const button=document.createElement('button');
-      button.type='button';button.className='action';button.textContent='Connect USB and review erase';
+      button.type='button';button.className='action';button.textContent=id('keep-data')?.checked!==false?'Connect USB and review update':'Connect USB and review erase';
       button.onclick=()=>flash(tool,parts,files,attempt);
       container.append(button);container.hidden=false;
       if(!ui.busy)ui.stage(1,'Ready to connect',0);
-      status.textContent='Connection may restart the device. Confirm the full erase after chip detection.';
+      status.textContent=id('keep-data')?.checked!==false?'Connection may restart the device. You confirm the update after chip detection.':
+        'Connection may restart the device. Confirm the full erase after chip detection.';
     } catch(e) {
       if(attempt!==generation)return;
       status.textContent=(signal.aborted?'Download timed out.':e.message)+' No write started.';

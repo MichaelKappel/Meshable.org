@@ -5,6 +5,8 @@
 #include "idf_power.hpp"
 #include "idf_portable.hpp"
 #include "app/presentation.hpp"
+#include "app/home_page.hpp"
+#include "app/shell_page.hpp"
 
 // First physical UI runtime composition. No fake RF, audio, or persistence.
 // A prepared board owner controls actual GPIO/rail/bus initialization and
@@ -249,7 +251,23 @@ public:
                 frame_.put(12,hint);
             }
         }
+        // Device tools on the legible tier: Home (v0.1.219) and every other
+        // shell screen (v0.1.220). SD notes keep their own compact view.
+        bool tools=false;
+        if(!legible&&!frame_.blank&&!book){
+            char chips[ui::line_bytes+1]{};
+            if(bt)bt->status_line(chips,sizeof chips);
+            // Home has its own page; every other shell screen and overlay is
+            // the shell's frame reflowed onto the legible tier (v0.1.220).
+            if(pager_app::legible_home(shell_,controls_,bt!=nullptr,storage&&storage->present(),chips,tools_page_)||
+               pager_app::legible_shell(frame_,shell_,controls_,tools_page_)){
+                ui::layout(tools_page_,ui::pager_legible.rows,tools_screen_);
+                legible_title(tools_screen_.rows[0],saver,status);
+                tools=true;
+            }
+        }
         if(legible)shown_.from(bt_screen_,frame_.blank,frame_.brightness);
+        else if(tools)shown_.from(tools_screen_,frame_.blank,frame_.brightness);
         else shown_.from(frame_);
         if(!presenter_.service(shown_)||!current()){fail(Fault::display);return state_;}
         return state_;
@@ -300,6 +318,7 @@ private:
     std::uint64_t epoch_{},i2c_epoch_{},panel_epoch_{};State state_{State::detached};Fault fault_{Fault::none};
     std::uint64_t wheel_window_start_{};unsigned wheel_window_count_{},wheel_recoveries_{};
     std::uint32_t bt_attention_{};ui::Screen bt_screen_{};pager_display::Grid shown_{};
+    ui::Page tools_page_{};ui::Screen tools_screen_{};
     // Legible title: the battery badge, or an urgent power word instead.
     static void legible_status(const pager_monitor::View& view,const char* note,char (&out)[24])noexcept{
         const char* urgent=note?note:pager_app::power_header(view);
@@ -312,15 +331,10 @@ private:
     // App title on the left, status right-aligned; amber while Energy Saver is on.
     static void legible_title(ui::Line& line,bool saver,const char* status)noexcept{
         char tail[32]{};
-        std::snprintf(tail,sizeof tail,"%s%s%s",saver?"SAVER":"",saver&&*status?" ":"",status);
-        const auto right=std::strlen(tail);
-        const auto room=ui::page_cols>right+1?ui::page_cols-right-1:0;
-        char text[ui::page_cols+1]{};
-        const auto left=std::min(line.size(),room);
-        std::memcpy(text,line.text.data(),left);
-        for(std::size_t i=left;i<ui::page_cols-right;++i)text[i]=' ';
-        std::memcpy(text+ui::page_cols-right,tail,right);
-        line.set(saver?ui::Role::saver:ui::Role::title,text);
+        std::snprintf(tail,sizeof tail,"%s%s%s ",saver?"SAVER":"",saver&&*status?" ":"",status);
+        char left[ui::line_bytes+1]{};
+        std::memcpy(left,line.text.data(),line.size());
+        ui::spread(line,saver?ui::Role::saver:ui::Role::title,left,tail);
     }
     OfflineProtocol mt_{dualmesh::Network::meshtastic},mc_{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages_{mt_,mc_};dualmesh::Inbox inbox_;

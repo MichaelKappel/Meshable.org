@@ -3,9 +3,15 @@
 // node or to everyone on the channel, receives text and node info, answers
 // direct messages with acknowledgements and announces its own node info.
 //
-// Role: "client mute". It never repeats other nodes' packets, so it adds no
-// load to the mesh beyond its own messages. Transmission obeys the region's
-// hourly duty-cycle limit and waits while the channel is busy.
+// Role: "client mute" by default: it never repeats other nodes' packets, so
+// it adds no load to the mesh beyond its own messages. With relay on
+// (v0.1.221, "Help relay messages") it rebroadcasts packets it hears on its
+// channel the Meshtastic way (managed flooding): hop limit minus one, its own
+// relay byte, payload untouched; it waits a random time that is shorter on a
+// weaker signal, and cancels when another node repeats the packet first.
+// Relays never displace the owner's messages and use at most half of the
+// hourly airtime. Transmission obeys the region's hourly duty-cycle limit and
+// waits while the channel is busy.
 //
 // One owner task calls service(), send_text() and poll(); nothing blocks.
 #include "meshtastic.hpp"
@@ -33,6 +39,8 @@ public:
     virtual void sleep() noexcept = 0;
     // Highest output power this board allows for the band.
     virtual std::int8_t max_power_dbm(bool wide) const noexcept = 0;
+    // False when the radio cannot use 2.4 GHz regions (SX1262).
+    virtual bool supports_wide() const noexcept { return true; }
 
 protected:
     ~LoRaRadio() = default;
@@ -43,6 +51,7 @@ struct NodeConfig {
     meshtastic::Channel channel{};
     std::uint32_t node{};
     meshtastic::User user{};
+    bool relay{};  // rebroadcast what others send on this channel
 };
 
 // Node numbers 0-3 and 0xffffffff are reserved by Meshtastic.
@@ -62,14 +71,16 @@ public:
         std::int8_t snr_db{};
     };
     struct Stats {
-        std::uint32_t sent{}, received{}, ignored{}, acks{};
+        std::uint32_t sent{}, received{}, ignored{}, acks{}, relayed{}, relays_cancelled{}, relays_skipped{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
     };
 
     static constexpr std::uint64_t ack_timeout_ms = 20000, info_interval_ms = 3ull * 3600 * 1000,
                                    first_info_ms = 15000, window_ms = 3600ull * 1000;
-    static constexpr std::size_t queue_capacity = 6, events_capacity = 12;
+    static constexpr std::size_t queue_capacity = 6, events_capacity = 12, relay_capacity = 2;
+    // Contention slot for relays; the window grows with the signal strength.
+    static constexpr std::uint32_t relay_slot_ms = 60;
 
     explicit Node(LoRaRadio& radio) noexcept : radio_(radio) {}
     Node(const Node&) = delete;
@@ -105,6 +116,19 @@ public:
         running_ = false;
     }
     bool running() const noexcept { return running_; }
+    // Turns relaying on or off without restarting the radio. Off drops any
+    // relay still waiting.
+    void set_relay(bool on) noexcept {
+        cfg_.relay = on;
+        cfg_.user.role = on ? meshtastic::role_client : meshtastic::role_client_mute;
+        if (on) return;
+        for (std::size_t i = 0; i < queued_;) {
+            if (queue_[i].relay && !(transmitting_ && sending_ == i)) drop(i);
+            else ++i;
+        }
+    }
+    bool relaying() const noexcept { return cfg_.relay; }
+    bool supports_wide() const noexcept { return radio_.supports_wide(); }
     const meshtastic::LoRaParams& params() const noexcept { return params_; }
     const NodeConfig& config() const noexcept { return cfg_; }
     const Stats& stats() const noexcept { return stats_; }
@@ -170,8 +194,8 @@ private:
     struct Outgoing {
         std::array<std::uint8_t, meshtastic::max_frame> frame{};
         std::size_t size{};
-        std::uint32_t token{}, id{}, to{};
-        bool want_ack{}, sent{}, priority{};
+        std::uint32_t token{}, id{}, to{}, from{};
+        bool want_ack{}, sent{}, priority{}, relay{};
         std::uint64_t not_before{}, ack_deadline{};
     };
     // Airtime per minute for the last hour (60 buckets).
@@ -190,7 +214,7 @@ private:
 
     bool enqueue(std::uint32_t to, const meshtastic::Data& d, std::uint32_t id, std::uint32_t token, bool want_ack,
                  bool priority) noexcept {
-        if (queued_ == queue_capacity) return false;
+        if (queued_ == queue_capacity && !evict_relay()) return false;
         for (std::size_t i = 0; i < queued_; ++i)
             if (token && queue_[i].token == token) return false;
         Outgoing o{};
@@ -218,6 +242,63 @@ private:
         return true;
     }
 
+    // Frees a queue slot held by a relay that has not started; false if none.
+    bool evict_relay() noexcept {
+        for (std::size_t i = queued_; i > 0; --i) {
+            const auto j = i - 1;
+            if (queue_[j].relay && !(transmitting_ && sending_ == j)) {
+                drop(j);
+                ++stats_.relays_skipped;
+                return true;
+            }
+        }
+        return false;
+    }
+    std::size_t relays_queued() const noexcept {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < queued_; ++i) n += queue_[i].relay ? 1 : 0;
+        return n;
+    }
+    // The heard frame again, with one hop less and this node as relay.
+    void relay(const LoRaRadio::Frame& f, const meshtastic::Header& h) noexcept {
+        if (!cfg_.relay || h.hop_limit() == 0 || h.to == cfg_.node) return;
+        // Next-hop routing (Meshtastic 2.6): a packet meant for one relay is
+        // left to it; 0 means "no preference" and floods.
+        const auto mine = static_cast<std::uint8_t>(cfg_.node & 0xff);
+        if (h.next_hop && h.next_hop != mine) return;
+        if (f.size < 16 || f.size > meshtastic::max_frame) return;
+        if (relays_queued() >= relay_capacity || queued_ == queue_capacity) {
+            ++stats_.relays_skipped;
+            return;
+        }
+        Outgoing o{};
+        std::memcpy(o.frame.data(), f.data.data(), f.size);
+        o.size = f.size;
+        o.frame[12] = static_cast<std::uint8_t>((f.data[12] & ~0x07u) | ((h.hop_limit() - 1) & 0x07u));
+        o.frame[15] = mine;
+        o.id = h.id;
+        o.to = h.to;
+        o.from = h.from;
+        o.relay = true;
+        // Weaker signal: probably farther away, so it repeats sooner (the
+        // contention window is 2^2..2^7 slots for SNR -20..+10 dB).
+        const int snr = f.snr_db < -20 ? -20 : f.snr_db > 10 ? 10 : f.snr_db;
+        const unsigned cw = 2u + static_cast<unsigned>((snr + 20) * 5 / 30);
+        o.not_before = now_ + relay_slot_ms + jitter((1u << cw) * relay_slot_ms);
+        queue_[queued_++] = o;
+    }
+    // Someone else repeated it first: ours is no longer needed.
+    void cancel_relay(std::uint32_t from, std::uint32_t id) noexcept {
+        for (std::size_t i = 0; i < queued_; ++i) {
+            const auto& q = queue_[i];
+            if (q.relay && q.from == from && q.id == id && !(transmitting_ && sending_ == i)) {
+                drop(i);
+                ++stats_.relays_cancelled;
+                return;
+            }
+        }
+    }
+
     void drop(std::size_t i) noexcept {
         for (std::size_t j = i + 1; j < queued_; ++j) queue_[j - 1] = queue_[j];
         --queued_;
@@ -243,8 +324,9 @@ private:
             if (q.sent || now_ < q.not_before) continue;
             const auto cost = meshtastic::airtime_us(params_, q.size);
             const auto allowed = window_ms * 1000u * params_.duty_permille / 1000u;
-            if (params_.duty_permille < 1000 && window_used(now_) + cost > allowed) {
+            if (params_.duty_permille < 1000 && window_used(now_) + cost > (q.relay ? allowed / 2 : allowed)) {
                 if (q.token) emit_failed(q.token, q.id, Failure::busy);
+                if (q.relay) ++stats_.relays_skipped;
                 drop(i);
                 return;
             }
@@ -273,6 +355,11 @@ private:
             drop(sending_);
             return;
         }
+        if (q.relay) {
+            ++stats_.relayed;
+            drop(sending_);
+            return;
+        }
         ++stats_.sent;
         if (q.want_ack && q.token) {
             q.sent = true;
@@ -298,10 +385,15 @@ private:
             return;
         }
         const auto& h = p.header;
-        if (h.from == cfg_.node || !valid_node(h.from) || seen(h.from, h.id)) return;
+        if (h.from == cfg_.node || !valid_node(h.from)) return;
+        if (seen(h.from, h.id)) {
+            cancel_relay(h.from, h.id);
+            return;
+        }
         ++stats_.received;
         stats_.last_rssi = f.rssi_dbm;
         stats_.last_snr = f.snr_db;
+        relay(f, h);
         const bool to_me = h.to == cfg_.node;
         if (h.to != meshtastic::broadcast && !to_me) return;  // someone else's direct message
         push(Event{EventKind::heard, h.from, h.to, 0, h.id, Failure::none, {}, {}, f.rssi_dbm, f.snr_db});

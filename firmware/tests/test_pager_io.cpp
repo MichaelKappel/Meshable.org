@@ -153,7 +153,7 @@ int main(int argc,char** argv){
     // focus invalidates the cached strip and receives a geometric cue.
     {Frame f{};pager_display::Tile tile{};f.put(3,"> spoof");
      pager_display::raster(f.lines[3],3,tile,f.focused[3]);CHECK(tile[0]==pager_display::background&&std::count(tile.begin(),tile.end(),pager_display::accent)==0);
-     f.put(3,"> spoof",true);pager_display::raster(f.lines[3],3,tile,f.focused[3]);CHECK(tile[0]==pager_display::accent&&tile[480+3]==pager_display::accent&&tile[15*480+479]==pager_display::accent);
+     f.put(3,"> spoof",true);pager_display::raster(f.lines[3],3,tile,f.focused[3]);CHECK(tile[0]==pager_display::accent&&tile[480+3]==pager_display::accent&&tile[15*480+479]==ui::night.tint(ui::mint));
      f.wrap(3,1,"> spoof");CHECK(!f.focused[3]);}
     // Full bounded bodies and addresses remain visible in the fixed row budgets.
     {Frame f{}; const std::string text=std::string(50,'a')+" "+std::string(20,'b');

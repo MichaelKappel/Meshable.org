@@ -20,7 +20,7 @@ extern "C" void app_main(){
     static meshable::deck::Session session(&contacts_app);
     // Meshtastic LoRa on the SX1262 (experimental). The radio stays in reset
     // until the user has chosen a region; no NFC reader on this device.
-    static meshable::native_radio::IdfSx1262 lora_radio(session);
+    static meshable::native_radio::IdfSx1262 lora_radio(session, meshable::native_radio::tdeck_sx1262);
     static meshable::mesh::Node lora_node(lora_radio);
     contacts_app.attach_lora(&lora_node);
     if(session.start()){
@@ -43,6 +43,7 @@ extern "C" void app_main(){
 #include "idf_keyboard.hpp"
 #include "idf_spi.hpp"
 #include "idf_lr1121_probe.hpp"
+#include "idf_pager_radio.hpp"
 #include "idf_panel.hpp"
 #include "idf_raw_sd.hpp"
 #include "idf_sd_session.hpp"
@@ -124,12 +125,18 @@ extern "C" void app_main(){
     // unpowered until the contacts app needs them; LoRa transmits only once
     // the user has chosen a region and only when sending a message, an
     // acknowledgement or this device's node info.
-    static meshable::native_radio::IdfLr1121 lora_radio(session.board());
+    // LR1121 or SX1262 edition, chosen by a chip check on the first LoRa start.
+    static meshable::native_radio::IdfPagerRadio lora_radio(session.board());
     static meshable::mesh::Node lora_node(lora_radio);
     static meshable::native_nfc::IdfSt25r3916 nfc_reader(session.board());
     contacts_app.attach_lora(&lora_node);
     contacts_app.attach_nfc(&nfc_reader);
     contacts_app.set_first_run_setup(true);
+    // v0.1.218: Meshable messaging is the front door. The device shell (power,
+    // diagnostics, SD notes, energy saver) is one item away as "Device tools";
+    // its Home row "B: Contacts and LoRa" comes back.
+    contacts_app.set_extra("Device tools");
+    contacts_app.show();
     // Identify this offline application in both the image and USB boot log.
     ESP_LOGI("meshable","Pager offline runtime: %s","MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
     if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");

@@ -34,15 +34,16 @@ inline constexpr std::uint32_t threshold = 3;
 inline constexpr std::int64_t settle_us = 400000;  // forget partial rolls
 }  // namespace trackball
 
-class Session final : public native_radio::Sx1262Board {
+class Session final : public native_radio::RadioBoard {
     portable::Service storage_;
     spi_device_handle_t lcd_{},radio_{};
     bool started_{};
     i2c_master_bus_handle_t bus_{};
     i2c_master_dev_handle_t keys_{};
-    using Line=std::array<char,41>;
+    using Line=std::array<char,ui::line_bytes+1>;
     std::array<Line,15> rows_{},painted_{};
     std::array<ui::Role,15> roles_{},painted_role_{};
+    std::uint8_t tone_{ui::mint},painted_tone_{ui::mint};
     ui::Screen screen_{};
     std::array<ui::Pixel,320*4> strip_{};
     std::array<char,321> draft_{},note_{};
@@ -73,13 +74,14 @@ class Session final : public native_radio::Sx1262Board {
         const std::uint8_t xs[]={0,0,1,63},ys[]={0,static_cast<std::uint8_t>(y),0,static_cast<std::uint8_t>(y+15)};
         if(!cmd(0x2a)||!send(true,xs,4)||!cmd(0x2b)||!send(true,ys,4)||!cmd(0x2c))return false;
         for(unsigned strip=0;strip<16;strip+=4){
-            ui::render_row(ui::deck,ui::night,std::string_view(rows_[row].data(),40),roles_[row],strip,4,strip_.data());
+            ui::render_row(ui::deck,ui::night,std::string_view(rows_[row].data(),rows_[row].size()),roles_[row],strip,4,strip_.data(),tone_);
             for(unsigned i=0;i<strip_.size();++i){pixels_[2*i]=strip_[i]>>8;pixels_[2*i+1]=strip_[i]&255;}
             if(!send(true,pixels_.data(),pixels_.size()))return false;
         }
         painted_[row]=rows_[row];painted_role_[row]=roles_[row];return true;
     }
     bool paint(bool all){
+        if(tone_!=painted_tone_){all=true;painted_tone_=tone_;}  // a new section repaints every row
         for(unsigned n=0;n<15;++n)
             if((all||rows_[n]!=painted_[n]||roles_[n]!=painted_role_[n])&&!draw(n))return false;
         return true;
@@ -91,15 +93,17 @@ class Session final : public native_radio::Sx1262Board {
     }
     bool app_screen()const{return app_&&app_->active()&&!storage_.book.active();}
     bool render(bool all=false){
-        rows_={};roles_.fill(ui::Role::text);
+        rows_={};roles_.fill(ui::Role::text);tone_=ui::mint;
         if(app_screen()){
             app_->draw(screen_);
+            tone_=screen_.tone;
             for(unsigned i=0;i<screen_.count&&i<13;++i){rows_[i]=screen_.rows[i].text;roles_[i]=screen_.rows[i].role;}
-            char status[72];
-            char lora[16];app_->lora_badge(lora,sizeof lora);
-            std::snprintf(status,sizeof status," Meshable %s | %s | GNSS off",meshable::version_text,
-                          app_->lora_state()==contacts::App::Lora::absent?"LoRa off":lora);
-            line(13,status);roles_[13]=ui::Role::muted;
+            // Status chips (Bluetooth, LoRa) left, version right; the words say it all.
+            char chips[ui::line_bytes+1],version[16];
+            app_->status_line(chips,sizeof chips);
+            std::snprintf(version,sizeof version,"v%s ",meshable::version_text);
+            ui::Line l{};ui::spread(l,ui::Role::muted,chips,version);
+            rows_[13].fill(0);std::memcpy(rows_[13].data(),l.text.data(),l.size());roles_[13]=ui::Role::muted;
             const char* problem=!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":
                 storage_.unavailable()?" SD unavailable - notes in RAM only":nullptr;
             if(problem){line(14,problem);roles_[14]=ui::Role::warn;}
@@ -107,7 +111,7 @@ class Session final : public native_radio::Sx1262Board {
         }
         if(storage_.book.active()){
             storage_.book.draw(storage_.rows,false);
-            for(unsigned i=0;i<storage_.rows.size();++i)rows_[i]=storage_.rows[i];
+            for(unsigned i=0;i<storage_.rows.size();++i)std::memcpy(rows_[i].data(),storage_.rows[i].data(),std::min(rows_[i].size(),storage_.rows[i].size()));
             roles_[0]=ui::Role::title;
             if(!keyboard_ok_){line(13,"Keyboard unavailable");roles_[13]=ui::Role::warn;}
             return paint(all);
@@ -207,6 +211,7 @@ public:
     // LoRa radio owner (idf_sx1262.hpp): same task, after start().
     bool radio_ready()noexcept override{return started_&&radio_;}
     spi_device_handle_t radio_spi()noexcept override{return radio_;}
+    bool radio_power(bool)noexcept override{return true;}  // powered with the peripherals (GPIO 10)
     bool step(){
         const bool pressed=gpio_get_level(pin(0))==0;
         bool changed=false,click=false;

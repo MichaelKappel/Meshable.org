@@ -14,6 +14,8 @@ constexpr Pixel background=ui::night.surface, foreground=ui::night.text, accent=
 // Original compact 5x7 bitmap alphabet, now shared by every device.
 inline constexpr const auto& font=ui::compact5x7;
 using Line=std::array<char,pager_app::Frame::cols+1>;
+// A grid row: a shell line or a legible row with its markup (wider of the two).
+using GridLine=std::array<char,(ui::line_bytes>pager_app::Frame::cols?ui::line_bytes:pager_app::Frame::cols)+1>;
 using Tile=std::array<Pixel,pager_app::Frame::width*16>;
 // A four-scanline strip bounds RAM and synchronous port work. Full tile
 // remains a host convenience; both paths use the same coordinate renderer.
@@ -56,23 +58,25 @@ inline void raster(const Line& line,std::size_t row,Tile& tile,bool focus) noexc
 struct Grid {
     static constexpr std::size_t max_rows=15;
     const ui::Tier* tier{&ui::pager_compact};
-    std::array<Line,max_rows> text{};
+    std::array<GridLine,max_rows> text{};
     std::array<ui::Role,max_rows> roles{};
+    std::uint8_t tone{ui::mint};
     bool blank{};
     unsigned brightness{75};
     void from(const pager_app::Frame& frame) noexcept {
-        tier=&ui::pager_compact;blank=frame.blank;brightness=frame.brightness;
+        tier=&ui::pager_compact;blank=frame.blank;brightness=frame.brightness;tone=ui::mint;
         for(std::size_t r=0;r<pager_app::Frame::rows;++r){
-            text[r]=frame.lines[r];
-            roles[r]=shell_role(std::string_view(text[r].data(),pager_app::Frame::cols),r,frame.focused[r]);
+            text[r].fill(0);
+            std::copy_n(frame.lines[r].data(),pager_app::Frame::cols,text[r].data());
+            roles[r]=shell_role(std::string_view(frame.lines[r].data(),pager_app::Frame::cols),r,frame.focused[r]);
         }
     }
     // A laid-out legible page; rows beyond the tier stay unused.
     void from(const ui::Screen& screen,bool blank_screen,unsigned level) noexcept {
-        tier=&ui::pager_legible;blank=blank_screen;brightness=level;
+        tier=&ui::pager_legible;blank=blank_screen;brightness=level;tone=screen.tone;
         for(std::size_t r=0;r<max_rows;++r){text[r].fill(0);roles[r]=ui::Role::text;}
         for(std::size_t r=0;r<screen.count&&r<ui::pager_legible.rows;++r){
-            std::copy_n(screen.rows[r].text.data(),ui::page_cols,text[r].data());
+            std::copy_n(screen.rows[r].text.data(),ui::line_bytes,text[r].data());
             roles[r]=screen.rows[r].role;
         }
     }
@@ -117,8 +121,8 @@ public:
             known_=true;visible_=false;forget();
             if(grid.blank)return true;
         }
-        // A different tier repaints everything, footer included.
-        if(grid.tier!=tier_){tier_=grid.tier;forget();}
+        // A different tier or section hue repaints everything, footer included.
+        if(grid.tier!=tier_||grid.tone!=tone_){tier_=grid.tier;tone_=grid.tone;forget();}
         const auto& tier=*tier_;
         // Clear the remaining display rows below the text without a full-height tile.
         const auto bottom_start=tier.text_height();
@@ -144,7 +148,7 @@ public:
         }
         if(partial_){
             const auto count=std::min(strip_rows,std::size_t{tier.cell_h}-offset_);
-            ui::render_row(tier,ui::night,std::string_view(staged_.data(),tier.cols),staged_role_,offset_,count,strip_.data());
+            ui::render_row(tier,ui::night,std::string_view(staged_.data(),staged_.size()),staged_role_,offset_,count,strip_.data(),tone_);
             const auto result=port_.write(row_*tier.cell_h+offset_,count,strip_.data());
             if(result==PixelWrite::deferred)return true;
             if(result!=PixelWrite::complete)return fail();
@@ -167,7 +171,7 @@ private:
     bool fail()noexcept{fault_=true;if(port_.visible(false))visible_=false;return false;}
     PanelPort& port_; Strip strip_{}; Grid grid_{};
     const ui::Tier* tier_{&ui::pager_compact};
-    std::array<Line,Grid::max_rows> cache_{};Line staged_{};
+    std::array<GridLine,Grid::max_rows> cache_{};GridLine staged_{};std::uint8_t tone_{ui::mint};
     std::array<bool,Grid::max_rows> valid_{};
     std::array<ui::Role,Grid::max_rows> cached_role_{};ui::Role staged_role_{};
     std::size_t cursor_{},row_{},offset_{},bottom_rows_{};unsigned level_{};

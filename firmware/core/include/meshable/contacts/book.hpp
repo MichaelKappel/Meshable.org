@@ -147,6 +147,9 @@ struct Saved {
     // From record version 2.
     bool setup_done{};
     bool lora{true};  // LoRa radio allowed (it only runs once a region is set)
+    // v0.1.221, flag 16 of record v2: rebroadcast what others send. Off keeps
+    // the record byte-identical to earlier versions (they reject flag 16).
+    bool relay{};
     mesh::meshtastic::Channel channel{};
 };
 
@@ -183,7 +186,7 @@ inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacit
     w.u8('K');
     w.u8(2);
     w.u8(static_cast<std::uint8_t>((s.has_identity ? 1 : 0) | (s.bluetooth ? 2 : 0) | (s.setup_done ? 4 : 0) |
-                                   (s.lora ? 8 : 0)));
+                                   (s.lora ? 8 : 0) | (s.relay ? 16 : 0)));
     w.u8(static_cast<std::uint8_t>(s.book.size()));
     w.u16(0);
     w.bytes(s.id.data(), s.id.size());
@@ -225,7 +228,7 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
     std::uint16_t reserved{};
     Saved s{};
     if (!r.u8(m) || !r.u8(b) || !r.u8(k) || m != 'M' || b != 'B' || k != 'K' || !r.u8(version) ||
-        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 15u)) || !r.u8(count) ||
+        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 31u)) || !r.u8(count) ||
         count > ContactBook::capacity || !r.u16(reserved) || reserved ||
         !r.bytes(s.id.data(), s.id.size()) || !r.u8(len) || len > name_max)
         return Load::corrupt;
@@ -233,6 +236,7 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
     s.bluetooth = flags & 2;
     s.setup_done = version >= 2 && (flags & 4);
     s.lora = version < 2 || (flags & 8);
+    s.relay = version >= 2 && (flags & 16);
     const auto* name = r.take(len);
     if (!name || !printable(name, len)) return Load::corrupt;
     std::memcpy(s.name.chars.data(), name, len);

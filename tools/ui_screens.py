@@ -1,0 +1,95 @@
+"""Publish or check the device screenshots shown on the website.
+
+The images come from the screen gallery (tools/ui_gallery, the shipped
+renderer and theme on simulated devices), never from hand drawing. --write
+regenerates them; --check (CTest ui_screens_published) fails when a committed
+image no longer matches what the firmware draws, pixel for pixel.
+
+    python tools/ui_screens.py --gallery build/meshable_ui_gallery --write
+    python tools/ui_screens.py --gallery build/meshable_ui_gallery --check
+"""
+import argparse
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / 'backend/app/static'
+# gallery name -> published name (backend/app/static, listed in http.py)
+SCREENS = (
+    ('pager-01-welcome', 'screen-pager-welcome.png'),
+    ('pager-10-home-unread', 'screen-pager-contacts.png'),
+    ('pager-11-chat', 'screen-pager-chat.png'),
+    ('pager-07-pair-code', 'screen-pager-pairing.png'),
+    ('pager-12-network', 'screen-pager-network.png'),
+    ('pager-00-device-tools-home', 'screen-pager-device-tools.png'),
+    ('deck-10-home-unread', 'screen-deck-contacts.png'),
+    ('deck-11-chat', 'screen-deck-chat.png'),
+)
+
+
+def read_png(data):
+    """(width, height, raw RGB rows without filter bytes) for 8-bit RGB PNGs with filter 0."""
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        raise ValueError('Not a PNG')
+    pos, idat, size = 8, b'', None
+    while pos < len(data):
+        n, kind = struct.unpack('>I4s', data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if kind == b'IHDR':
+            w, h, depth, colour, _, _, interlace = struct.unpack('>IIBBBBB', body)
+            if (depth, colour, interlace) != (8, 2, 0):
+                raise ValueError('Unexpected PNG format')
+            size = (w, h)
+        elif kind == b'IDAT':
+            idat += body
+        pos += 12 + n
+    if not size:
+        raise ValueError('No PNG header')
+    raw, stride = zlib.decompress(idat), size[0] * 3 + 1
+    if len(raw) != stride * size[1] or any(raw[y * stride] for y in range(size[1])):
+        raise ValueError('Unexpected PNG rows')
+    return size[0], size[1], b''.join(raw[y * stride + 1:(y + 1) * stride] for y in range(size[1]))
+
+
+def write_png(width, height, rgb):
+    def chunk(kind, body):
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+    stride = width * 3
+    rows = b''.join(b'\x00' + rgb[y * stride:(y + 1) * stride] for y in range(height))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b''))
+
+
+def render(gallery):
+    out = Path(tempfile.mkdtemp())
+    subprocess.run([str(gallery), str(out), '1'], check=True, stdout=subprocess.DEVNULL)
+    return {name: read_png((out / f'{name}.png').read_bytes()) for name, _ in SCREENS}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--gallery', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--write', action='store_true')
+    mode.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    fresh = render(args.gallery)
+    stale = []
+    for name, published in SCREENS:
+        path = STATIC / published
+        if args.write:
+            path.write_bytes(write_png(*fresh[name]))
+        elif not path.is_file() or read_png(path.read_bytes()) != fresh[name]:
+            stale.append(published)
+    if stale:
+        sys.exit('Website screenshots differ from the renderer: ' + ', '.join(stale) +
+                 '. Review the gallery, then run tools/ui_screens.py --write.')
+    print(f'{len(SCREENS)} website screenshots', 'written' if args.write else 'match the renderer')
+
+
+if __name__ == '__main__':
+    main()

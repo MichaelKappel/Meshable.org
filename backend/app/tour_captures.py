@@ -105,7 +105,7 @@ CAPTURES = (('home',
   'Battery 50% | MT:0 MC:0 In:0\n'
   'Countdown | RAM only | Not a safety alarm\n'
   '\n'
-  '> 1 minutes\n'
+  '> 1 minute\n'
   '\n'
   'Wheel: duration | Select: start\n'
   '\n'

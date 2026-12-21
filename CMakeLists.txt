@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.216 LANGUAGES CXX)
+project(Meshable VERSION 0.1.221 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -151,6 +151,25 @@ if(BUILD_TESTING)
   add_test(NAME contacts_join_lora COMMAND test_contacts_join)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
   add_test(NAME ui_foundation COMMAND test_ui)
+  # Screen gallery (v0.1.221): real app screens painted to PNG for both
+  # devices with the shipped renderer; a design-review tool and a smoke test
+  # that every scripted screen renders.
+  add_executable(meshable_ui_gallery tools/ui_gallery/ui_gallery.cpp)
+  target_link_libraries(meshable_ui_gallery PRIVATE dualmesh_core)
+  target_include_directories(meshable_ui_gallery PRIVATE firmware/core/include firmware/tests
+                             firmware/boards/lilygo/tlora-pager-lr1121 tools/ui_gallery)
+  if(MSVC)
+    target_compile_options(meshable_ui_gallery PRIVATE /W4 /WX)
+  else()
+    target_compile_options(meshable_ui_gallery PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
+  endif()
+  add_test(NAME ui_gallery_smoke COMMAND meshable_ui_gallery ${CMAKE_CURRENT_BINARY_DIR}/ui_gallery 1)
+  # The website's device screenshots must match what the renderer draws.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME ui_screens_published COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ui_screens.py
+             --gallery $<TARGET_FILE:meshable_ui_gallery> --check)
+  endif()
   add_executable(test_power_monitor firmware/tests/test_power_monitor.cpp)
   if(MSVC)
     target_compile_options(test_power_monitor PRIVATE /W4 /WX)
@@ -373,11 +392,29 @@ if(BUILD_TESTING AND UNIX)
   target_compile_options(test_pager_panel_startup PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME pager_panel_startup_stub_contract COMMAND test_pager_panel_startup)
 
+  # ALT chords on the Pager key map (v0.1.221).
+  add_executable(test_pager_chords firmware/tests/test_pager_chords.cpp)
+  target_include_directories(test_pager_chords PRIVATE firmware/tests firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
+  target_link_libraries(test_pager_chords PRIVATE dualmesh_core)
+  target_compile_options(test_pager_chords PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
+  add_test(NAME pager_chords COMMAND test_pager_chords)
+
   add_executable(test_idf_pager_runtime firmware/tests/test_idf_pager_runtime.cpp)
   target_include_directories(test_idf_pager_runtime PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
   target_link_libraries(test_idf_pager_runtime PRIVATE dualmesh_core)
   target_compile_options(test_idf_pager_runtime PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME idf_pager_runtime_stub_integration COMMAND test_idf_pager_runtime)
+  # Device tools screens on the Pager legible tier, with reviewed goldens.
+  add_executable(test_pager_tools_pages firmware/tests/test_pager_tools_pages.cpp)
+  target_include_directories(test_pager_tools_pages PRIVATE firmware/core/include firmware/tests
+                             firmware/boards/lilygo/tlora-pager-lr1121)
+  target_link_libraries(test_pager_tools_pages PRIVATE dualmesh_core)
+  if(MSVC)
+    target_compile_options(test_pager_tools_pages PRIVATE /W4 /WX)
+  else()
+    target_compile_options(test_pager_tools_pages PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
+  endif()
+  add_test(NAME pager_tools_pages COMMAND test_pager_tools_pages)
   add_executable(test_idf_pager_i2c_bus firmware/tests/test_idf_pager_i2c_bus.cpp)
   target_include_directories(test_idf_pager_i2c_bus PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
   target_link_libraries(test_idf_pager_i2c_bus PRIVATE dualmesh_core)

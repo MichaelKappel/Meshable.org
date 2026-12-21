@@ -1,0 +1,400 @@
+// Renders real Meshable contacts-app screens to PNG on the Pager (legible
+// tier) and the T-Deck Plus, with the shipped renderer and theme. Host-only
+// design tool: simulated Bluetooth (tests/contacts_sim.hpp), a simulated
+// LoRa air and a simulated NFC tag. Usage: meshable_ui_gallery OUT_DIR [scale]
+#include "contacts_sim.hpp"
+#include "app/home_page.hpp"
+#include "app/shell_page.hpp"
+#include "display/raster.hpp"
+#include "meshable/ui/render.hpp"
+#include "meshable/version.hpp"
+#include "png.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace meshable;
+using namespace meshable::contacts;
+
+namespace {
+std::string out_dir;
+unsigned scale = 2;
+std::vector<std::string> written;
+
+struct LoraAir;
+struct Radio final : mesh::LoRaRadio {
+    LoraAir* air{};
+    mesh::meshtastic::LoRaParams p{};
+    bool on{};
+    std::vector<Frame> inbox;
+    bool configure(const mesh::meshtastic::LoRaParams& params) noexcept override {
+        p = params;
+        on = true;
+        return true;
+    }
+    bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
+    bool channel_busy() noexcept override { return false; }
+    Event poll(Frame& out) noexcept override {
+        if (pending_done) {
+            pending_done = false;
+            return Event::tx_done;
+        }
+        if (inbox.empty()) return Event::none;
+        out = inbox.front();
+        inbox.erase(inbox.begin());
+        return Event::received;
+    }
+    void sleep() noexcept override { on = false; }
+    std::int8_t max_power_dbm(bool) const noexcept override { return 22; }
+    bool pending_done{};
+};
+struct LoraAir {
+    std::vector<Radio*> radios;
+};
+bool Radio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
+    if (!on) return false;
+    pending_done = true;
+    for (auto* r : air->radios)
+        if (r != this && r->on && r->p.frequency_hz == p.frequency_hz) {
+            Frame f{};
+            std::memcpy(f.data.data(), d, n);
+            f.size = n;
+            f.rssi_dbm = -72;
+            f.snr_db = 8;
+            r->inbox.push_back(f);
+        }
+    return true;
+}
+struct Tag final : Nfc {
+    bool start_read() noexcept override { return true; }
+    bool start_write(const std::uint8_t*, std::size_t) noexcept override { return true; }
+    Result poll(std::uint8_t*, std::size_t, std::size_t&) noexcept override { return Result::pending; }
+    void stop() noexcept override {}
+};
+
+struct Dev {
+    sim::Device d;
+    Radio radio;
+    mesh::Node node{radio};
+    Tag tag;
+    Model model;
+    Dev(sim::Air& air, LoraAir& lair, std::uint8_t last, Model m, KeyLabels keys) : d(air, last, m, keys), model(m) {
+        radio.air = &lair;
+        lair.radios.push_back(&radio);
+        d.app.attach_lora(&node);
+        d.app.attach_nfc(&tag);
+        d.app.set_first_run_setup(true);
+    }
+    void key(Key k, char c = 0) { d.key(k, c); }
+    void type(const char* s) { d.type(s); }
+    void tick(std::uint64_t ms = 10) { d.tick(ms); }
+};
+
+// Paints the app screen the way each device's runtime composes it.
+void shot(const Dev& dev, const char* name) {
+    const bool pager = dev.model == Model::pager;
+    const ui::Tier& tier = pager ? ui::pager_legible : ui::deck;
+    auto& app = const_cast<App&>(dev.d.app);
+    app.set_rows(pager ? ui::pager_legible.rows : 13);
+    ui::Screen s{};
+    app.draw(s);
+    std::vector<ui::Line> rows(s.rows.begin(), s.rows.begin() + static_cast<long>(s.count));
+    if (pager) {
+        // Runtime: app title left, battery right.
+        char left[ui::line_bytes + 1]{};
+        std::memcpy(left, rows[0].text.data(), rows[0].size());
+        ui::spread(rows[0], rows[0].role, left, "87% ");
+    } else {
+        char chips[ui::line_bytes + 1]{}, ver[16]{};
+        app.status_line(chips, sizeof chips);
+        // A fixed label instead of the version, so published screenshots do not
+        // change with every release (the device shows "v0.1.x").
+        std::snprintf(ver, sizeof ver, "Meshable ");
+        ui::Line l{};
+        ui::spread(l, ui::Role::muted, chips, ver);
+        rows.push_back(l);
+        rows.push_back(ui::Line{});
+    }
+    std::vector<ui::Pixel> fb(std::size_t{tier.width} * tier.height, ui::night.surface);
+    for (std::size_t r = 0; r < rows.size() && r < tier.rows; ++r)
+        ui::render_row(tier, ui::night, std::string_view(rows[r].text.data()), rows[r].role, 0, tier.cell_h,
+                       fb.data() + r * tier.cell_h * tier.width, s.tone);
+    const std::string file = out_dir + "/" + (pager ? "pager-" : "deck-") + name + ".png";
+    gallery::write_png(file, fb.data(), tier.width, tier.height, scale);
+    written.push_back(file);
+    std::cout << "== " << file << "\n";
+    for (const auto& r : rows) {
+        char plain[ui::line_bytes + 1];
+        ui::plain(r.text.data(), plain, sizeof plain);
+        std::cout << "  |" << plain << "|\n";
+    }
+}
+
+void setup(Dev& x, const char* name, bool shots) {
+    x.d.app.show();
+    x.tick();
+    if (shots) shot(x, "01-welcome");
+    x.key(Key::select);
+    x.type(name);
+    if (shots) shot(x, "02-name");
+    x.key(Key::select);
+    x.key(Key::down);  // United States
+    if (shots) shot(x, "03-region");
+    x.key(Key::select);
+    if (shots) shot(x, "04-ready");
+    x.key(Key::select);
+    x.tick();
+}
+
+void pair_both(Dev& a, Dev& b, bool shots) {
+    a.d.app.show();
+    b.d.app.show();
+    a.tick();
+    b.tick();
+    a.key(Key::character, 'p');
+    b.key(Key::character, 'p');
+    for (int i = 0; i < 6; ++i) {
+        a.tick();
+        b.tick();
+    }
+    a.tick(App::settle_ms);
+    b.tick();
+    a.tick();
+    if (shots) shot(a, "07-pair-code");
+    if (a.d.app.stage() == App::Stage::code) a.key(Key::select);
+    b.tick();
+    if (b.d.app.stage() == App::Stage::code) b.key(Key::character, 'y');
+    for (int i = 0; i < 4; ++i) {
+        a.tick();
+        b.tick();
+    }
+}
+
+void tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x10, model, keys), b(air, lair, 0x20, model, keys);
+    setup(a, "Sam", true);
+    setup(b, "Alex", false);
+    for (int i = 0; i < 20; ++i) {
+        a.tick(1000);
+        b.tick(1000);
+    }
+    shot(a, "05-home");
+    a.key(Key::character, 'p');
+    a.tick();
+    shot(a, "06-pairing");
+    a.key(Key::back);
+    pair_both(a, b, true);
+    shot(a, "08-paired");
+    a.key(Key::select);
+    a.tick();
+    shot(a, "09-contact");
+    // Conversation: Alex writes first, Sam answers.
+    b.d.choose("Sam");
+    for (int i = 0; i < 3 && b.d.app.view() != App::View::chat; ++i) b.key(Key::select);
+    b.type("Are you at the trailhead yet?");
+    b.key(Key::select);
+    for (int i = 0; i < 40; ++i) {
+        a.tick(100);
+        b.tick(100);
+    }
+    a.d.app.hide();
+    a.d.app.show();
+    a.tick();
+    shot(a, "10-home-unread");
+    a.d.choose("Alex");
+    for (int i = 0; i < 3 && a.d.app.view() != App::View::chat; ++i) a.key(Key::select);
+    a.type("Five minutes out. Parking now.");
+    a.key(Key::select);
+    for (int i = 0; i < 5; ++i) {
+        a.tick(100);
+        b.tick(100);
+    }
+    b.type("Great, I have the map");
+    b.key(Key::select);
+    for (int i = 0; i < 5; ++i) {
+        a.tick(100);
+        b.tick(100);
+    }
+    a.type("See you soon");
+    shot(a, "11-chat");
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    a.tick();
+    if (a.d.choose("My network")) {
+        a.tick();
+        shot(a, "12-network");
+        if (a.d.choose("Make")) {
+            a.tick();
+            shot(a, "13-tag");
+        }
+    }
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    if (a.d.choose("My network") && a.d.choose("Region and radio")) {
+        a.tick();
+        shot(a, "14-settings");
+    }
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    if (a.d.choose("LongFast")) {
+        a.type("Anyone near the north lot?");
+        a.key(Key::select);
+        for (int i = 0; i < 10; ++i) {
+            a.tick(100);
+            b.tick(100);
+        }
+        a.tick();
+        shot(a, "15-channel");
+    }
+}
+}  // namespace
+
+// A legible page as the Pager runtime shows it, with a sample battery tail.
+void legible_png(const ui::Page& page, const char* name) {
+    ui::Screen s{};
+    ui::layout(page, ui::pager_legible.rows, s);
+    char left[ui::line_bytes + 1]{};
+    std::memcpy(left, s.rows[0].text.data(), s.rows[0].size());
+    ui::spread(s.rows[0], s.rows[0].role, left, "87% ");
+    std::vector<ui::Pixel> fb(480 * 222, ui::night.surface);
+    for (std::size_t r = 0; r < s.count; ++r)
+        ui::render_row(ui::pager_legible, ui::night, std::string_view(s.rows[r].text.data()), s.rows[r].role, 0, 27,
+                       fb.data() + r * 27 * 480, s.tone);
+    const std::string file = out_dir + "/" + name + ".png";
+    gallery::write_png(file, fb.data(), 480, 222, scale);
+    written.push_back(file);
+}
+
+// Device tools Home on the legible tier, from a real shell and controller.
+struct NoRadio final : dualmesh::IProtocol {
+    explicit NoRadio(dualmesh::Network n) : n_(n) {}
+    dualmesh::Network n_;
+    std::uint32_t tx_epoch() const noexcept override { return 1; }
+    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override { return dualmesh::Error::none; }
+    dualmesh::Network network() const noexcept override { return n_; }
+    bool start() noexcept override { return true; }
+    bool stop() noexcept override { return true; }
+    dualmesh::Error submit(const dualmesh::Message&) noexcept override { return dualmesh::Error::offline; }
+    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override { return dualmesh::ServiceState::idle; }
+};
+struct NoPower final : pager_power::RegisterIo, pager_gauge::WordReader {
+    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
+    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
+    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
+};
+void device_tools_home() {
+    NoRadio mt(dualmesh::Network::meshtastic), mc(dualmesh::Network::meshcore);
+    dualmesh::MessagingService messages(mt, mc);
+    dualmesh::Inbox inbox;
+    NoPower power;
+    pager_monitor::Monitor monitor(power, power);
+    pager_app::Shell shell(messages, inbox, monitor);
+    pager_app::Controller controls(shell);
+    char chips[ui::line_bytes + 1];
+    std::snprintf(chips, sizeof chips, "%c %c BT ON %c %c %c LORA ON %c", ui::mk::ok, ui::ic::bt, ui::mk::end, ui::mk::ok,
+                  ui::ic::lora, ui::mk::end);
+    ui::Page page{};
+    if (!pager_app::legible_home(shell, controls, true, true, chips, page)) return;
+    legible_png(page, "pager-00-device-tools-home");
+}
+
+// Every other Device tools screen, reflowed from the shell's own frame as the
+// runtime does (v0.1.220). Each starts from a fresh shell at Home.
+template <class Go>
+void device_tool(const char* name, Go go) {
+    NoRadio mt(dualmesh::Network::meshtastic), mc(dualmesh::Network::meshcore);
+    dualmesh::MessagingService messages(mt, mc);
+    dualmesh::Inbox inbox;
+    NoPower power;
+    pager_monitor::Monitor monitor(power, power);
+    pager_app::Shell shell(messages, inbox, monitor);
+    pager_app::Controller controls(shell);
+    go(shell, controls);
+    const auto frame = pager_app::make_frame(shell, controls, 1000);
+    ui::Page page{};
+    if (!pager_app::legible_shell(frame, shell, controls, page)) return;
+    legible_png(page, name);
+}
+void device_tools() {
+    using pager_app::Action;
+    using pager_app::Screen;
+    auto press = [](pager_app::Controller& c, Action a) {
+        c.key(5, true, a);
+        c.key(5, false, a);
+    };
+    auto open_item = [&](std::size_t item) {
+        return [=](pager_app::Shell&, pager_app::Controller& c) {
+            for (std::size_t i = 0; i < item; ++i) c.rotate(true);
+            press(c, Action::select);
+        };
+    };
+    device_tool("pager-01-tools-networks", open_item(0));
+    device_tool("pager-02-tools-compose", open_item(1));
+    device_tool("pager-03-tools-inbox", open_item(3));
+    device_tool("pager-04-tools-power", open_item(4));
+    device_tool("pager-05-tools-diagnostics", open_item(5));
+    device_tool("pager-06-tools-settings", [&](pager_app::Shell& s, pager_app::Controller& c) {
+        open_item(6)(s, c);
+        c.rotate(true);
+        c.rotate(true);
+    });
+    device_tool("pager-07-tools-sd-workspace", open_item(7));
+    device_tool("pager-08-tools-timer", open_item(8));
+    device_tool("pager-10-tools-timer-running", [&](pager_app::Shell& s, pager_app::Controller& c) {
+        open_item(8)(s, c);
+        press(c, Action::select);
+    });
+    device_tool("pager-09-tools-control-center", [&](pager_app::Shell&, pager_app::Controller& c) {
+        press(c, Action::control_center);
+    });
+}
+
+// The Pager device shell (compact tier), as the runtime frames it.
+void shell() {
+    pager_app::Frame f{};
+    f.put(0, "Meshable | SAVER OFF | BT ON | LORA ON | Battery 87%");
+    f.put(1, "Battery 87% | MT:0 MC:0 Inbox:0");
+    f.put(3, "> Networks", true);
+    f.put(4, "  Compose Meshtastic");
+    f.put(5, "  Compose MeshCore");
+    f.put(6, "  Inbox");
+    f.put(7, "  Power");
+    f.put(8, "  Diagnostics");
+    f.put(9, "  Energy Saver: OFF (select to enable)");
+    f.put(12, "B: Contacts and LoRa | P: SD notes");
+    pager_display::Grid g{};
+    g.from(f);
+    std::vector<ui::Pixel> fb(480 * 222, ui::night.surface);
+    for (std::size_t r = 0; r < pager_app::Frame::rows; ++r)
+        ui::render_row(ui::pager_compact, ui::night, std::string_view(g.text[r].data()), g.roles[r], 0, 16,
+                       fb.data() + r * 16 * 480, g.tone);
+    const std::string file = out_dir + "/pager-00-device-tools.png";
+    gallery::write_png(file, fb.data(), 480, 222, scale);
+    written.push_back(file);
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::cerr << "Usage: meshable_ui_gallery OUT_DIR [scale]\n";
+        return 2;
+    }
+    out_dir = argv[1];
+    std::error_code ec;
+    std::filesystem::create_directories(out_dir, ec);
+    if (argc > 2) scale = static_cast<unsigned>(std::max(1, std::atoi(argv[2])));
+    shell();
+    device_tools_home();
+    device_tools();
+    tour(Model::pager, pager_keys);
+    tour(Model::tdeck_plus, deck_keys);
+    std::cout << written.size() << " screens\n";
+    // Every scripted screen must have rendered (42: the compact device tools
+    // frame, legible Home, ten legible tool screens and the two tours).
+    return written.size() == 42 ? 0 : 1;
+}

@@ -7,6 +7,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <memory>
+#include <algorithm>
 
 using namespace meshable::mesh;
 namespace mtc = meshable::contacts::meshtastic;
@@ -222,6 +224,13 @@ struct SimRadio final : LoRaRadio {
 struct Air {
     std::vector<SimRadio*> radios;
     bool drop_all{};
+    // Out of range pairs (both directions); everything else hears everything.
+    std::vector<std::pair<const SimRadio*, const SimRadio*>> apart;
+    bool hears(const SimRadio* a, const SimRadio* b) const {
+        for (const auto& [x, y] : apart)
+            if ((x == a && y == b) || (x == b && y == a)) return false;
+        return true;
+    }
 };
 bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     if (!configured || refuse) return false;
@@ -229,7 +238,7 @@ bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     ++done;
     if (!air->drop_all)
         for (auto* r : air->radios)
-            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz) {
+            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz && air->hears(this, r)) {
                 Frame f{};
                 std::memcpy(f.data.data(), d, n);
                 f.size = n;
@@ -339,6 +348,161 @@ void two_nodes() {
     CHECK(rb.p.frequency_hz == 869525000u);
 }
 
+// v0.1.221 relaying (managed flooding), on a line where only relays connect
+// the ends.
+void run_all(std::vector<Node*> nodes, std::uint64_t& now, std::uint64_t ms) {
+    for (std::uint64_t t = 0; t < ms; t += 50) {
+        now += 50;
+        for (auto* n : nodes) n->service(now);
+    }
+}
+// How many frames with this packet id a radio transmitted (node info
+// announcements also get relayed, so totals are not used).
+std::size_t sent_id(const SimRadio& r, std::uint32_t id) {
+    std::size_t n = 0;
+    for (const auto& f : r.sent)
+        if (f.size() >= 12 && (f[8] | f[9] << 8 | f[10] << 16 | static_cast<std::uint32_t>(f[11]) << 24) == id) ++n;
+    return n;
+}
+template <class F>
+bool any_event(Node& n, F f) {
+    Node::Event e{};
+    bool hit = false;
+    while (n.poll(e)) hit = f(e) || hit;
+    return hit;
+}
+void relaying() {
+    Air air;
+    std::vector<SimRadio> radios(6);
+    for (auto& r : radios) {
+        r.air = &air;
+        air.radios.push_back(&r);
+    }
+    // A line: each radio hears only its neighbours.
+    for (std::size_t i = 0; i < radios.size(); ++i)
+        for (std::size_t j = i + 2; j < radios.size(); ++j) air.apart.push_back({&radios[i], &radios[j]});
+    std::vector<std::unique_ptr<Node>> nodes;
+    std::vector<Node*> all;
+    std::uint64_t now = 1000;
+    for (std::size_t i = 0; i < radios.size(); ++i) {
+        nodes.push_back(std::make_unique<Node>(radios[i]));
+        all.push_back(nodes.back().get());
+        CHECK(nodes[i]->start(config(0x10000 + 0x101 * static_cast<std::uint32_t>(i + 1), "N"), now));
+    }
+    Node &a = *nodes[0], &b = *nodes[1], &c = *nodes[2];
+    const std::vector<Node*> abc{&a, &b, &c};
+    // Relay off (the default): C never hears A.
+    CHECK(!b.relaying() && b.config().user.role == meshtastic::role_client_mute);
+    CHECK(a.send_text(meshtastic::broadcast, "far", 0x1111, 1));
+    run_all(abc, now, 5000);
+    CHECK(!any_event(c, [](const Node::Event& e) { return e.kind == Node::EventKind::text; }));
+    CHECK(radios[1].sent.empty() && b.stats().relayed == 0);
+    // Relay on: B repeats A's channel message, unchanged but for the header.
+    b.set_relay(true);
+    CHECK(b.relaying() && b.config().user.role == meshtastic::role_client);
+    CHECK(a.send_text(meshtastic::broadcast, "far", 0x2222, 2));
+    run_all(abc, now, 8000);
+    CHECK(any_event(c, [](const Node::Event& e) {
+        return e.kind == Node::EventKind::text && e.from == 0x10101 && std::string(e.text.chars.data()) == "far";
+    }));
+    CHECK(b.stats().relayed == 1 && radios[1].sent.size() == 1 && sent_id(radios[1], 0x2222) == 1);
+    const auto& original = radios[0].sent.back();
+    const auto& repeated = radios[1].sent.back();
+    CHECK(original.size() == repeated.size());
+    CHECK(std::equal(original.begin(), original.begin() + 12, repeated.begin()));  // to, from, id
+    CHECK((repeated[12] & 7) == (original[12] & 7) - 1 && (repeated[12] & ~7) == (original[12] & ~7));
+    CHECK(repeated[13] == original[13] && repeated[14] == 0 && repeated[15] == (0x10202 & 0xff));
+    CHECK(std::equal(original.begin() + 16, original.end(), repeated.begin() + 16));  // payload untouched
+    // C hears A's own copy echoed? No: B's relay is a duplicate for A (its own id).
+    CHECK(!any_event(a, [](const Node::Event& e) { return e.kind == Node::EventKind::text; }));
+    // A direct message to C through B, and C's acknowledgement back through B.
+    CHECK(a.send_text(0x10303, "via B", 0x3333, 3));
+    run_all(abc, now, 15000);
+    CHECK(any_event(c, [](const Node::Event& e) {
+        return e.kind == Node::EventKind::text && e.to == 0x10303 && std::string(e.text.chars.data()) == "via B";
+    }));
+    CHECK(any_event(a, [](const Node::Event& e) { return e.kind == Node::EventKind::delivered && e.token == 3; }));
+    CHECK(sent_id(radios[1], 0x3333) == 1);  // the message, and the ACK under its own id
+    CHECK(radios[2].sent.size() >= 1 && sent_id(radios[0], 0x3333) == 1);
+    // Hop limit: with every node relaying, a message reaches 4 hops (hop
+    // limit 3, so three relays) and no further.
+    for (auto* n : all) n->set_relay(true);
+    for (auto* n : all) any_event(*n, [](const Node::Event&) { return false; });
+    CHECK(a.send_text(meshtastic::broadcast, "how far", 0x4444, 4));
+    run_all(all, now, 20000);
+    auto heard = [](Node& n) {
+        return any_event(n, [](const Node::Event& e) { return e.kind == Node::EventKind::text && e.id == 0x4444; });
+    };
+    CHECK(heard(*nodes[1]) && heard(*nodes[2]) && heard(*nodes[3]) && heard(*nodes[4]));
+    CHECK(!heard(*nodes[5]));
+    CHECK(sent_id(radios[3], 0x4444) == 1 && sent_id(radios[4], 0x4444) == 0);  // E heard it with hop limit 0
+    // Turning relaying off drops relays still waiting.
+    for (auto* n : all) n->set_relay(false);
+    CHECK(b.config().user.role == meshtastic::role_client_mute);
+}
+
+// Two relays in range of each other: the first to repeat cancels the other.
+void relay_contention() {
+    Air air;
+    SimRadio ra, rb, rc, rd;
+    for (auto* r : {&ra, &rb, &rc, &rd}) {
+        r->air = &air;
+        air.radios.push_back(r);
+    }
+    air.apart = {{&ra, &rd}};  // A and D only meet through B or C
+    Node a(ra), b(rb), c(rc), d(rd);
+    std::uint64_t now = 5000;
+    CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x2000b, "B"), now));
+    CHECK(c.start(config(0x3000c, "C"), now) && d.start(config(0x4000d, "D"), now));
+    b.set_relay(true);
+    c.set_relay(true);
+    for (std::uint32_t k = 0; k < 4; ++k) {
+        CHECK(a.send_text(meshtastic::broadcast, "both", 0x5000 + k, 20 + k));
+        run_all({&a, &b, &c, &d}, now, 8000);
+        CHECK(any_event(d, [k](const Node::Event& e) { return e.kind == Node::EventKind::text && e.id == 0x5000 + k; }));
+    }
+    for (std::uint32_t k = 0; k < 4; ++k) CHECK(sent_id(rb, 0x5000 + k) + sent_id(rc, 0x5000 + k) == 1);
+    CHECK(b.stats().relays_cancelled + c.stats().relays_cancelled >= 4);
+}
+
+// Next-hop packets are left to their relay; relays never block own messages.
+void relay_limits() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios = {&ra, &rb};
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x2000b, "B"), now));
+    b.set_relay(true);
+    rb.configured = false;  // B hears nothing live; frames are handed to it
+    for (std::uint32_t k = 0; k < 4; ++k) CHECK(a.send_text(meshtastic::broadcast, "x", 0x6000 + k, 30 + k));
+    run(a, b, now, 3000);
+    CHECK(ra.sent.size() >= 4);
+    rb.configured = true;
+    auto frame = [&](std::size_t i, std::uint8_t next_hop) {
+        LoRaRadio::Frame f{};
+        std::memcpy(f.data.data(), ra.sent[i].data(), ra.sent[i].size());
+        f.size = ra.sent[i].size();
+        f.data[14] = next_hop;
+        f.snr_db = -15;
+        return f;
+    };
+    rb.inbox.push_back(frame(0, 0x77));                // meant for another relay
+    rb.inbox.push_back(frame(1, 0x0b));                // meant for B (0x2000b)
+    rb.inbox.push_back(frame(2, 0));                   // no preference: flood
+    rb.inbox.push_back(frame(3, 0));                   // a third relay: over the limit
+    b.service(now);
+    CHECK(b.stats().relays_skipped == 1);              // two waiting relays at most
+    // B's own messages always find room: waiting relays give way.
+    unsigned queued = 0;
+    for (std::uint32_t k = 0; k < 7; ++k) queued += b.send_text(meshtastic::broadcast, "own", 0x7000 + k, 40 + k) ? 1 : 0;
+    CHECK(queued == 6 && b.stats().relays_skipped == 3);
+    run(a, b, now, 30000);
+    for (std::uint32_t k = 0; k < 4; ++k) CHECK(sent_id(rb, 0x6000 + k) == 0);  // all gave way or were left
+    for (std::uint32_t k = 0; k < 6; ++k) CHECK(sent_id(rb, 0x7000 + k) == 1);
+}
+
 void duty_cycle() {
     Air air;
     SimRadio ra, rb;
@@ -374,6 +538,9 @@ int main() {
     protobufs();
     frames();
     two_nodes();
+    relaying();
+    relay_contention();
+    relay_limits();
     duty_cycle();
     return meshable_test::summary("meshtastic_core");
 }
