@@ -257,7 +257,8 @@ def _lock_held(path):
 def public_firmware_status(*, build_id, offer, deck=False):
     """Read-only shared clock for this deployment; no private paths/logs."""
     from app.application.hosted_native_status import (deployed_revision, safe_dir, read_record, BUILD_STAGES,
-                                                      revision_build_status, revision_records, builder_setup_state)
+                                                      revision_build_status, revision_records, builder_setup_state,
+                                                      stage_diagnosis, PUBLIC_BUILD_FAILURES)
     from app.deployment import read_expected
     answer={'state':'not_ready','version':None,'started_at_ms':None,'ended_at_ms':None}
     def result(state, start=None, end=None, reason=None):
@@ -304,8 +305,13 @@ def public_firmware_status(*, build_id, offer, deck=False):
                 if row['identity'][0]!=build_id: return result('not_ready')
                 end=int(path.stat().st_mtime*1000)
                 if terminal[0]=='failure.json':
-                    if row.get('stage') in BUILD_STAGES: answer['stage']=row['stage']
-                    return result('failed' if row.get('state')=='failed' else 'interrupted',start,end)
+                    reason=None
+                    if row.get('stage') in BUILD_STAGES:
+                        answer['stage']=row['stage']
+                        try: reason=(stage_diagnosis(slot,row['stage']) or {}).get('reason')
+                        except (OSError,ValueError): reason=None
+                    return result('failed' if row.get('state')=='failed' else 'interrupted',start,end,
+                                  reason if reason in PUBLIC_BUILD_FAILURES else None)
                 if row.get('state')!='candidate-review-pending': return result('not_ready')
                 if offer(): return result('available',start,end)
                 reason='runtime_not_eligible' if not row.get('experimental_release') else 'release_verification_failed'

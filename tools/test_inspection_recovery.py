@@ -16,9 +16,13 @@ class RecoveryTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
         old=os.umask(0o077);self.addCleanup(os.umask,old)
         self.current=('d'*64,'e'*64)
-        (self.root/'CMakeLists.txt').write_text('project(Meshable VERSION 0.1.189 LANGUAGES CXX)\n')
+        (self.root/'CMakeLists.txt').write_text('project(Meshable VERSION 0.1.193 LANGUAGES CXX)\n')
         p=patch.object(recovery,'CURRENT_IDENTITY',self.current,create=True);p.start();self.addCleanup(p.stop)
         self.base=self.root/'meshable-private'/'hosted-native';self.base.mkdir(parents=True,mode=0o700)
+        # The historical v186 build had six component units (before idf_bluetooth.cpp in v213).
+        v186_units=frozenset(('main.cpp','messaging.cpp','inbox.cpp','wire_frame.cpp','sealed_workspace.cpp','idf_sealed_probe.cpp'))
+        for target in ('build_native_idf.STACK_UNITS','test_native_repeat.STACK_UNITS'):
+            p=patch(target,v186_units);p.start();self.addCleanup(p.stop)
     def test_generated_compiler_selection(self):
         b=self.root/'build';b.mkdir();meta=b/'CMakeFiles/3.31.10';meta.mkdir(parents=True)
         cc=self.root/'xtensa-esp-elf-g++';nm=self.root/'xtensa-esp-elf-nm'

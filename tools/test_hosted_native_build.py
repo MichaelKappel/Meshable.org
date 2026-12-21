@@ -482,3 +482,75 @@ class CleanHostTests(HostedControllerTests):
             row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
             self.assertEqual((row['state'],row['reason']),('built_not_installable','runtime_not_eligible'))
             self.assertEqual(admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: object())['state'],'available')
+
+
+class FailureDiagnosisTests(CleanHostTests):
+    """v0.1.228: a failed stage names its cause from its own private logs."""
+    def failing(self, build_log, stage_log=b'Native compile failed or blocked: Command returned 1\n'):
+        import subprocess
+        def run(work,**kw):
+            for name in ('source-inventory','sdk-pin','preflight','first'): kw['on_stage'](name)
+            (work/'first').mkdir(mode=0o700)
+            (work/'first'/'build.log').write_bytes(build_log)
+            (work/'first.log').write_bytes(b'COMMAND ["python"]\nSTDERR:\n'+stage_log)
+            raise subprocess.CalledProcessError(1,'build_native_idf.py')
+        return run
+
+    def fail(self, build_log, version='0.1.228', identity=None):
+        identity=identity or self.NEW
+        self.setup_ok()
+        import subprocess
+        with patch.object(controller,'source_identity',lambda: identity),\
+             patch('app.deployment.read_expected',return_value={'project_version':version,'build_id':identity[0]}),\
+             patch.object(controller,'workshop',self.failing(build_log)):
+            with self.assertRaises(subprocess.CalledProcessError):
+                controller.run('build-v'+version[-3:],authorized=True,protection=lambda:True)
+
+    def test_killed_compiler_is_named_everywhere(self):
+        from app.application import hosted_native_status as view
+        from app.interfaces import admin
+        log=(b'COMMAND ["cmake","--build"]\n[611/1104] Building CXX object main.cpp.obj\n'
+             b'xtensa-esp32s3-elf-g++: fatal error: Killed signal terminated program cc1plus\n'
+             b'compilation terminated.\nninja: build stopped: subcommand failed.\n'
+             b'\x1b[31mFAILED: \x1b[0m /home/zuwnkmjtmp/meshable.org/meshable-private/x.obj\n'
+             b'BLOCKED OR FAILED: Command returned non-zero exit status 1.\n')
+        self.fail(log)
+        row=view.revision_build_status(self.base,self.NEW[0],active=False,revision='v228')
+        self.assertEqual((row['state'],row['stage'],row['reason_code']),('failed','first','compiler_killed'))
+        self.assertIn('memory limit',row['reason_hint'])
+        tail='\n'.join(row['log_tail'])
+        self.assertIn('Killed signal terminated program cc1plus',tail)
+        self.assertNotIn('zuwnkmjtmp',tail);self.assertNotIn('\x1b',tail)
+        self.assertIn('~/meshable.org/meshable-private/x.obj',tail)
+        self.assertIn('Native compile failed or blocked',' '.join(row['stage_output_tail']))
+        expected={'project_version':'0.1.228','build_id':self.NEW[0]}
+        with patch.object(admin,'candidate_root',lambda: self.root),patch('app.deployment.read_expected',return_value=expected):
+            public=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+        self.assertEqual((public['state'],public['stage'],public['reason']),('failed','first','compiler_killed'))
+        self.assertNotIn('log_tail',public)
+
+    def test_each_hosting_failure_class(self):
+        from app.application import hosted_native_status as view
+        cases=((b'cc1plus: out of memory allocating 65536 bytes\n','out_of_memory'),
+               (b"ld: final link failed: No space left on device\n",'disk_full'),
+               (b'BlockingIOError: [Errno 11] Resource temporarily unavailable\n','process_limit'),
+               (b'FAILED: main.cpp.obj\nmain.cpp:3:1: error: expected ;\n','compile_error'),
+               (b'FAILED: TimeoutExpired\n','tool_timeout'),
+               (b'something else entirely\n',None))
+        for text,reason in cases:
+            with self.subTest(reason=reason):
+                slot=self.root/('slot-'+str(reason));(slot/'first').mkdir(parents=True)
+                (slot/'first'/'build.log').write_bytes(text)
+                self.assertEqual(view.stage_diagnosis(slot,'first')['reason'],reason)
+        self.assertIsNone(view.stage_diagnosis(self.root,'final-consistency'))
+
+    def test_unknown_failure_stays_unclassified_and_bounded(self):
+        from app.application import hosted_native_status as view
+        self.fail(b'x'*200000+b'\n'+b'\n'.join(b'line %d'%i for i in range(100))+b'\n')
+        row=view.revision_build_status(self.base,self.NEW[0],active=False,revision='v228')
+        self.assertEqual(row['reason_code'],'unclassified')
+        self.assertEqual(len(row['log_tail']),40);self.assertEqual(row['log_tail'][-1],'line 99')
+        self.assertTrue(all(len(line)<=300 for line in row['log_tail']))
+        link=self.base/'build-v228'/'first'/'build.log';link.unlink();link.symlink_to('/etc/passwd')
+        row=view.revision_build_status(self.base,self.NEW[0],active=False,revision='v228')
+        self.assertNotIn('root:',' '.join(row.get('log_tail',[])))

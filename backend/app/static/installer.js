@@ -102,6 +102,16 @@
       release_verification_failed:"Compilation completed, but the firmware could not pass installer verification.",
       no_verified_candidate:"The build request ended without a verified firmware candidate."
     };
+    // Path-free reasons for a failed build, named from the server's private logs.
+    const failReasons = {
+      compiler_killed:"The server stopped the compiler, usually because the hosting account hit its memory limit. Site owner: restart the app in cPanel; the next Meshable version builds again.",
+      out_of_memory:"The build ran out of memory under the hosting account's limit. Site owner: restart the app in cPanel; the next Meshable version builds again.",
+      disk_full:"The server ran out of disk space during the build. Site owner: free some space; the next Meshable version builds again.",
+      process_limit:"The server refused to start another build process (hosting process limit). Site owner: restart the app in cPanel; the next Meshable version builds again.",
+      output_limit:"The build produced more output than its private log allows. Site owner: check the build console.",
+      tool_timeout:"A build step took longer than its time limit. Site owner: check the build console.",
+      compile_error:"The compiler reported an error in this version. Site owner: report it; the build console has the details."
+    };
     // Path-free reasons from the server when its firmware builder is not set up.
     const setupReasons = {
       builder_setup_required:"Firmware build tools are not set up on this server yet. Site owner: run backend/run_sdk_setup.py once in the hosting panel; the build then starts by itself.",
@@ -122,6 +132,7 @@
       if (["in_progress","failed","interrupted"].includes(data.state) && Object.hasOwn(stages,data.stage))
         return messages[data.state] + " · " + stages[data.stage];
       if (data.state === "not_ready" && Object.hasOwn(setupReasons,data.reason)) return setupReasons[data.reason];
+      if (data.state === "failed" && Object.hasOwn(failReasons,data.reason)) return failReasons[data.reason];
       return data.state === "built_not_installable" && Object.hasOwn(buildReasons,data.reason)
         ? buildReasons[data.reason] : messages[data.state];
     }

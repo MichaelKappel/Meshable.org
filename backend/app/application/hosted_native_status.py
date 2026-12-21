@@ -240,7 +240,14 @@ def revision_build_status(base, build_id, *, active, revision):
     if present[0]=='failure.json':
         if row.get('state') not in ('failed','interrupted') or row.get('stage') not in BUILD_STAGES:
             raise ValueError('Invalid new build failure')
-        result.update(public_failure(row),state=row['state'],stage=row['stage']);return result
+        result.update(public_failure(row),state=row['state'],stage=row['stage'])
+        try: diagnosis=stage_diagnosis(slot,row['stage'])
+        except (OSError,ValueError): diagnosis=None
+        if diagnosis:
+            if result['reason_code']=='unclassified' and diagnosis['reason'] in FAILURE_REASONS:
+                result['reason_code']=diagnosis['reason'];result['reason_hint']=FAILURE_REASONS[diagnosis['reason']]
+            result['log_tail']=diagnosis['log_tail'];result['stage_output_tail']=diagnosis['stage_output_tail']
+        return result
     if (stage!='final-consistency' or row.get('state')!='candidate-review-pending' or row.get('source_inventory_sha256')!=identity[1]
             or row.get('status')!='complete' or row.get('sdk_commit')!='880a203ae603d08a94d06aa01e0d6761958e5e9e'):
         raise ValueError('Incomplete new build success evidence')
@@ -485,7 +492,57 @@ FAILURE_REASONS={
  'nm_missing':'The selected compiler companion nm could not be verified.',
  'http_protection':'A required private HTTP-denial check did not pass.',
  'receipt_or_output_changed':'A saved receipt, artifact, or inspected tool no longer matches the verified record.',
+ 'compiler_killed':'The hosting server stopped the compiler, usually at the account memory limit. Restart the app; the next version builds again.',
+ 'out_of_memory':'A build tool ran out of memory under the hosting account limit. Restart the app; the next version builds again.',
+ 'disk_full':'The hosting account ran out of disk space or quota during the build.',
+ 'process_limit':'The hosting server refused to start another process (account process limit). Restart the app; the next version builds again.',
+ 'output_limit':'A build step produced more output than the private log limit allows.',
+ 'compile_error':'The compiler reported an error in the source. Fix the source; do not replay.',
  'unclassified':'The precise exception is not classified. Preserve private evidence; do not replay.'}
+
+# v0.1.228: name hosting failures from the failed stage's private logs, so the
+# owner console and the installer can say what happened without File Manager.
+LOG_SIGNS=(
+    ('compiler_killed',('Killed signal terminated program','internal compiler error: Killed','fatal error: Killed','signal 9')),
+    ('out_of_memory',('virtual memory exhausted','Cannot allocate memory','out of memory','std::bad_alloc','MemoryError')),
+    ('disk_full',('No space left on device','Disk quota exceeded')),
+    ('process_limit',('Resource temporarily unavailable','fork: retry',"can't start new thread",'BlockingIOError')),
+    ('output_limit',('Private child output limit exceeded','Private native log limit exceeded')),
+    ('tool_timeout',('TimeoutExpired','timed out after')))
+PUBLIC_BUILD_FAILURES=frozenset(('compiler_killed','out_of_memory','disk_full','process_limit','output_limit','tool_timeout','compile_error'))
+TAIL_BYTES=64*1024
+_HOME=re.compile(r'/(?:home\d*|Users|root)/[^/\s"\']+')
+_ANSI=re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
+
+
+def _tail_text(path):
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,'rb') as f:
+        info=os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode): raise ValueError('Unsafe log')
+        f.seek(max(0,info.st_size-TAIL_BYTES))
+        return f.read(TAIL_BYTES).decode('utf-8','replace')
+
+
+def stage_diagnosis(slot, stage, *, lines=40):
+    """Bounded, redacted tail and failure class of a failed build stage.
+
+    Reads only the stage's own fixed log files inside the private slot; home
+    directories become ~ and control sequences are removed."""
+    if stage not in ('preflight','first','second'): return None
+    texts=[]
+    for path in (slot/(stage+'.log'),slot/stage/'build.log'):
+        if os.path.lexists(path): texts.append(_tail_text(path))
+    if not texts: return None
+    text='\n'.join(texts)
+    reason=next((code for code,signs in LOG_SIGNS if any(sign in text for sign in signs)),None)
+    if reason is None and 'FAILED: ' in text and ' error: ' in text: reason='compile_error'
+    def clean(line):
+        line=_ANSI.sub('',_HOME.sub('~',line)).replace('\r','')
+        return ''.join(c for c in line if c.isprintable() or c=='\t')[:300]
+    tail=[clean(l) for l in texts[-1].splitlines()[-lines:]]
+    stage_tail=[clean(l) for l in texts[0].splitlines()[-8:]] if len(texts)>1 else []
+    return {'reason':reason,'log_tail':tail,'stage_output_tail':stage_tail}
 
 
 def failure_reason(exc):

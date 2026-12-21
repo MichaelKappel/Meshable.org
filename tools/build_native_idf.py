@@ -26,7 +26,7 @@ CACHE_TOOLS = {'cc':'CMAKE_C_COMPILER', 'cxx':'CMAKE_CXX_COMPILER',
 TOOL_NAMES = frozenset((*CACHE_TOOLS, 'python', 'idf'))
 MAP = 'meshable_native_probe.map'
 STACK_COMPONENT = 'esp-idf/main/CMakeFiles/__idf_main.dir'
-STACK_UNITS = frozenset(('main.cpp', 'messaging.cpp', 'inbox.cpp', 'wire_frame.cpp', 'sealed_workspace.cpp', 'idf_sealed_probe.cpp'))
+STACK_UNITS = frozenset(('main.cpp', 'messaging.cpp', 'inbox.cpp', 'wire_frame.cpp', 'sealed_workspace.cpp', 'idf_sealed_probe.cpp', 'idf_bluetooth.cpp'))
 STACK_LIMIT = 4 * 1024 * 1024
 STACK_MODES = ('static', 'dynamic,bounded', 'dynamic')
 
@@ -148,7 +148,7 @@ def stack_report(data):
 
 
 def check_stack_reports(build):
-    """Require all six project component reports; ignore unrelated SDK units.
+    """Require every project component report; ignore unrelated SDK units.
 
     The configured GCC/CMake report layout must be observed on a real SDK host.
     Reject uncertain, duplicate or unsafe paths, rather than guessing a report.

@@ -100,3 +100,15 @@ class NativeStackTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'stack-report component'):build_probe(out)
             self.assertFalse((out/'native-receipt.json').exists())
             self.assertIn('BLOCKED OR FAILED',(out/'build.log').read_text())
+
+
+class StackUnitsMatchFirmware(unittest.TestCase):
+    """v0.1.226: idf_bluetooth.cpp (v213) was missing from STACK_UNITS, so every
+    host build since failed after compiling. Keep the list equal to the sources."""
+    def test_units_are_the_main_component_sources(self):
+        import re
+        from build_native_idf import PROJECT
+        text=(PROJECT/'main'/'CMakeLists.txt').read_text()
+        srcs=re.search(r'idf_component_register\(SRCS(.*?)INCLUDE_DIRS',text,re.S).group(1)
+        names={Path(s).name for s in re.findall(r'"([^"]+\.cpp)"',srcs)}
+        self.assertEqual(names,set(STACK_UNITS))
