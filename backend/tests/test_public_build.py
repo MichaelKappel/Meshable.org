@@ -17,7 +17,7 @@ class PublicBuildTests(unittest.TestCase):
         self.private=self.root/'meshable-private'; self.private.mkdir(mode=0o700)
         self.base=self.private/'hosted-native'; self.base.mkdir(mode=0o700)
         self.app=create_app()
-        self.expected={'project_version':'0.1.211','build_id':self.app.build_id}
+        self.expected={'project_version':'0.1.226','build_id':self.app.build_id}
         self.ready={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
                     'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
         for patcher in (patch.object(admin,'candidate_root',return_value=self.root),
@@ -25,8 +25,15 @@ class PublicBuildTests(unittest.TestCase):
                         patch('app.deployment.read_expected',return_value=self.expected),
                         patch.object(self.app,'diagnostics_accepted',return_value=True),
                         patch.object(self.app,'experimental_release',return_value=None),
-                        patch('app.application.hosted_native_status.console_report',return_value=self.ready)):
+                        patch('app.application.hosted_native_status.console_report',return_value=self.ready),
+                        # A host whose build tools are set up; setup itself is tested in tools/.
+                        patch('app.application.hosted_native_status.builder_setup_state',return_value=None)):
             patcher.start();self.addCleanup(patcher.stop)
+    def test_unset_host_reports_setup_reason_and_never_builds(self):
+        with patch('app.application.hosted_native_status.builder_setup_state',return_value='builder_setup_required'):
+            row=self.status()
+            self.assertEqual((row['state'],row['reason'],row['version']),('not_ready','builder_setup_required','0.1.226'))
+        self.assertFalse(any(self.base.iterdir()))
     def request(self,method='POST',origin='https://meshable.org',body=b'current',header='current-v1',query=''):
         env={};setup_testing_defaults(env)
         env.update(QUERY_STRING=query,PATH_INFO='/api/v1/ensure-firmware',REQUEST_METHOD=method,HTTP_HOST='meshable.org',
@@ -57,7 +64,7 @@ class PublicBuildTests(unittest.TestCase):
                 self.assertEqual(one['state'],'in_progress')
                 self.assertEqual(two['started_at_ms'],one['started_at_ms'])
                 self.assertLessEqual(one['started_at_ms'],one['server_time_ms'])
-                self.assertEqual(one['version'],'0.1.211')
+                self.assertEqual(one['version'],'0.1.226')
                 self.assertIsNone(one['ended_at_ms'])
                 self.assertEqual(self.request()[1],{'state':'requested'})
                 run.assert_called_once()
@@ -74,14 +81,14 @@ class PublicBuildTests(unittest.TestCase):
         result=self.status()
         self.assertEqual(result['state'],'failed')
         self.assertIsNotNone(result['ended_at_ms'])
-        (self.base/'web-build-v211'/'failed').unlink()
+        (self.base/'web-build-v226'/'failed').unlink()
         self.assertEqual(self.status()['state'],'interrupted')
     def test_existing_foreground_slot_clock(self):
         import fcntl, os
-        slot=self.base/'build-v211';slot.mkdir(mode=0o700)
+        slot=self.base/'build-v226';slot.mkdir(mode=0o700)
         records=self.base/'setup-recovery';records.mkdir(mode=0o700)
         identity=[self.app.build_id,'a'*64]
-        marker=records/'v211-stage-started.json'
+        marker=records/'v226-stage-started.json'
         marker.write_text(json.dumps({'identity':identity,'stage':'started'}));marker.chmod(0o600)
         fd=os.open(self.base,os.O_RDONLY|os.O_DIRECTORY)
         try:
@@ -89,7 +96,7 @@ class PublicBuildTests(unittest.TestCase):
             active=self.status()
             self.assertEqual(active['state'],'in_progress')
             self.assertEqual(active['stage'],'started')
-            step=records/'v211-stage-source-inventory.json'
+            step=records/'v226-stage-source-inventory.json'
             step.write_text(json.dumps({'identity':identity,'stage':'source-inventory','secret':'private'}))
             step.chmod(0o600)
             self.assertEqual(self.status()['stage'],'source-inventory')
@@ -106,7 +113,7 @@ class PublicBuildTests(unittest.TestCase):
         self.assertNotIn('private_log',done)
 
     def test_terminal_result_explains_installer_blocker_without_private_fields(self):
-        slot=self.base/'build-v211';slot.mkdir(mode=0o700)
+        slot=self.base/'build-v226';slot.mkdir(mode=0o700)
         (self.base/'setup-recovery').mkdir(mode=0o700)
         terminal=slot/'result.json'
         row={'identity':[self.app.build_id,'a'*64],'state':'candidate-review-pending',
@@ -132,9 +139,9 @@ class PublicBuildTests(unittest.TestCase):
     def test_public_exact_version_once_without_session(self):
         with patch.object(admin.subprocess,'run',return_value=Mock(returncode=0)) as run:
             self.assertEqual(self.request(),('200 OK',{'state':'recorded'}))
-            self.assertTrue((self.base/'web-build-v211').is_dir())
+            self.assertTrue((self.base/'web-build-v226').is_dir())
             args=run.call_args.args[0]
-            self.assertEqual(args[-2:],[str(self.root/'backend/run_hosted_native.py'),'build-v211'])
+            self.assertEqual(args[-2:],[str(self.root/'backend/run_hosted_native.py'),'build-v226'])
             self.assertEqual(self.request(),('200 OK',{'state':'requested'}))
             run.assert_called_once()
     def test_simultaneous_requests_claim_once(self):
@@ -160,9 +167,9 @@ class PublicBuildTests(unittest.TestCase):
             run.assert_not_called()
     def test_existing_slot_and_pending_update_skip(self):
         with patch.object(admin.subprocess,'run') as run:
-            (self.base/'build-v211').mkdir(mode=0o700)
+            (self.base/'build-v226').mkdir(mode=0o700)
             self.assertEqual(self.request()[1],{'state':'recorded'})
-            (self.base/'build-v211').rmdir()
+            (self.base/'build-v226').rmdir()
             (self.private/'update-transaction').mkdir(mode=0o700)
             self.assertEqual(self.request()[1],{'state':'not_ready'})
             run.assert_not_called()
@@ -174,7 +181,7 @@ class PublicBuildTests(unittest.TestCase):
     def test_deployment_not_accepted(self):
         with patch.object(self.app,'diagnostics_accepted',return_value=False),patch.object(admin.subprocess,'run') as run:
             self.assertEqual(self.request()[0],'503 Service Unavailable')
-            self.assertFalse((self.base/'web-build-v211').exists())
+            self.assertFalse((self.base/'web-build-v226').exists())
             run.assert_not_called()
     def test_eligible_build_opens_installer(self):
         with patch.object(admin.subprocess,'run',return_value=Mock(returncode=0)),patch.object(self.app,'experimental_release',return_value=('verified',)):
@@ -189,9 +196,9 @@ class PublicBuildTests(unittest.TestCase):
     def test_deck_claim_does_not_consume_pager_slot(self):
         with patch.object(admin.subprocess,'run',return_value=Mock(returncode=0)) as run:
             self.assertEqual(self.request(query='device=deck')[1],{'state':'recorded'})
-            self.assertEqual(run.call_args.args[0][-1],'build-deck-v211')
+            self.assertEqual(run.call_args.args[0][-1],'build-deck-v226')
             self.assertEqual(self.request(query='device=deck')[1],{'state':'requested'})
             self.assertEqual(self.status()['state'],'not_started')
             self.assertEqual(self.request()[1],{'state':'recorded'})
-            self.assertEqual(run.call_args.args[0][-1],'build-v211')
+            self.assertEqual(run.call_args.args[0][-1],'build-v226')
             self.assertEqual(run.call_count,2)

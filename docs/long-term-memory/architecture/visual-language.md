@@ -92,6 +92,12 @@ Report A07 of research batch MRR-1c44de4c ([intake](../research/batch-1c44-repor
 - Back on release adds the key-hold time (about 80 to 150 ms) to every Back (A07-F011); a timed alternative (Back on press unless another key follows quickly) is a candidate.
 - Accessibility (ETSI EN 301 549 clause 5.9) asks for a sequential alternative to any simultaneous key action (A07-F010): for example ALT tapped twice opening an actions list, or a sticky ALT.
 
+## v0.1.226 website banner
+
+- The home page "Tap to join" banner had its text flush against the panel's left edge: the site-wide rule `section:not(.hero):not(.metrics){padding:48px 0}` outranks `.profile-banner` padding. Fixed with `.news-banner`, which sets its own padding and border with `!important`, as `.community-banner` already does. Any new full-width `<section>` card needs the same treatment.
+- The banner now has an NFC icon tile, a warm "NEW" pill, a 6 px accent stripe (mint → sky → warm), a shorter heading, one lead paragraph, link chips and the button with the experimental note below. It is a single column under 850 px.
+- Checked by rendering the home page locally in Chrome at 1600, 1024 and 390 px wide and looking at each.
+
 ## Next steps
 
 1. Owner looks at both devices: colours on the real panels, the chips and keycaps at arm's length, and whether the first-start flow (welcome, name, region, LoRa on) is clear without help.

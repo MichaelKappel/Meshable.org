@@ -102,6 +102,14 @@
       release_verification_failed:"Compilation completed, but the firmware could not pass installer verification.",
       no_verified_candidate:"The build request ended without a verified firmware candidate."
     };
+    // Path-free reasons from the server when its firmware builder is not set up.
+    const setupReasons = {
+      builder_setup_required:"Firmware build tools are not set up on this server yet. Site owner: run backend/run_sdk_setup.py once in the hosting panel; the build then starts by itself.",
+      builder_setup_running:"Installing firmware build tools on this server. This can take an hour; the firmware build starts by itself afterwards.",
+      builder_setup_failed:"Installing the firmware build tools failed. Site owner: check the build console.",
+      builder_setup_interrupted:"Installing the firmware build tools stopped before finishing. Site owner: check the build console.",
+      private_storage_unavailable:"The server's private build folder can't be used. Site owner: the project folder must not be group-writable and meshable-private must be 700."
+    };
     const stages = {
       started:"Checking the build environment", "source-inventory":"Checking source files",
       "sdk-pin":"Checking ESP-IDF", preflight:"Checking build tools",
@@ -113,6 +121,7 @@
     function buildMessage(data) {
       if (["in_progress","failed","interrupted"].includes(data.state) && Object.hasOwn(stages,data.stage))
         return messages[data.state] + " · " + stages[data.stage];
+      if (data.state === "not_ready" && Object.hasOwn(setupReasons,data.reason)) return setupReasons[data.reason];
       return data.state === "built_not_installable" && Object.hasOwn(buildReasons,data.reason)
         ? buildReasons[data.reason] : messages[data.state];
     }

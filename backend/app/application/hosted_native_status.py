@@ -60,6 +60,72 @@ def read_record(path, *, expected_hash=None):
     return row
 
 
+# Slots that exist only on the original host (v185-v192 history). A host set up
+# from scratch (v0.1.225+) has none of them: its own SDK setup receipt is the
+# only prerequisite and its setup slot keeps the versioned stage markers.
+HISTORY_SLOTS=('build','build-recovery','setup-recovery','inspection-recovery')
+SDK_COMMIT_ID='880a203ae603d08a94d06aa01e0d6761958e5e9e'
+
+
+def clean_host(base):
+    return not any(os.path.lexists(base/name) for name in HISTORY_SLOTS)
+
+
+def revision_records(base):
+    """Where versioned build stage markers live on this host."""
+    return safe_dir(base/'setup-recovery') if os.path.lexists(base/'setup-recovery') else safe_dir(base/'setup')
+
+
+def fresh_setup_receipt(base):
+    """The completed SDK setup of a clean host; any setup source version.
+
+    Fails closed on a host with history slots, a failed setup, a recovered
+    setup or incomplete stage evidence."""
+    setup=safe_dir(base/'setup')
+    if not clean_host(base) or os.path.lexists(setup/'failure.json'):
+        raise ValueError('Fresh setup receipt not accepted')
+    receipt=read_record(setup/'result.json')
+    if (receipt.get('state')!='setup-complete' or receipt.get('sdk_commit')!=SDK_COMMIT_ID
+            or 'recovered_from' in receipt or not isinstance(receipt.get('observation'),dict)
+            or not receipt['observation'] or not isinstance(receipt.get('identity'),list)):
+        raise ValueError('Fresh setup receipt not accepted')
+    for name in SETUP_STAGES:
+        marker=read_record(setup/('stage-'+name+'.json'))
+        if marker.get('stage')!=name or marker.get('identity')!=receipt['identity']:
+            raise ValueError('Fresh setup stage evidence mismatch')
+    return receipt
+
+
+def builder_setup_state(root):
+    """Public, path-free reason when this host's firmware builder is not set up.
+
+    None means set up (or an original-history host, decided elsewhere)."""
+    try:
+        private=root/'meshable-private'
+        if not os.path.lexists(private) or not os.path.lexists(private/'hosted-native'):
+            return 'builder_setup_required'
+        base=safe_dir(safe_dir(private)/'hosted-native')
+        if not clean_host(base):
+            return None
+        setup=base/'setup'
+        if not os.path.lexists(setup):
+            return 'builder_setup_required'
+        safe_dir(setup)
+        if os.path.lexists(setup/'failure.json'):
+            return 'builder_setup_failed'
+        if os.path.lexists(setup/'result.json'):
+            fresh_setup_receipt(base)
+            return None
+        fd=os.open(base,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            try: fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except BlockingIOError: return 'builder_setup_running'
+            return 'builder_setup_interrupted'
+        finally: os.close(fd)
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        return None
+
+
 def status(root, build_id):
     """Report only allowlisted stage/state. A free lock is not proof of tree exit."""
     try:
@@ -151,7 +217,7 @@ def revision_build_status(base, build_id, *, active, revision):
     if not REVISION.fullmatch(revision): raise ValueError('Unknown build revision')
     slot=base/('build-'+revision)
     if not os.path.lexists(slot): return {'state':'not_started'}
-    safe_dir(slot); records=safe_dir(base/'setup-recovery')
+    safe_dir(slot); records=revision_records(base)
     identity=None; stage=None; gap=False; timeline=[]
     for name in BUILD_STAGES:
         path=records/(revision+'-stage-'+name+'.json')
@@ -279,6 +345,21 @@ def console_report(root, build_id, *, deck=False):
                         report['next_action']=('Experimental firmware is automatically available at /install. No publication operation required.' if offer else
                             'Saved result remains a private diagnostic or incomplete build. Do not replay; no experimental firmware available.')
                 return report
+            if clean_host(base) and revision and os.path.lexists(base/'setup'/'result.json'):
+                fresh_setup_receipt(base)
+                report['setup']={'state':'setup-complete'}
+                current_build=revision_build_status(base,build_id,active=False,revision=revision)
+                report['current_build']=current_build
+                if current_build['state']=='not_started':
+                    report['next_entry']='run_firmware_build.py'
+                    report['next_action']='Build tools are set up on this host. Opening /install builds the current version automatically.'
+                else:
+                    from app.application.experimental_release import current
+                    offer=current(root,expected['project_version'],build_id,deck=deck)
+                    report['experimental_available']=bool(offer)
+                    report['next_action']=('Experimental firmware is automatically available at /install. No publication operation required.' if offer else
+                        'Saved result remains a private diagnostic or incomplete build. Do not replay; no experimental firmware available.')
+                return report
             # Recognize only the exact original failure approved for recovery.
             if report['setup']['state']=='source_mismatch' and (report['build']['state']=='source_mismatch' or retry):
                 build_recovery_source(base)
@@ -304,14 +385,14 @@ def console_report(root, build_id, *, deck=False):
                 report['next_action']='Setup receipt observed. Separately authorize compilation in the hosting panel; the executor revalidates it.'
             elif report['setup']['state']=='not_started' and report['build']['state']=='not_started':
                 report['next_entry']='run_sdk_setup.py'
-                report['next_action']='No setup slot observed. Authorize SDK acquisition separately in the hosting panel.'
+                report['next_action']='No setup slot observed. Run backend/run_sdk_setup.py once in the hosting panel to install the build tools.'
             elif report['build']['state']=='candidate-review-pending':
                 report['next_action']='Compile-only candidate result observed. Independent candidate review is still required; flashing is locked.'
         finally: os.close(fd)
     except FileNotFoundError:
         if report['setup']['state']==report['build']['state']=='not_started':
             report['next_entry']='run_sdk_setup.py'
-            report['next_action']='No setup slot observed. Authorize SDK acquisition separately in the hosting panel.'
+            report['next_action']='Build tools are not set up on this host. Run backend/run_sdk_setup.py once in the hosting panel; it creates the private folder, checks its protection and installs ESP-IDF.'
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
         report['next_entry']=None
         report['next_action']='Private records unavailable or inconsistent. Preserve evidence; do not replay.'

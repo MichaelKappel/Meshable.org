@@ -357,3 +357,128 @@ class V190BuildTests(HostedControllerTests):
             (self.base/'build-v193/candidate/meshable-candidate.zip').write_bytes(b'tampered')
             with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v193")
 
+
+
+class CleanHostTests(HostedControllerTests):
+    """v0.1.225: a host set up from scratch builds with only its own SDK setup."""
+    NEW=('d'*64,'e'*64)
+
+    def workshop(self, slot_name, identity):
+        import hashlib
+        from app.application import hosted_native_status as view
+        def run(work,**kw):
+            self.assertEqual(work,self.base/slot_name);self.assertFalse(any(work.iterdir()))
+            self.assertEqual(kw['sdk'],self.base/'setup/esp-idf')
+            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
+            def data(name):
+                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
+            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=identity[1],
+                        candidate_sha256=data('candidate/meshable-candidate.zip'),
+                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
+                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
+                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+        return run
+
+    def build(self, operation, version, identity):
+        with patch.object(controller,'source_identity',lambda: identity),\
+             patch('app.deployment.read_expected',return_value={'project_version':version,'build_id':identity[0]}),\
+             patch.object(controller,'workshop',self.workshop(operation,identity)),\
+             patch('app.application.experimental_release.describe',return_value=None):
+            return controller.run(operation,authorized=True,protection=lambda:True)
+
+    def test_setup_then_versioned_builds_with_no_history(self):
+        from app.application import hosted_native_status as view
+        self.assertEqual(view.builder_setup_state(self.root),'builder_setup_required')
+        self.setup_ok()
+        self.assertIsNone(view.builder_setup_state(self.root))
+        self.assertTrue(view.clean_host(self.base))
+        # A later deployed version builds on the same setup.
+        self.assertEqual(self.build('build-v225','0.1.225',self.NEW)['state'],'candidate-review-pending')
+        self.assertEqual(view.revision_build_status(self.base,self.NEW[0],active=False,revision='v225')['state'],'candidate-review-pending')
+        self.assertTrue((self.base/'setup/v225-stage-final-consistency.json').exists())
+        self.assertEqual(self.build('build-deck-v225','0.1.225',self.NEW)['state'],'candidate-review-pending')
+        self.assertEqual(view.revision_build_status(self.base,self.NEW[0],active=False,revision='deck-v225')['state'],'candidate-review-pending')
+        with self.assertRaises(FileExistsError): self.build('build-v225','0.1.225',self.NEW)
+        self.assertTrue(view.clean_host(self.base))
+
+    def test_clean_host_refusals(self):
+        from app.application import hosted_native_status as view
+        with patch('app.deployment.read_expected',return_value={'project_version':'0.1.225','build_id':IDENTITY[0]}),patch.object(controller,'workshop') as workshop:
+            with self.assertRaises(FileNotFoundError):   # no setup yet
+                controller.run('build-v225',authorized=True,protection=lambda:True)
+            self.setup_ok()
+            with self.assertRaisesRegex(ValueError,'restricted to v226'):
+                controller.run('build-v226',authorized=True,protection=lambda:True)
+            with patch.object(controller,'nested_protection',lambda slot: False):
+                with self.assertRaisesRegex(ValueError,'protection not verified'):
+                    controller.run('build-v225',authorized=True,protection=lambda:True)
+            receipt=self.base/'setup/result.json'
+            saved=receipt.read_bytes()
+            old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
+            for broken in ({'state':'failed'},{'sdk_commit':'f'*40},{'observation':{}},{'recovered_from':['x','y']}):
+                receipt.chmod(0o600);receipt.unlink()
+                controller.write_record(receipt,dict(json.loads(saved),**broken))
+                with self.assertRaisesRegex(ValueError,'Fresh setup receipt'):
+                    controller.run('build-v225',authorized=True,protection=lambda:True)
+            receipt.unlink();controller.write_record(receipt,json.loads(saved))
+            (self.base/'setup/stage-sdk-pin.json').unlink()
+            with self.assertRaises(FileNotFoundError):
+                controller.run('build-v225',authorized=True,protection=lambda:True)
+            workshop.assert_not_called()
+            self.assertFalse(any(p.name.startswith('build-v') for p in self.base.iterdir()))
+            self.assertEqual(view.builder_setup_state(self.root),None)  # stage gap is reported elsewhere
+
+    def test_history_slot_keeps_original_rules(self):
+        from app.application import hosted_native_status as view
+        self.setup_ok();(self.base/'setup-recovery').mkdir(mode=0o700)
+        self.assertFalse(view.clean_host(self.base))
+        with self.assertRaises((ValueError,FileNotFoundError)):
+            self.build('build-v225','0.1.225',IDENTITY)
+        self.assertFalse((self.base/'build-v225').exists())
+        self.assertIsNone(view.builder_setup_state(self.root))
+
+    def test_setup_states_and_owner_console(self):
+        from app.application import hosted_native_status as view
+        self.base.mkdir(mode=0o700)
+        self.assertEqual(view.builder_setup_state(self.root),'builder_setup_required')
+        (self.base/'setup').mkdir(mode=0o700)
+        self.assertEqual(view.builder_setup_state(self.root),'builder_setup_interrupted')
+        import fcntl
+        fd=os.open(self.base,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX)
+            # A separate open file description sees the lock as held.
+            self.assertEqual(view.builder_setup_state(self.root),'builder_setup_running')
+        finally: os.close(fd)
+        (self.base/'setup/failure.json').write_text('{}')
+        self.assertEqual(view.builder_setup_state(self.root),'builder_setup_failed')
+        (self.base/'setup/failure.json').unlink();(self.base/'setup').rmdir()
+        self.setup_ok()
+        expected={'project_version':'0.1.225','build_id':self.NEW[0]}
+        with patch('app.deployment.read_expected',return_value=expected):
+            report=view.console_report(self.root,self.NEW[0])
+            self.assertEqual((report['next_entry'],report['current_build']['state'],report['operation_lock']),
+                             ('run_firmware_build.py','not_started','free_at_observation'))
+            self.assertEqual(report['setup'],{'state':'setup-complete'})
+            self.assertEqual(view.console_report(self.root,self.NEW[0],deck=True)['next_entry'],'run_firmware_build.py')
+        self.build('build-v225','0.1.225',self.NEW)
+        with patch('app.deployment.read_expected',return_value=expected),\
+             patch('app.application.experimental_release.current',return_value=None):
+            report=view.console_report(self.root,self.NEW[0])
+            self.assertIsNone(report['next_entry'])
+            self.assertEqual(report['current_build']['state'],'candidate-review-pending')
+            self.assertFalse(report['experimental_available'])
+
+    def test_public_status_reports_setup_reason(self):
+        from app.interfaces import admin
+        expected={'project_version':'0.1.225','build_id':self.NEW[0]}
+        with patch.object(admin,'candidate_root',lambda: self.root),patch('app.deployment.read_expected',return_value=expected):
+            row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            self.assertEqual((row['state'],row['reason'],row['version']),('not_ready','builder_setup_required','0.1.225'))
+            self.setup_ok()
+            row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            self.assertEqual((row['state'],row['reason']),('not_started',None))
+            self.build('build-v225','0.1.225',self.NEW)
+            row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            self.assertEqual((row['state'],row['reason']),('built_not_installable','runtime_not_eligible'))
+            self.assertEqual(admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: object())['state'],'available')

@@ -17,7 +17,7 @@ from hosted_native_paths import hosted_base, checked_directory
 from hosted_native_process import capture
 from hosted_worker_preflight import source_identity
 from native_build_host import UPSTREAM, stage, workshop
-from app.application.hosted_native_status import read_record, build_recovery_source, REVISION
+from app.application.hosted_native_status import read_record, build_recovery_source, REVISION, clean_host, fresh_setup_receipt
 
 
 # Narrow migration for the verified incoming v183 snapshot, not blanket permission
@@ -117,7 +117,9 @@ def run(operation, *, authorized=False, protection=None):
         raise ValueError('Unprivileged Linux account required')
     if protection is None:
         from app.interfaces.admin import configured_dir, candidate_protection
-        protection=lambda: candidate_protection(configured_dir())
+        # A first setup on a host set up from scratch creates the root-local
+        # private folder (0700) itself; its HTTP denial is still proven first.
+        protection=lambda: candidate_protection(configured_dir(create=operation=='setup'))
     identity=source_identity()
     if not protection():
         raise ValueError('Private HTTP protection not verified')
@@ -132,17 +134,26 @@ def run(operation, *, authorized=False, protection=None):
                 prior=recovery_source(setup,base)
                 if not nested_protection(setup):
                     raise ValueError('Existing private setup protection not verified')
+            def exact_version():
+                from app.deployment import read_expected
+                expected=read_expected(ROOT/'backend')
+                if not expected or expected.get('project_version')!='0.1.'+operation[-3:] or expected.get('build_id')!=identity[0]:
+                    raise ValueError('Explicit new build is restricted to '+operation.removeprefix('build-'))
             if (versioned or operation in ('build','recover-build')):
                 checked_directory(setup)
                 checked_directory(records)
-                if (versioned or operation=='recover-build'):
+                if versioned and clean_host(base):
+                    # Host set up from scratch: its own completed SDK setup is
+                    # the receipt; no original-host history is required.
+                    receipt=fresh_setup_receipt(base)
+                    exact_version()
+                    if not nested_protection(setup):
+                        raise ValueError('Existing setup protection not verified')
+                elif (versioned or operation=='recover-build'):
                     receipt=build_recovery_source(base)
                     if versioned:
                         from app.application.hosted_native_status import owner_v188_result, checked_candidate_result
-                        from app.deployment import read_expected
-                        expected=read_expected(ROOT/'backend')
-                        if not expected or expected.get('project_version')!='0.1.'+operation[-3:] or expected.get('build_id')!=identity[0]:
-                            raise ValueError('Explicit new build is restricted to '+operation.removeprefix('build-'))
+                        exact_version()
                         prior=checked_directory(base/'inspection-recovery')
                         old_work=checked_directory(base/'build-recovery')
                         if os.path.lexists(prior/'failure.json'):

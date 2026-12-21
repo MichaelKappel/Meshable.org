@@ -256,7 +256,8 @@ def _lock_held(path):
 
 def public_firmware_status(*, build_id, offer, deck=False):
     """Read-only shared clock for this deployment; no private paths/logs."""
-    from app.application.hosted_native_status import deployed_revision, safe_dir, read_record, BUILD_STAGES, revision_build_status
+    from app.application.hosted_native_status import (deployed_revision, safe_dir, read_record, BUILD_STAGES,
+                                                      revision_build_status, revision_records, builder_setup_state)
     from app.deployment import read_expected
     answer={'state':'not_ready','version':None,'started_at_ms':None,'ended_at_ms':None}
     def result(state, start=None, end=None, reason=None):
@@ -266,9 +267,13 @@ def public_firmware_status(*, build_id, offer, deck=False):
         expected=read_expected(root/'backend')
         revision=deployed_revision(expected,build_id)
         if deck and revision: revision="deck-"+revision
-        private=configured_dir()
-        if not revision or private is None: return result('not_ready')
+        if not revision: return result('not_ready')
         answer['version']=expected['project_version']
+        # Path-free reason so the installer can say what the host still needs.
+        setup_state=builder_setup_state(root)
+        if setup_state: return result('not_ready',reason=setup_state)
+        private=configured_dir()
+        if private is None: return result('not_ready',reason='private_storage_unavailable')
         base=safe_dir(private/'hosted-native')
         slot=base/('build-'+revision); claim=base/('web-build-'+revision)
         if os.path.lexists(base.parent/'update-transaction'): return result('not_ready')
@@ -284,7 +289,7 @@ def public_firmware_status(*, build_id, offer, deck=False):
                     web_end=_web_marker(claim/name,build_id);web_state=name
         if os.path.lexists(slot):
             safe_dir(slot)
-            records=safe_dir(base/'setup-recovery')
+            records=revision_records(base)
             marker=records/(revision+'-stage-started.json')
             try:
                 row=read_record(marker)
@@ -433,7 +438,7 @@ def handle(env, page, report=None, *, setup_page=None, build_accepted=None, buil
     path, method=env.get('PATH_INFO'),env.get('REQUEST_METHOD')
     try:
         if path=='/admin' and method in ('GET','HEAD'):
-            return '200 OK','text/html; charset=utf-8',page.replace('<!-- CANDIDATE_BEGIN -->', '<div id="candidate-controls">' if base is not None else '<div id="candidate-controls" hidden>').replace('<!-- CANDIDATE_END -->', '</div>').replace('<!-- OWNER_SESSION_CONTROL -->', '<button id="owner-logout" type="button">Sign out</button>' if session else '<p>Legacy configured authentication.</p>').replace('<!-- CANDIDATE_STORAGE_STATE -->', 'Root-local candidate directory configured. Fresh external protection checks are required for candidate operations.' if base is not None else 'Private candidate storage is not ready. Run the owner hosting compatibility test to initialize the protected meshable-private/ directory inside this project root. Remove any obsolete MESHABLE_ADMIN_DIR override; never use an external directory.').encode(),[]
+            return '200 OK','text/html; charset=utf-8',page.replace('<!-- CANDIDATE_BEGIN -->', '<div id="candidate-controls">' if base is not None else '<div id="candidate-controls" hidden>').replace('<!-- CANDIDATE_END -->', '</div>').replace('<!-- OWNER_SESSION_CONTROL -->', '<button id="owner-logout" type="button">Sign out</button>' if session else '<p>Legacy configured authentication.</p>').replace('<!-- CANDIDATE_STORAGE_STATE -->', 'Root-local candidate directory configured. Fresh external protection checks are required for candidate operations.' if base is not None else 'Private build storage is not ready. Run backend/run_sdk_setup.py once in the hosting panel (Execute python script); it creates the protected meshable-private/ directory inside this project root and installs the build tools. Remove any obsolete MESHABLE_ADMIN_DIR override; never use an external directory.').encode(),[]
         if path=='/admin/api/diagnostics' and method=='GET' and report is not None:
             try:
                 return result('200 OK', report())

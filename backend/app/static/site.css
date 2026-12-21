@@ -202,3 +202,23 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 .bt-screens figcaption{grid-column:1/-1;font-size:.8rem;opacity:.75}
 @media (max-width:640px){.bt-screens{grid-template-columns:1fr}}
 .screen-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin:18px 0 26px}.screen-shot{margin:0;min-width:0}.screen-shot img{display:block;width:100%;height:auto;image-rendering:pixelated;border:6px solid #070a0c;border-radius:10px;box-shadow:0 0 0 1px #53656c}.screen-shot figcaption{color:var(--muted);font-size:.85rem;margin-top:6px}
+
+/* Home news banner (v0.1.226). The site-wide section rule zeroes side padding,
+   so the banner sets its own box with !important, like .community-banner. */
+.news-banner{position:relative;overflow:hidden;grid-template-columns:auto minmax(0,1fr) auto!important;gap:clamp(1rem,2.5vw,2rem)!important;align-items:center;padding:clamp(1.25rem,3vw,2rem) clamp(1.25rem,3.5vw,2.5rem) clamp(1.25rem,3vw,2rem) clamp(1.6rem,3.8vw,2.85rem)!important;border:1px solid #3d7a6c!important;border-radius:18px!important;background:radial-gradient(120% 160% at 0% 0%,#1f4d43 0%,#143229 40%,#101d26 100%)!important;box-shadow:0 12px 32px #0006,inset 0 1px 0 #ffffff12}
+.news-banner::before{content:"";position:absolute;inset:0 auto 0 0;width:6px;background:linear-gradient(180deg,#9fe8c8,#62c8e6 55%,#f0c58a)}
+.news-icon{display:grid;place-items:center;width:64px;height:64px;border-radius:18px;background:#9fe8c81c;border:1px solid #9fe8c860;color:var(--accent);align-self:start}
+.news-icon svg{width:34px;height:34px}
+.news-body{min-width:0}
+.news-banner .news-tag{display:flex;align-items:center;gap:.6rem;margin:0 0 .55rem;font-size:.76rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.news-tag span{background:var(--warm);color:#2a1d08;border-radius:999px;padding:.12rem .6rem;letter-spacing:.08em}
+.news-banner h2{font-size:clamp(1.45rem,2.6vw,2.05rem);line-height:1.2;letter-spacing:-.02em;margin:0 0 .6rem;max-width:30ch}
+.news-banner .news-lead{color:#c9d8dd;max-width:68ch;line-height:1.55}
+.news-links{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:1rem 0 0}
+.news-links a{display:inline-block;padding:.35rem .85rem;border:1px solid #3d6b66;border-radius:999px;background:#0e2729;text-decoration:none;font-size:.86rem;font-weight:600}
+.news-links a:hover,.news-links a:focus-visible{background:#17403c}
+.news-actions{display:flex;flex-direction:column;align-items:center;gap:.6rem}
+.news-banner .action{white-space:nowrap;padding:14px 22px;box-shadow:0 6px 18px #9fe8c830}
+.news-banner .news-note{margin:0;font-size:.8rem;color:var(--muted);text-align:center}
+@media(max-width:850px){.news-banner{grid-template-columns:minmax(0,1fr)!important}.news-icon{width:52px;height:52px}.news-icon svg{width:28px;height:28px}.news-actions{align-items:flex-start}.news-banner .news-note{text-align:left}}
+@media print{.news-banner{background:white!important;box-shadow:none}.news-banner::before{display:none}}

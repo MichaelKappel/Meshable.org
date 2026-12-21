@@ -197,6 +197,16 @@ Use GET /answers for the visible questions and GET /api/v1/answers for their fix
 
 After an approved deployment, verify the served website and inspect /answers, /support and the sitemap. Check canonical HTTPS routing on the actual host. Search visibility, crawler adoption, answer citations and indexing require separate observations.
 
+## New host or reinstalled app: set up the build tools once (v0.1.225)
+
+If `meshable-private/` is gone (a new host, or the Python app or project folder was recreated without a backup), the installer shows "Firmware build tools are not set up on this server yet" and `/api/v1/firmware-build` answers `not_ready` with reason `builder_setup_required`.
+
+1. Deploy the complete root ZIP and restart the Python application as usual. If CMake or Ninja is missing, run **Run Pip Install → requirements.txt** first.
+2. In the Python application's **Execute python script**, run `backend/run_sdk_setup.py` (no arguments). It creates `meshable-private/` (0700) inside the project root, proves HTTP denial for it, clones the pinned ESP-IDF 5.5.6 and installs the ESP32-S3 tools with the non-virtual base Python. This can take an hour. The panel may show an empty response; the installer shows "Installing firmware build tools" while it runs (reason `builder_setup_running`).
+3. Open https://meshable.org/install. When setup has finished, the site builds the current version automatically, as on the original host.
+
+On a host set up this way (no `build`, `build-recovery`, `setup-recovery` or `inspection-recovery` slots), a versioned build accepts the host's own completed setup receipt (pinned SDK commit, complete stage evidence, no failure or recovery) from any earlier source version, and its stage markers live in `meshable-private/hosted-native/setup/`. A host with the original history keeps the original rules. A failed setup is never retried automatically; reason `builder_setup_failed` or `builder_setup_interrupted` means: check the owner console, preserve evidence.
+
 ## Current owner deployment and firmware direction (2026-12-17)
 
 Use the [established root deployment and firmware path](../.uai/operations.uai#established-root-deployment-and-firmware-path). One complete root ZIP, existing Spaceship application, reuse installed SDK, no GitHub Actions for firmware. The owner wants a real on-device preview via the live site. No new compile-only diagnostic solely to repeat prior evidence. The present source contains no installable firmware. The current build-v195 slot is compile-only if explicitly needed for changed-source validation; it is not the eventual experimental release build. Keep previous slots and protected runtime. The owner may choose data loss instead of preserving settings.
