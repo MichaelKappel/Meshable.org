@@ -1,12 +1,20 @@
 #pragma once
 #include "spi_master.h"
 #include <array>
+#include <cstring>
 #include "../../fake_bq27220.hpp"
 struct FakeI2cDevice {
     unsigned writes{},ignore_at{};
     std::array<std::uint8_t,256> registers{};unsigned calls{},fail_at{},change_at{};std::uint8_t change_reg{},change_value{},last_reg{};
     bool keyboard{},power_registers{},board_registers{},stock_charger{},gauge_model{};std::array<std::uint16_t,256> power_words{};std::array<std::uint8_t,10> fifo{};std::size_t head{},count{};
     FakeBq27220 gauge{};  // used when gauge_model is set; reads then come from gauge.words
+    // GT911 touch controller (T-Deck Plus): 16-bit registers 0x8000-0x81FF.
+    bool gt911{};std::array<std::uint8_t,512> wide{};unsigned gt911_reads{};
+    void touch(std::uint16_t raw_x,std::uint16_t raw_y){
+        wide[0x14E]=0x81;wide[0x14F]=0;wide[0x150]=static_cast<std::uint8_t>(raw_x);wide[0x151]=static_cast<std::uint8_t>(raw_x>>8);
+        wide[0x152]=static_cast<std::uint8_t>(raw_y);wide[0x153]=static_cast<std::uint8_t>(raw_y>>8);
+    }
+    void lift(){wide[0x14E]=0x80;}
 };
 // Charger writes the Pager charge policy may issue (charge_policy.hpp).
 inline bool fake_policy_write_allowed(std::uint8_t reg,std::uint8_t value){
@@ -17,6 +25,12 @@ using i2c_master_dev_handle_t=FakeI2cDevice*;
 namespace sdk_i2c_stub { inline unsigned calls{}; }
 inline esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t dev,const std::uint8_t* tx,std::size_t txlen,std::uint8_t* rx,std::size_t rxlen,int timeout){
     ++sdk_i2c_stub::calls;
+    if(dev&&dev->gt911){
+        if(txlen!=2||timeout!=20||!rxlen)return ESP_ERR_INVALID_STATE;
+        const unsigned reg=(unsigned(tx[0])<<8)|tx[1];
+        if(reg<0x8000||reg+rxlen>0x8200)return ESP_ERR_INVALID_STATE;
+        ++dev->gt911_reads;std::memcpy(rx,&dev->wide[reg-0x8000],rxlen);return ESP_OK;
+    }
     if(!dev||txlen!=1||timeout!=20)return ESP_ERR_INVALID_STATE;
     if(dev->power_registers){
         if(rxlen!=1&&rxlen!=2)return ESP_ERR_INVALID_STATE;
@@ -35,6 +49,12 @@ inline esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t dev,const s
 inline esp_err_t i2c_master_transmit(i2c_master_dev_handle_t dev, const std::uint8_t* tx,
                                      std::size_t size, int timeout) {
     ++sdk_i2c_stub::calls;
+    if (dev && dev->gt911) {
+        if (!tx || size != 3 || timeout != 20) return ESP_ERR_INVALID_STATE;
+        const unsigned reg = (unsigned(tx[0]) << 8) | tx[1];
+        if (reg < 0x8000 || reg >= 0x8200) return ESP_ERR_INVALID_STATE;
+        ++dev->writes; dev->wide[reg - 0x8000] = tx[2]; return ESP_OK;
+    }
     if (!dev || (!dev->power_registers&&!dev->board_registers) || !tx || timeout != 20 ||
         (size != 2 && !(dev->gauge_model && size == 3)))
         return ESP_ERR_INVALID_STATE;

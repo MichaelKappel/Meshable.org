@@ -97,7 +97,7 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                       'restart. A restart clears RAM-only notes.',
           'warning': 'This build has not been tested on physical T-Deck Plus hardware. Meshtastic LoRa on the '
                      'SX1262 is experimental and off until you choose a region. Touch: tap a row to open it, swipe to '
-                     'scroll (from v0.1.230; not yet checked on a real panel). GNSS is inactive.',
+                     'scroll (from v0.1.231; the bottom row shows each touch; not yet working on a real panel). GNSS is inactive.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '
                    'time): choose Pair a nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
                    'and message history.'}}

@@ -94,6 +94,14 @@ struct Dev {
     void tick(std::uint64_t ms = 10) { d.tick(ms); }
 };
 
+// v0.1.232: the same device with MeshCore on its radio.
+struct CoreDev : Dev {
+    mesh::CoreNode core{radio};
+    CoreDev(sim::Air& air, LoraAir& lair, std::uint8_t last, Model m, KeyLabels keys) : Dev(air, lair, last, m, keys) {
+        d.app.attach_meshcore(&core);
+    }
+};
+
 // Paints the app screen the way each device's runtime composes it.
 void shot(const Dev& dev, const char* name) {
     const bool pager = dev.model == Model::pager;
@@ -253,6 +261,60 @@ void tour(Model model, KeyLabels keys) {
         shot(a, "15-channel");
     }
 }
+
+// v0.1.232: two devices switch LoRa to MeshCore and find each other.
+void meshcore_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    CoreDev a(air, lair, 0x30, model, keys), b(air, lair, 0x40, model, keys);
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    for (CoreDev* x : {&a, &b}) {
+        x->d.app.show();
+        x->tick();
+        if (x->d.choose("My network") && x->d.choose("Region and radio") && x->d.choose("MeshCore")) {
+            x->key(Key::down);  // USA/Canada (Recommended)
+            x->key(Key::select);
+        }
+        x->tick();
+    }
+    a.key(Key::down);  // LoRa uses
+    shot(a, "16-meshcore-settings");
+    for (int i = 0; i < 40; ++i) {
+        a.tick(1000);
+        b.tick(1000);
+    }
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.hide();
+    a.d.app.show();
+    a.tick();
+    shot(a, "17-meshcore-home");
+    if (a.d.choose("Alex")) {
+        a.tick();
+        shot(a, "18-meshcore-contact");
+    }
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    if (a.d.choose("My network") && a.d.choose("People nearby")) {
+        a.tick();
+        a.key(Key::down);  // onto Alex
+        shot(a, "19-meshcore-nearby");
+    }
+    // v0.1.234: join #meetup, then the list shows it under Public.
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    if (a.d.choose("My network") && a.d.choose("MeshCore channels")) {
+        a.type("meetup");
+        a.key(Key::select);
+        a.type("hike");
+        a.tick();
+        shot(a, "20-meshcore-channels");
+    }
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    a.tick();
+    shot(a, "21-meshcore-home-channels");
+}
 }  // namespace
 
 // A legible page as the Pager runtime shows it, with a sample battery tail.
@@ -393,8 +455,11 @@ int main(int argc, char** argv) {
     device_tools();
     tour(Model::pager, pager_keys);
     tour(Model::tdeck_plus, deck_keys);
+    meshcore_tour(Model::pager, pager_keys);
+    meshcore_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (42: the compact device tools
-    // frame, legible Home, ten legible tool screens and the two tours).
-    return written.size() == 42 ? 0 : 1;
+    // Every scripted screen must have rendered (54: the compact device tools
+    // frame, legible Home, ten legible tool screens, the two tours and the
+    // two MeshCore tours).
+    return written.size() == 54 ? 0 : 1;
 }

@@ -14,3 +14,5 @@ Board/driver ownership remains outside core; protocol-specific validation, crypt
 [Energy/runtime/frame and alert queue](energy-saver.md#implemented-host-contract) are board-local and share the detached diagnostic and native simulator. 0.1.17 adds the actual RGB565 raster, PCM tone generation and active adapter service; physical ports remain unbound. [I/O integration](pager-io-integration.md#implemented-host-contract).
 
 0.1.18 owner SD-first preference and persistence acceptance: [storage specification](sd-first-state.md#product-directive). Host preference journal only; history, profiles, keys and physical card remain pending.
+
+MeshCore (v0.1.232): [Ed25519 and SHA-512](../../../firmware/core/include/meshable/mesh/ed25519.hpp), [wire format](../../../firmware/core/include/meshable/mesh/meshcore.hpp) and [companion node](../../../firmware/core/include/meshable/mesh/meshcore_node.hpp) on the shared `LoRaRadio`; the app runs it or the Meshtastic node, never both ([design](meshcore.md#files), [tests](../../../firmware/tests/test_meshcore.cpp)).

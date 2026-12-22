@@ -81,7 +81,7 @@ Markup is zero-width: bytes 0x01–0x1F are style codes and 0x80–0x9B are icon
 
 ## v0.1.222 additions
 
-- A contact's chat title shows the lock icon instead of the chat bubble when Meshtastic messages to them are private (both keys known); the contact page adds "Private: only they can read your messages" (strong) or "Private once their device answers" (muted). Published chat screenshots (`screen-pager-chat.png`, `screen-deck-chat.png`) regenerated on purpose: only the title icon changed.
+- A contact's chat title shows the lock icon instead of the chat bubble when Meshtastic messages to them are private (both keys known); the contact page adds "Private: only they can read messages" (strong) or "Private once their device answers" (muted). Published chat screenshots (`screen-pager-chat.png`, `screen-deck-chat.png`) regenerated on purpose: only the title icon changed.
 
 ## v0.1.223 research findings
 

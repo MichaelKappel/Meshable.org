@@ -127,6 +127,23 @@ Anyone redistributing a firmware image must keep this notice.
   official MeshCore FAQ (`docs/faq.md`, meshcore-dev/MeshCore main at
   0ec908371c9e3e6c9244edff323990cfcf794a88) and community configuration guides.
 
+## Facts used by MeshCore messaging (no code imported, v0.1.232)
+
+- MeshCore wire format and behaviour, transcribed as facts from
+  meshcore-dev/MeshCore at 0ec908371c9e3e6c9244edff323990cfcf794a88 (MIT,
+  Scott Powell / rippleradios.com): packet header, path and transport
+  fields (`src/Packet.cpp`), payload types, encrypt-then-MAC (AES-128-ECB,
+  2-byte HMAC-SHA256) and the packet hash (`src/Utils.cpp`, `src/Mesh.cpp`),
+  adverts, direct text, acknowledgements, path returns and the Public
+  channel key (`src/helpers/BaseChatMesh.cpp`, `src/helpers/AdvertDataHelpers.cpp`,
+  `examples/companion_radio/MyMesh.cpp`), sync word 0x12 and the preamble
+  rule (`src/helpers/radiolib/RadioLibWrappers.h`).
+- Ed25519 identities: written for Meshable on the TweetNaCl approach (public
+  domain) and RFC 8032; MeshCore's bundled orlp ed25519 (zlib licence) was
+  compiled separately only as a test oracle. Its outputs (keys, expanded
+  keys, signatures, shared secrets) appear as test vectors in
+  `firmware/tests/test_meshcore.cpp`; none of its code is in this project.
+
 ## Facts used by Meshtastic LoRa and NFC join tags (no code imported, v0.1.215)
 
 - Meshtastic over-the-air facts: region duty cycles, power limits, profile

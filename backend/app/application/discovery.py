@@ -44,7 +44,7 @@ QUESTIONS = {
     'device': ('Which LILYGO Pager is the first target?',
                'The first development target is the LILYGO T-LoRa Pager with the LR1121 radio. The SX1262 version is a different model. The ESP32-S3 chip alone cannot identify the radio.', '/devices', 'Check device compatibility'),
     'networks': ('Can Meshable use Meshtastic and MeshCore together?',
-                 'Support for both networks is planned. The simulator keeps their conversations separate. Live interoperability remains unverified. Meshable does not automatically bridge messages or promise simultaneous reception on one radio.', '/docs/messaging', 'Read the messaging guide'),
+                 'Both are built in from v0.1.232, one at a time: My radio settings has LoRa uses: Meshtastic or MeshCore, and the network you set up last is the one the radio runs. Live interoperability remains unverified on air. Meshable never bridges messages between the two and does not receive both at once on one radio.', '/docs/messaging', 'Read the messaging guide'),
     'backup': ('What should I save before replacing Meshtastic?',
                'Keep a private backup of your configuration, channel settings and device keys. Record the firmware version, region and radio variant. Reinstalling firmware alone may not restore your identity. Never upload keys or backups to a support report.', '/recovery', 'Review backup and recovery'),
     'build': ('What did the v192 native build demonstrate?',

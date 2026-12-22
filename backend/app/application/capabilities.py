@@ -36,8 +36,10 @@ CAPABILITIES = (
                'EU 868, channel hash 8; protobuf bytes checked against the official Meshtastic classes); direct '
                'messages with acknowledgement, channel messages and node info; client-mute role, hourly duty-cycle '
                'limit, listen-before-talk. Host-tested with simulated radios and target builds; the LR1121 and SX1262 '
-               'drivers and over-the-air interoperability are untested on hardware. MeshCore is not implemented. NFC join tags (ST25R3916, NTAG21x) are experimental.',
-               'Owner hardware test: two devices, then a stock Meshtastic node; measure range and airtime.', '/join',
+               'drivers and over-the-air interoperability are untested on hardware. From v0.1.232 the same radios can run MeshCore '
+               'instead (one network at a time): signed adverts, private messages with acknowledgements and learned routes, and the '
+               'Public channel, host-tested against MeshCore\'s own Ed25519 library and golden packets; untested on air. NFC join tags (ST25R3916, NTAG21x) are experimental.',
+               'Owner hardware test: two devices, then a stock Meshtastic node and a MeshCore companion; measure range and airtime.', '/join',
                'Test a Pager or T-Deck Plus with a Meshtastic node on the same channel and file a device report with the boot log.'),
     Capability('security', 'Production identity and private storage', 'unvalidated',
                'Host public-fixture cryptography, synthetic vault tests and isolated authenticated workspace research using OpenSSL 3 and Mbed TLS candidate (API-double tested only) are not production trust; normal simulator storage remains plaintext.',

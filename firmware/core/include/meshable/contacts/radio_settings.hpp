@@ -2,9 +2,9 @@
 // Per-device LoRa network settings carried in contact cards, and the rules
 // for deciding whether two devices can hear each other on each network.
 //
-// These are stored settings only. Meshable does not transmit LoRa in this
-// release; the values decide future transmission and must stay faithful to
-// each protocol's own definitions.
+// The radio uses these settings directly (Meshtastic from v0.1.215, MeshCore
+// from v0.1.232, one network at a time), so they must stay faithful to each
+// protocol's own definitions.
 //
 // Meshtastic region and modem-preset codes, frequency ranges, licensed bands
 // and per-region preset lists are transcribed (facts only, no code) from

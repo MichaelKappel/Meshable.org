@@ -312,10 +312,11 @@ inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* 
 // Type 2 tag data area (from page 4): NDEF TLV then terminator, padded to
 // whole 4-byte pages. Returns bytes to write (a multiple of 4).
 inline std::size_t type2_image(const std::uint8_t* ndef, std::size_t n, std::uint8_t* out, std::size_t cap) noexcept {
+    if (n > 0xfffe) return 0;  // checked first, so the sums below cannot wrap
     const std::size_t header = n < 0xff ? 2 : 4;
     std::size_t total = header + n + 1;
     total = (total + 3) & ~std::size_t{3};
-    if (total > cap || n > 0xfffe) return 0;
+    if (total > cap) return 0;
     std::memset(out, 0, total);
     out[0] = 0x03;
     if (header == 2) {

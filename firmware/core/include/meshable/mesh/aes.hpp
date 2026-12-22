@@ -1,7 +1,7 @@
 #pragma once
 // AES-128/AES-256 block encryption (FIPS-197) and counter mode, written for
-// Meshtastic channel encryption. Encryption direction only: counter mode
-// decrypts by encrypting again. Portable C++17, no allocation, no tables
+// Meshtastic channel encryption; block decryption (the inverse cipher) since
+// v0.1.232 for MeshCore, whose payloads are AES-128 in ECB mode. Portable C++17, no allocation, no tables
 // larger than the S-box. Not hardened against cache-timing attacks; the keys
 // it protects are shared channel keys, not long-term identity keys.
 #include <array>
@@ -58,6 +58,20 @@ public:
         std::memcpy(out, s, 16);
     }
 
+    void decrypt_block(const std::uint8_t in[16], std::uint8_t out[16]) const noexcept {
+        std::uint8_t s[16];
+        std::memcpy(s, in, 16);
+        add_round_key(s, rounds_);
+        for (unsigned round = rounds_ - 1; round >= 1; --round) {
+            inv_shift_sub(s);
+            add_round_key(s, round);
+            inv_mix_columns(s);
+        }
+        inv_shift_sub(s);
+        add_round_key(s, 0);
+        std::memcpy(out, s, 16);
+    }
+
     // Counter mode over `data` in place. The 16-byte initial counter block is
     // incremented as one 128-bit big-endian number per block, which for any
     // message shorter than 2^32 blocks equals incrementing its last 4 bytes.
@@ -98,6 +112,42 @@ private:
             0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
             0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16};
         return table[x];
+    }
+    static std::uint8_t inv_sbox(std::uint8_t x) noexcept {
+        struct Table {
+            std::uint8_t v[256];
+            Table() noexcept {
+                for (unsigned i = 0; i < 256; ++i) v[sbox(static_cast<std::uint8_t>(i))] = static_cast<std::uint8_t>(i);
+            }
+        };
+        static const Table table;
+        return table.v[x];
+    }
+    static std::uint8_t gmul(std::uint8_t a, std::uint8_t b) noexcept {
+        std::uint8_t p = 0;
+        for (int i = 0; i < 8; ++i) {
+            if (b & 1) p ^= a;
+            a = xtime(a);
+            b >>= 1;
+        }
+        return p;
+    }
+    // Inverse ShiftRows and inverse SubBytes.
+    static void inv_shift_sub(std::uint8_t s[16]) noexcept {
+        std::uint8_t t[16];
+        for (unsigned c = 0; c < 4; ++c)
+            for (unsigned r = 0; r < 4; ++r) t[((c + r) % 4) * 4 + r] = inv_sbox(s[c * 4 + r]);
+        std::memcpy(s, t, 16);
+    }
+    static void inv_mix_columns(std::uint8_t s[16]) noexcept {
+        for (unsigned c = 0; c < 4; ++c) {
+            std::uint8_t* col = s + c * 4;
+            const std::uint8_t a0 = col[0], a1 = col[1], a2 = col[2], a3 = col[3];
+            col[0] = static_cast<std::uint8_t>(gmul(a0, 14) ^ gmul(a1, 11) ^ gmul(a2, 13) ^ gmul(a3, 9));
+            col[1] = static_cast<std::uint8_t>(gmul(a0, 9) ^ gmul(a1, 14) ^ gmul(a2, 11) ^ gmul(a3, 13));
+            col[2] = static_cast<std::uint8_t>(gmul(a0, 13) ^ gmul(a1, 9) ^ gmul(a2, 14) ^ gmul(a3, 11));
+            col[3] = static_cast<std::uint8_t>(gmul(a0, 11) ^ gmul(a1, 13) ^ gmul(a2, 9) ^ gmul(a3, 14));
+        }
     }
     void add_round_key(std::uint8_t s[16], unsigned round) const noexcept {
         for (unsigned i = 0; i < 16; ++i) s[i] ^= schedule_[round * 16 + i];

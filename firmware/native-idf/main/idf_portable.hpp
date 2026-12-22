@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "esp_vfs_fat.h"
 #include "esp_random.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <atomic>
@@ -17,6 +18,28 @@ namespace meshable::portable {
 enum class Mount { connected, absent, uncertain };
 class SdFiles final:public Media {
     sdmmc_card_t* card_{};
+    // v0.1.229: an empty slot is probed every 2 s and ESP-IDF logged each
+    // failed probe ("sdmmc_card_init failed (0x107)"), burying the boot log.
+    // The SDK's own probe errors are muted; one line is logged per change.
+    bool reported_any_{};
+    Mount reported_{Mount::absent};
+    esp_err_t reported_err_{ESP_OK};
+    static void quiet_sdk(){
+        static bool done=false;
+        if(done)return;
+        done=true;
+        esp_log_level_set("vfs_fat_sdmmc",ESP_LOG_NONE);
+        esp_log_level_set("sdspi_transaction",ESP_LOG_WARN);
+    }
+    Mount report(Mount m,esp_err_t err){
+        if(!reported_any_||m!=reported_||(m==Mount::uncertain&&err!=reported_err_)){
+            reported_any_=true;reported_=m;reported_err_=err;
+            if(m==Mount::connected)ESP_LOGI("meshable","microSD: card ready");
+            else if(m==Mount::absent)ESP_LOGI("meshable","microSD: no card; checking again every 2 s");
+            else ESP_LOGW("meshable","microSD: card did not mount (0x%x)",static_cast<unsigned>(err));
+        }
+        return m;
+    }
     using Cid=std::array<std::uint8_t,16>;
     Cid initial_{};
     bool mounted_identity(const Cid& c)const{
@@ -54,18 +77,19 @@ public:
         esp_vfs_fat_mount_config_t opts{};
         opts.format_if_mount_failed=false;opts.max_files=2;
         if(card_)return Mount::uncertain;
+        quiet_sdk();
         const auto result=esp_vfs_fat_sdspi_mount("/card",&host,&device,&opts,&card_);
         if(result!=ESP_OK){
             card_=nullptr;
             // The SDK may release CS on an unsuccessful probe.
             gpio_config_t pin{};pin.pin_bit_mask=std::uint64_t{1}<<cs;pin.mode=GPIO_MODE_OUTPUT;
             (void)gpio_set_level(device.gpio_cs,1);(void)gpio_config(&pin);
-            return result==ESP_ERR_TIMEOUT||result==ESP_ERR_NOT_FOUND?Mount::absent:Mount::uncertain;
+            return report(result==ESP_ERR_TIMEOUT||result==ESP_ERR_NOT_FOUND?Mount::absent:Mount::uncertain,result);
         }
         alignas(4) Cid cid{};
-        if(!identify(cid)||!mounted_identity(cid)){(void)eject();return Mount::uncertain;}
+        if(!identify(cid)||!mounted_identity(cid)){(void)eject();return report(Mount::uncertain,ESP_ERR_INVALID_RESPONSE);}
         initial_=cid;
-        return Mount::connected;
+        return report(Mount::connected,ESP_OK);
     }
     bool format(){
         return same()&&esp_vfs_fat_sdcard_format("/card",card_)==ESP_OK&&same();

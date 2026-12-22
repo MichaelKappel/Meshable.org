@@ -67,15 +67,23 @@ struct Card {
     Name name{};
     RadioSettings settings{};
     std::uint32_t node{};  // Meshtastic node number; 0 = unknown (older firmware)
+    // MeshCore public key (Ed25519), v0.1.232; all zero = unknown. People
+    // first heard on MeshCore have only this.
+    std::array<std::uint8_t, 32> meshcore_key{};
+    bool has_meshcore_key() const noexcept {
+        for (const auto b : meshcore_key)
+            if (b) return true;
+        return false;
+    }
     bool operator==(const Card& o) const noexcept {
         return id == o.id && model == o.model && firmware == o.firmware && name == o.name &&
-               settings == o.settings && node == o.node;
+               settings == o.settings && node == o.node && meshcore_key == o.meshcore_key;
     }
     bool operator!=(const Card& o) const noexcept { return !(*this == o); }
 };
 
 namespace detail {
-inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2, tag_node = 3;
+inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2, tag_node = 3, tag_meshcore_key = 4;
 
 inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
     w.u8(tag_meshtastic);
@@ -96,8 +104,9 @@ inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
 // rejects the whole record. Settings values are range-checked later, so a
 // peer on a newer release with unknown regions is still accepted. The node
 // number extension is read only for cards (node != nullptr).
-inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nullptr) noexcept {
-    bool seen_mt = false, seen_mc = false, seen_node = false;
+inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nullptr,
+                         std::array<std::uint8_t, 32>* meshcore_key = nullptr) noexcept {
+    bool seen_mt = false, seen_mc = false, seen_node = false, seen_key = false;
     while (r.remaining()) {
         std::uint8_t tag{}, len{};
         if (!r.u8(tag) || !r.u8(len) || len > r.remaining()) return false;
@@ -117,6 +126,10 @@ inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nu
             if (seen_node || len != 4) return false;
             seen_node = true;
             if (!r.u32(*node)) return false;
+        } else if (tag == tag_meshcore_key && meshcore_key) {
+            if (seen_key || len != 32) return false;
+            seen_key = true;
+            if (!r.bytes(meshcore_key->data(), 32)) return false;
         } else if (!r.take(len)) {
             return false;
         }
@@ -126,7 +139,8 @@ inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nu
 }  // namespace detail
 
 // Card v1: 'M' 'C' version flags | id[16] | model | fw major minor patch |
-// name length | name | extensions.
+// name length | name | extensions (Meshtastic settings, MeshCore settings,
+// node number, MeshCore key; older firmware skips tags it does not know).
 inline constexpr std::size_t card_max = 128;
 inline constexpr std::uint8_t card_version = 1;
 
@@ -150,6 +164,11 @@ inline std::size_t encode(const Card& c, std::uint8_t* out, std::size_t capacity
         w.u8(4);
         w.u32(c.node);
     }
+    if (c.has_meshcore_key()) {
+        w.u8(detail::tag_meshcore_key);
+        w.u8(32);
+        w.bytes(c.meshcore_key.data(), 32);
+    }
     return w.ok() ? w.size() : 0;
 }
 
@@ -167,7 +186,7 @@ inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t siz
     if (!name || !printable(name, len) || is_zero(card.id)) return std::nullopt;
     card.model = model == 1 || model == 2 ? static_cast<Model>(model) : Model::unknown;
     std::memcpy(card.name.chars.data(), name, len);
-    if (!detail::get_settings(r, card.settings, &card.node)) return std::nullopt;
+    if (!detail::get_settings(r, card.settings, &card.node, &card.meshcore_key)) return std::nullopt;
     return card;
 }
 

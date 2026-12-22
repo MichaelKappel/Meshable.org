@@ -288,6 +288,12 @@ public:
         if (!transmitting_) transmit_next();
     }
 
+    // Sends this node's info to everyone at the next service (v0.1.233,
+    // "Announce me now").
+    void announce_now() noexcept {
+        if (running_) next_info_ = now_;
+    }
+
     bool poll(Event& out) noexcept {
         if (!events_size_) return false;
         out = events_[0];

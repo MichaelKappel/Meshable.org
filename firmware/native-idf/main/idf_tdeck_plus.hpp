@@ -9,6 +9,8 @@
 #include "esp_timer.h"
 #include "idf_portable.hpp"
 #include "meshable/contacts/app.hpp"
+#include "meshable/contacts/touch.hpp"
+#include "esp_log.h"
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
 #include "idf_sx1262.hpp"
@@ -34,12 +36,38 @@ inline constexpr std::uint32_t threshold = 3;
 inline constexpr std::int64_t settle_us = 400000;  // forget partial rolls
 }  // namespace trackball
 
+// Touch panel (v0.1.230): GT911 on the keyboard's I2C bus (SDA 18, SCL 8),
+// address 0x5D (0x14 if the panel strapped that way), polled; INT (GPIO 16)
+// unused. Orientation as LilyGO's T-Deck Touchpad example for this display
+// rotation (MADCTL 0x60): max 320x240, swap XY, mirror Y; SensorLib applies
+// swap then mirror, so screen x = raw y and screen y = 240 - raw x.
+namespace touch {
+inline constexpr std::uint16_t addresses[2] = {0x5D, 0x14};
+inline constexpr std::uint16_t product_id = 0x8140, status = 0x814E, point1 = 0x814F;
+inline contacts::Touch to_screen(std::uint16_t raw_x, std::uint16_t raw_y) {
+    contacts::Touch t{};
+    t.pressed = true;
+    t.x = raw_y > 319 ? 319 : raw_y;
+    const int y = 240 - (raw_x > 240 ? 240 : raw_x);
+    t.y = y > 239 ? 239 : y;
+    return t;
+}
+}  // namespace touch
+
 class Session final : public native_radio::RadioBoard {
     portable::Service storage_;
     spi_device_handle_t lcd_{},radio_{};
     bool started_{};
     i2c_master_bus_handle_t bus_{};
-    i2c_master_dev_handle_t keys_{};
+    i2c_master_dev_handle_t keys_{},touch_{};
+    std::array<i2c_master_dev_handle_t,2> touch_dev_{};
+    contacts::Gestures gestures_{};
+    bool touch_ok_{};
+    // v0.1.231: the panel may answer late, so it is looked for again every
+    // 2 s for 20 s; the last touch is shown on the bottom row for 6 s.
+    std::int64_t started_us_{},touch_until_{},touch_next_{},touch_seen_us_{};
+    contacts::Touch touch_last_{};
+    std::uint16_t raw_x_{},raw_y_{};
     using Line=std::array<char,ui::line_bytes+1>;
     std::array<Line,15> rows_{},painted_{};
     std::array<ui::Role,15> roles_{},painted_role_{};
@@ -104,9 +132,14 @@ class Session final : public native_radio::RadioBoard {
             std::snprintf(version,sizeof version,"v%s ",meshable::version_text);
             ui::Line l{};ui::spread(l,ui::Role::muted,chips,version);
             rows_[13].fill(0);std::memcpy(rows_[13].data(),l.text.data(),l.size());roles_[13]=ui::Role::muted;
-            const char* problem=!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":
-                storage_.unavailable()?" SD unavailable - notes in RAM only":nullptr;
+            // Keyboard or trackball problems first, then a touch in the last
+            // 6 s, then the SD notice, then a missing touch panel.
+            const char* problem=!keyboard_ok_?" Keyboard unavailable":!trackball_ok_?" Trackball unavailable":nullptr;
             if(problem){line(14,problem);roles_[14]=ui::Role::warn;}
+            else if(!touch_line(true)){
+                if(storage_.unavailable()){line(14," SD unavailable - notes in RAM only");roles_[14]=ui::Role::warn;}
+                else (void)touch_line(false);
+            }
             return paint(all);
         }
         if(storage_.book.active()){
@@ -148,6 +181,84 @@ class Session final : public native_radio::RadioBoard {
         roll_={};
         constexpr contacts::Key keys[4]={contacts::Key::up,contacts::Key::down,contacts::Key::back,contacts::Key::select};
         return keys[best];
+    }
+    bool gt911_read(std::uint16_t reg,std::uint8_t* out,std::size_t n){
+        const std::uint8_t a[2]={static_cast<std::uint8_t>(reg>>8),static_cast<std::uint8_t>(reg)};
+        return touch_&&i2c_master_transmit_receive(touch_,a,2,out,n,20)==ESP_OK;
+    }
+    bool gt911_clear(){
+        const std::uint8_t a[3]={static_cast<std::uint8_t>(touch::status>>8),static_cast<std::uint8_t>(touch::status),0};
+        return touch_&&i2c_master_transmit(touch_,a,3,20)==ESP_OK;
+    }
+    // Product ID "911" at 0x5D, then 0x14; three reads each, as SensorLib.
+    bool probe_touch(){
+        for(std::size_t i=0;i<touch_dev_.size();++i){
+            if(!touch_dev_[i]){
+                i2c_device_config_t t{};t.dev_addr_length=I2C_ADDR_BIT_LEN_7;t.device_address=touch::addresses[i];t.scl_speed_hz=100000;
+                if(i2c_master_bus_add_device(bus_,&t,&touch_dev_[i])!=ESP_OK){touch_dev_[i]=nullptr;continue;}
+            }
+            touch_=touch_dev_[i];
+            for(int attempt=0;attempt<3;++attempt){
+                std::uint8_t id[4]{};
+                if(gt911_read(touch::product_id,id,sizeof id)&&id[0]=='9'&&id[1]=='1'&&id[2]=='1'){
+                    (void)gt911_clear();
+                    ESP_LOGI("meshable","Touch panel: %s",i==0?"GT911 at 0x5D":"GT911 at 0x14");
+                    return true;
+                }
+            }
+        }
+        touch_=nullptr;
+        return false;
+    }
+    void look_for_touch(std::int64_t now){
+        if(touch_ok_||!keyboard_ok_||now<touch_next_||touch_until_==0)return;
+        touch_next_=now+2000000;
+        touch_ok_=probe_touch();
+        if(!touch_ok_&&touch_next_>=touch_until_){
+            touch_until_=0;
+            ESP_LOGI("meshable","Touch panel: %s","none found; keyboard and trackball only");
+        }
+    }
+    // One poll: a report with a finger (count 1..5, read even without the
+    // ready bit, as SensorLib), a report of no finger (ready bit, count 0),
+    // or nothing new (status 0).
+    std::optional<contacts::Touch> read_touch(){
+        std::uint8_t st{};
+        if(!gt911_read(touch::status,&st,1)||st==0)return std::nullopt;
+        contacts::Touch t{};
+        const unsigned points=st&0x0f;
+        std::uint8_t p[8]{};
+        if(points>=1&&points<=5&&gt911_read(touch::point1,p,sizeof p)){
+            raw_x_=static_cast<std::uint16_t>(p[1]|(p[2]<<8));raw_y_=static_cast<std::uint16_t>(p[3]|(p[4]<<8));
+            t=touch::to_screen(raw_x_,raw_y_);
+            touch_last_=t;touch_seen_us_=esp_timer_get_time();
+        }
+        (void)gt911_clear();
+        if(!t.pressed&&!(st&0x80))return std::nullopt;
+        return t;
+    }
+    // The bottom row: the last touch (recent), or that no panel was found.
+    bool touch_line(bool recent){
+        const auto now=esp_timer_get_time();
+        char text[ui::line_bytes+1];
+        if(recent){
+            if(!touch_ok_||!touch_seen_us_||now-touch_seen_us_>=6000000)return false;
+            std::snprintf(text,sizeof text," Touch %d,%d row %d (raw %u,%u)",touch_last_.x,touch_last_.y,
+                          touch_last_.y/16,static_cast<unsigned>(raw_x_),static_cast<unsigned>(raw_y_));
+            line(14,text);roles_[14]=ui::Role::muted;
+            return true;
+        }
+        if(touch_ok_||touch_until_!=0||now-started_us_>=60000000)return false;
+        line(14," Touch panel not found");roles_[14]=ui::Role::muted;
+        return true;
+    }
+    void app_touch(const contacts::Gestures::Result& g,std::uint64_t now_ms){
+        if(g.kind==contacts::Gestures::Kind::tap){
+            const auto row=static_cast<std::size_t>(g.y/16);
+            ESP_LOGI("meshable","Touch tap: row %u at %d,%d raw %u,%u",static_cast<unsigned>(row),g.x,g.y,
+                     static_cast<unsigned>(raw_x_),static_cast<unsigned>(raw_y_));
+            (void)contacts::tap(*app_,screen_,row,now_ms);
+        }else if(g.kind!=contacts::Gestures::Kind::none)contacts::swipe(*app_,g,now_ms);
     }
     bool start_trackball(){
         gpio_config_t c{};
@@ -204,6 +315,9 @@ public:
         i2c_device_config_t k{};k.dev_addr_length=I2C_ADDR_BIT_LEN_7;k.device_address=0x55;k.scl_speed_hz=100000;
         keyboard_ok_=i2c_new_master_bus(&b,&bus_)==ESP_OK&&i2c_master_bus_add_device(bus_,&k,&keys_)==ESP_OK;
         trackball_ok_=start_trackball();
+        started_us_=esp_timer_get_time();
+        touch_ok_=keyboard_ok_&&probe_touch();
+        if(!touch_ok_){touch_until_=started_us_+20000000;touch_next_=started_us_+2000000;}
         if(app_){app_->set_extra("Notes (RAM only)");app_->show();}
         if(!render(true)||gpio_set_level(pin(42),1)!=ESP_OK)return false;
         lit_=true;started_=true;last_input_=esp_timer_get_time();return true;
@@ -227,6 +341,10 @@ public:
         if(now<last_input_)return false;
         const auto now_ms=static_cast<std::uint64_t>(now)/1000;
         const auto dir=trackball_ok_?roll(now):std::nullopt;
+        look_for_touch(now);
+        const auto sample=touch_ok_?read_touch():std::nullopt;
+        const auto gesture=gestures_.feed(sample,now_ms);
+        const bool touched=sample&&sample->pressed;
         // Bluetooth runs every loop, screen on or off. A new message lights
         // the screen; any change on the visible app screen repaints it.
         bool message=false;
@@ -242,11 +360,12 @@ public:
             if(!pressed&&!down_&&ok&&!key)draining_=false;
             return !lit_||!changed||render();
         }
-        if(click||(ok&&key)||dir||message){
+        if(click||(ok&&key)||dir||message||touched||gesture.kind!=contacts::Gestures::Kind::none){
             last_input_=now;
             if(!lit_){
                 if(!render()||gpio_set_level(pin(42),1)!=ESP_OK)return false;
                 lit_=true;
+                gestures_.cancel();
                 return true;  // the waking input is not acted on
             }
         }else if(!lit_)return true;
@@ -257,6 +376,7 @@ public:
         }
         if(app_screen()){
             app_input(click,ok,key,dir,now_ms);
+            if(app_screen())app_touch(gesture,now_ms);
             return render();
         }
         if(app_&&dir==contacts::Key::back&&!storage_.book.active()){

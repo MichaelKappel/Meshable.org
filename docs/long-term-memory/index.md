@@ -403,3 +403,5 @@ Back: [pointer ledger](../../.uai/long-term-memory.uai).
 - [v191 scoped vault custody](reports/v191-vault-custody.md#implemented-contract): derived-record key lease, checked session checkpoint and separate compile slot.
 
 - [Unpublished native custody batch](reports/unpublished-native-custody-batch.md#implemented-contract): shared checkpoint codec, native NVS/RNG/HMAC candidates, connected journal, offline recovery triage, reviewed board commissioning and terminal-free release/preflight; local-only.
+
+- [MeshCore messaging (v0.1.232)](architecture/meshcore.md#files): built-in MeshCore companion on the same LoRa radio, one network at a time; Ed25519 checked against MeshCore's own library; host and target-build evidence only.

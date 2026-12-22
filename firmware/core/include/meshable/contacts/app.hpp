@@ -10,7 +10,7 @@
 #include "chat.hpp"
 #include "join.hpp"
 #include "nfc.hpp"
-#include "../mesh/node.hpp"
+#include "../mesh/meshcore_node.hpp"
 #include "../ui/page.hpp"
 #include <algorithm>
 #include <cstdarg>
@@ -37,7 +37,7 @@ public:
     using Rows = std::array<Row, 13>;
     enum class Power : std::uint8_t { off, starting, on, failed };
     enum class View : std::uint8_t {
-        list, pairing, compare, contact, remove, chat, settings, pick, setup, network, tag };
+        list, pairing, compare, contact, remove, chat, settings, pick, setup, network, tag, nearby, channels };
     enum class Lora : std::uint8_t { absent, off, no_region, on, failed };
     enum class TagStage : std::uint8_t {
         idle, reading, offer, key_choice, writing, written, failed, private_confirm };
@@ -71,14 +71,21 @@ public:
     // Optional radios. A Meshtastic node on the board's LoRa radio, and an NFC
     // reader for join tags. Attach before the first service() call.
     void attach_lora(mesh::Node* node) noexcept { lora_ = node; }
+    // v0.1.232: a MeshCore node on the same radio. Only one of the two runs
+    // at a time (see use_meshcore()).
+    void attach_meshcore(mesh::CoreNode* node) noexcept { core_ = node; }
     void attach_nfc(Nfc* nfc) noexcept { nfc_ = nfc; }
     // Device builds show a short first-run setup when the app first opens.
     void set_first_run_setup(bool on) noexcept { setup_enabled_ = on; }
 
     Lora lora_state() const noexcept {
-        if (!lora_) return Lora::absent;
+        if (!lora_ && !core_) return Lora::absent;
         if (!saved_.lora) return Lora::off;
-        if (!saved_.settings.meshtastic.set()) return Lora::no_region;
+        if (use_meshcore()) {
+            if (core_->running()) return Lora::on;
+            return core_failed_ ? Lora::failed : Lora::off;
+        }
+        if (!lora_ || !saved_.settings.meshtastic.set()) return Lora::no_region;
         if (lora_->running()) return Lora::on;
         return lora_failed_ ? Lora::failed : Lora::off;
     }
@@ -93,6 +100,14 @@ public:
             default: fit(out, size, "LORA OFF"); break;
         }
     }
+    // Which network the LoRa radio runs: MeshCore when chosen ("LoRa uses"),
+    // or when it is the only one set up; Meshtastic otherwise.
+    bool use_meshcore() const noexcept {
+        if (!core_ || !saved_.settings.meshcore.set()) return false;
+        return saved_.meshcore || !lora_ || !saved_.settings.meshtastic.set();
+    }
+    // This device's MeshCore public key once made (all zero before).
+    const mesh::ed25519::PublicKey& meshcore_key() const noexcept { return core_pub_; }
     // This device's Meshtastic node number, derived from its device ID.
     std::uint32_t node_number() const noexcept { return node_from(saved_.id); }
     static std::uint32_t node_from(const DeviceId& id) noexcept {
@@ -114,6 +129,40 @@ public:
         return true;
     }
     TagStage tag_stage() const noexcept { return tag_stage_; }
+    // Hashtag channel chats (v0.1.234): fifteen 0xFF bytes, then 0xFE down
+    // to 0xFB for slots 1-4; slot 0 is Everyone (all 0xFF).
+    static constexpr std::size_t core_channels = mesh::CoreNode::channels_capacity - 1;
+    static DeviceId channel_id(std::size_t slot) noexcept {
+        DeviceId v{};
+        v.fill(0xff);
+        v[15] = static_cast<std::uint8_t>(0xff - slot);
+        return v;
+    }
+    static bool is_channel(const DeviceId& id) noexcept {
+        for (std::size_t i = 0; i < 15; ++i)
+            if (id[i] != 0xff) return false;
+        return id[15] >= 0xff - core_channels;
+    }
+    static std::size_t channel_slot(const DeviceId& id) noexcept { return 0xffu - id[15]; }
+    // The joined hashtag channels the list shows (MeshCore only).
+    std::size_t hashtag_count() const noexcept {
+        if (!use_meshcore()) return 0;
+        std::size_t n = 0;
+        for (const auto& c : hashtags_) n += !c.card.name.empty();
+        return n;
+    }
+    // The k-th joined hashtag channel's slot (1..4).
+    std::size_t hashtag_slot(std::size_t k) const noexcept {
+        for (std::size_t i = 0; i < hashtags_.size(); ++i)
+            if (!hashtags_[i].card.name.empty() && k-- == 0) return i + 1;
+        return 0;
+    }
+    const Contact* channel_contact(const DeviceId& id) const noexcept {
+        const auto slot = channel_slot(id);
+        if (slot == 0) return &everyone_;
+        if (slot > hashtags_.size() || hashtags_[slot - 1].card.name.empty()) return nullptr;
+        return &hashtags_[slot - 1];
+    }
     static const DeviceId& everyone_id() noexcept {
         static const DeviceId id = [] {
             DeviceId v{};
@@ -170,7 +219,7 @@ public:
 
     Match match(const Contact& c, Network n) const noexcept {
         if (n == Network::bluetooth) return Match::same;
-        if (c.card.id == everyone_id()) return Match::same;
+        if (is_channel(c.card.id)) return Match::same;
         if (c.heard_on(n)) return Match::heard;
         return n == Network::meshtastic
                    ? compare(saved_.settings.meshtastic, c.card.settings.meshtastic)
@@ -252,6 +301,8 @@ private:
             case View::setup: setup_input(key, c); break;
             case View::network: network_input(key); break;
             case View::tag: tag_input(key, lower); break;
+            case View::nearby: nearby_input(key); break;
+            case View::channels: channels_input(key, lower); break;
         }
     }
 
@@ -271,6 +322,8 @@ public:
             case View::setup: draw_setup(page); break;
             case View::network: draw_network_view(page); break;
             case View::tag: draw_tag(page); break;
+            case View::nearby: draw_nearby(page); break;
+            case View::channels: draw_channels(page); break;
         }
     }
     // The current view laid out for this device's rows (set_rows).
@@ -301,7 +354,7 @@ private:
         Address address{};
         Name name{};
     };
-    enum class Item : std::uint8_t { contact, pair, settings, power, extra, extra2, everyone, network };
+    enum class Item : std::uint8_t { contact, pair, settings, power, extra, extra2, everyone, network, hashtag };
 
     // ---- lifecycle ---------------------------------------------------------
     void begin() noexcept {
@@ -360,6 +413,11 @@ private:
         notice_view_ = where;
         notice_until_ = now_ + notice_ms;
     }
+    // note() keeps the pointer, so composed text is copied here first.
+    void note_copy(const char* text, View where) noexcept {
+        fit(note_text_.data(), note_text_.size(), "%s", text);
+        note(note_text_.data(), where);
+    }
     const char* notice() const noexcept {
         return notice_ && notice_view_ == view_ && now_ < notice_until_ ? notice_ : nullptr;
     }
@@ -372,6 +430,7 @@ private:
         c.name = saved_.name;
         c.settings = saved_.settings;
         c.node = node_number();
+        if (core_key_ready_) c.meshcore_key = core_pub_;
         return c;
     }
     void publish() noexcept {
@@ -477,7 +536,14 @@ private:
     struct Route {
         bool bluetooth{}, lora{};
     };
-    bool lora_running() const noexcept { return lora_ && lora_->running(); }
+    bool mt_running() const noexcept { return lora_ && lora_->running(); }
+    bool mc_running() const noexcept { return core_ && core_->running(); }
+    bool lora_running() const noexcept { return mt_running() || mc_running(); }
+    // LoRa can carry a message to this contact on the network running now.
+    bool lora_reaches(const Contact& c) const noexcept {
+        if (mc_running()) return c.card.has_meshcore_key();
+        return mt_running() && c.card.node && c.card.node != mesh::meshtastic::broadcast;
+    }
     // A 2.4 GHz region on a radio that cannot use it (SX1262) is refused at
     // the picker rather than ending in LORA ERROR.
     bool region_usable(std::uint8_t code) const noexcept {
@@ -488,8 +554,8 @@ private:
     Route route_for(const Contact& c) const noexcept {
         Route r{};
         const bool bt = c.paired() && power_ == Power::on;
-        const bool lo = lora_running() && c.card.node && c.card.node != mesh::meshtastic::broadcast;
-        if (c.card.id == everyone_id()) {
+        const bool lo = lora_reaches(c);
+        if (is_channel(c.card.id)) {
             r.lora = lora_running();
             return r;
         }
@@ -515,8 +581,8 @@ private:
     void send_next() noexcept {
         const auto* entry = chat_.due(now_);
         if (!entry) return;
-        const bool channel = entry->peer == everyone_id();
-        const auto* c = channel ? &everyone_ : saved_.book.find(entry->peer);
+        const bool channel = is_channel(entry->peer);
+        const auto* c = channel ? channel_contact(entry->peer) : saved_.book.find(entry->peer);
         if (!c) return;
         const auto token = entry->token;
         const auto route = route_for(*c);
@@ -559,6 +625,12 @@ private:
         remember(pend);
     }
     bool send_lora(const Contact& c, const Entry& entry) noexcept {
+        if (mc_running()) {
+            if (is_channel(c.card.id))
+                return core_->send_channel(channel_slot(c.card.id), entry.text.chars.data(), entry.token);
+            if (!c.card.has_meshcore_key()) return false;
+            return core_->send_text(c.card.meshcore_key, entry.text.chars.data(), entry.token);
+        }
         return lora_ && lora_->send_text(c.card.id == everyone_id() ? mesh::meshtastic::broadcast : c.card.node,
                                          entry.text.chars.data(), packet_id(entry.id), entry.token);
     }
@@ -607,7 +679,7 @@ private:
             // Auto: Bluetooth could not reach them; try Meshtastic now.
             const auto* e = static_cast<const Chat&>(chat_).find(token);
             const auto* c = e ? saved_.book.find(e->peer) : nullptr;
-            if (c && e && lora_running() && c->card.node && send_lora(*c, *e)) {
+            if (c && e && lora_reaches(*c) && send_lora(*c, *e)) {
                 pending_[i].lora = true;
                 pending_[i].fallback = false;
                 return;
@@ -776,16 +848,24 @@ private:
     // ---- list --------------------------------------------------------------
     // The channel chat appears once LoRa has a region; "My network" whenever
     // a LoRa radio or NFC reader is attached (it replaces "My radio settings").
-    bool everyone_item() const noexcept { return lora_ && saved_.settings.meshtastic.set(); }
+    bool everyone_item() const noexcept {
+        return use_meshcore() || (lora_ && saved_.settings.meshtastic.set());
+    }
     bool network_item() const noexcept { return lora_ || nfc_; }
     std::size_t items() const noexcept {
-        return (everyone_item() ? 1 : 0) + saved_.book.size() + 3 + (extra_ ? 1 : 0) + (extra2_ ? 1 : 0);
+        return (everyone_item() ? 1 : 0) + hashtag_count() + saved_.book.size() + 3 + (extra_ ? 1 : 0) +
+               (extra2_ ? 1 : 0);
     }
     Item item(std::size_t i, std::size_t& contact) const noexcept {
         if (everyone_item()) {
             if (i == 0) return Item::everyone;
             --i;
         }
+        if (i < hashtag_count()) {
+            contact = hashtag_slot(i);
+            return Item::hashtag;
+        }
+        i -= hashtag_count();
         if (i < saved_.book.size()) {
             contact = i;
             return Item::contact;
@@ -828,6 +908,12 @@ private:
             case Item::settings:
                 view_ = View::settings;
                 setting_ = 0;
+                break;
+            case Item::hashtag:
+                selected_ = channel_id(index);
+                view_ = View::chat;
+                scroll_ = 0;
+                chat_.read(selected_);
                 break;
             case Item::everyone:
                 selected_ = everyone_id();
@@ -887,7 +973,7 @@ private:
 
     // ---- compare / contact / remove ----------------------------------------
     const Contact* current() const noexcept {
-        return selected_ == everyone_id() ? &everyone_ : saved_.book.find(selected_);
+        return is_channel(selected_) ? channel_contact(selected_) : saved_.book.find(selected_);
     }
 
     void compare_input(Key key, char c) noexcept {
@@ -922,7 +1008,7 @@ private:
     }
     void contact_input(Key key) noexcept {
         const auto* c = current();
-        if (!c || c->card.id == everyone_id()) {
+        if (!c || is_channel(c->card.id)) {
             view_ = View::list;
             return;
         }
@@ -980,7 +1066,7 @@ private:
             return;
         }
         switch (key) {
-            case Key::back: view_ = selected_ == everyone_id() ? View::list : View::contact; return;
+            case Key::back: view_ = is_channel(selected_) ? View::list : View::contact; return;
             case Key::up: ++scroll_; return;
             case Key::down:
                 if (scroll_) --scroll_;
@@ -1011,7 +1097,7 @@ private:
         if (const auto* who = current()) {
             const auto r = route_for(*who);
             if (!r.bluetooth && !r.lora) {
-                if (who->card.id == everyone_id()) note("LoRa is off. Message waits.");
+                if (is_channel(who->card.id)) note("LoRa is off. Message waits.");
                 else if (who->paired() && power_ == Power::off) note("Bluetooth is off. Message waits.");
                 else note("No way to reach them right now.");
             }
@@ -1029,10 +1115,21 @@ private:
     // ---- settings ----------------------------------------------------------
     void settings_input(Key key) noexcept {
         if (key == Key::up || key == Key::down) {
-            move(setting_, 3, key == Key::down);
+            move(setting_, core_ ? 4 : 3, key == Key::down);
         } else if (key == Key::back) {
             view_ = network_item() ? View::network : View::list;
         } else if (key == Key::select) {
+            if (setting_ == 3) {  // LoRa uses: switch between the two networks
+                const bool to_core = !use_meshcore();
+                if (to_core && !saved_.settings.meshcore.set()) {
+                    note("Choose MeshCore settings first.", View::settings);
+                } else if (!to_core && !saved_.settings.meshtastic.set()) {
+                    note("Choose a Meshtastic region first.", View::settings);
+                } else {
+                    use_network(to_core);
+                }
+                return;
+            }
             if (setting_ == 1 && !saved_.settings.meshtastic.set()) {
                 note("Choose a Meshtastic region first.", View::settings);
                 return;
@@ -1110,7 +1207,19 @@ private:
             else if (pick_ <= meshcore::presets.size()) next.meshcore = meshcore::presets[pick_ - 1].settings;
         }
         view_ = View::settings;
-        if (!apply_settings(next)) note("Those settings are not valid.");
+        if (!apply_settings(next)) {
+            note("Those settings are not valid.");
+            return;
+        }
+        // The network just set up is the one LoRa uses; clearing one hands
+        // the radio to the other if that is set up.
+        if (setting_ == 2) use_network(next.meshcore.set());
+        else if (setting_ == 0) use_network(!next.meshtastic.set() && next.meshcore.set());
+    }
+    void use_network(bool meshcore) noexcept {
+        if (saved_.meshcore == meshcore) return;
+        saved_.meshcore = meshcore;
+        persist();
     }
 
     // ---- drawing -----------------------------------------------------------
@@ -1291,6 +1400,15 @@ private:
                     fit(left, sizeof left, "%c%c%c%c %s", ui::mk::avatar(ui::violet), ui::ic::hash,
                         saved_.channel.public_key() ? ui::ic::globe : ui::ic::lock, ui::mk::end, channel_label());
                     unread_chip(right, sizeof right, chat_.unread(everyone_id()));
+                    at = row(p, focus, left, right);
+                    break;
+                }
+                case Item::hashtag: {
+                    // A hashtag channel: # in violet, then its name.
+                    const auto& hc = hashtags_[index - 1];
+                    fit(left, sizeof left, "%c%c%c %s", ui::mk::avatar(ui::violet), ui::ic::hash, ui::mk::end,
+                        hc.card.name.chars.data());
+                    unread_chip(right, sizeof right, chat_.unread(hc.card.id));
                     at = row(p, focus, left, right);
                     break;
                 }
@@ -1532,22 +1650,41 @@ private:
         }
         p.gap();
         const auto mt = match(*c, Network::meshtastic), mc = match(*c, Network::meshcore);
-        ui::addf(p, *match_text(mt) == '!' ? Role::warn : Role::text, "Meshtastic: %s", match_text(mt));
-        ui::addf(p, *match_text(mc) == '!' ? Role::warn : Role::text, "MeshCore: %s", match_text(mc));
+        // Someone known only from one network (a message or an advert) shows
+        // only that network; paired devices show both.
+        const bool show_mt = c->paired() || c->card.node, show_mc = c->paired() || c->card.has_meshcore_key();
+        if (show_mt)
+            ui::addf(p, *match_text(mt) == '!' ? Role::warn : Role::text, "Meshtastic: %s", match_text(mt));
+        if (show_mc)
+            ui::addf(p, *match_text(mc) == '!' ? Role::warn : Role::text, "MeshCore: %s", match_text(mc));
         if (c->paired())
             ui::addf(p, Role::muted, "%s, Meshable %u.%u.%u, paired", model_name(c->card.model),
                      static_cast<unsigned>(c->card.firmware.major), static_cast<unsigned>(c->card.firmware.minor),
                      static_cast<unsigned>(c->card.firmware.patch));
+        else if (c->card.model == Model::unknown && (c->card.node || c->card.has_meshcore_key()))
+            ui::addf(p, Role::muted, "%s node, not paired", c->card.node ? "Meshtastic" : "MeshCore");
         else
             ui::addf(p, Role::muted, "%s, not paired", model_name(c->card.model));
-        if (lora_ && c->card.node) {
+        if (core_ && c->card.has_meshcore_key()) {
+            const auto& k = c->card.meshcore_key;
+            ui::addf(p, Role::muted, "MeshCore ID %02X%02X%02X%02X", k[0], k[1], k[2], k[3]);
+            // How messages to them travel (v0.1.234), once a route is learned.
+            if (const auto* pe = mc_running() ? core_->find(k) : nullptr) {
+                const unsigned hops = pe->out_len & 63u;
+                if (!pe->route_known()) p.add(Role::muted, "Route: not learned yet");
+                else if (!hops) p.add(Role::text, "Route: in range, direct");
+                else ui::addf(p, Role::text, "Route: %u hop%s via repeaters", hops, hops == 1 ? "" : "s");
+            }
+            if (mc_running()) p.add(Role::strong, "Private: only they can read messages");
+        }
+        if (lora_ && c->card.node && !mc_running()) {
             char id[10];
             mesh::meshtastic::node_id(c->card.node, id);
             ui::addf(p, Role::muted, "Meshtastic ID %s", id);
             // v0.1.222: direct messages are private once their key is known.
             if (lora_->pki())
                 p.add(private_to(*c) ? Role::strong : Role::muted,
-                      private_to(*c) ? "Private: only they can read your messages"
+                      private_to(*c) ? "Private: only they can read messages"
                                      : "Private once their device answers");
         }
         if (const auto* text = notice()) p.add_footer(Role::warn, text);
@@ -1670,10 +1807,11 @@ private:
         const auto* c = current();
         if (!c) return;
         char text[64];
-        const bool channel = c->card.id == everyone_id();
+        const bool channel = is_channel(c->card.id);
         if (channel) {
             p.tone = tone_network;
-            fit(text, sizeof text, "%s - everyone nearby", channel_label());
+            if (c->card.id == everyone_id()) fit(text, sizeof text, "%s - everyone nearby", channel_label());
+            else fit(text, sizeof text, "%s - topic channel", c->card.name.chars.data());
             title(p, ui::ic::hash, text);
         } else {
             p.tone = ui::hue_of(c->card.name.chars.data());
@@ -1725,6 +1863,9 @@ private:
             p.add_footer(Role::warn, latest_out->failure == Failure::security || latest_out->failure == Failure::rejected
                                          ? "Not sent: pair with them again."
                                          : "Not sent. Send empty to retry.");
+        } else if (is_channel(c->card.id) && c->card.id != everyone_id()) {
+            if (!lora_running()) p.add_footer(Role::warn, "LoRa is off - set your region first");
+            else p.add_footer(Role::muted, "Anyone who knows the name can read");
         } else if (c->card.id == everyone_id()) {
             if (!lora_running()) p.add_footer(Role::warn, "LoRa is off - set your region first");
             else if (saved_.channel.public_key()) p.add_footer(Role::muted, "Public: anyone nearby can read this");
@@ -1750,14 +1891,17 @@ private:
         const char* mc = text;
         for (const auto& preset : meshcore::presets)
             if (preset.settings == s.meshcore) mc = preset.name;
-        for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t items = core_ ? 4 : 3;
+        for (std::size_t i = 0; i < items; ++i) {
             const bool focus = setting_ == i;
             const char mark = focus ? '>' : ' ';
             const auto role = focus ? Role::focus : Role::text;
             const auto at = i == 0   ? ui::addf(p, role, "%c Meshtastic region: %s", mark, r ? r->name : "Not set")
                             : i == 1 ? ui::addf(p, role, "%c Meshtastic preset: %s", mark,
                                                 r ? meshtastic::preset_name(s.meshtastic.preset) : "-")
-                                     : ui::addf(p, role, "%c MeshCore: %s", mark, mc);
+                            : i == 2 ? ui::addf(p, role, "%c MeshCore: %s", mark, mc)
+                                     : ui::addf(p, focus ? Role::focus : Role::strong, "%c LoRa uses: %s", mark,
+                                                use_meshcore() ? "MeshCore" : "Meshtastic");
             if (focus) p.anchor = at;
         }
         p.gap();
@@ -1765,8 +1909,12 @@ private:
         p.add(Role::muted, "Choose the region where you are.");
         p.add(Role::muted, "Contacts see changes when you next");
         p.add(Role::muted, "message them.");
-        if (!lora_) p.add(Role::muted, "LoRa sending is not in this version.");
-        else if (const auto* lp = lora_running() ? &lora_->params() : nullptr) {
+        if (!lora_ && !core_) p.add(Role::muted, "LoRa sending is not in this version.");
+        else if (mc_running()) {
+            char f[16];
+            mhz(core_->params().frequency_hz / 1000, f, sizeof f);
+            ui::addf(p, Role::muted, "LoRa on: MeshCore %s MHz", f);
+        } else if (const auto* lp = mt_running() ? &lora_->params() : nullptr) {
             char f[16];
             mhz(lp->frequency_hz / 1000, f, sizeof f);
             ui::addf(p, Role::muted, "LoRa on: %s MHz, slot %u", f, static_cast<unsigned>(lp->slot));
@@ -1821,9 +1969,10 @@ private:
 
 
     Name shown_name(const Contact& c) const noexcept {
-        return c.card.id == everyone_id() ? Name{} : c.card.name;
+        return is_channel(c.card.id) ? Name{} : c.card.name;
     }
     const char* channel_label() const noexcept {
+        if (use_meshcore()) return "Public";
         return mesh::meshtastic::effective_name(saved_.channel, saved_.settings.meshtastic.preset);
     }
 
@@ -1831,6 +1980,7 @@ private:
     // True when direct Meshtastic messages to this contact are encrypted for
     // them alone (both sides have keys).
     bool private_to(const Contact& c) const noexcept {
+        if (mc_running()) return c.card.has_meshcore_key();  // MeshCore messages are always end to end
         return lora_ && lora_->running() && lora_->pki() && c.card.node &&
                c.card.node != mesh::meshtastic::broadcast && lora_->knows_key(c.card.node);
     }
@@ -1840,7 +1990,7 @@ private:
     // again afterwards. Without it LoRa still works, without private
     // messages.
     void ensure_mesh_key() noexcept {
-        if (mesh_key_ready_ || !lora_) return;
+        if (mesh_key_ready_ || (!lora_ && !core_)) return;
         if (!key_load_tried_) {
             key_load_tried_ = true;
             mesh::x25519::Key k{};
@@ -1922,6 +2072,17 @@ private:
                a.user.long_name == b.user.long_name && a.pki == b.pki && a.private_key == b.private_key;
     }
     void service_lora() noexcept {
+        if (!lora_ && !core_) return;
+        if (core_ && !chans_loaded_) load_channels();
+        // One radio: stop the network not in use before starting the other.
+        const bool core_wanted = saved_.lora && use_meshcore();
+        if (core_wanted) {
+            if (lora_ && lora_->running()) lora_->stop();
+            lora_failed_ = false;
+            service_core(true);
+            return;
+        }
+        service_core(false);
         if (!lora_) return;
         // The Meshtastic node number comes from the device ID, which needs
         // true random numbers, which need a radio running: start Bluetooth
@@ -1965,6 +2126,482 @@ private:
         mesh::Node::Event e{};
         for (unsigned i = 0; i < 8 && lora_->poll(e); ++i) lora_event(e);
     }
+    // ---- MeshCore (v0.1.232) ----------------------------------------------------
+    // The MeshCore identity (Ed25519) is derived from the stored key secret
+    // with its own label, so it needs no storage of its own and survives
+    // updates; a key MeshCore refuses (first byte 00 or FF) moves on.
+    void ensure_core_key() noexcept {
+        if (core_key_ready_ || !mesh_key_ready_) return;
+        static constexpr char label[] = "meshable meshcore identity v1";
+        for (std::uint8_t counter = 0; counter < 32; ++counter) {
+            mesh::Sha256 h;
+            h.update(reinterpret_cast<const std::uint8_t*>(label), sizeof label - 1);
+            h.update(mesh_key_.data(), mesh_key_.size());
+            h.update(&counter, 1);
+            const auto seed = h.finish();
+            mesh::ed25519::keypair(seed, core_pub_, core_prv_);
+            if (core_pub_[0] != 0 && core_pub_[0] != 0xff) {
+                core_key_ready_ = true;
+                publish();  // paired devices learn the key
+                return;
+            }
+        }
+    }
+    mesh::CoreConfig core_config() const noexcept {
+        mesh::CoreConfig cfg{};
+        cfg.settings = saved_.settings.meshcore;
+        cfg.public_key = core_pub_;
+        cfg.private_key = core_prv_;
+        cfg.name.assign(saved_.name.view());
+        return cfg;
+    }
+    static bool same_core_config(const mesh::CoreConfig& a, const mesh::CoreConfig& b) noexcept {
+        return a.settings == b.settings && a.public_key == b.public_key && a.name == b.name;
+    }
+    static constexpr const char* core_blob = "corepeers";
+    void restore_core() noexcept {
+        std::size_t n = core_buf_.size();
+        if (store_.load_blob(core_blob, core_buf_.data(), n)) (void)core_->restore(core_buf_.data(), n);
+        core_epoch_ = core_->epoch();
+    }
+    void save_core() noexcept {
+        const auto n = core_->save(core_buf_.data(), core_buf_.size());
+        if (n) (void)store_.save_blob(core_blob, core_buf_.data(), n);  // kept in RAM if this fails
+        core_epoch_ = core_->epoch();
+        core_saved_at_ = now_;
+    }
+    // Contacts with a MeshCore key can be messaged before their advert is heard.
+    void sync_core_peers() noexcept {
+        for (std::size_t i = 0; i < saved_.book.size(); ++i) {
+            const auto& c = *saved_.book.at(i);
+            if (c.card.has_meshcore_key()) core_->add_peer(c.card.meshcore_key, c.card.name.view());
+        }
+    }
+    void service_core(bool wanted) noexcept {
+        if (!core_) return;
+        if (!wanted) {
+            if (core_->running()) {
+                save_core();
+                core_->stop();
+            }
+            core_failed_ = false;
+            return;
+        }
+        // The identity needs the key secret, which needs true random numbers
+        // the first time (Bluetooth on once, as for Meshtastic).
+        ensure_mesh_key();
+        ensure_core_key();
+        if (!core_key_ready_) return;
+        if (!core_restored_) {
+            core_restored_ = true;
+            restore_core();  // before the first start, so the clock continues
+        }
+        const auto cfg = core_config();
+        const bool changed = !same_core_config(cfg, core_applied_);
+        if (changed) core_failed_ = false;
+        if ((!core_->running() || changed) && !core_failed_) {
+            core_applied_ = cfg;
+            if (!core_->start(cfg, now_)) {
+                core_failed_ = true;
+                note("LoRa could not start with these settings.", View::list);
+            } else {
+                sync_core_peers();
+            }
+        }
+        if (core_->running() && core_->epoch() != core_epoch_ && now_ >= core_saved_at_ + 30000) save_core();
+        core_->service(now_);
+        mesh::CoreNode::Event e{};
+        for (unsigned i = 0; i < 8 && core_->poll(e); ++i) core_event(e);
+    }
+    static Failure core_failure(mesh::CoreNode::Failure f) noexcept {
+        switch (f) {
+            case mesh::CoreNode::Failure::no_ack: return Failure::out_of_range;
+            case mesh::CoreNode::Failure::busy: return Failure::busy;
+            case mesh::CoreNode::Failure::unknown: return Failure::rejected;
+            default: return Failure::link_lost;
+        }
+    }
+    // A contact for someone first known on MeshCore: ID "MC" and the first
+    // 14 bytes of their key.
+    const Contact* core_contact(const mesh::ed25519::PublicKey& key, const contacts::Text<31>& heard) noexcept {
+        if (const auto* c = saved_.book.find_meshcore(key)) return c;
+        Card card{};
+        card.id[0] = 'M';
+        card.id[1] = 'C';
+        std::memcpy(card.id.data() + 2, key.data(), 14);
+        card.model = Model::unknown;
+        card.settings = saved_.settings;
+        card.meshcore_key = key;
+        if (!heard.empty()) card.name.assign(heard.view().substr(0, name_max));
+        if (card.name.empty()) {
+            char id[name_max + 1];
+            fit(id, sizeof id, "MeshCore %02X%02X%02X", key[0], key[1], key[2]);
+            card.name.assign(id);
+        }
+        if (saved_.book.put_remote(card) == ContactBook::Put::full) return nullptr;
+        persist();
+        return saved_.book.find_meshcore(key);
+    }
+    // Contacts made from adverts leave this many places free for people who
+    // message this device and for pairing.
+    static constexpr std::size_t core_free_places = 6;
+    void core_event(const mesh::CoreNode::Event& e) noexcept {
+        using K = mesh::CoreNode::EventKind;
+        switch (e.kind) {
+            case K::delivered: lora_result(e.token, true, Failure::none); break;
+            case K::failed: lora_result(e.token, false, core_failure(e.failure)); break;
+            case K::peer: {
+                const auto* c = saved_.book.find_meshcore(e.from);
+                if (c) {
+                    if (!c->paired() && !e.name.empty() && c->card.name.view() != e.name.view().substr(0, name_max)) {
+                        Card card = c->card;
+                        card.name.assign(e.name.view().substr(0, name_max));
+                        saved_.book.put_remote(card);
+                        persist();
+                    }
+                    heard(c->card.id, Network::meshcore);
+                } else if (e.is_new && saved_.book.size() + core_free_places <= ContactBook::capacity) {
+                    if (const auto* added = core_contact(e.from, e.name)) heard(added->card.id, Network::meshcore);
+                }
+                break;
+            }
+            case K::channel: {
+                const auto chat_id = channel_id(e.channel);
+                if (!channel_contact(chat_id)) break;  // left since
+                Frame f{};
+                f.id = std::uint64_t{0x4d43u} << 48 | std::uint64_t{e.timestamp} << 16 | (now_ & 0xffffu);
+                f.sender = saved_.settings;
+                mesh::meshtastic::assign_lossy(f.text, reinterpret_cast<const std::uint8_t*>(e.text.chars.data()),
+                                               e.text.size());
+                if (chat_.receive(chat_id, f, now_) == Chat::Arrival::added) ++arrivals_;
+                break;
+            }
+            case K::text: {
+                const auto* c = core_contact(e.from, e.name);
+                if (!c) {
+                    note("Contacts full: a MeshCore message was not kept.", View::list);
+                    return;
+                }
+                const auto id = c->card.id;
+                heard(id, Network::meshcore);
+                Frame f{};
+                f.id = std::uint64_t{meshtastic_get32(e.from.data())} << 32 | e.timestamp;
+                f.sender = saved_.settings;
+                f.text = e.text;
+                chat_.reachable(id, now_);
+                if (repeated(id, f.text)) return;
+                if (chat_.receive(id, f, now_) == Chat::Arrival::added) ++arrivals_;
+                break;
+            }
+        }
+    }
+    static std::uint32_t meshtastic_get32(const std::uint8_t* p) noexcept { return mesh::meshtastic::get32(p); }
+
+    // ---- hashtag channels (v0.1.234) -------------------------------------------------
+    // Names are saved in NVS blob "corechans": "MCH" 1, then for slots 1-4 a
+    // length byte and the name (with "#"); keys come from the names.
+    static constexpr const char* chans_blob = "corechans";
+    void load_channels() noexcept {
+        chans_loaded_ = true;
+        std::uint8_t b[4 + core_channels * (1 + name_max)];
+        std::size_t n = sizeof b;
+        if (!store_.load_blob(chans_blob, b, n) || n < 4 || b[0] != 'M' || b[1] != 'C' || b[2] != 'H' || b[3] != 1)
+            return;
+        std::size_t i = 4;
+        for (std::size_t k = 0; k < core_channels && i < n; ++k) {
+            const std::size_t len = b[i++];
+            if (len > name_max || i + len > n) return;
+            if (len) set_hashtag(k + 1, std::string_view(reinterpret_cast<const char*>(b + i), len));
+            i += len;
+        }
+    }
+    void save_channels() noexcept {
+        std::uint8_t b[4 + core_channels * (1 + name_max)];
+        std::size_t i = 0;
+        b[i++] = 'M';
+        b[i++] = 'C';
+        b[i++] = 'H';
+        b[i++] = 1;
+        for (const auto& c : hashtags_) {
+            const auto len = c.card.name.size();
+            b[i++] = static_cast<std::uint8_t>(len);
+            std::memcpy(b + i, c.card.name.chars.data(), len);
+            i += len;
+        }
+        (void)store_.save_blob(chans_blob, b, i);
+    }
+    // Joins (non-empty name with "#") or leaves (empty) the channel in `slot`.
+    bool set_hashtag(std::size_t slot, std::string_view name) noexcept {
+        if (slot == 0 || slot > core_channels) return false;
+        auto& c = hashtags_[slot - 1];
+        if (name.empty()) {
+            c = Contact{};
+        } else {
+            if (name.size() < 2 || name.size() > name_max || name[0] != '#') return false;
+            c = Contact{};
+            c.card.id = channel_id(slot);
+            c.card.name.assign(name);
+            c.card.node = mesh::meshtastic::broadcast;
+            if (c.card.name.size() != name.size()) {  // characters the name cannot hold
+                c = Contact{};
+                return false;
+            }
+        }
+        if (core_) core_->set_channel(slot, name);
+        return true;
+    }
+    static bool channel_char(char ch) noexcept {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
+               ch == '_' || ch == '.';
+    }
+    void join_channel() noexcept {
+        if (channel_draft_.empty()) {
+            note("Type a channel name first.", View::channels);
+            return;
+        }
+        char name[name_max + 2];
+        fit(name, sizeof name, "#%s", channel_draft_.chars.data());
+        for (const auto& c : hashtags_)
+            if (c.card.name.view() == std::string_view(name)) {
+                note("Already joined.", View::channels);
+                return;
+            }
+        std::size_t slot = 0;
+        for (std::size_t i = 0; i < hashtags_.size() && !slot; ++i)
+            if (hashtags_[i].card.name.empty()) slot = i + 1;
+        if (!slot) {
+            note("Leave a channel first (4 at most).", View::channels);
+            return;
+        }
+        chat_.erase(channel_id(slot));
+        if (!set_hashtag(slot, name)) return;
+        save_channels();
+        channel_draft_ = {};
+        char text[64];
+        fit(text, sizeof text, "Joined %s. It is in your list.", name);
+        note_copy(text, View::channels);
+    }
+    void channels_input(Key key, char c) noexcept {
+        const auto rows = 1 + hashtag_count();
+        if (channels_cursor_ >= rows) channels_cursor_ = rows - 1;
+        switch (key) {
+            case Key::up:
+            case Key::down: move(channels_cursor_, rows, key == Key::down); return;
+            case Key::back: view_ = View::network; return;
+            case Key::erase:
+                if (channels_cursor_ == 0 && !channel_draft_.empty()) {
+                    auto t = channel_draft_.view();
+                    channel_draft_.assign(t.substr(0, t.size() - 1));
+                }
+                return;
+            case Key::character:
+                // Typing always goes to the name being joined.
+                if (channel_char(c) && channel_draft_.size() + 1 < name_max) {
+                    char next[name_max + 1];
+                    fit(next, sizeof next, "%s%c", channel_draft_.chars.data(), c);
+                    channel_draft_.assign(next);
+                    channels_cursor_ = 0;
+                }
+                return;
+            case Key::select:
+                if (channels_cursor_ == 0) {
+                    join_channel();
+                } else {
+                    const auto slot = hashtag_slot(channels_cursor_ - 1);
+                    char text[64];
+                    fit(text, sizeof text, "Left %s.", hashtags_[slot - 1].card.name.chars.data());
+                    chat_.erase(channel_id(slot));
+                    set_hashtag(slot, {});
+                    save_channels();
+                    channels_cursor_ = 0;
+                    note_copy(text, View::channels);
+                }
+                return;
+        }
+    }
+    void draw_channels(ui::Page& p) const noexcept {
+        p.tone = tone_network;
+        title(p, ui::ic::hash, "MeshCore channels");
+        {
+            char words[ui::line_bytes + 1];
+            fit(words, sizeof words, "Join #%s%s", channel_draft_.chars.data(), channels_cursor_ == 0 ? "_" : "");
+            const auto at = menu(p, channels_cursor_ == 0, ui::violet, ui::ic::plus, words);
+            if (channels_cursor_ == 0) p.anchor = at;
+        }
+        ui::addf(p, Role::muted, "  Public (always on)");
+        for (std::size_t k = 0; k < hashtag_count(); ++k) {
+            const auto slot = hashtag_slot(k);
+            const bool focus = channels_cursor_ == k + 1;
+            char left[ui::line_bytes + 1];
+            fit(left, sizeof left, "%c%c%c %s", ui::mk::avatar(ui::violet), ui::ic::hash, ui::mk::end,
+                hashtags_[slot - 1].card.name.chars.data());
+            const auto at = row(p, focus, left, focus ? "leave" : "");
+            if (focus) p.anchor = at;
+        }
+        if (const auto* text = notice()) p.add_footer(Role::warn, text);
+        else p.add_footer(Role::muted, "Anyone who knows a name can read it");
+        char text[64];
+        fit(text, sizeof text, "Type a name  %s: join  %s: back", keys_.select, keys_.back);
+        hint(p, text);
+    }
+
+    // ---- people nearby and announcing (v0.1.233) ---------------------------------
+    // Everyone the running network has heard, most recent first: MeshCore
+    // people from their adverts, Meshtastic people from their node info.
+    struct Nearby {
+        Name name{};
+        std::uint64_t at{};
+        bool core{}, contact{};
+        std::size_t index{};  // into the node's people or heard_
+    };
+    static constexpr std::size_t nearby_max = mesh::CoreNode::peers_capacity;
+    std::size_t nearby(std::array<Nearby, nearby_max>& out) const noexcept {
+        std::size_t n = 0;
+        if (mc_running()) {
+            const auto& peers = core_->peers();
+            for (std::size_t i = 0; i < peers.size() && n < out.size(); ++i) {
+                const auto& pe = peers[i];
+                if (!pe.used() || pe.type != mesh::meshcore::advert_chat) continue;
+                Nearby e{};
+                e.name.assign(pe.name.view().substr(0, name_max));
+                if (e.name.empty()) e.name.assign("MeshCore user");
+                e.at = pe.heard_ms;
+                e.core = true;
+                e.contact = saved_.book.find_meshcore(pe.key) != nullptr;
+                e.index = i;
+                out[n++] = e;
+            }
+        } else if (mt_running()) {
+            for (std::size_t i = 0; i < heard_.size() && n < out.size(); ++i) {
+                const auto& h = heard_[i];
+                if (!h.node || h.name.empty()) continue;
+                Nearby e{};
+                e.name = h.name;
+                e.at = h.at;
+                e.contact = saved_.book.find_node(h.node) != nullptr;
+                e.index = i;
+                out[n++] = e;
+            }
+        }
+        for (std::size_t i = 1; i < n; ++i)  // newest first
+            for (std::size_t k = i; k > 0 && out[k].at > out[k - 1].at; --k) std::swap(out[k], out[k - 1]);
+        return n;
+    }
+    // A contact for someone first heard on Meshtastic: ID "MT" and the node.
+    const Contact* mt_contact(std::uint32_t node) noexcept {
+        if (const auto* c = saved_.book.find_node(node)) return c;
+        Card card{};
+        card.id[0] = 'M';
+        card.id[1] = 'T';
+        mesh::meshtastic::put32(card.id.data() + 2, node);
+        card.model = Model::unknown;
+        card.node = node;
+        card.settings = saved_.settings;
+        char id[10];
+        mesh::meshtastic::node_id(node, id);
+        if (const auto* nm = heard_name(node)) card.name = *nm;
+        else card.name.assign(id);
+        if (saved_.book.put_remote(card) == ContactBook::Put::full) return nullptr;
+        persist();
+        return saved_.book.find_node(node);
+    }
+    void nearby_input(Key key) noexcept {
+        std::array<Nearby, nearby_max> list{};
+        const auto n = nearby(list);
+        // Row 0 is "Announce me now"; people follow.
+        if (key == Key::up || key == Key::down) {
+            move(nearby_cursor_, n + 1, key == Key::down);
+            return;
+        }
+        if (key == Key::back) {
+            view_ = View::network;
+            return;
+        }
+        if (key != Key::select) return;
+        if (nearby_cursor_ > n) nearby_cursor_ = n;
+        if (nearby_cursor_ == 0) {
+            announce_me();
+            return;
+        }
+        const auto& e = list[nearby_cursor_ - 1];
+        const Contact* c = nullptr;
+        if (e.core) {
+            const auto& pe = core_->peers()[e.index];
+            c = core_contact(pe.key, pe.name);
+        } else {
+            c = mt_contact(heard_[e.index].node);
+        }
+        if (!c) {
+            note("Contacts are full. Remove one first.", View::nearby);
+            return;
+        }
+        selected_ = c->card.id;
+        view_ = View::contact;
+        action_ = 0;
+    }
+    static void age(std::uint64_t now, std::uint64_t at, char* out, std::size_t size) noexcept {
+        if (!at || at > now) {
+            fit(out, size, "%s", at ? "now" : "earlier");
+            return;
+        }
+        const auto s = (now - at) / 1000;
+        if (s < 60) fit(out, size, "now");
+        else if (s < 3600) fit(out, size, "%um", static_cast<unsigned>(s / 60));
+        else if (s < 86400) fit(out, size, "%uh", static_cast<unsigned>(s / 3600));
+        else fit(out, size, "%ud", static_cast<unsigned>(s / 86400));
+    }
+    void draw_nearby(ui::Page& p) const noexcept {
+        p.tone = tone_network;
+        title(p, ui::ic::people, "People nearby");
+        std::array<Nearby, nearby_max> list{};
+        const auto n = nearby(list);
+        {
+            const auto at = menu(p, nearby_cursor_ == 0, ui::mint, ui::ic::send, "Announce me now");
+            if (nearby_cursor_ == 0) p.anchor = at;
+        }
+        if (!n) {
+            p.add(Role::text, "Nobody heard yet.");
+            p.add(Role::muted, mc_running() ? "People appear when their device" : "People appear when their node");
+            p.add(Role::muted, mc_running() ? "announces itself. Choose Announce" : "info arrives. Choose Announce");
+            p.add(Role::muted, "me now so they can find you.");
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            const bool focus = i + 1 == nearby_cursor_;
+            char face[16], left[ui::line_bytes + 1], when[12], edge[24];
+            avatar(face, sizeof face, list[i].name.chars.data());
+            fit(left, sizeof left, "%s %s", face, list[i].name.chars.data());
+            age(now_, list[i].at, when, sizeof when);
+            if (list[i].contact) fit(edge, sizeof edge, "%c %s", ui::ic::check, when);
+            else fit(edge, sizeof edge, "%s", when);
+            const auto at = row(p, focus, left, edge);
+            if (focus) p.anchor = at;
+        }
+        if (const auto* text = notice()) p.add_footer(Role::warn, text);
+        else if (n) p.add_footer(Role::muted, mc_running() ? "MeshCore people you can message" : "Meshtastic people you can message");
+        keys_hint(p, "message");
+    }
+    // Sends this device's advert (MeshCore) or node info (Meshtastic) now,
+    // at most once a minute.
+    static constexpr std::uint64_t announce_gap_ms = 60000;
+    void announce_me() noexcept {
+        if (!lora_running()) {
+            note("Turn LoRa on first.", View::nearby);
+            return;
+        }
+        if (announced_ && now_ < announced_at_ + announce_gap_ms) {
+            note("Announced a moment ago. Try again in a minute.", View::nearby);
+            return;
+        }
+        announced_ = true;
+        announced_at_ = now_;
+        if (mc_running()) {
+            core_->advertise();
+            note("Announced. MeshCore apps nearby can list you now.", View::nearby);
+        } else {
+            lora_->announce_now();
+            note("Announced. Meshtastic apps nearby show your name.", View::nearby);
+        }
+    }
     static Failure lora_failure(mesh::Node::Failure f) noexcept {
         switch (f) {
             case mesh::Node::Failure::no_ack: return Failure::out_of_range;
@@ -1978,6 +2615,7 @@ private:
     struct Heard {
         std::uint32_t node{};
         Name name{};
+        std::uint64_t at{};  // when last heard (v0.1.233)
     };
     const Name* heard_name(std::uint32_t node) const noexcept {
         for (const auto& h : heard_)
@@ -1992,9 +2630,10 @@ private:
         for (auto& h : heard_)
             if (h.node == node) {
                 h.name = n;
+                h.at = now_;
                 return;
             }
-        heard_[heard_next_] = Heard{node, n};
+        heard_[heard_next_] = Heard{node, n, now_};
         heard_next_ = (heard_next_ + 1) % heard_.size();
     }
     void lora_event(const mesh::Node::Event& e) noexcept {
@@ -2038,27 +2677,11 @@ private:
             if (chat_.receive(everyone_id(), f, now_) == Chat::Arrival::added) ++arrivals_;
             return;
         }
-        const auto* c = saved_.book.find_node(e.from);
+        // A direct message from someone new: keep them as a contact.
+        const auto* c = mt_contact(e.from);
         if (!c) {
-            // A direct message from someone new: keep them as a contact.
-            Card card{};
-            card.id[0] = 'M';
-            card.id[1] = 'T';
-            mesh::meshtastic::put32(card.id.data() + 2, e.from);
-            card.model = Model::unknown;
-            card.node = e.from;
-            card.settings = saved_.settings;
-            char id[10];
-            mesh::meshtastic::node_id(e.from, id);
-            if (const auto* n = heard_name(e.from)) card.name = *n;
-            else card.name.assign(id);
-            if (saved_.book.put_remote(card) == ContactBook::Put::full) {
-                note("Contacts full: a Meshtastic message was not kept.", View::list);
-                return;
-            }
-            persist();
-            c = saved_.book.find_node(e.from);
-            if (!c) return;
+            note("Contacts full: a Meshtastic message was not kept.", View::list);
+            return;
         }
         const auto id = c->card.id;
         f.text = e.text;
@@ -2204,7 +2827,7 @@ private:
             if (contact)
                 if (const auto idx = saved_.book.index_of(j.id)) {
                     selected_ = j.id;
-                    cursor_ = *idx + (everyone_item() ? 1 : 0);
+                    cursor_ = *idx + (everyone_item() ? 1 : 0) + hashtag_count();
                 }
         }
         saved_.setup_done = true;
@@ -2290,23 +2913,28 @@ private:
     }
 
     // ---- network ---------------------------------------------------------------
-    enum class NetItem : std::uint8_t { join, make, private_net, public_net, radio, lora, relay };
-    std::size_t net_items(std::array<NetItem, 7>& out) const noexcept {
+    enum class NetItem : std::uint8_t { join, make, private_net, public_net, radio, lora, relay, nearby, channels };
+    static constexpr std::size_t net_max = 9;
+    std::size_t net_items(std::array<NetItem, net_max>& out) const noexcept {
         std::size_t n = 0;
         if (nfc_) {
             out[n++] = NetItem::join;
             out[n++] = NetItem::make;
         }
-        if (lora_) {
-            out[n++] = saved_.channel.public_key() ? NetItem::private_net : NetItem::public_net;
-        }
+        // The Meshtastic channel and relaying mean nothing while LoRa runs
+        // MeshCore (companions never relay).
+        const bool mt = lora_ && !use_meshcore();
+        if (mt) out[n++] = saved_.channel.public_key() ? NetItem::private_net : NetItem::public_net;
         out[n++] = NetItem::radio;
-        if (lora_) out[n++] = NetItem::lora;
-        if (lora_) out[n++] = NetItem::relay;
+        if (lora_ || core_) out[n++] = NetItem::lora;
+        if (mt) out[n++] = NetItem::relay;
+        // v0.1.233: start a chat with anyone heard, and be found sooner.
+        if (lora_running()) out[n++] = NetItem::nearby;
+        if (use_meshcore()) out[n++] = NetItem::channels;  // v0.1.234
         return n;
     }
     void network_input(Key key) noexcept {
-        std::array<NetItem, 7> list{};
+        std::array<NetItem, net_max> list{};
         const auto n = net_items(list);
         if (network_cursor_ >= n) network_cursor_ = n - 1;
         if (key == Key::up || key == Key::down) {
@@ -2337,6 +2965,14 @@ private:
             case NetItem::lora:
                 saved_.lora = !saved_.lora;
                 persist();
+                break;
+            case NetItem::nearby:
+                view_ = View::nearby;
+                nearby_cursor_ = 0;
+                break;
+            case NetItem::channels:
+                view_ = View::channels;
+                channels_cursor_ = 0;
                 break;
             case NetItem::relay:
                 saved_.relay = !saved_.relay;
@@ -2556,7 +3192,7 @@ private:
     void draw_network_view(ui::Page& p) const noexcept {
         p.tone = tone_network;
         title(p, ui::ic::lora, "My network");
-        std::array<NetItem, 7> list{};
+        std::array<NetItem, net_max> list{};
         const auto n = net_items(list);
         for (std::size_t i = 0; i < n; ++i) {
             const bool focus = i == network_cursor_;
@@ -2570,6 +3206,23 @@ private:
                 case NetItem::lora:
                     at = menu(p, focus, ui::violet, ui::ic::power, saved_.lora ? "Turn LoRa off" : "Turn LoRa on");
                     break;
+                case NetItem::nearby: {
+                    std::array<Nearby, nearby_max> people{};
+                    char words[ui::line_bytes + 1], ic[4], count[12];
+                    tinted(ic, sizeof ic, ui::mint, ui::ic::people);
+                    fit(words, sizeof words, "%s People nearby", ic);
+                    fit(count, sizeof count, "%u", static_cast<unsigned>(nearby(people)));
+                    at = row(p, focus, words, count);
+                    break;
+                }
+                case NetItem::channels: {
+                    char words[ui::line_bytes + 1], ic[4], count[12];
+                    tinted(ic, sizeof ic, ui::violet, ui::ic::hash);
+                    fit(words, sizeof words, "%s MeshCore channels", ic);
+                    fit(count, sizeof count, "%u", static_cast<unsigned>(hashtag_count() + 1));
+                    at = row(p, focus, words, count);
+                    break;
+                }
                 case NetItem::relay: {
                     char words[ui::line_bytes + 1], state[16], ic[4];
                     chip(state, sizeof state, saved_.relay ? ui::mk::ok : ui::mk::key, 0, saved_.relay ? "ON" : "OFF");
@@ -2595,19 +3248,24 @@ private:
             p.add(Role::strong, line);
         }
         char settings[40];
-        describe(saved_.settings.meshtastic, settings, sizeof settings);
-        ui::addf(p, Role::text, "Radio: %s", settings);
-        if (lora_) {
+        const bool core = use_meshcore();
+        if (core) describe(saved_.settings.meshcore, settings, sizeof settings);
+        else describe(saved_.settings.meshtastic, settings, sizeof settings);
+        ui::addf(p, Role::text, "%s: %s", core ? "MeshCore" : "Radio", settings);
+        if (lora_ || core_) {
             char lo[16];
             lora_badge(lo, sizeof lo);
             if (lora_running()) {
                 char f[16];
-                mhz(lora_->params().frequency_hz / 1000, f, sizeof f);
+                mhz((mc_running() ? core_->params() : lora_->params()).frequency_hz / 1000, f, sizeof f);
                 ui::addf(p, Role::text, "%s at %s MHz", lo, f);
             } else {
                 ui::addf(p, lora_state() == Lora::failed ? Role::warn : Role::muted, "%s", lo);
             }
-            if (saved_.has_identity) {
+            if (core && core_key_ready_) {
+                ui::addf(p, Role::muted, "Your MeshCore ID: %02X%02X%02X%02X", core_pub_[0], core_pub_[1],
+                         core_pub_[2], core_pub_[3]);
+            } else if (lora_ && saved_.has_identity) {
                 char id[10];
                 mesh::meshtastic::node_id(node_number(), id);
                 ui::addf(p, Role::muted, "Your Meshtastic ID: %s", id);
@@ -2768,6 +3426,25 @@ private:
     mesh::x25519::Key mesh_key_{};
     bool mesh_key_ready_{}, key_load_tried_{}, key_radio_tried_{}, key_radio_on_{}, peers_restored_{};
     std::uint32_t peers_epoch_{};
+    // MeshCore (v0.1.232); the private key is never shown or put in the record.
+    mesh::CoreNode* core_{};
+    mesh::CoreConfig core_applied_{};
+    mesh::ed25519::PublicKey core_pub_{};
+    mesh::ed25519::PrivateKey core_prv_{};
+    bool core_key_ready_{}, core_failed_{}, core_restored_{};
+    std::uint32_t core_epoch_{};
+    std::uint64_t core_saved_at_{};
+    std::array<std::uint8_t, mesh::CoreNode::saved_max> core_buf_{};
+    std::array<char, 64> note_text_{};
+    // Hashtag channels (v0.1.234).
+    std::array<Contact, core_channels> hashtags_{};
+    Name channel_draft_{};
+    std::size_t channels_cursor_{};
+    bool chans_loaded_{};
+    // People nearby and announcing (v0.1.233).
+    std::size_t nearby_cursor_{};
+    bool announced_{};
+    std::uint64_t announced_at_{};
 };
 
 }  // namespace meshable::contacts

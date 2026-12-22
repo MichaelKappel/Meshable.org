@@ -180,9 +180,19 @@ void record_v2() {
     CHECK(std::equal(on.begin() + 5, on.begin() + static_cast<std::ptrdiff_t>(n) - 4, buf.begin() + 5));
     Saved relay_back{};
     CHECK(decode(on.data(), m, relay_back) == Load::ok && relay_back.relay && !relay_back.lora);
+    // v0.1.232: flag 32 is "LoRa uses MeshCore"; off leaves the bytes as before.
+    CHECK((buf[4] & 32) == 0 && !back.meshcore);
+    Saved core = relaying;
+    core.meshcore = true;
+    std::vector<std::uint8_t> core_on(saved_max);
+    const auto cm = encode(core, core_on.data(), core_on.size());
+    REQUIRE(cm == n);
+    CHECK(core_on[4] == (on[4] | 32));
+    Saved core_back{};
+    CHECK(decode(core_on.data(), cm, core_back) == Load::ok && core_back.meshcore && core_back.relay);
     // Unknown flags are still refused.
     std::vector<std::uint8_t> bad(on.begin(), on.begin() + static_cast<std::ptrdiff_t>(m));
-    bad[4] |= 32;
+    bad[4] |= 64;
     const auto bad_crc = crc32(bad.data(), bad.size() - 4);
     for (unsigned i = 0; i < 4; ++i) bad[bad.size() - 4 + i] = static_cast<std::uint8_t>(bad_crc >> (8 * i));
     CHECK(decode(bad.data(), bad.size(), relay_back) == Load::corrupt);
@@ -850,6 +860,278 @@ void relay_option() {
     CHECK(a.store.load(loaded) == StoreRead::ok && loaded.relay);
 }
 
+// v0.1.232: two devices switch LoRa to MeshCore from the radio settings,
+// find each other from adverts (contacts made automatically), message
+// privately with acknowledgements, and talk on the Public channel; the
+// MeshCore key rides in the card and the people heard are saved.
+struct CoreDevice : Device {
+    mesh::CoreNode core{radio};
+    CoreDevice(std::uint32_t seed, Air& air) : Device(seed, air) { app.attach_meshcore(&core); }
+};
+void meshcore_end_to_end() {
+    Air air;
+    CoreDevice a(41, air), b(42, air);
+    std::uint64_t now = 1000;
+    setup(a, "Alice", 1, now);
+    setup(b, "Bob", 1, now);
+    tick({&a, &b}, now, 200);
+    CHECK(a.node.running() && !a.core.running() && !a.app.use_meshcore());
+    for (auto* d : {&a, &b}) {
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // My network
+        for (int i = 0; i < 3; ++i) d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // My radio settings
+        CHECK(d->app.view() == App::View::settings);
+        auto screen = d->screen();
+        CHECK(has(screen, "LoRa uses: Meshtastic") && has(screen, "MeshCore: Not set"));
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // MeshCore
+        CHECK(d->app.view() == App::View::pick && has(d->screen(), "USA/Canada (Recommended)"));
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);
+        CHECK(d->app.view() == App::View::settings && d->app.use_meshcore());
+        CHECK(has(d->screen(), "LoRa uses: MeshCore"));
+    }
+    tick({&a, &b}, now, 300);
+    CHECK(a.core.running() && !a.node.running() && b.core.running());
+    CHECK(a.radio.p.frequency_hz == 910525000u && a.radio.p.sync_word == 0x12 && a.radio.p.preamble == 32);
+    CHECK(a.app.lora_state() == App::Lora::on);
+    CHECK(has(a.screen(), "LoRa on: MeshCore 910.525 MHz"));
+    // The key is in the card the device shows paired contacts.
+    CHECK(a.app.meshcore_key() != mesh::ed25519::PublicKey{});
+    CHECK(a.app.meshcore_key() != b.app.meshcore_key());
+    // Adverts within half a minute: each becomes the other's contact.
+    tick({&a, &b}, now, 32000);
+    REQUIRE(a.app.state().book.size() == 1 && b.app.state().book.size() == 1);
+    const auto* bob = a.app.state().book.at(0);
+    CHECK(std::string(bob->card.name.chars.data()) == "Bob" && bob->card.meshcore_key == b.app.meshcore_key());
+    CHECK(bob->card.id[0] == 'M' && bob->card.id[1] == 'C' && !bob->paired());
+    CHECK(bob->heard_on(Network::meshcore));
+    // People nearby (v0.1.233) lists Bob, already a contact, and opens him.
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    a.app.hide();
+    a.app.show();
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 3; ++i) a.app.input(Key::down, 0, now);  // Everyone, Bob, Pair, My network
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::network);
+    for (int i = 0; i < 4; ++i) a.app.input(Key::down, 0, now);  // join, make, radio, lora, nearby
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::nearby);
+    CHECK(has(a.screen(), "Bob") && has(a.screen(), "MeshCore people you can message"));
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.view() == App::View::contact && a.app.state().book.size() == 1);
+    // Announce sends an advert at once.
+    a.app.input(Key::back, 0, now);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 3; ++i) a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    for (int i = 0; i < 4; ++i) a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    const auto adverts = b.core.stats().adverts;
+    a.app.input(Key::select, 0, now);
+    CHECK(has(a.screen(), "Announced. MeshCore"));
+    tick({&a, &b}, now, 2000);
+    CHECK(b.core.stats().adverts == adverts + 1);
+    // Alice messages Bob from her list (Everyone, then Bob).
+    a.app.hide();
+    a.app.show();
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    auto screen = a.screen();
+    CHECK(has(screen, "Public") && has(screen, "Bob"));
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.view() == App::View::contact);
+    CHECK(has(a.screen(), "Private: only they can read messages") && has(a.screen(), "MeshCore ID"));
+    a.app.input(Key::select, 0, now);  // Message
+    a.type("hi Bob", now);
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 6000);
+    CHECK(b.app.unread() == 1);
+    bool shown = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i)
+        shown = shown || std::string(b.app.chat().at(i)->text.chars.data()) == "hi Bob";
+    CHECK(shown);
+    bool delivered = false;
+    for (std::size_t i = 0; i < a.app.chat().size(); ++i)
+        delivered = delivered || a.app.chat().at(i)->status == Status::delivered;
+    CHECK(delivered);
+    CHECK(a.core.find(b.app.meshcore_key()) && a.core.find(b.app.meshcore_key())->route_known());
+    // Public channel: Bob sees "Alice: ...".
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    a.app.input(Key::select, 0, now);
+    CHECK(a.app.view() == App::View::chat && has(a.screen(), "Public - everyone nearby"));
+    a.type("hello all", now);
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 3000);
+    bool channel_line = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i)
+        channel_line = channel_line || std::string(b.app.chat().at(i)->text.chars.data()) == "Alice: hello all";
+    CHECK(channel_line);
+    // Saved: the choice in the record, the people heard and the clock in "corepeers".
+    tick({&a, &b}, now, 31000);
+    Saved loaded{};
+    CHECK(a.store.load(loaded) == StoreRead::ok && loaded.meshcore);
+    const auto& blob = a.store.blobs["corepeers"];
+    CHECK(blob.size() > 9 && blob[0] == 'M' && blob[1] == 'C' && blob[2] == 'P');
+    // Switching back to Meshtastic ("LoRa uses") stops MeshCore and starts
+    // Meshtastic; the Meshtastic-only network items come back.
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 3; ++i) a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // My network
+    REQUIRE(a.app.view() == App::View::network);
+    screen = a.screen();
+    CHECK(!has(screen, "Help relay messages") && has(screen, "MeshCore: 910.525 MHz"));
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // My radio settings
+    REQUIRE(a.app.view() == App::View::settings);
+    for (int i = 0; i < 3; ++i) a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // LoRa uses
+    CHECK(!a.app.use_meshcore() && has(a.screen(), "LoRa uses: Meshtastic"));
+    tick({&a}, now, 300);
+    CHECK(a.node.running() && !a.core.running() && a.radio.p.sync_word == 0x2b);
+    a.app.input(Key::back, 0, now);
+    CHECK(has(a.screen(), "Help relay messages"));
+}
+
+// v0.1.233: People nearby (My network) lists everyone the running network
+// has heard; choosing one opens a chat-ready contact. Its first row
+// announces this device now, at most once a minute.
+void nearby_and_announce() {
+    Air air;
+    CoreDevice a(51, air), b(52, air);
+    std::uint64_t now = 1000;
+    setup(a, "Ann", 1, now);
+    setup(b, "Ben", 1, now);
+    tick({&a, &b}, now, mesh::Node::first_info_ms + 12000);  // node info both ways
+    CHECK(a.app.state().book.size() == 0);
+    a.app.hide();
+    a.app.show();
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // My network
+    REQUIRE(a.app.view() == App::View::network);
+    CHECK(has(a.screen(), "People nearby"));
+    for (int i = 0; i < 6; ++i) a.app.input(Key::down, 0, now);  // join, make, public, radio, lora, relay, nearby
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::nearby);
+    auto screen = a.screen();
+    CHECK(has(screen, "People nearby") && has(screen, "Announce me now") && has(screen, "Ben"));
+    CHECK(has(screen, "Meshtastic people you can message"));
+    // Ben is not a contact yet: choosing him makes one with his node number.
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::contact);
+    REQUIRE(a.app.state().book.size() == 1);
+    const auto* ben = a.app.state().book.at(0);
+    CHECK(ben->card.node == b.app.node_number() && ben->card.id[0] == 'M' && ben->card.id[1] == 'T');
+    CHECK(std::string(ben->card.name.chars.data()) == "Ben" && has(a.screen(), "Meshtastic node, not paired"));
+    // Announce: once, then "a moment ago" within a minute, then again.
+    a.app.input(Key::back, 0, now);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 3; ++i) a.app.input(Key::down, 0, now);  // Everyone, Ben, Pair, My network
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::network);
+    for (int i = 0; i < 6; ++i) a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::nearby);
+    CHECK(has(a.screen(), "Ben"));
+    const auto sent = b.node.stats().received;
+    a.app.input(Key::select, 0, now);  // Announce me now
+    CHECK(has(a.screen(), "Announced."));
+    tick({&a, &b}, now, 2000);
+    CHECK(b.node.stats().received > sent);
+    a.app.input(Key::select, 0, now);
+    CHECK(has(a.screen(), "a moment ago"));
+    tick({&a, &b}, now, 61000);
+    a.app.input(Key::select, 0, now);
+    CHECK(has(a.screen(), "Announced."));
+}
+
+// v0.1.234: join a hashtag channel from My network, talk on it, leave it.
+void hashtag_channel_app() {
+    Air air;
+    CoreDevice a(61, air), b(62, air);
+    std::uint64_t now = 1000;
+    for (auto* d : {&a, &b}) {
+        setup(*d, d == &a ? "Ann" : "Ben", 1, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // My network
+        for (int i = 0; i < 3; ++i) d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // radio settings
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // MeshCore
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);  // USA/Canada
+        REQUIRE(d->app.use_meshcore());
+        d->app.input(Key::back, 0, now);    // My network
+        tick({&a, &b}, now, 300);
+        REQUIRE(d->app.view() == App::View::network);
+        for (int i = 0; i < 8; ++i) d->app.input(Key::up, 0, now);
+        for (int i = 0; i < 5; ++i) d->app.input(Key::down, 0, now);  // join, make, radio, lora, nearby, channels
+        CHECK(has(d->screen(), "MeshCore channels"));
+        d->app.input(Key::select, 0, now);
+        REQUIRE(d->app.view() == App::View::channels);
+        CHECK(has(d->screen(), "Public (always on)"));
+        d->app.input(Key::select, 0, now);
+        CHECK(has(d->screen(), "Type a channel name first."));
+        d->type("te$st", now);  // "$" is not allowed in a name
+        CHECK(has(d->screen(), "Join #test_"));
+        d->app.input(Key::select, 0, now);
+        CHECK(has(d->screen(), "Joined #test."));
+        d->type("test", now);
+        d->app.input(Key::select, 0, now);
+        CHECK(has(d->screen(), "Already joined."));
+        for (int i = 0; i < 4; ++i) d->app.input(Key::erase, 0, now);
+    }
+    // #test is in the list after Public; Ann writes there, Ben reads it there.
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    auto screen = a.screen();
+    CHECK(has(screen, "Public") && has(screen, "#test"));
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::chat);
+    CHECK(has(a.screen(), "#test - topic channel") && has(a.screen(), "Anyone who knows the name can read"));
+    a.type("hello topic", now);
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 3000);
+    bool topic = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i) {
+        const auto* e = b.app.chat().at(i);
+        if (std::string(e->text.chars.data()) == "Ann: hello topic") {
+            topic = true;
+            CHECK(e->peer != App::everyone_id());
+        }
+    }
+    CHECK(topic);
+    // Saved by name (keys come from the names).
+    const auto& blob = a.store.blobs["corechans"];
+    REQUIRE(blob.size() > 4);
+    CHECK(blob[0] == 'M' && blob[1] == 'C' && blob[2] == 'H' && blob[4] == 5 && blob[5] == '#');
+    // Leave: gone from the list and from the channel screen.
+    b.app.input(Key::down, 0, now);
+    b.app.input(Key::select, 0, now);  // the #test row
+    CHECK(has(b.screen(), "Left #test."));
+    b.app.input(Key::back, 0, now);
+    b.app.input(Key::back, 0, now);
+    CHECK(!has(b.screen(), "#test"));
+}
+
 int main() {
     codec();
     links_and_tags();
@@ -860,5 +1142,8 @@ int main() {
     cold_start_setup();
     relay_option();
     mesh_key();
+    meshcore_end_to_end();
+    nearby_and_announce();
+    hashtag_channel_app();
     return meshable_test::summary("contacts_join");
 }

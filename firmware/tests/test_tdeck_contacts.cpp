@@ -4,9 +4,18 @@
 #include "../native-idf/main/idf_tdeck_plus.hpp"
 #include "check.hpp"
 #include "contacts_sim.hpp"
+#include <string>
 #include <string_view>
 
 static std::int64_t now_us{};
+// Boot log lines with a text argument ("Touch panel: ...").
+static std::string logged;
+void stub_log(const char*, const char* format, const char* arg) {
+    logged += format;
+    logged += '|';
+    logged += arg;
+    logged += '\n';
+}
 extern "C" std::int64_t esp_timer_get_time() { return now_us; }
 static esp_err_t transmit(spi_device_handle_t, spi_transaction_t*) { return ESP_OK; }
 
@@ -56,6 +65,32 @@ struct Rig {
         sdk_gpio_stub::levels[0] = 1;
         step(3);
     }
+    // Touch panel (GT911 at 0x5D, devices[1]): a finger at screen (x, y).
+    // Raw panel coordinates are the inverse of touch::to_screen.
+    static FakeI2cDevice& panel() { return sdk_i2c_alloc_stub::bus.devices[1]; }
+    void press(int x, int y) {
+        panel().touch(static_cast<std::uint16_t>(240 - y), static_cast<std::uint16_t>(x));
+        step();
+    }
+    void lift() {
+        panel().lift();
+        step();
+    }
+    void tap(int x, int y) {
+        press(x, y);
+        lift();
+    }
+    void tap_row(unsigned r) { tap(160, static_cast<int>(r) * 16 + 8); }
+    int find(std::string_view text) const {
+        for (unsigned r = 0; r < 15; ++r)
+            if (row(r).find(text) != std::string::npos) return static_cast<int>(r);
+        return -1;
+    }
+    int focus() const {
+        for (unsigned r = 0; r < 15; ++r)
+            if (row(r).rfind("> ", 0) == 0) return static_cast<int>(r);
+        return -1;
+    }
     void key(char c) {
         auto& k = sdk_i2c_alloc_stub::bus.devices[0];
         k.registers[0] = static_cast<std::uint8_t>(c);
@@ -71,13 +106,26 @@ int main() {
     using namespace sdk_gpio_stub;
     levels.fill(1);
     sdk_i2c_alloc_stub::reset();
+    // v0.1.231: this T-Deck Plus has its GT911 touch panel at 0x5D.
+    sdk_i2c_alloc_stub::on_add = [](FakeI2cDevice& d, std::uint16_t address) {
+        if (address != 0x5D) return;
+        d.gt911 = true;  // it does not answer with its product ID yet
+    };
     sdk_spi_stub::polling_hook = transmit;
     static Rig rig;
     CHECK(rig.session.start());
+    // The panel answers late: it is found on a later look (every 2 s, for 20 s).
+    CHECK(logged.find("GT911") == std::string::npos && sdk_i2c_alloc_stub::additions == 3);
+    Rig::panel().wide[0x140] = '9';
+    Rig::panel().wide[0x141] = '1';
+    Rig::panel().wide[0x142] = '1';
+    now_us += 2000000;
+    rig.step();
+    CHECK(logged.find("Touch panel: %s|GT911 at 0x5D") != std::string::npos);
     // Bluetooth contacts is the home screen; the trackball interrupts are wired.
     for (const int pin : deck::trackball::pins) CHECK(handlers[static_cast<std::size_t>(pin)] != nullptr);
     CHECK(rig.row(0) == "Bluetooth contacts");
-    CHECK(rig.shows("BT OFF") && rig.shows("v0.1.221"));  // status chips, version right
+    CHECK(rig.shows("BT OFF") && rig.shows("v0.1.234"));  // status chips, version right
     CHECK(rig.shows("> Pair a nearby device"));
     CHECK(rig.shows("Roll: move  Click: open  Left: back"));
     // Two pulses are not a step; three are.
@@ -152,5 +200,76 @@ int main() {
     CHECK(rig.shows("got it"));
     rig.session.dark();
     CHECK(!levels[42]);
+
+    // Touch (v0.1.231). The panel was found at 0x5D and nothing else probed.
+    CHECK(logged.find("Touch panel: %s|GT911 at 0x5D") != std::string::npos);
+    CHECK(sdk_i2c_alloc_stub::additions == 3 && sdk_i2c_alloc_stub::configs[1].device_address == 0x5D);
+    // LilyGO orientation for MADCTL 0x60: swap XY, mirror Y, max 320x240.
+    CHECK(deck::touch::to_screen(0, 0).x == 0 && deck::touch::to_screen(0, 0).y == 239);
+    CHECK(deck::touch::to_screen(240, 319).x == 319 && deck::touch::to_screen(240, 319).y == 0);
+    CHECK(deck::touch::to_screen(120, 160).x == 160 && deck::touch::to_screen(120, 160).y == 120);
+    // A touch on the dark screen wakes it and does nothing else.
+    const auto before = rig.row(0);
+    rig.tap(160, 120);
+    CHECK(levels[42] && rig.row(0) == before);
+    // The bottom row shows what touch saw, for 6 s after a touch.
+    rig.tap(5, 5);  // top left: title row, opens nothing
+    CHECK(rig.row(14).find("Touch 5,5 row 0 (raw 235,5)") != std::string::npos);
+    now_us += 7000000;
+    rig.step();
+    CHECK(rig.row(14).find("Touch") == std::string::npos && rig.row(14).find("SD unavailable") != std::string::npos);
+    // A report with a finger but without the ready bit still counts (as SensorLib).
+    Rig::panel().touch(200, 40);
+    Rig::panel().wide[0x14E] = 0x01;
+    rig.step();
+    CHECK(rig.row(14).find("Touch 40,40 row 2 (raw 200,40)") != std::string::npos);
+    rig.lift();
+    now_us += 7000000;
+    rig.step();
+    // Back to the contacts list with the trackball.
+    for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i) rig.roll(1);
+    CHECK(rig.row(0) == "Bluetooth contacts");
+    // Tapping a list row moves the cursor there and opens it: Notes.
+    const int notes = rig.find("Notes (RAM only)");
+    CHECK(notes > 0 && notes != rig.focus());
+    rig.tap_row(static_cast<unsigned>(notes));
+    CHECK(!rig.bt.active() && rig.shows("Trackball left: Bluetooth contacts"));
+    rig.roll(1);
+    CHECK(rig.bt.active() && rig.row(0) == "Bluetooth contacts");
+    // A tap on the title or hint row opens nothing.
+    const int f = rig.focus();
+    rig.tap_row(0);
+    CHECK(rig.bt.active() && rig.row(0) == "Bluetooth contacts" && rig.focus() == f);
+    // Tapping the focused row opens it, like a click.
+    const int pair = rig.find("Pair a nearby device");
+    CHECK(pair > 0);
+    rig.tap_row(static_cast<unsigned>(pair));
+    CHECK(rig.shows("Open Pair on the other device too.") || rig.row(0) != "Bluetooth contacts");
+    for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i) rig.roll(1);
+    CHECK(rig.row(0) == "Bluetooth contacts");
+    // A swipe up moves down the list (finger up shows what is below); down returns.
+    const int top = rig.focus();
+    rig.press(160, 200);
+    rig.press(160, 180);
+    rig.press(160, 160);
+    rig.lift();
+    CHECK(rig.focus() > top);
+    rig.press(160, 120);
+    rig.press(160, 140);
+    rig.press(160, 160);
+    rig.lift();
+    CHECK(rig.focus() == top);
+    // A long press (the panel keeps reporting the finger) is not a tap.
+    for (int i = 0; i < 40; ++i) rig.press(160, static_cast<int>(notes) * 16 + 8);  // 800 ms
+    rig.lift();
+    CHECK(rig.bt.active() && rig.focus() == top);
+    // A finger whose lift is never reported is released after a quiet spell.
+    contacts::Gestures g;
+    CHECK(g.feed(contacts::Touch{true, 10, 10}, 1000).kind == contacts::Gestures::Kind::none);
+    CHECK(g.feed(std::nullopt, 1100).kind == contacts::Gestures::Kind::none);
+    CHECK(g.feed(std::nullopt, 1300).kind == contacts::Gestures::Kind::tap);
+    CHECK(g.feed(contacts::Touch{true, 10, 10}, 2000).kind == contacts::Gestures::Kind::none);
+    CHECK(g.feed(contacts::Touch{true, 40, 12}, 2020).kind == contacts::Gestures::Kind::none);
+    CHECK(g.feed(contacts::Touch{false, 0, 0}, 2040).kind == contacts::Gestures::Kind::none);  // sideways drag
     return meshable_test::summary("tdeck_contacts");
 }

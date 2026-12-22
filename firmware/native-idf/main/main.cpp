@@ -23,6 +23,9 @@ extern "C" void app_main(){
     static meshable::native_radio::IdfSx1262 lora_radio(session, meshable::native_radio::tdeck_sx1262);
     static meshable::mesh::Node lora_node(lora_radio);
     contacts_app.attach_lora(&lora_node);
+    // v0.1.232: MeshCore on the same radio; one network runs at a time.
+    static meshable::mesh::CoreNode core_node(lora_radio);
+    contacts_app.attach_meshcore(&core_node);
     if(session.start()){
         ESP_LOGI("meshable","Meshable display ready: %s","T-Deck Plus");
         while(session.step())vTaskDelay(pdMS_TO_TICKS(20)+1);
@@ -128,8 +131,10 @@ extern "C" void app_main(){
     // LR1121 or SX1262 edition, chosen by a chip check on the first LoRa start.
     static meshable::native_radio::IdfPagerRadio lora_radio(session.board());
     static meshable::mesh::Node lora_node(lora_radio);
+    static meshable::mesh::CoreNode core_node(lora_radio);  // v0.1.232: MeshCore, one network at a time
     static meshable::native_nfc::IdfSt25r3916 nfc_reader(session.board());
     contacts_app.attach_lora(&lora_node);
+    contacts_app.attach_meshcore(&core_node);
     contacts_app.attach_nfc(&nfc_reader);
     contacts_app.set_first_run_setup(true);
     // v0.1.218: Meshable messaging is the front door. The device shell (power,

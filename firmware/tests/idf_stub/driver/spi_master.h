@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 using esp_err_t=int;
-inline constexpr esp_err_t ESP_OK=0,ESP_ERR_TIMEOUT=1,ESP_ERR_INVALID_STATE=2,ESP_ERR_NOT_FOUND=3;
+inline constexpr esp_err_t ESP_OK=0,ESP_ERR_TIMEOUT=1,ESP_ERR_INVALID_STATE=2,ESP_ERR_NOT_FOUND=3,ESP_ERR_INVALID_RESPONSE=4;
 struct spi_transaction_t { std::size_t length{},rxlength{};const void* tx_buffer{};void* rx_buffer{}; };
 struct FakeSpiDevice {
     spi_transaction_t* pending{};bool ready{},wrong_descriptor{};

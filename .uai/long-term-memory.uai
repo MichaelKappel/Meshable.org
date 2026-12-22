@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.224 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.234 unpublished local continuation; stable legacy record IDs retained; v156 remote head observed, current local archive not published. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -18,7 +18,7 @@ supersedes: prior body in 0.1.5 archive
 
 stable_id: dualmesh.code-map
 path: docs/long-term-memory/architecture/code-map.md
-sha256: eba440ea0cd0a008118339e9004504d8eba0f566cf67d8d8baca3430c4226f58
+sha256: f603364348ee73000a021b20851801b368fb67da2c8f9dd87ec46eb5de4243fe
 label: [Actual component map](../docs/long-term-memory/architecture/code-map.md#actual-components)
 routing_summary: Route and core implementation lookup
 authority: inspected source and local tests
@@ -2491,7 +2491,7 @@ source_identity: meshable-os 0.1.213 local continuation
 
 stable_id: dualmesh.meshtastic-lora-and-join
 path: docs/long-term-memory/architecture/meshtastic-lora-and-join.md
-sha256: 52f27d76b4a6efca3807fb9130a0b32dae621726c7030dc33317dcc88216b341
+sha256: 816820e3583f8077fb4e2bce4093c48da13be602868a6df81d4b40ab2360c8d0
 label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)
 routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), v222 PKI direct messages (X25519, SHA-256, AES-256-CCM), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
@@ -2499,6 +2499,17 @@ review_evidence: [verification](../docs/long-term-memory/architecture/meshtastic
 truth_boundary: host simulation, oracle and target compile evidence only; no over-the-air LoRa, NFC or physical device verification
 review_status: pending human review
 source_identity: meshable-os 0.1.224 local continuation
+
+stable_id: dualmesh.meshcore
+path: docs/long-term-memory/architecture/meshcore.md
+sha256: a6e5cad8a664bd6c59426583f16406324175dd537d61ab524450b24049890788
+label: [MeshCore messaging](../docs/long-term-memory/architecture/meshcore.md#files)
+routing_summary: v0.1.234 built-in MeshCore companion: Ed25519 (orlp layout) and key exchange, AES-128-ECB with 2-byte MAC, packets, adverts, private messages with ACKs and learned routes, Public channel, one network at a time ("LoRa uses"), contacts from adverts, saved peers and clock, verification and next steps
+authority: owner request 2026-12-22 ("finish implementing the meshcore network functionality"); implemented source, orlp and Python oracles, host simulations and ESP-IDF target builds
+review_evidence: [verification](../docs/long-term-memory/architecture/meshcore.md#verification)
+truth_boundary: host simulation, oracle and target compile evidence only; no over-the-air LoRa or real MeshCore node verification
+review_status: pending human review
+source_identity: meshable-os 0.1.234 local continuation
 
 stable_id: dualmesh.batch-1c44-reports-intake
 path: docs/long-term-memory/research/batch-1c44-reports-intake.md
@@ -2548,7 +2559,7 @@ source_identity: meshable-os 0.1.213 memory-only intake
 
 stable_id: dualmesh.ui-foundation
 path: docs/long-term-memory/architecture/ui-foundation.md
-sha256: 409f1dbcf34d8b72cfa0f04c94f89364e2958ffe2ebabdeed4cbe5c3f16de77a
+sha256: bd09872769145af1e68ba986d6fff2935c968a66dcacc35153288817623f36b9
 label: [Shared UI foundation](../docs/long-term-memory/architecture/ui-foundation.md#what-exists-now)
 routing_summary: v0.1.214 theme roles, fonts, device tiers, strip renderer, page layout; Pager legible contacts, T-Deck port and glyph fix, SD setup list item, screenshot goldens, next steps
 authority: owner UI/UX answers 2026-12-19 and implemented source; host tests and ESP-IDF builds in this round
@@ -2559,7 +2570,7 @@ source_identity: meshable-os 0.1.214
 
 stable_id: dualmesh.visual-language
 path: docs/long-term-memory/architecture/visual-language.md
-sha256: 35bb0db336dedd082234b0568222f1afcb097cab62d13f076a0935bbd93249e9
+sha256: b0361b8cdc6c7eec17802ce1df1fb8cb764fd391fb5e0e739358c93d0794bb4d
 label: [Visual language and ease of use](../docs/long-term-memory/architecture/visual-language.md#elements)
 routing_summary: v0.1.218 UI deep dive: findings (LoRa waited for Bluetooth, setup name dropped, Pager opened on shell, clipped prose), decisions (front door, Bluetooth once, colour by section), elements (title bands, chips, keycaps, avatars, bubbles, icons), Spleen 8x16, verification, next steps
 authority: owner direction 2026-12-20 ("easy to operate… more color and more distinctive UI elements")
