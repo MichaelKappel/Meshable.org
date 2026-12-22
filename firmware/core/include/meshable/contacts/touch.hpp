@@ -1,0 +1,137 @@
+#pragma once
+// Touch for the contacts app on screens with a touch panel (T-Deck Plus,
+// v0.1.230). Device code turns panel reports into Touch samples in screen
+// pixels; this header turns them into taps and vertical swipes, and a tap on
+// a row into the same up/down/select keys the trackball sends, so every list
+// view works without per-view touch code.
+#include "meshable/contacts/app.hpp"
+#include "meshable/ui/page.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+namespace meshable::contacts {
+
+struct Touch {
+    bool pressed{};
+    int x{}, y{};  // screen pixels, origin top left
+};
+
+class Gestures {
+public:
+    enum class Kind : std::uint8_t { none, tap, swipe_up, swipe_down };
+    struct Result {
+        Kind kind{Kind::none};
+        int x{}, y{};
+        unsigned steps{};  // list steps for a swipe
+    };
+    static constexpr int tap_slop = 12;           // px a finger may wander in a tap
+    static constexpr int swipe_px = 24;           // px before a vertical move is a swipe
+    static constexpr int row_px = 16;             // one list step per row height
+    static constexpr std::uint64_t tap_ms = 700;  // longer presses are not taps
+    static constexpr std::uint64_t lost_ms = 250; // no report this long: finger lifted
+    static constexpr unsigned max_steps = 8;
+
+    // One poll: a new report, or nothing new from the panel this time.
+    Result feed(const std::optional<Touch>& sample, std::uint64_t now_ms) noexcept {
+        if (!sample) {
+            if (down_ && now_ms - last_ms_ >= lost_ms) return release();
+            return {};
+        }
+        last_ms_ = now_ms;
+        if (sample->pressed) {
+            if (!down_) {
+                down_ = true;
+                x0_ = x1_ = sample->x;
+                y0_ = y1_ = sample->y;
+                t0_ = now_ms;
+            } else {
+                x1_ = sample->x;
+                y1_ = sample->y;
+            }
+            end_ms_ = now_ms;
+            return {};
+        }
+        return down_ ? release() : Result{};
+    }
+    // The current touch woke the screen: ignore it until the finger lifts.
+    void cancel() noexcept { ignore_ = down_; }
+    bool down() const noexcept { return down_; }
+
+private:
+    Result release() noexcept {
+        down_ = false;
+        if (ignore_) {
+            ignore_ = false;
+            return {};
+        }
+        const int dx = x1_ - x0_, dy = y1_ - y0_;
+        const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        Result r{};
+        if (ay >= swipe_px && ay > ax) {
+            r.kind = dy < 0 ? Kind::swipe_up : Kind::swipe_down;
+            const unsigned steps = static_cast<unsigned>(ay / row_px);
+            r.steps = steps < 1 ? 1 : steps > max_steps ? max_steps : steps;
+        } else if (ax <= tap_slop && ay <= tap_slop && end_ms_ - t0_ <= tap_ms) {
+            r.kind = Kind::tap;
+            r.x = x0_;
+            r.y = y0_;
+        }
+        return r;
+    }
+    bool down_{}, ignore_{};
+    int x0_{}, y0_{}, x1_{}, y1_{};
+    std::uint64_t t0_{}, end_ms_{}, last_ms_{};
+};
+
+enum class TapResult : std::uint8_t { none, selected, moved };
+
+// The row the app's cursor is on (drawn in the focus role), or -1.
+inline int focus_row(const ui::Screen& s) noexcept {
+    for (std::size_t i = 0; i < s.count && i < s.rows.size(); ++i)
+        if (s.rows[i].role == ui::Role::focus) return static_cast<int>(i);
+    return -1;
+}
+
+// A tap on screen row `row`: the focused row opens; another row is reached
+// with up/down steps, then opened. A row the cursor cannot reach (title,
+// hint, text) changes nothing: the steps taken are undone.
+template <class AppT>
+TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_ms) {
+    app.draw(screen);
+    int f = focus_row(screen);
+    const int target = static_cast<int>(row);
+    if (f < 0 || row >= screen.count) return TapResult::none;
+    if (f == target) {
+        app.input(Key::select, 0, now_ms);
+        return TapResult::selected;
+    }
+    const Key step = target > f ? Key::down : Key::up;
+    const Key undo = step == Key::down ? Key::up : Key::down;
+    unsigned taken = 0;
+    for (unsigned guard = 0; guard < ui::Screen::max_rows * 2; ++guard) {
+        app.input(step, 0, now_ms);
+        ++taken;
+        app.draw(screen);
+        const int g = focus_row(screen);
+        if (g == target) {
+            app.input(Key::select, 0, now_ms);
+            return TapResult::selected;
+        }
+        // Stuck at the end of a list, scrolled, or stepped past the row.
+        if (g < 0 || g == f || (step == Key::down ? g > target : g < target)) break;
+        f = g;
+    }
+    for (unsigned i = 0; i < taken; ++i) app.input(undo, 0, now_ms);
+    app.draw(screen);
+    return TapResult::none;
+}
+
+// A swipe moves the list: finger up shows what is below, as on a phone.
+template <class AppT>
+void swipe(AppT& app, const Gestures::Result& g, std::uint64_t now_ms) {
+    const Key k = g.kind == Gestures::Kind::swipe_up ? Key::down : Key::up;
+    for (unsigned i = 0; i < g.steps; ++i) app.input(k, 0, now_ms);
+}
+
+}  // namespace meshable::contacts

@@ -96,7 +96,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                       'center button while connecting USB can start download mode. Release it and tap RST to '
                       'restart. A restart clears RAM-only notes.',
           'warning': 'This build has not been tested on physical T-Deck Plus hardware. Meshtastic LoRa on the '
-                     'SX1262 is experimental and off until you choose a region; touch and GNSS are inactive.',
+                     'SX1262 is experimental and off until you choose a region. Touch: tap a row to open it, swipe to '
+                     'scroll (from v0.1.230; not yet checked on a real panel). GNSS is inactive.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '
                    'time): choose Pair a nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
                    'and message history.'}}
@@ -144,8 +145,9 @@ def _deck(key, model, variant, device_id, radio, note, confirmation):
 
 VARIANTS = {
     'pager': _pager('pager', 'LR1121', 'LR1121 (Sub-GHz + 2.4 GHz)', status='verified',
-                    verified=('Web install', 'Boot and display', 'Charging status', 'microSD profile menu'),
-                    verified_in='0.1.211', verified_on='2026-12-18', verified_by='project owner',
+                    verified=('Web install from the site build', 'Update without full erase', 'Boot and display',
+                              'LR1121 radio detected', 'Bluetooth starts'),
+                    verified_in='0.1.228', verified_on='2026-12-21', verified_by='project owner',
                     note='The project owner installs and runs each experimental build on this version.'),
     'pager-sx1262': _pager('pager-sx1262', 'SX1262', 'SX1262 (433, 868, 915 or 920 MHz)',
                            status='unverified', note=_PAGER_SX1262),
