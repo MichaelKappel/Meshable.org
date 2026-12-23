@@ -11,7 +11,8 @@ namespace {
 
 Card sample_card(std::uint8_t seed = 1) {
     Card c{};
-    for (std::size_t i = 0; i < c.id.size(); ++i) c.id[i] = static_cast<std::uint8_t>(seed + i);
+    for (std::size_t i = 0; i < c.id.size(); ++i)
+        c.id[i] = static_cast<std::uint8_t>(seed + i);
     c.model = Model::pager;
     c.firmware = {0, 1, 213};
     c.name.assign("Pager 3F2A");
@@ -28,7 +29,8 @@ Address addr(std::uint8_t last) {
 
 void version_matches() {
     char text[16];
-    std::snprintf(text, sizeof text, "%u.%u.%u", static_cast<unsigned>(meshable::firmware_version.major),
+    std::snprintf(text, sizeof text, "%u.%u.%u",
+                  static_cast<unsigned>(meshable::firmware_version.major),
                   static_cast<unsigned>(meshable::firmware_version.minor),
                   static_cast<unsigned>(meshable::firmware_version.patch));
     CHECK(std::string(text) == meshable::version_text);
@@ -69,25 +71,29 @@ void meshtastic_table() {
     CHECK(std::string(us->name) == "US" && us->lower_khz == 902000 && us->upper_khz == 928000);
     const auto* eu = meshtastic::region(3);
     REQUIRE(eu);
-    CHECK(eu->lower_khz == 869400 && eu->upper_khz == 869650 && !meshtastic::allows(*eu, meshtastic::long_turbo));
+    CHECK(eu->lower_khz == 869400 && eu->upper_khz == 869650 &&
+          !meshtastic::allows(*eu, meshtastic::long_turbo));
     CHECK(meshtastic::allows(*eu, meshtastic::long_moderate));
     const auto* eu866 = meshtastic::region(29);
     REQUIRE(eu866);
-    CHECK(eu866->default_preset == meshtastic::lite_fast && !meshtastic::allows(*eu866, meshtastic::long_fast));
+    CHECK(eu866->default_preset == meshtastic::lite_fast &&
+          !meshtastic::allows(*eu866, meshtastic::long_fast));
     const auto* ham = meshtastic::region(27);
     REQUIRE(ham);
     CHECK(ham->licensed && ham->default_preset == meshtastic::tiny_fast);
     CHECK(meshtastic::region(13)->upper_khz == 2483500);
-    for (const auto& r : meshtastic::regions) CHECK(!meshtastic::allows(r, meshtastic::very_long_slow));
+    for (const auto& r : meshtastic::regions)
+        CHECK(!meshtastic::allows(r, meshtastic::very_long_slow));
     CHECK(std::string(meshtastic::preset_name(meshtastic::medium_turbo)) == "Medium Turbo");
     CHECK(std::string(meshtastic::preset_name(200)) == "Unknown preset");
 }
 
 void settings_validity_and_match() {
-    MeshtasticSettings none{}, us_lf{1, meshtastic::long_fast, 0}, us_ls{1, meshtastic::long_slow, 0};
+    MeshtasticSettings none{}, us_lf{1, meshtastic::long_fast, 0},
+        us_ls{1, meshtastic::long_slow, 0};
     CHECK(meshtastic::valid(none));
     CHECK(meshtastic::valid(us_lf));
-    CHECK(!meshtastic::valid(MeshtasticSettings{0, 3, 0}));   // preset without a region
+    CHECK(!meshtastic::valid(MeshtasticSettings{0, 3, 0}));  // preset without a region
     CHECK(!meshtastic::valid(MeshtasticSettings{3, meshtastic::long_turbo, 0}));  // not in EU_868
     CHECK(!meshtastic::valid(MeshtasticSettings{15, 0, 0}));  // undefined region
     CHECK(compare(none, none) == Match::unset);
@@ -117,7 +123,7 @@ void settings_validity_and_match() {
     CHECK(!meshcore::valid(MeshCoreSettings{50000, 62500, 7, 5}));    // frequency out of range
     CHECK(meshcore::valid(MeshCoreSettings{2425000, 812500, 9, 5}));
     CHECK(!meshcore::valid(MeshCoreSettings{2425000, 62500, 9, 5}));
-    CHECK(!meshcore::valid(MeshCoreSettings{0, 62500, 0, 0}));        // partial "not set"
+    CHECK(!meshcore::valid(MeshCoreSettings{0, 62500, 0, 0}));  // partial "not set"
 
     char text[40];
     describe(us_lf, text, sizeof text);
@@ -232,7 +238,8 @@ void frame_codec() {
     copy[3] = 2;  // unknown kind
     CHECK(!decode_frame(copy, len));
     std::memcpy(copy, wire, len);
-    for (int i = 4; i < 12; ++i) copy[i] = 0;  // zero id
+    for (int i = 4; i < 12; ++i)
+        copy[i] = 0;  // zero id
     CHECK(!decode_frame(copy, len));
     CHECK(!decode_frame(wire, 12));
     CHECK(!decode_frame(nullptr, 0));
@@ -271,7 +278,8 @@ void contact_book() {
 
     ContactBook full;
     for (unsigned i = 0; i < ContactBook::capacity; ++i)
-        CHECK(full.put(addr(static_cast<std::uint8_t>(10 + i)), sample_card(static_cast<std::uint8_t>(i * 7 + 1))) ==
+        CHECK(full.put(addr(static_cast<std::uint8_t>(10 + i)),
+                       sample_card(static_cast<std::uint8_t>(i * 7 + 1))) ==
               ContactBook::Put::added);
     CHECK(full.full());
     CHECK(full.put(addr(200), sample_card(222)) == ContactBook::Put::full);
@@ -335,7 +343,9 @@ void saved_record() {
     CHECK(encode(worst, buf, sizeof buf) > 0);
 }
 
-DeviceId peer(std::uint8_t seed) { return sample_card(seed).id; }
+DeviceId peer(std::uint8_t seed) {
+    return sample_card(seed).id;
+}
 
 MessageText text(const char* s) {
     MessageText t{};
@@ -406,7 +416,8 @@ void chat_receive_and_capacity() {
 
     // Undelivered messages are never evicted; finished ones are, oldest first.
     Chat log;
-    for (unsigned i = 0; i < Chat::capacity; ++i) CHECK(log.queue(a, text("x"), i + 1, 0));
+    for (unsigned i = 0; i < Chat::capacity; ++i)
+        CHECK(log.queue(a, text("x"), i + 1, 0));
     CHECK(!log.queue(a, text("overflow"), 999, 0));
     Frame g{};
     g.id = 5000;

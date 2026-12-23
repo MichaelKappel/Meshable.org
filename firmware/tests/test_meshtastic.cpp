@@ -23,7 +23,8 @@ std::vector<std::uint8_t> hex(const char* s) {
     int high = -1;
     for (; *s; ++s) {
         if (*s == ' ') continue;
-        if (high < 0) high = v(*s);
+        if (high < 0)
+            high = v(*s);
         else {
             out.push_back(static_cast<std::uint8_t>(high * 16 + v(*s)));
             high = -1;
@@ -40,7 +41,8 @@ void aes_vectors() {
     CHECK(a.set_key(hex("000102030405060708090a0b0c0d0e0f").data(), 16));
     a.encrypt_block(pt.data(), out);
     CHECK(std::memcmp(out, hex("69c4e0d86a7b0430d8cdb78070b4c55a").data(), 16) == 0);
-    CHECK(a.set_key(hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").data(), 32));
+    CHECK(a.set_key(hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").data(),
+                    32));
     a.encrypt_block(pt.data(), out);
     CHECK(std::memcmp(out, hex("8ea2b7ca516745bfeafc49904b496089").data(), 16) == 0);
     CHECK(!a.set_key(pt.data(), 24));
@@ -49,10 +51,12 @@ void aes_vectors() {
     // across the low bytes), then a short tail.
     Aes c;
     CHECK(c.set_key(hex("2b7e151628aed2a6abf7158809cf4f3c").data(), 16));
-    auto data = hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
-                    "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
-    const auto expect = hex("874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff"
-                            "5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee");
+    auto data =
+        hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+            "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
+    const auto expect =
+        hex("874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff"
+            "5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee");
     CHECK(c.ctr(hex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff").data(), data.data(), data.size()));
     CHECK(data == expect);
     auto tail = hex("6bc1bee22e");
@@ -72,7 +76,8 @@ void frequencies() {
     // EU 868 Long Fast: the single 869.525 MHz slot, 10 % duty, 27 dBm.
     p = meshtastic::params({3, mtc::long_fast, 0}, def);
     REQUIRE(p);
-    CHECK(p->frequency_hz == 869525000u && p->slot == 1 && p->duty_permille == 100 && p->power_dbm == 27);
+    CHECK(p->frequency_hz == 869525000u && p->slot == 1 && p->duty_permille == 100 &&
+          p->power_dbm == 27);
     // A chosen slot wins over the hash: US slot 1 is 902.125 MHz.
     p = meshtastic::params({1, mtc::long_fast, 1}, def);
     CHECK(p && p->frequency_hz == 902125000u);
@@ -114,7 +119,8 @@ void channels() {
     CHECK(meshtastic::expand(none).size == 0);
     meshtastic::Channel shortk{};
     shortk.key_size = 16;
-    for (std::size_t i = 0; i < 16; ++i) shortk.key[i] = static_cast<std::uint8_t>(i);
+    for (std::size_t i = 0; i < 16; ++i)
+        shortk.key[i] = static_cast<std::uint8_t>(i);
     CHECK(meshtastic::expand(shortk).size == 16 && shortk.valid() && !shortk.public_key());
     meshtastic::Channel bad{};
     bad.key_size = 5;
@@ -134,7 +140,8 @@ void protobufs() {
     CHECK(n == 6 && buf[4] == 'h' && buf[5] == 'i');
     auto back = meshtastic::decode_data(buf, n);
     REQUIRE(back);
-    CHECK(back->portnum == 1 && back->payload_size == 2 && std::memcmp(back->payload, "hi", 2) == 0);
+    CHECK(back->portnum == 1 && back->payload_size == 2 &&
+          std::memcmp(back->payload, "hi", 2) == 0);
     // Unknown fields are skipped; truncation is rejected.
     const auto with_bitfield = hex("08011202686948 01");
     CHECK(meshtastic::decode_data(with_bitfield.data(), 8));
@@ -161,7 +168,8 @@ void protobufs() {
     n = meshtastic::encode_user(u, buf, sizeof buf);
     auto ub = meshtastic::decode_user(buf, n);
     REQUIRE(ub);
-    CHECK(std::string(ub->id) == "!a1b2c3d4" && ub->long_name == u.long_name && ub->hw_model == 103 && ub->role == 1);
+    CHECK(std::string(ub->id) == "!a1b2c3d4" && ub->long_name == u.long_name &&
+          ub->hw_model == 103 && ub->role == 1);
     const auto utf = hex("0a0221211206e29882204869");  // id "!!", long name "<snowman> Hi"
     ub = meshtastic::decode_user(utf.data(), utf.size());
     CHECK(ub && std::string(ub->long_name.chars.data()) == "? Hi");
@@ -169,7 +177,8 @@ void protobufs() {
 
 void frames() {
     meshtastic::Channel def{};
-    meshtastic::Header h{0xffffffff, 0x11223344, 0xdeadbeef, meshtastic::flags(3, false), 0, 0, 0x44};
+    meshtastic::Header h{0xffffffff, 0x11223344, 0xdeadbeef, meshtastic::flags(3, false),
+                         0,          0,          0x44};
     meshtastic::Data d{};
     d.portnum = meshtastic::port_text;
     const char* text = "hello mesh";
@@ -178,13 +187,15 @@ void frames() {
     std::uint8_t frame[255];
     const auto n = meshtastic::build(h, d, def, mtc::long_fast, frame, sizeof frame);
     REQUIRE(n == 16 + 2 + 2 + 10);
-    CHECK(frame[0] == 0xff && frame[4] == 0x44 && frame[8] == 0xef && frame[12] == 0x63 && frame[13] == 8);
+    CHECK(frame[0] == 0xff && frame[4] == 0x44 && frame[8] == 0xef && frame[12] == 0x63 &&
+          frame[13] == 8);
     // Encrypted payload is not the plaintext.
     CHECK(std::memcmp(frame + 20, text, 10) != 0);
     meshtastic::Parsed p;
     CHECK(meshtastic::parse(frame, n, def, mtc::long_fast, p));
     CHECK(p.header.from == 0x11223344 && p.header.id == 0xdeadbeef && p.header.hop_limit() == 3);
-    CHECK(p.data.portnum == 1 && p.data.payload_size == 10 && std::memcmp(p.data.payload, text, 10) == 0);
+    CHECK(p.data.portnum == 1 && p.data.payload_size == 10 &&
+          std::memcmp(p.data.payload, text, 10) == 0);
     // Another channel (different hash) is ignored; a corrupted header id
     // decrypts to garbage that fails to decode or decodes as something else.
     meshtastic::Channel other{};
@@ -240,7 +251,8 @@ bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     ++done;
     if (!air->drop_all)
         for (auto* r : air->radios)
-            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz && air->hears(this, r)) {
+            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz &&
+                air->hears(this, r)) {
                 Frame f{};
                 std::memcpy(f.data.data(), d, n);
                 f.size = n;
@@ -289,7 +301,8 @@ void two_nodes() {
     bool got_text = false, delivered = false;
     while (b.poll(e))
         if (e.kind == Node::EventKind::text) {
-            got_text = std::string(e.text.chars.data()) == "hello Bob" && e.from == 0x1000a && e.to == 0x2000b;
+            got_text = std::string(e.text.chars.data()) == "hello Bob" && e.from == 0x1000a &&
+                       e.to == 0x2000b;
         }
     while (a.poll(e))
         if (e.kind == Node::EventKind::delivered && e.token == 7) delivered = true;
@@ -328,7 +341,8 @@ void two_nodes() {
     run(a, b, now, Node::ack_timeout_ms + 3000);
     bool failed = false;
     while (a.poll(e))
-        if (e.kind == Node::EventKind::failed && e.token == 10) failed = e.failure == Node::Failure::no_ack;
+        if (e.kind == Node::EventKind::failed && e.token == 10)
+            failed = e.failure == Node::Failure::no_ack;
     CHECK(failed);
     air.drop_all = false;
     // Busy channel defers, never drops.
@@ -355,7 +369,8 @@ void two_nodes() {
 void run_all(std::vector<Node*> nodes, std::uint64_t& now, std::uint64_t ms) {
     for (std::uint64_t t = 0; t < ms; t += 50) {
         now += 50;
-        for (auto* n : nodes) n->service(now);
+        for (auto* n : nodes)
+            n->service(now);
     }
 }
 // How many frames with this packet id a radio transmitted (node info
@@ -363,14 +378,17 @@ void run_all(std::vector<Node*> nodes, std::uint64_t& now, std::uint64_t ms) {
 std::size_t sent_id(const SimRadio& r, std::uint32_t id) {
     std::size_t n = 0;
     for (const auto& f : r.sent)
-        if (f.size() >= 12 && (f[8] | f[9] << 8 | f[10] << 16 | static_cast<std::uint32_t>(f[11]) << 24) == id) ++n;
+        if (f.size() >= 12 &&
+            (f[8] | f[9] << 8 | f[10] << 16 | static_cast<std::uint32_t>(f[11]) << 24) == id)
+            ++n;
     return n;
 }
 template <class F>
 bool any_event(Node& n, F f) {
     Node::Event e{};
     bool hit = false;
-    while (n.poll(e)) hit = f(e) || hit;
+    while (n.poll(e))
+        hit = f(e) || hit;
     return hit;
 }
 void relaying() {
@@ -382,14 +400,16 @@ void relaying() {
     }
     // A line: each radio hears only its neighbours.
     for (std::size_t i = 0; i < radios.size(); ++i)
-        for (std::size_t j = i + 2; j < radios.size(); ++j) air.apart.push_back({&radios[i], &radios[j]});
+        for (std::size_t j = i + 2; j < radios.size(); ++j)
+            air.apart.push_back({&radios[i], &radios[j]});
     std::vector<std::unique_ptr<Node>> nodes;
     std::vector<Node*> all;
     std::uint64_t now = 1000;
     for (std::size_t i = 0; i < radios.size(); ++i) {
         nodes.push_back(std::make_unique<Node>(radios[i]));
         all.push_back(nodes.back().get());
-        CHECK(nodes[i]->start(config(0x10000 + 0x101 * static_cast<std::uint32_t>(i + 1), "N"), now));
+        CHECK(
+            nodes[i]->start(config(0x10000 + 0x101 * static_cast<std::uint32_t>(i + 1), "N"), now));
     }
     Node &a = *nodes[0], &b = *nodes[1], &c = *nodes[2];
     const std::vector<Node*> abc{&a, &b, &c};
@@ -405,41 +425,53 @@ void relaying() {
     CHECK(a.send_text(meshtastic::broadcast, "far", 0x2222, 2));
     run_all(abc, now, 8000);
     CHECK(any_event(c, [](const Node::Event& e) {
-        return e.kind == Node::EventKind::text && e.from == 0x10101 && std::string(e.text.chars.data()) == "far";
+        return e.kind == Node::EventKind::text && e.from == 0x10101 &&
+               std::string(e.text.chars.data()) == "far";
     }));
     CHECK(b.stats().relayed == 1 && radios[1].sent.size() == 1 && sent_id(radios[1], 0x2222) == 1);
     const auto& original = radios[0].sent.back();
     const auto& repeated = radios[1].sent.back();
     CHECK(original.size() == repeated.size());
     CHECK(std::equal(original.begin(), original.begin() + 12, repeated.begin()));  // to, from, id
-    CHECK((repeated[12] & 7) == (original[12] & 7) - 1 && (repeated[12] & ~7) == (original[12] & ~7));
+    CHECK((repeated[12] & 7) == (original[12] & 7) - 1 &&
+          (repeated[12] & ~7) == (original[12] & ~7));
     CHECK(repeated[13] == original[13] && repeated[14] == 0 && repeated[15] == (0x10202 & 0xff));
-    CHECK(std::equal(original.begin() + 16, original.end(), repeated.begin() + 16));  // payload untouched
+    CHECK(std::equal(original.begin() + 16, original.end(),
+                     repeated.begin() + 16));  // payload untouched
     // C hears A's own copy echoed? No: B's relay is a duplicate for A (its own id).
     CHECK(!any_event(a, [](const Node::Event& e) { return e.kind == Node::EventKind::text; }));
     // A direct message to C through B, and C's acknowledgement back through B.
     CHECK(a.send_text(0x10303, "via B", 0x3333, 3));
     run_all(abc, now, 15000);
     CHECK(any_event(c, [](const Node::Event& e) {
-        return e.kind == Node::EventKind::text && e.to == 0x10303 && std::string(e.text.chars.data()) == "via B";
+        return e.kind == Node::EventKind::text && e.to == 0x10303 &&
+               std::string(e.text.chars.data()) == "via B";
     }));
-    CHECK(any_event(a, [](const Node::Event& e) { return e.kind == Node::EventKind::delivered && e.token == 3; }));
+    CHECK(any_event(a, [](const Node::Event& e) {
+        return e.kind == Node::EventKind::delivered && e.token == 3;
+    }));
     CHECK(sent_id(radios[1], 0x3333) == 1);  // the message, and the ACK under its own id
     CHECK(radios[2].sent.size() >= 1 && sent_id(radios[0], 0x3333) == 1);
     // Hop limit: with every node relaying, a message reaches 4 hops (hop
     // limit 3, so three relays) and no further.
-    for (auto* n : all) n->set_relay(true);
-    for (auto* n : all) any_event(*n, [](const Node::Event&) { return false; });
+    for (auto* n : all)
+        n->set_relay(true);
+    for (auto* n : all)
+        any_event(*n, [](const Node::Event&) { return false; });
     CHECK(a.send_text(meshtastic::broadcast, "how far", 0x4444, 4));
     run_all(all, now, 20000);
     auto heard = [](Node& n) {
-        return any_event(n, [](const Node::Event& e) { return e.kind == Node::EventKind::text && e.id == 0x4444; });
+        return any_event(n, [](const Node::Event& e) {
+            return e.kind == Node::EventKind::text && e.id == 0x4444;
+        });
     };
     CHECK(heard(*nodes[1]) && heard(*nodes[2]) && heard(*nodes[3]) && heard(*nodes[4]));
     CHECK(!heard(*nodes[5]));
-    CHECK(sent_id(radios[3], 0x4444) == 1 && sent_id(radios[4], 0x4444) == 0);  // E heard it with hop limit 0
+    CHECK(sent_id(radios[3], 0x4444) == 1 &&
+          sent_id(radios[4], 0x4444) == 0);  // E heard it with hop limit 0
     // Turning relaying off drops relays still waiting.
-    for (auto* n : all) n->set_relay(false);
+    for (auto* n : all)
+        n->set_relay(false);
     CHECK(b.config().user.role == meshtastic::role_client_mute);
 }
 
@@ -461,9 +493,12 @@ void relay_contention() {
     for (std::uint32_t k = 0; k < 4; ++k) {
         CHECK(a.send_text(meshtastic::broadcast, "both", 0x5000 + k, 20 + k));
         run_all({&a, &b, &c, &d}, now, 8000);
-        CHECK(any_event(d, [k](const Node::Event& e) { return e.kind == Node::EventKind::text && e.id == 0x5000 + k; }));
+        CHECK(any_event(d, [k](const Node::Event& e) {
+            return e.kind == Node::EventKind::text && e.id == 0x5000 + k;
+        }));
     }
-    for (std::uint32_t k = 0; k < 4; ++k) CHECK(sent_id(rb, 0x5000 + k) + sent_id(rc, 0x5000 + k) == 1);
+    for (std::uint32_t k = 0; k < 4; ++k)
+        CHECK(sent_id(rb, 0x5000 + k) + sent_id(rc, 0x5000 + k) == 1);
     CHECK(b.stats().relays_cancelled + c.stats().relays_cancelled >= 4);
 }
 
@@ -479,7 +514,8 @@ void relay_limits() {
     CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x2000b, "B"), now));
     b.set_relay(true);
     rb.configured = false;  // B hears nothing live; frames are handed to it
-    for (std::uint32_t k = 0; k < 4; ++k) CHECK(a.send_text(meshtastic::broadcast, "x", 0x6000 + k, 30 + k));
+    for (std::uint32_t k = 0; k < 4; ++k)
+        CHECK(a.send_text(meshtastic::broadcast, "x", 0x6000 + k, 30 + k));
     run(a, b, now, 3000);
     CHECK(ra.sent.size() >= 4);
     rb.configured = true;
@@ -491,26 +527,30 @@ void relay_limits() {
         f.snr_db = -15;
         return f;
     };
-    rb.inbox.push_back(frame(0, 0x77));                // meant for another relay
-    rb.inbox.push_back(frame(1, 0x0b));                // meant for B (0x2000b)
-    rb.inbox.push_back(frame(2, 0));                   // no preference: flood
-    rb.inbox.push_back(frame(3, 0));                   // a third relay: over the limit
+    rb.inbox.push_back(frame(0, 0x77));  // meant for another relay
+    rb.inbox.push_back(frame(1, 0x0b));  // meant for B (0x2000b)
+    rb.inbox.push_back(frame(2, 0));     // no preference: flood
+    rb.inbox.push_back(frame(3, 0));     // a third relay: over the limit
     b.service(now);
-    CHECK(b.stats().relays_skipped == 1);              // two waiting relays at most
+    CHECK(b.stats().relays_skipped == 1);  // two waiting relays at most
     // B's own messages always find room: waiting relays give way.
     unsigned queued = 0;
-    for (std::uint32_t k = 0; k < 7; ++k) queued += b.send_text(meshtastic::broadcast, "own", 0x7000 + k, 40 + k) ? 1 : 0;
+    for (std::uint32_t k = 0; k < 7; ++k)
+        queued += b.send_text(meshtastic::broadcast, "own", 0x7000 + k, 40 + k) ? 1 : 0;
     CHECK(queued == 6 && b.stats().relays_skipped == 3);
     run(a, b, now, 30000);
-    for (std::uint32_t k = 0; k < 4; ++k) CHECK(sent_id(rb, 0x6000 + k) == 0);  // all gave way or were left
-    for (std::uint32_t k = 0; k < 6; ++k) CHECK(sent_id(rb, 0x7000 + k) == 1);
+    for (std::uint32_t k = 0; k < 4; ++k)
+        CHECK(sent_id(rb, 0x6000 + k) == 0);  // all gave way or were left
+    for (std::uint32_t k = 0; k < 6; ++k)
+        CHECK(sent_id(rb, 0x7000 + k) == 1);
 }
 
 // ---- v0.1.222 PKI direct messages --------------------------------------------
 std::vector<std::uint8_t> unhex(const char* h) {
     std::vector<std::uint8_t> out;
     auto v = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-    for (; h[0] && h[1]; h += 2) out.push_back(static_cast<std::uint8_t>(v(h[0]) << 4 | v(h[1])));
+    for (; h[0] && h[1]; h += 2)
+        out.push_back(static_cast<std::uint8_t>(v(h[0]) << 4 | v(h[1])));
     return out;
 }
 x25519::Key key32(const char* h) {
@@ -557,10 +597,12 @@ void pki_codec() {
     meshtastic::Parsed p;
     CHECK(meshtastic::parse_pki(expected.data(), expected.size(), *ba, p) && p.pki);
     CHECK(p.header.id == 0x12345678 && p.data.portnum == meshtastic::port_text &&
-          std::string(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size) == "hello PKI");
+          std::string(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size) ==
+              "hello PKI");
     // The id and sender are in the nonce, the rest is authenticated by the
     // tag. (The receiver and flags are not: Meshtastic binds only id and from.)
-    for (const std::size_t at : {std::size_t{4}, std::size_t{8}, std::size_t{20}, expected.size() - 9, expected.size() - 1}) {
+    for (const std::size_t at : {std::size_t{4}, std::size_t{8}, std::size_t{20},
+                                 expected.size() - 9, expected.size() - 1}) {
         auto bad = expected;
         bad[at] ^= 0x40;
         CHECK(!meshtastic::parse_pki(bad.data(), bad.size(), *ba, p));
@@ -568,12 +610,14 @@ void pki_codec() {
     auto wrong = *ba;
     wrong[0] ^= 1;
     CHECK(!meshtastic::parse_pki(expected.data(), expected.size(), wrong, p));
-    CHECK(!meshtastic::parse_pki(expected.data(), meshtastic::header_size + meshtastic::pki_overhead, *ba, p));
+    CHECK(!meshtastic::parse_pki(expected.data(),
+                                 meshtastic::header_size + meshtastic::pki_overhead, *ba, p));
     // A small-order public key gives no key.
     CHECK(!meshtastic::pki_key(a, x25519::Key{}));
     // Node info with a public key, as the official protobuf serializes it.
     const auto official = unhex(
-        "0a092130303031303030611205416c6963651a04303030612867380142207b4e909bbe7ffe44c465a220037d608ee35897d31ef9"
+        "0a092130303031303030611205416c6963651a04303030612867380142207b4e909bbe7ffe44c465a220037d60"
+        "8ee35897d31ef9"
         "72f07f74892cb0f73f13");
     const auto u = meshtastic::decode_user(official.data(), official.size());
     REQUIRE(u);
@@ -592,17 +636,20 @@ void pki_codec() {
         std::uint8_t buf[meshtastic::max_payload];
         std::uint8_t big[200];
         std::memset(big, 'x', sizeof big);
-        for (const std::size_t len : {std::size_t{0}, std::size_t{1}, std::size_t{127}, std::size_t{128}, std::size_t{200}})
+        for (const std::size_t len :
+             {std::size_t{0}, std::size_t{1}, std::size_t{127}, std::size_t{128}, std::size_t{200}})
             for (const bool want : {false, true})
                 for (const std::uint32_t req : {0u, 0x12345678u})
-                    for (const std::uint32_t port : {meshtastic::port_text, meshtastic::port_routing, 300u}) {
+                    for (const std::uint32_t port :
+                         {meshtastic::port_text, meshtastic::port_routing, 300u}) {
                         meshtastic::Data x{};
                         x.portnum = port;
                         x.payload = big;
                         x.payload_size = len;
                         x.want_response = want;
                         x.request_id = req;
-                        CHECK(meshtastic::data_size(x) == meshtastic::encode_data(x, buf, sizeof buf));
+                        CHECK(meshtastic::data_size(x) ==
+                              meshtastic::encode_data(x, buf, sizeof buf));
                     }
         CHECK(meshtastic::data_size(d) == 13);
     }
@@ -652,7 +699,8 @@ void pki_nodes() {
     bool got = false, delivered = false;
     Node::Event e{};
     while (b.poll(e))
-        if (e.kind == Node::EventKind::text) got = e.pki && std::string(e.text.chars.data()) == "secret";
+        if (e.kind == Node::EventKind::text)
+            got = e.pki && std::string(e.text.chars.data()) == "secret";
     while (a.poll(e))
         if (e.kind == Node::EventKind::delivered && e.token == 1) delivered = true;
     CHECK(got && delivered);
@@ -661,10 +709,13 @@ void pki_nodes() {
     const auto a_plain = channel_frames(ra, ca), b_plain = channel_frames(rb, cb);
     std::uint32_t request = 0;
     for (const auto& p : a_plain)
-        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.want_response && p.header.to == 0x2000b) request = p.header.id;
+        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.want_response &&
+            p.header.to == 0x2000b)
+            request = p.header.id;
     bool replied = false;
     for (const auto& p : b_plain)
-        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.request_id == request && request) {
+        if (p.data.portnum == meshtastic::port_nodeinfo && p.data.request_id == request &&
+            request) {
             const auto u = meshtastic::decode_user(p.data.payload, p.data.payload_size);
             replied = u && u->has_public_key && u->public_key == key32(b_pub);
         }
@@ -686,7 +737,8 @@ void pki_nodes() {
     }
 
     // A PKI message from a node Bob has no key for: Bob says so and asks.
-    const auto c_priv = x25519::private_key(key32("3333333333333333333333333333333333333333333333333333333333333333"));
+    const auto c_priv = x25519::private_key(
+        key32("3333333333333333333333333333333333333333333333333333333333333333"));
     const auto c_to_b = meshtastic::pki_key(c_priv, key32(b_pub));
     REQUIRE(c_to_b);
     meshtastic::Header h{};
@@ -731,7 +783,8 @@ void pki_nodes() {
         hh.id = id;
         hh.flags = meshtastic::flags(3, false);
         LoRaRadio::Frame ff{};
-        ff.size = meshtastic::build(hh, dd, cb.channel, cb.settings.preset, ff.data.data(), ff.data.size());
+        ff.size = meshtastic::build(hh, dd, cb.channel, cb.settings.preset, ff.data.data(),
+                                    ff.data.size());
         return ff;
     };
     rb.inbox.push_back(info_from(0x3000c, 0x8001, x25519::public_key(c_priv)));
@@ -746,7 +799,8 @@ void pki_nodes() {
     run(a, b, now, 500);
     bool carol = false;
     while (b.poll(e))
-        if (e.kind == Node::EventKind::text && e.from == 0x3000c) carol = e.pki && std::string(e.text.chars.data()) == "who am i";
+        if (e.kind == Node::EventKind::text && e.from == 0x3000c)
+            carol = e.pki && std::string(e.text.chars.data()) == "who am i";
     CHECK(carol);
 }
 
@@ -805,7 +859,8 @@ void pki_slow_worker() {
     bool got = false, delivered = false;
     Node::Event e{};
     while (b.poll(e))
-        if (e.kind == Node::EventKind::text) got = got || (e.pki && std::string(e.text.chars.data()) == "slow secret");
+        if (e.kind == Node::EventKind::text)
+            got = got || (e.pki && std::string(e.text.chars.data()) == "slow secret");
     while (a.poll(e))
         if (e.kind == Node::EventKind::delivered && e.token == 7) delivered = true;
     CHECK(got && delivered);
@@ -842,7 +897,8 @@ void pki_retry_after_nak() {
         if (e.kind == Node::EventKind::failed && e.token == 2) failed = true;
     }
     while (b2.poll(e))
-        if (e.kind == Node::EventKind::text) got = e.pki && std::string(e.text.chars.data()) == "two";
+        if (e.kind == Node::EventKind::text)
+            got = e.pki && std::string(e.text.chars.data()) == "two";
     CHECK(b2.stats().key_naks == 1 && b2.knows_key(0x1000a));
     CHECK(got && delivered && !failed);
 }
@@ -858,7 +914,8 @@ void pki_no_legacy() {
     air.radios.push_back(&rb);
     Node a(ra), b(rb);
     std::uint64_t now = 1000;
-    CHECK(a.start(config_pki(0x1000a, "Alice", a_priv), now) && b.start(config(0x2000b, "Old"), now));
+    CHECK(a.start(config_pki(0x1000a, "Alice", a_priv), now) &&
+          b.start(config(0x2000b, "Old"), now));
     CHECK(a.send_text(0x2000b, "plain", 0x7171, 1));
     run(a, b, now, Node::key_wait_ms + 5000);
     Node::Event e{};
@@ -866,7 +923,8 @@ void pki_no_legacy() {
     while (b.poll(e))
         if (e.kind == Node::EventKind::text) got = true;
     while (a.poll(e))
-        if (e.kind == Node::EventKind::failed && e.token == 1) no_key = e.failure == Node::Failure::no_key;
+        if (e.kind == Node::EventKind::failed && e.token == 1)
+            no_key = e.failure == Node::Failure::no_key;
     CHECK(!got && no_key && a.stats().pki_sent == 0);
     // The keyless node's direct text to Alice is refused: no message, no ACK.
     CHECK(b.send_text(0x1000a, "legacy", 0x7272, 2));
@@ -875,10 +933,12 @@ void pki_no_legacy() {
     while (a.poll(e))
         if (e.kind == Node::EventKind::text) shown = true;
     while (b.poll(e))
-        if (e.kind == Node::EventKind::failed && e.token == 2) b_failed = e.failure == Node::Failure::no_ack;
+        if (e.kind == Node::EventKind::failed && e.token == 2)
+            b_failed = e.failure == Node::Failure::no_ack;
     CHECK(!shown && b_failed && a.stats().legacy_refused == 1);
     // Channel messages are unaffected, both ways.
-    CHECK(a.send_text(meshtastic::broadcast, "all", 0x7373, 3) && b.send_text(meshtastic::broadcast, "too", 0x7474, 4));
+    CHECK(a.send_text(meshtastic::broadcast, "all", 0x7373, 3) &&
+          b.send_text(meshtastic::broadcast, "too", 0x7474, 4));
     run(a, b, now, 3000);
     bool a_heard = false, b_heard = false;
     while (a.poll(e))
@@ -900,8 +960,8 @@ void stock_relay_rules() {
     turbo.spreading_factor = 11;
     turbo.bandwidth_hz = 500000;
     CHECK(Node::slot_time_ms(turbo) == 17);  // LONG_TURBO
-    CHECK(Node::cw_size(-20) == 3 && Node::cw_size(10) == 8 && Node::cw_size(7) == 7 && Node::cw_size(-15) == 3 &&
-          Node::cw_size(0) == 6);
+    CHECK(Node::cw_size(-20) == 3 && Node::cw_size(10) == 8 && Node::cw_size(7) == 7 &&
+          Node::cw_size(-15) == 3 && Node::cw_size(0) == 6);
     Air air;
     SimRadio ra, rb;
     ra.air = rb.air = &air;
@@ -909,7 +969,8 @@ void stock_relay_rules() {
     air.radios.push_back(&rb);
     Node a(ra), b(rb);
     std::uint64_t now = 1000;
-    CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x22200, "B"), now));  // B ends in 0x00
+    CHECK(a.start(config(0x1000a, "A"), now) &&
+          b.start(config(0x22200, "B"), now));  // B ends in 0x00
     CHECK(b.slot_ms() == 28);
     b.set_relay(true);
     // A frame for someone else, next_hop naming B (0xFF), heard at SNR +7.
@@ -957,7 +1018,8 @@ void licensed_mode() {
     auto cb = config(0x2000b, "K2XYZ");
     cb.licensed = true;
     CHECK(a.start(ca, now) && b.start(cb, now));
-    CHECK(!a.pki() && !a.relaying() && !a.config().user.has_public_key && a.config().channel.key_size == 0);
+    CHECK(!a.pki() && !a.relaying() && !a.config().user.has_public_key &&
+          a.config().channel.key_size == 0);
     a.set_relay(true);
     CHECK(!a.relaying());
     CHECK(a.send_text(0x2000b, "plain text", 0x8181, 1));
@@ -972,7 +1034,8 @@ void licensed_mode() {
     // The text is readable on air (no key): it appears in the frame.
     bool visible = false;
     for (const auto& fr : ra.sent)
-        visible = visible || std::search(fr.begin(), fr.end(), "plain text", "plain text" + 10) != fr.end();
+        visible = visible ||
+                  std::search(fr.begin(), fr.end(), "plain text", "plain text" + 10) != fr.end();
     CHECK(visible);
 }
 
@@ -1002,10 +1065,13 @@ void key_persistence() {
     ra.sent.clear();
     Node a2(ra), b2(rb);
     CHECK(a2.start(ca, now) && b2.start(cb, now));
-    for (std::size_t i = 0; i < count; ++i) a2.restore_key(saved[i].node, saved[i].key);
+    for (std::size_t i = 0; i < count; ++i)
+        a2.restore_key(saved[i].node, saved[i].key);
     CHECK(a2.knows_key(0x2000b));
     // A different key for Bob is still refused after the restore (pinned).
-    a2.restore_key(0x2000b, x25519::public_key(x25519::private_key(key32("4444444444444444444444444444444444444444444444444444444444444444"))));
+    a2.restore_key(0x2000b,
+                   x25519::public_key(x25519::private_key(
+                       key32("4444444444444444444444444444444444444444444444444444444444444444"))));
     CHECK(a2.stats().key_mismatches == 1 && a2.knows_key(0x2000b));
     // The first message after the restart goes private at once: no request.
     CHECK(a2.send_text(0x2000b, "again", 0x9b9b, 2));
@@ -1017,8 +1083,9 @@ void key_persistence() {
 // `cryptography` 50.0.1 (AESCCM, HMAC) and the official protobuf encoding.
 void aead_and_ack_proofs() {
     const char* jefe = "what do ya want for nothing?";
-    const auto mac = hmac_sha256(reinterpret_cast<const std::uint8_t*>("Jefe"), 4,
-                                 {{reinterpret_cast<const std::uint8_t*>(jefe), std::strlen(jefe)}});
+    const auto mac =
+        hmac_sha256(reinterpret_cast<const std::uint8_t*>("Jefe"), 4,
+                    {{reinterpret_cast<const std::uint8_t*>(jefe), std::strlen(jefe)}});
     const auto rfc4231 = unhex("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
     CHECK(std::equal(rfc4231.begin(), rfc4231.end(), mac.begin()));
     // ACK proof: Bob (0x2000b) acknowledges Alice's 0x12345678.
@@ -1055,18 +1122,22 @@ void aead_and_ack_proofs() {
     d.payload_size = 10;
     std::uint8_t frame[meshtastic::max_frame];
     const auto n = meshtastic::build(h, d, ch, lf, frame, sizeof frame);
-    const auto oracle = unhex("ffffffff0a0001000403020163a6000a0a61d0bcabf2f0db43cd82ceee0e65f6403efcf8060d08395ad1");
+    const auto oracle = unhex(
+        "ffffffff0a0001000403020163a6000a0a61d0bcabf2f0db43cd82ceee0e65f6403efcf8060d08395ad1");
     CHECK(n == oracle.size() && std::equal(oracle.begin(), oracle.end(), frame));
     meshtastic::Parsed p;
     CHECK(meshtastic::parse(oracle.data(), oracle.size(), ch, lf, p) &&
-          std::string(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size) == "hello AEAD");
+          std::string(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size) ==
+              "hello AEAD");
     CHECK(!meshtastic::parse(oracle.data(), oracle.size(), plain_ch, lf, p));
     auto relayed = oracle;
-    relayed[12] = static_cast<std::uint8_t>(relayed[12] - 1);  // hop limit, relay and next hop may change
+    relayed[12] =
+        static_cast<std::uint8_t>(relayed[12] - 1);  // hop limit, relay and next hop may change
     relayed[14] = 0x33;
     relayed[15] = 0x44;
     CHECK(meshtastic::parse(relayed.data(), relayed.size(), ch, lf, p));
-    for (const std::size_t at : {std::size_t{0}, std::size_t{4}, std::size_t{8}, std::size_t{18}, oracle.size() - 1}) {
+    for (const std::size_t at :
+         {std::size_t{0}, std::size_t{4}, std::size_t{8}, std::size_t{18}, oracle.size() - 1}) {
         auto bad = oracle;  // receiver, sender, id, ciphertext, tag
         bad[at] ^= 0x01;
         CHECK(!meshtastic::parse(bad.data(), bad.size(), ch, lf, p));
@@ -1137,7 +1208,8 @@ void ack_proof_nodes() {
         hh.id = id;
         hh.flags = meshtastic::flags(3, false);
         LoRaRadio::Frame ff{};
-        ff.size = meshtastic::build(hh, dd, ca.channel, ca.settings.preset, ff.data.data(), ff.data.size());
+        ff.size = meshtastic::build(hh, dd, ca.channel, ca.settings.preset, ff.data.data(),
+                                    ff.data.size());
         return ff;
     };
     meshtastic::AckProof wrong{};
@@ -1150,7 +1222,8 @@ void ack_proof_nodes() {
     CHECK(!delivered && a.stats().ack_proofs_bad == 1);
     // The right proof is accepted.
     const std::uint8_t plain[] = {0x18, 0x00};
-    ra.inbox.push_back(ack_from_bob(0x7002, meshtastic::ack_proof(key32(pair_key), 0x2000b, 0x1000a, 0x6b6b, plain, 2)));
+    ra.inbox.push_back(ack_from_bob(
+        0x7002, meshtastic::ack_proof(key32(pair_key), 0x2000b, 0x1000a, 0x6b6b, plain, 2)));
     run(a, b, now, 500);
     while (a.poll(e))
         if (e.kind == Node::EventKind::delivered && e.token == 2) delivered = e.proven;

@@ -17,6 +17,11 @@ inline bool record(bool ok, const char* expr, const char* file, int line) noexce
     }
     return ok;
 }
+// The exit status without a summary line, for modes whose output another
+// tool parses (v0.1.239). Failures are still printed as they happen.
+inline int status() noexcept {
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
 inline int summary(const char* name) noexcept {
     if (failures) {
         std::fprintf(stderr, "%s: %u of %u checks failed\n", name, failures, checks);

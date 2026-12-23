@@ -44,7 +44,8 @@ ble_uuid128_t uuid(const std::uint8_t (&v)[16]) noexcept {
     return u;
 }
 ble_uuid128_t service_uuid = uuid(service_bytes), pairing_uuid = uuid(pairing_bytes),
-              card_uuid = uuid(card_bytes), hello_uuid = uuid(hello_bytes), inbox_uuid = uuid(inbox_bytes);
+              card_uuid = uuid(card_bytes), hello_uuid = uuid(hello_bytes),
+              inbox_uuid = uuid(inbox_bytes);
 
 Address from(const ble_addr_t& a) noexcept {
     Address out{};
@@ -83,7 +84,16 @@ QueueHandle_t commands{}, events{};
 
 // ---- host-task state (touched only on the NimBLE host task) ------------------
 enum class Kind : std::uint8_t { free, pair_out, pair_in, send_out, incoming };
-enum class Step : std::uint8_t { idle, securing, mtu, service, chars, read_card, write_hello, write_inbox };
+enum class Step : std::uint8_t {
+    idle,
+    securing,
+    mtu,
+    service,
+    chars,
+    read_card,
+    write_hello,
+    write_inbox
+};
 
 struct Conn {
     std::uint16_t handle{BLE_HS_CONN_HANDLE_NONE};
@@ -136,7 +146,9 @@ bool emit(const Event& e) noexcept {
     }
     return true;
 }
-bool room() noexcept { return events && uxQueueSpacesAvailable(events) > 0; }
+bool room() noexcept {
+    return events && uxQueueSpacesAvailable(events) > 0;
+}
 
 bool is_trusted(const Address& a) noexcept {
     for (std::size_t i = 0; i < trusted_count; ++i)
@@ -164,7 +176,8 @@ Conn* reserve(Kind kind) noexcept {
 }
 unsigned open_count() noexcept {
     unsigned n = 0;
-    for (const auto& c : conns) n += c.kind != Kind::free && c.handle != BLE_HS_CONN_HANDLE_NONE;
+    for (const auto& c : conns)
+        n += c.kind != Kind::free && c.handle != BLE_HS_CONN_HANDLE_NONE;
     return n;
 }
 
@@ -197,7 +210,8 @@ void advertise() noexcept {
     if (ble_gap_adv_active()) ble_gap_adv_stop();
     if (open_count() >= max_conns) return;
     ble_hs_adv_fields fields{};
-    fields.flags = static_cast<std::uint8_t>(BLE_HS_ADV_F_BREDR_UNSUP | (pairing ? BLE_HS_ADV_F_DISC_GEN : 0));
+    fields.flags =
+        static_cast<std::uint8_t>(BLE_HS_ADV_F_BREDR_UNSUP | (pairing ? BLE_HS_ADV_F_DISC_GEN : 0));
     if (pairing) {
         fields.uuids128 = &pairing_uuid;
         fields.num_uuids128 = 1;
@@ -216,7 +230,8 @@ void advertise() noexcept {
     params.disc_mode = pairing ? BLE_GAP_DISC_MODE_GEN : BLE_GAP_DISC_MODE_NON;
     params.itvl_min = pairing ? BLE_GAP_ADV_FAST_INTERVAL1_MIN : BLE_GAP_ADV_ITVL_MS(900);
     params.itvl_max = pairing ? BLE_GAP_ADV_FAST_INTERVAL1_MAX : BLE_GAP_ADV_ITVL_MS(1100);
-    const int rc = ble_gap_adv_start(own_type, nullptr, BLE_HS_FOREVER, &params, gap_event, nullptr);
+    const int rc =
+        ble_gap_adv_start(own_type, nullptr, BLE_HS_FOREVER, &params, gap_event, nullptr);
     if (rc != 0) ESP_LOGW(tag, "advertising failed: %d", rc);
 }
 
@@ -241,7 +256,9 @@ void release(Conn& c) noexcept {
 
 // The connection closed or never opened: report anything unfinished.
 void closed(Conn& c, bool was_open) noexcept {
-    const Failure why = c.timed_out ? Failure::timeout : was_open ? Failure::link_lost : Failure::out_of_range;
+    const Failure why = c.timed_out ? Failure::timeout
+                        : was_open  ? Failure::link_lost
+                                    : Failure::out_of_range;
     if (c.sending && !c.done) send_result(c.token, false, why);
     if ((c.kind == Kind::pair_out || c.kind == Kind::pair_in) && !c.done) {
         pair_failed(c.peer, c.code_pending ? Failure::link_lost : why);
@@ -256,7 +273,8 @@ void closed(Conn& c, bool was_open) noexcept {
 
 void finish(Conn& c) noexcept {
     c.done = true;
-    if (c.ours) ble_gap_terminate(c.handle, BLE_ERR_REM_USER_CONN_TERM);
+    if (c.ours)
+        ble_gap_terminate(c.handle, BLE_ERR_REM_USER_CONN_TERM);
     else {
         c.sending = false;
         c.step = Step::idle;
@@ -281,11 +299,15 @@ void abort(Conn& c, Failure why) noexcept {
 Failure att_failure(std::uint16_t status) noexcept {
     if (status < BLE_HS_ERR_ATT_BASE) return Failure::link_lost;
     switch (status - BLE_HS_ERR_ATT_BASE) {
-        case BLE_ATT_ERR_INSUFFICIENT_AUTHOR: return Failure::rejected;
-        case BLE_ATT_ERR_INSUFFICIENT_RES: return Failure::busy;
+        case BLE_ATT_ERR_INSUFFICIENT_AUTHOR:
+            return Failure::rejected;
+        case BLE_ATT_ERR_INSUFFICIENT_RES:
+            return Failure::busy;
         case BLE_ATT_ERR_INSUFFICIENT_AUTHEN:
-        case BLE_ATT_ERR_INSUFFICIENT_ENC: return Failure::security;
-        default: return Failure::invalid;
+        case BLE_ATT_ERR_INSUFFICIENT_ENC:
+            return Failure::security;
+        default:
+            return Failure::invalid;
     }
 }
 
@@ -319,12 +341,14 @@ int on_written(std::uint16_t handle, const ble_gatt_error* error, ble_gatt_attr*
 void write(Conn& c, const std::uint8_t* data, std::uint16_t size) noexcept {
     int rc;
     if (size + 3u <= c.mtu) {
-        rc = ble_gattc_write_flat(c.handle, c.step == Step::write_hello ? c.hello_handle : c.inbox_handle,
+        rc = ble_gattc_write_flat(c.handle,
+                                  c.step == Step::write_hello ? c.hello_handle : c.inbox_handle,
                                   data, size, on_written, nullptr);
     } else {
         os_mbuf* om = ble_hs_mbuf_from_flat(data, size);
-        rc = om ? ble_gattc_write_long(c.handle, c.step == Step::write_hello ? c.hello_handle : c.inbox_handle,
-                                       0, om, on_written, nullptr)
+        rc = om ? ble_gattc_write_long(
+                      c.handle, c.step == Step::write_hello ? c.hello_handle : c.inbox_handle, 0,
+                      om, on_written, nullptr)
                 : BLE_HS_ENOMEM;
     }
     if (rc != 0) abort(c, Failure::busy);
@@ -339,7 +363,8 @@ int on_card(std::uint16_t handle, const ble_gatt_error* error, ble_gatt_attr* at
             abort(*c, Failure::invalid);
             return BLE_HS_EDONE;
         }
-        ble_hs_mbuf_to_flat(attr->om, c->card + c->card_size, static_cast<std::uint16_t>(len), nullptr);
+        ble_hs_mbuf_to_flat(attr->om, c->card + c->card_size, static_cast<std::uint16_t>(len),
+                            nullptr);
         c->card_size = static_cast<std::uint16_t>(c->card_size + len);
         return 0;
     }
@@ -360,9 +385,12 @@ int on_chr(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt_chr
     Conn* c = find(handle);
     if (!c) return 0;
     if (error->status == 0 && chr) {
-        if (ble_uuid_cmp(&chr->uuid.u, &card_uuid.u) == 0) c->card_handle = chr->val_handle;
-        else if (ble_uuid_cmp(&chr->uuid.u, &hello_uuid.u) == 0) c->hello_handle = chr->val_handle;
-        else if (ble_uuid_cmp(&chr->uuid.u, &inbox_uuid.u) == 0) c->inbox_handle = chr->val_handle;
+        if (ble_uuid_cmp(&chr->uuid.u, &card_uuid.u) == 0)
+            c->card_handle = chr->val_handle;
+        else if (ble_uuid_cmp(&chr->uuid.u, &hello_uuid.u) == 0)
+            c->hello_handle = chr->val_handle;
+        else if (ble_uuid_cmp(&chr->uuid.u, &inbox_uuid.u) == 0)
+            c->inbox_handle = chr->val_handle;
         return 0;
     }
     if (error->status != BLE_HS_EDONE) {
@@ -382,7 +410,8 @@ int on_chr(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt_chr
             return 0;
         }
         c->step = Step::read_card;
-        if (ble_gattc_read_long(c->handle, c->card_handle, 0, on_card, nullptr) != 0) abort(*c, Failure::busy);
+        if (ble_gattc_read_long(c->handle, c->card_handle, 0, on_card, nullptr) != 0)
+            abort(*c, Failure::busy);
     }
     return 0;
 }
@@ -400,7 +429,8 @@ int on_service(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt
         return 0;
     }
     c->step = Step::chars;
-    if (ble_gattc_disc_all_chrs(c->handle, c->start, c->end, on_chr, nullptr) != 0) abort(*c, Failure::busy);
+    if (ble_gattc_disc_all_chrs(c->handle, c->start, c->end, on_chr, nullptr) != 0)
+        abort(*c, Failure::busy);
     return 0;
 }
 
@@ -409,7 +439,8 @@ int on_mtu(std::uint16_t handle, const ble_gatt_error* error, std::uint16_t mtu,
     if (!c) return 0;
     if (error->status == 0) c->mtu = mtu;
     c->step = Step::service;
-    if (ble_gattc_disc_svc_by_uuid(c->handle, &service_uuid.u, on_service, nullptr) != 0) abort(*c, Failure::busy);
+    if (ble_gattc_disc_svc_by_uuid(c->handle, &service_uuid.u, on_service, nullptr) != 0)
+        abort(*c, Failure::busy);
     return 0;
 }
 
@@ -418,7 +449,8 @@ void begin_client(Conn& c) noexcept {
     if (ble_gattc_exchange_mtu(c.handle, on_mtu, nullptr) != 0) {
         // MTU already exchanged on a reused connection: go straight on.
         c.step = Step::service;
-        if (ble_gattc_disc_svc_by_uuid(c.handle, &service_uuid.u, on_service, nullptr) != 0) abort(c, Failure::busy);
+        if (ble_gattc_disc_svc_by_uuid(c.handle, &service_uuid.u, on_service, nullptr) != 0)
+            abort(c, Failure::busy);
     }
 }
 
@@ -430,12 +462,15 @@ int access(std::uint16_t handle, std::uint16_t, ble_gatt_access_ctxt* ctxt, void
     if (which == 0) {  // card: read by the device pairing with us
         if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR || c->kind != Kind::pair_in || !self_card_size)
             return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
-        return os_mbuf_append(ctxt->om, self_card, self_card_size) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        return os_mbuf_append(ctxt->om, self_card, self_card_size) == 0
+                   ? 0
+                   : BLE_ATT_ERR_INSUFFICIENT_RES;
     }
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_UNLIKELY;
     std::uint8_t buffer[frame_max + 64];
     std::uint16_t len = 0;
-    if (ble_hs_mbuf_to_flat(ctxt->om, buffer, sizeof buffer, &len) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (ble_hs_mbuf_to_flat(ctxt->om, buffer, sizeof buffer, &len) != 0)
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (which == 1) {  // hello: the pairing device's card
         if (c->kind != Kind::pair_in || c->done) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
         const auto card = decode_card(buffer, len);
@@ -456,7 +491,8 @@ int access(std::uint16_t handle, std::uint16_t, ble_gatt_access_ctxt* ctxt, void
     if (!is_trusted(c->peer)) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
     const auto frame = decode_frame(buffer, len);
     if (!frame) return BLE_ATT_ERR_UNLIKELY;
-    if (!room()) return BLE_ATT_ERR_INSUFFICIENT_RES;  // sender retries; never ack a dropped message
+    if (!room())
+        return BLE_ATT_ERR_INSUFFICIENT_RES;  // sender retries; never ack a dropped message
     scratch = Event{};
     scratch.kind = EventKind::received;
     scratch.peer = c->peer;
@@ -475,7 +511,8 @@ void on_disc(const ble_gap_disc_desc& d) noexcept {
     for (std::size_t i = 0; i < seen_count; ++i)
         if (seen[i].address == a) s = &seen[i];
     bool marked = false;
-    for (unsigned i = 0; i < f.num_uuids128; ++i) marked |= ble_uuid_cmp(&f.uuids128[i].u, &pairing_uuid.u) == 0;
+    for (unsigned i = 0; i < f.num_uuids128; ++i)
+        marked |= ble_uuid_cmp(&f.uuids128[i].u, &pairing_uuid.u) == 0;
     if (!s && marked && seen_count < seen.size()) {
         seen[seen_count] = Seen{a, false};
         s = &seen[seen_count++];
@@ -506,7 +543,8 @@ int gap_event(ble_gap_event* event, void*) {
     switch (event->type) {
         case BLE_GAP_EVENT_CONNECT: {
             if (event->connect.status != 0) {
-                if (outgoing && outgoing->handle == BLE_HS_CONN_HANDLE_NONE) closed(*outgoing, false);
+                if (outgoing && outgoing->handle == BLE_HS_CONN_HANDLE_NONE)
+                    closed(*outgoing, false);
                 advertise();
                 scan();
                 return 0;
@@ -526,7 +564,9 @@ int gap_event(ble_gap_event* event, void*) {
             } else {
                 // Contacts always connect as contacts, even while we pair with
                 // someone else; anyone else only while pairing mode is on.
-                Conn* c = is_trusted(peer) ? reserve(Kind::incoming) : pairing ? reserve(Kind::pair_in) : nullptr;
+                Conn* c = is_trusted(peer) ? reserve(Kind::incoming)
+                          : pairing        ? reserve(Kind::pair_in)
+                                           : nullptr;
                 if (!c) {
                     ble_gap_terminate(event->connect.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
                     return 0;
@@ -566,7 +606,8 @@ int gap_event(ble_gap_event* event, void*) {
             Conn* c = find(event->passkey.conn_handle);
             // Pairing again with a known contact is allowed only in pairing mode.
             const bool ours = c && pairing &&
-                              (c->kind == Kind::pair_out || c->kind == Kind::pair_in || c->kind == Kind::incoming);
+                              (c->kind == Kind::pair_out || c->kind == Kind::pair_in ||
+                               c->kind == Kind::incoming);
             if (!ours || event->passkey.params.action != BLE_SM_IOACT_NUMCMP) {
                 reject_io(event->passkey.conn_handle, event->passkey.params.action);
                 return 0;
@@ -590,23 +631,32 @@ int gap_event(ble_gap_event* event, void*) {
             if (Conn* c = find(event->mtu.conn_handle)) c->mtu = event->mtu.value;
             return 0;
         }
-        case BLE_GAP_EVENT_DISC: on_disc(event->disc); return 0;
-        case BLE_GAP_EVENT_DISC_COMPLETE: scan(); return 0;
-        case BLE_GAP_EVENT_ADV_COMPLETE: advertise(); return 0;
-        default: return 0;
+        case BLE_GAP_EVENT_DISC:
+            on_disc(event->disc);
+            return 0;
+        case BLE_GAP_EVENT_DISC_COMPLETE:
+            scan();
+            return 0;
+        case BLE_GAP_EVENT_ADV_COMPLETE:
+            advertise();
+            return 0;
+        default:
+            return 0;
     }
 }
 
 // ---- commands from the UI task ---------------------------------------------------
-Command command{};  // host-task scratch
+Command command{};     // host-task scratch
 Command ui_command{};  // UI-task scratch (one caller)
 ble_gap_conn_desc desc_scratch{};
 
 void connect(Kind kind, const Address& peer) noexcept {
     Conn* c = reserve(kind);
     if (!c) {
-        if (kind == Kind::send_out) send_result(command.token, false, Failure::busy);
-        else pair_failed(peer, Failure::busy);
+        if (kind == Kind::send_out)
+            send_result(command.token, false, Failure::busy);
+        else
+            pair_failed(peer, Failure::busy);
         return;
     }
     c->ours = true;
@@ -676,7 +726,8 @@ void run(const Command& cmd) noexcept {
             }
             // Already connected and secured (they are talking to us): reuse the link.
             if (Conn* c = find(cmd.peer); c && c->kind == Kind::incoming) {
-                if (ble_gap_conn_find(c->handle, &desc_scratch) == 0 && desc_scratch.sec_state.authenticated) {
+                if (ble_gap_conn_find(c->handle, &desc_scratch) == 0 &&
+                    desc_scratch.sec_state.authenticated) {
                     c->sending = true;
                     c->done = false;
                     c->token = cmd.token;
@@ -704,7 +755,8 @@ void run(const Command& cmd) noexcept {
 }
 
 void on_command(ble_npl_event*) {
-    while (commands && xQueueReceive(commands, &command, 0) == pdTRUE) run(command);
+    while (commands && xQueueReceive(commands, &command, 0) == pdTRUE)
+        run(command);
 }
 
 void on_guard(ble_npl_event*) {
@@ -745,7 +797,9 @@ void on_sync() {
     scan();
 }
 
-void on_reset(int reason) { ESP_LOGW(tag, "host reset: %d", reason); }
+void on_reset(int reason) {
+    ESP_LOGW(tag, "host reset: %d", reason);
+}
 
 void host_task(void*) {
     nimble_port_run();
@@ -763,7 +817,8 @@ bool post(const Command& cmd) noexcept {
 }  // namespace
 
 IdfBluetooth::IdfBluetooth() noexcept {
-    commands = xQueueCreateStatic(command_depth, sizeof(Command), command_buffer, &command_queue_storage);
+    commands =
+        xQueueCreateStatic(command_depth, sizeof(Command), command_buffer, &command_queue_storage);
     events = xQueueCreateStatic(event_depth, sizeof(Event), event_buffer, &event_queue_storage);
 }
 
@@ -774,7 +829,8 @@ bool IdfBluetooth::start() noexcept {
         ESP_LOGW(tag, "nimble_port_init failed");
         return false;
     }
-    for (auto& c : conns) c = Conn{};
+    for (auto& c : conns)
+        c = Conn{};
     outgoing = nullptr;
     pairing = false;
     seen_count = 0;
@@ -789,7 +845,8 @@ bool IdfBluetooth::start() noexcept {
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
 
-    const ble_gatt_chr_flags read = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN;
+    const ble_gatt_chr_flags read =
+        BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN;
     const ble_gatt_chr_flags write_flags =
         BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN;
     characteristics[0] = ble_gatt_chr_def{};
@@ -845,7 +902,8 @@ void IdfBluetooth::stop() noexcept {
     } else {
         ESP_LOGW(tag, "nimble_port_stop failed");
     }
-    for (auto& c : conns) c = Conn{};
+    for (auto& c : conns)
+        c = Conn{};
     outgoing = nullptr;
     pairing = false;
     if (commands) xQueueReset(commands);
@@ -869,7 +927,8 @@ bool IdfBluetooth::trust(const Address* peers, std::size_t count) noexcept {
     auto& cmd = ui_command;
     cmd = Command{};
     cmd.op = Op::trust;
-    for (std::size_t i = 0; i < count; ++i) cmd.list[i] = peers[i];
+    for (std::size_t i = 0; i < count; ++i)
+        cmd.list[i] = peers[i];
     cmd.count = static_cast<std::uint8_t>(count);
     return post(cmd);
 }

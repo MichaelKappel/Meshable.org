@@ -96,8 +96,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                       'center button while connecting USB can start download mode. Release it and tap RST to '
                       'restart. A restart clears RAM-only notes.',
           'warning': 'This build has not been tested on physical T-Deck Plus hardware. Meshtastic LoRa on the '
-                     'SX1262 is experimental and off until you choose a region. Touch: tap a row to open it, swipe to '
-                     'scroll (from v0.1.231; the bottom row shows each touch; not yet working on a real panel). GNSS is inactive.',
+                     'SX1262 is experimental and off until you choose a region. Touch: tap a row to highlight it, tap it '
+                     'again to choose it, swipe to scroll (touch works on the owner\'s T-Deck Plus since v0.1.236). GNSS is inactive.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '
                    'time): choose Pair a nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
                    'and message history.'}}

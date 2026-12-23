@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.234 LANGUAGES CXX)
+project(Meshable VERSION 0.1.240 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -40,98 +40,83 @@ else()
 endif()
 add_library(dualmesh_core firmware/core/src/messaging.cpp firmware/core/src/inbox.cpp firmware/core/src/wire_frame.cpp)
 target_include_directories(dualmesh_core PUBLIC firmware/core/include)
-if(MSVC)
-  target_compile_options(dualmesh_core PRIVATE /W4 /WX)
-else()
-  target_compile_options(dualmesh_core PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
 add_executable(dualmesh_simulator simulator/main.cpp)
 target_link_libraries(dualmesh_simulator PRIVATE dualmesh_core)
 add_executable(meshable_pager_simulator simulator/pager.cpp)
 target_include_directories(meshable_pager_simulator PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
 find_package(Threads REQUIRED)
 target_link_libraries(meshable_pager_simulator PRIVATE dualmesh_core Threads::Threads)
-if(MSVC)
-  target_compile_options(meshable_pager_simulator PRIVATE /W4 /WX)
-else()
-  target_compile_options(meshable_pager_simulator PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
+# One host test (v0.1.238): an executable from SOURCES and a CTest case named
+# NAME that runs it. INCLUDES, LIBS and DEFINITIONS are private to the test;
+# WARNINGS adds warnings beyond the project policy above (GCC and Clang only).
+# A test that needs arguments, properties or more cases adds them after.
+function(meshable_add_test name target)
+  cmake_parse_arguments(T "" "" "SOURCES;INCLUDES;LIBS;DEFINITIONS;WARNINGS" ${ARGN})
+  add_executable(${target} ${T_SOURCES})
+  if(T_INCLUDES)
+    target_include_directories(${target} PRIVATE ${T_INCLUDES})
+  endif()
+  if(T_LIBS)
+    target_link_libraries(${target} PRIVATE ${T_LIBS})
+  endif()
+  if(T_DEFINITIONS)
+    target_compile_definitions(${target} PRIVATE ${T_DEFINITIONS})
+  endif()
+  if(T_WARNINGS AND NOT MSVC)
+    target_compile_options(${target} PRIVATE ${T_WARNINGS})
+  endif()
+  add_test(NAME ${name} COMMAND ${target})
+endfunction()
 include(CTest)
 if(MESHABLE_TEST_REAL_MBEDTLS AND NOT BUILD_TESTING)
   message(FATAL_ERROR "Real host Mbed TLS integration requires BUILD_TESTING")
 endif()
 if(BUILD_TESTING)
-  add_executable(test_archive_browser firmware/tests/test_archive_browser.cpp)
-  target_include_directories(test_archive_browser PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_archive_browser PRIVATE dualmesh_core)
-  if(NOT MSVC)
-    target_compile_options(test_archive_browser PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME archive_browser_contract COMMAND test_archive_browser)
-  add_executable(test_storage_worker firmware/tests/test_storage_worker.cpp)
-  target_include_directories(test_storage_worker PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_storage_worker PRIVATE dualmesh_core)
-  add_test(NAME storage_worker_integration COMMAND test_storage_worker)
-  add_executable(test_storage_revalidation firmware/tests/test_storage_revalidation.cpp)
-  target_include_directories(test_storage_revalidation PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_storage_revalidation PRIVATE dualmesh_core)
-  if(NOT MSVC)
-    target_compile_options(test_storage_revalidation PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME storage_revalidation_integration COMMAND test_storage_revalidation)
+  meshable_add_test(archive_browser_contract test_archive_browser
+    SOURCES firmware/tests/test_archive_browser.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
+  meshable_add_test(storage_worker_integration test_storage_worker
+    SOURCES firmware/tests/test_storage_worker.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
+  meshable_add_test(storage_revalidation_integration test_storage_revalidation
+    SOURCES firmware/tests/test_storage_revalidation.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(test_archive_task firmware/tests/test_archive_task.cpp)
-    target_include_directories(test_archive_task PRIVATE simulator firmware/boards/lilygo/tlora-pager-lr1121)
-    target_link_libraries(test_archive_task PRIVATE dualmesh_core Threads::Threads)
-    target_compile_options(test_archive_task PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME archive_task_integration COMMAND test_archive_task)
+    meshable_add_test(archive_task_integration test_archive_task
+      SOURCES firmware/tests/test_archive_task.cpp
+      INCLUDES simulator firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS dualmesh_core Threads::Threads)
     add_test(NAME archive_seal_task_integration COMMAND test_archive_task --seal)
     set_tests_properties(archive_task_integration archive_seal_task_integration PROPERTIES TIMEOUT 20)
-    add_executable(test_archive_shelf firmware/tests/test_archive_shelf.cpp)
-    target_include_directories(test_archive_shelf PRIVATE simulator firmware/boards/lilygo/tlora-pager-lr1121)
-    target_link_libraries(test_archive_shelf PRIVATE dualmesh_core)
-    target_compile_options(test_archive_shelf PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME archive_shelf_integration COMMAND test_archive_shelf)
-    add_executable(test_storage_task firmware/tests/test_storage_task.cpp)
-    target_include_directories(test_storage_task PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-    target_link_libraries(test_storage_task PRIVATE dualmesh_core Threads::Threads)
-    target_compile_options(test_storage_task PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME storage_task_handoff_integration COMMAND test_storage_task)
+    meshable_add_test(archive_shelf_integration test_archive_shelf
+      SOURCES firmware/tests/test_archive_shelf.cpp
+      INCLUDES simulator firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS dualmesh_core)
+    meshable_add_test(storage_task_handoff_integration test_storage_task
+      SOURCES firmware/tests/test_storage_task.cpp
+      INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS dualmesh_core Threads::Threads)
     set_tests_properties(storage_task_handoff_integration PROPERTIES TIMEOUT 20)
   endif()
-  add_executable(test_messaging firmware/tests/test_messaging.cpp)
-  target_link_libraries(test_messaging PRIVATE dualmesh_core)
-  add_test(NAME messaging_contract COMMAND test_messaging)
-  add_executable(test_inbox firmware/tests/test_inbox.cpp)
-  target_link_libraries(test_inbox PRIVATE dualmesh_core)
-  add_test(NAME inbox_contract COMMAND test_inbox)
-  add_executable(test_bringup firmware/tests/test_bringup.cpp)
-  target_include_directories(test_bringup PRIVATE firmware/tests/arduino_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_bringup PRIVATE dualmesh_core)
-  target_compile_definitions(test_bringup PRIVATE MESHABLE_EXPECTED_VERSION="${PROJECT_VERSION}" CONFIG_IDF_TARGET_ESP32S3=1 ARDUINO_USB_CDC_ON_BOOT=1 ARDUINO_T_LORA_PAGER=1 ARDUINO_LILYGO_LORA_LR1121=1)
-  add_test(NAME bringup_host_contract COMMAND test_bringup)
-  add_executable(test_charger_probe firmware/tests/test_charger_probe.cpp)
-  if(MSVC)
-    target_compile_options(test_charger_probe PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_charger_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME charger_probe_host_contract COMMAND test_charger_probe)
-  add_executable(test_fuel_gauge firmware/tests/test_fuel_gauge.cpp)
-  if(MSVC)
-    target_compile_options(test_fuel_gauge PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_fuel_gauge PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME fuel_gauge_host_contract COMMAND test_fuel_gauge)
-  add_executable(test_power_policy firmware/tests/test_power_policy.cpp)
-  target_include_directories(test_power_policy PRIVATE firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests)
-  if(MSVC)
-    target_compile_options(test_power_policy PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_power_policy PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion)
-  endif()
-  add_test(NAME power_policy_contract COMMAND test_power_policy)
+  meshable_add_test(messaging_contract test_messaging
+    SOURCES firmware/tests/test_messaging.cpp
+    LIBS dualmesh_core)
+  meshable_add_test(inbox_contract test_inbox SOURCES firmware/tests/test_inbox.cpp LIBS dualmesh_core)
+  meshable_add_test(bringup_host_contract test_bringup
+    SOURCES firmware/tests/test_bringup.cpp
+    INCLUDES firmware/tests/arduino_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core
+    DEFINITIONS MESHABLE_EXPECTED_VERSION="${PROJECT_VERSION}" CONFIG_IDF_TARGET_ESP32S3=1 ARDUINO_USB_CDC_ON_BOOT=1 ARDUINO_T_LORA_PAGER=1 ARDUINO_LILYGO_LORA_LR1121=1)
+  meshable_add_test(charger_probe_host_contract test_charger_probe
+    SOURCES firmware/tests/test_charger_probe.cpp)
+  meshable_add_test(fuel_gauge_host_contract test_fuel_gauge SOURCES firmware/tests/test_fuel_gauge.cpp)
+  meshable_add_test(power_policy_contract test_power_policy
+    SOURCES firmware/tests/test_power_policy.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests
+    WARNINGS -Wshadow -Wconversion)
   # Contacts: card/message/storage codecs, radio settings, chat log, two
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
@@ -175,168 +160,104 @@ if(BUILD_TESTING)
     add_test(NAME ui_screens_published COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ui_screens.py
              --gallery $<TARGET_FILE:meshable_ui_gallery> --check)
   endif()
-  add_executable(test_power_monitor firmware/tests/test_power_monitor.cpp)
-  if(MSVC)
-    target_compile_options(test_power_monitor PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_power_monitor PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME power_monitor_host_contract COMMAND test_power_monitor)
-  add_executable(test_wire_power firmware/tests/test_wire_power.cpp)
-  target_include_directories(test_wire_power PRIVATE firmware/tests/arduino_stub)
-  add_test(NAME wire_power_host_contract COMMAND test_wire_power)
-  add_executable(test_pager_shell firmware/tests/test_pager_shell.cpp)
-  target_link_libraries(test_pager_shell PRIVATE dualmesh_core)
-  add_test(NAME pager_shell_host_contract COMMAND test_pager_shell)
-  add_executable(test_energy_runtime firmware/tests/test_energy_runtime.cpp)
-  target_link_libraries(test_energy_runtime PRIVATE dualmesh_core)
-  add_test(NAME energy_runtime_host_contract COMMAND test_energy_runtime)
-  add_executable(test_button_debounce firmware/tests/test_button_debounce.cpp)
-  add_test(NAME button_debounce_host_contract COMMAND test_button_debounce)
-  add_executable(test_quadrature firmware/tests/test_quadrature.cpp)
-  add_test(NAME quadrature_host_contract COMMAND test_quadrature)
-  add_executable(test_pager_io firmware/tests/test_pager_io.cpp)
-  target_link_libraries(test_pager_io PRIVATE dualmesh_core)
-  add_test(NAME pager_io_host_contract COMMAND test_pager_io)
-  add_executable(test_sd_settings firmware/tests/test_sd_settings.cpp)
-  target_include_directories(test_sd_settings PRIVATE firmware/tests/arduino_stub)
-  target_link_libraries(test_sd_settings PRIVATE dualmesh_core)
-  add_test(NAME sd_settings_host_contract COMMAND test_sd_settings)
-  add_executable(test_workspace firmware/tests/test_workspace.cpp)
-  target_include_directories(test_workspace PRIVATE firmware/tests/arduino_stub)
-  target_link_libraries(test_workspace PRIVATE dualmesh_core)
-  add_test(NAME workspace_host_contract COMMAND test_workspace)
-  add_executable(test_sd_initialize firmware/tests/test_sd_initialize.cpp)
-  add_test(NAME sd_initialize_host_contract COMMAND test_sd_initialize)
+  meshable_add_test(power_monitor_host_contract test_power_monitor
+    SOURCES firmware/tests/test_power_monitor.cpp)
+  meshable_add_test(wire_power_host_contract test_wire_power
+    SOURCES firmware/tests/test_wire_power.cpp
+    INCLUDES firmware/tests/arduino_stub)
+  meshable_add_test(pager_shell_host_contract test_pager_shell
+    SOURCES firmware/tests/test_pager_shell.cpp
+    LIBS dualmesh_core)
+  meshable_add_test(energy_runtime_host_contract test_energy_runtime
+    SOURCES firmware/tests/test_energy_runtime.cpp
+    LIBS dualmesh_core)
+  meshable_add_test(button_debounce_host_contract test_button_debounce
+    SOURCES firmware/tests/test_button_debounce.cpp)
+  meshable_add_test(quadrature_host_contract test_quadrature SOURCES firmware/tests/test_quadrature.cpp)
+  meshable_add_test(pager_io_host_contract test_pager_io
+    SOURCES firmware/tests/test_pager_io.cpp
+    LIBS dualmesh_core)
+  meshable_add_test(sd_settings_host_contract test_sd_settings
+    SOURCES firmware/tests/test_sd_settings.cpp
+    INCLUDES firmware/tests/arduino_stub
+    LIBS dualmesh_core)
+  meshable_add_test(workspace_host_contract test_workspace
+    SOURCES firmware/tests/test_workspace.cpp
+    INCLUDES firmware/tests/arduino_stub
+    LIBS dualmesh_core)
+  meshable_add_test(sd_initialize_host_contract test_sd_initialize
+    SOURCES firmware/tests/test_sd_initialize.cpp)
   foreach(target test_sd_initialize test_workspace test_sd_settings test_wire_power test_pager_shell test_bringup test_energy_runtime test_pager_io test_quadrature test_button_debounce)
-    if(MSVC)
-      target_compile_options(${target} PRIVATE /W4 /WX)
-    else()
-      target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    endif()
   endforeach()
 endif()
 if(BUILD_TESTING AND UNIX)
-  add_executable(test_native_probe firmware/tests/test_native_probe.cpp)
-  target_include_directories(test_native_probe PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_native_probe PRIVATE dualmesh_core)
-  target_compile_options(test_native_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME native_idf_portable_contract COMMAND test_native_probe)
+  meshable_add_test(native_idf_portable_contract test_native_probe
+    SOURCES firmware/tests/test_native_probe.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   # Compile the exact native entry TU, with only SDK API-shape doubles.
-  add_executable(test_native_entry firmware/tests/test_native_entry.cpp firmware/native-idf/main/main.cpp)
-  target_include_directories(test_native_entry PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_native_entry PRIVATE dualmesh_core)
-  target_compile_options(test_native_entry PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME native_entry_stub_contract COMMAND test_native_entry)
+  meshable_add_test(native_entry_stub_contract test_native_entry
+    SOURCES firmware/tests/test_native_entry.cpp firmware/native-idf/main/main.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   add_test(NAME native_entry_invalid_clock_stub_contract COMMAND test_native_entry invalid-clock)
   add_test(NAME native_config_negative_stub_contract COMMAND ${CMAKE_COMMAND}
     -DCOMPILER=${CMAKE_CXX_COMPILER} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/firmware/tests/check_native_config.cmake)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_native_bus_media firmware/tests/test_native_bus_media.cpp)
-  target_include_directories(test_native_bus_media PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_native_bus_media PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_native_bus_media PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME native_bus_media_host_contract COMMAND test_native_bus_media)
+  meshable_add_test(native_bus_media_host_contract test_native_bus_media
+    SOURCES firmware/tests/test_native_bus_media.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_clock firmware/tests/test_idf_clock.cpp)
-  target_include_directories(test_idf_clock PRIVATE firmware/tests/idf_stub)
-  if(MSVC)
-    target_compile_options(test_idf_clock PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_clock PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_clock_stub_contract COMMAND test_idf_clock)
+  meshable_add_test(idf_clock_stub_contract test_idf_clock
+    SOURCES firmware/tests/test_idf_clock.cpp
+    INCLUDES firmware/tests/idf_stub)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_board_review firmware/tests/test_idf_board_review.cpp)
-  target_include_directories(test_idf_board_review PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_board_review PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_board_review PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_board_review_stub_integration COMMAND test_idf_board_review)
-  add_executable(test_idf_power firmware/tests/test_idf_power.cpp)
-  target_include_directories(test_idf_power PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_power PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_power PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_power_stub_contract COMMAND test_idf_power)
+  meshable_add_test(idf_board_review_stub_integration test_idf_board_review
+    SOURCES firmware/tests/test_idf_board_review.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
+  meshable_add_test(idf_power_stub_contract test_idf_power
+    SOURCES firmware/tests/test_idf_power.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_spi firmware/tests/test_idf_spi.cpp)
-  target_link_libraries(test_idf_spi PRIVATE dualmesh_core)
-  target_include_directories(test_idf_spi PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_spi PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_spi PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_spi_stub_contract COMMAND test_idf_spi)
+  meshable_add_test(idf_spi_stub_contract test_idf_spi
+    SOURCES firmware/tests/test_idf_spi.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_raw_sd firmware/tests/test_idf_raw_sd.cpp)
-  target_include_directories(test_idf_raw_sd PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_raw_sd PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_raw_sd PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_raw_sd_stub_contract COMMAND test_idf_raw_sd)
+  meshable_add_test(idf_raw_sd_stub_contract test_idf_raw_sd
+    SOURCES firmware/tests/test_idf_raw_sd.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_sd_session firmware/tests/test_idf_sd_session.cpp)
-  target_include_directories(test_idf_sd_session PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_sd_session PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_sd_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_sd_session_stub_contract COMMAND test_idf_sd_session)
+  meshable_add_test(idf_sd_session_stub_contract test_idf_sd_session
+    SOURCES firmware/tests/test_idf_sd_session.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_offline_sd_board firmware/tests/test_idf_offline_sd_board.cpp)
-  target_include_directories(test_idf_offline_sd_board PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_offline_sd_board PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_offline_sd_board PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_offline_sd_board_stub_contract COMMAND test_idf_offline_sd_board)
+  meshable_add_test(idf_offline_sd_board_stub_contract test_idf_offline_sd_board
+    SOURCES firmware/tests/test_idf_offline_sd_board.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_sd_detect firmware/tests/test_idf_sd_detect.cpp)
-  target_include_directories(test_idf_sd_detect PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_sd_detect PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_sd_detect PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME idf_sd_detect_stub_contract COMMAND test_idf_sd_detect)
+  meshable_add_test(idf_sd_detect_stub_contract test_idf_sd_detect
+    SOURCES firmware/tests/test_idf_sd_detect.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING)
-  add_executable(test_idf_prepared_sd_platform firmware/tests/test_idf_prepared_sd_platform.cpp)
-  target_include_directories(test_idf_prepared_sd_platform PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  if(MSVC)
-    target_compile_options(test_idf_prepared_sd_platform PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_idf_prepared_sd_platform PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME native_idf_prepared_sd_platform_stub_contract COMMAND test_idf_prepared_sd_platform)
+  meshable_add_test(native_idf_prepared_sd_platform_stub_contract test_idf_prepared_sd_platform
+    SOURCES firmware/tests/test_idf_prepared_sd_platform.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
 endif()
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(test_idf_mounted_fat firmware/tests/test_idf_mounted_fat.cpp)
   target_include_directories(test_idf_mounted_fat PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
   target_link_libraries(test_idf_mounted_fat PRIVATE dualmesh_core Threads::Threads)
-  target_compile_options(test_idf_mounted_fat PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_options(test_idf_mounted_fat PRIVATE -Wl,--wrap=write -Wl,--wrap=fsync)
   add_test(NAME native_mounted_fat_stub_integration COMMAND test_idf_mounted_fat)
 endif()
@@ -345,57 +266,48 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_I
   add_executable(test_vfs_faults firmware/tests/test_vfs_faults.cpp)
   target_include_directories(test_vfs_faults PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
   target_link_libraries(test_vfs_faults PRIVATE dualmesh_core)
-  target_compile_options(test_vfs_faults PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_options(test_vfs_faults PRIVATE -Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=fsync -Wl,--wrap=close)
   add_test(NAME mounted_vfs_fault_injection COMMAND test_vfs_faults)
 endif()
 if(BUILD_TESTING AND UNIX)
-  add_executable(test_idf_keyboard firmware/tests/test_idf_keyboard.cpp)
-  target_include_directories(test_idf_keyboard PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_idf_keyboard PRIVATE dualmesh_core)
-  target_compile_options(test_idf_keyboard PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME idf_keyboard_stub_contract COMMAND test_idf_keyboard)
+  meshable_add_test(idf_keyboard_stub_contract test_idf_keyboard
+    SOURCES firmware/tests/test_idf_keyboard.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 
-  add_executable(test_portable_profile firmware/tests/test_portable_profile.cpp)
-  target_include_directories(test_portable_profile PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_portable_profile PRIVATE dualmesh_core)
-  target_compile_options(test_portable_profile PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME portable_profile_stub_contract COMMAND test_portable_profile)
-  add_executable(test_tdeck_plus firmware/tests/test_tdeck_plus.cpp)
-  target_include_directories(test_tdeck_plus PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_tdeck_plus PRIVATE dualmesh_core)
-  target_compile_options(test_tdeck_plus PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME tdeck_plus_stub_contract COMMAND test_tdeck_plus)
-  add_executable(test_tdeck_contacts firmware/tests/test_tdeck_contacts.cpp)
-  target_include_directories(test_tdeck_contacts PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests)
-  target_link_libraries(test_tdeck_contacts PRIVATE dualmesh_core)
-  target_compile_options(test_tdeck_contacts PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME tdeck_contacts_stub_integration COMMAND test_tdeck_contacts)
+  meshable_add_test(portable_profile_stub_contract test_portable_profile
+    SOURCES firmware/tests/test_portable_profile.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
+  meshable_add_test(tdeck_plus_stub_contract test_tdeck_plus
+    SOURCES firmware/tests/test_tdeck_plus.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
+  meshable_add_test(tdeck_contacts_stub_integration test_tdeck_contacts
+    SOURCES firmware/tests/test_tdeck_contacts.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests
+    LIBS dualmesh_core)
 
-  add_executable(test_stock_pager_power firmware/tests/test_stock_pager_power.cpp)
-  target_include_directories(test_stock_pager_power PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_stock_pager_power PRIVATE dualmesh_core)
-  target_compile_options(test_stock_pager_power PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME stock_pager_power_stub_contract COMMAND test_stock_pager_power)
+  meshable_add_test(stock_pager_power_stub_contract test_stock_pager_power
+    SOURCES firmware/tests/test_stock_pager_power.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 
-  add_executable(test_stock_pager_entry firmware/tests/test_idf_pager_board.cpp firmware/native-idf/main/main.cpp firmware/tests/idf_bluetooth_host.cpp)
-  target_include_directories(test_stock_pager_entry PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_stock_pager_entry PRIVATE dualmesh_core)
-  target_compile_definitions(test_stock_pager_entry PRIVATE MESHABLE_NATIVE_STOCK_PAGER=1)
-  target_compile_options(test_stock_pager_entry PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME stock_pager_entry_stub_integration COMMAND test_stock_pager_entry)
+  meshable_add_test(stock_pager_entry_stub_integration test_stock_pager_entry
+    SOURCES firmware/tests/test_idf_pager_board.cpp firmware/native-idf/main/main.cpp firmware/tests/idf_bluetooth_host.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core
+    DEFINITIONS MESHABLE_NATIVE_STOCK_PAGER=1)
 
-  add_executable(test_idf_pager_board firmware/tests/test_idf_pager_board.cpp)
-  target_include_directories(test_idf_pager_board PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_idf_pager_board PRIVATE dualmesh_core)
-  target_compile_options(test_idf_pager_board PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME idf_pager_board_stub_integration COMMAND test_idf_pager_board)
+  meshable_add_test(idf_pager_board_stub_integration test_idf_pager_board
+    SOURCES firmware/tests/test_idf_pager_board.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 
-  add_executable(test_pager_panel_startup firmware/tests/test_pager_panel_startup.cpp)
-  target_include_directories(test_pager_panel_startup PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_pager_panel_startup PRIVATE dualmesh_core)
-  target_compile_options(test_pager_panel_startup PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME pager_panel_startup_stub_contract COMMAND test_pager_panel_startup)
+  meshable_add_test(pager_panel_startup_stub_contract test_pager_panel_startup
+    SOURCES firmware/tests/test_pager_panel_startup.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 
   # ALT chords on the Pager key map (v0.1.231).
   add_executable(test_pager_chords firmware/tests/test_pager_chords.cpp)
@@ -404,33 +316,26 @@ if(BUILD_TESTING AND UNIX)
   target_compile_options(test_pager_chords PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
   add_test(NAME pager_chords COMMAND test_pager_chords)
 
-  add_executable(test_idf_pager_runtime firmware/tests/test_idf_pager_runtime.cpp)
-  target_include_directories(test_idf_pager_runtime PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_idf_pager_runtime PRIVATE dualmesh_core)
-  target_compile_options(test_idf_pager_runtime PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME idf_pager_runtime_stub_integration COMMAND test_idf_pager_runtime)
+  meshable_add_test(idf_pager_runtime_stub_integration test_idf_pager_runtime
+    SOURCES firmware/tests/test_idf_pager_runtime.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   # Device tools screens on the Pager legible tier, with reviewed goldens.
-  add_executable(test_pager_tools_pages firmware/tests/test_pager_tools_pages.cpp)
-  target_include_directories(test_pager_tools_pages PRIVATE firmware/core/include firmware/tests
-                             firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_pager_tools_pages PRIVATE dualmesh_core)
-  if(MSVC)
-    target_compile_options(test_pager_tools_pages PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_pager_tools_pages PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
-  endif()
-  add_test(NAME pager_tools_pages COMMAND test_pager_tools_pages)
-  add_executable(test_idf_pager_i2c_bus firmware/tests/test_idf_pager_i2c_bus.cpp)
-  target_include_directories(test_idf_pager_i2c_bus PRIVATE firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_idf_pager_i2c_bus PRIVATE dualmesh_core)
-  target_compile_options(test_idf_pager_i2c_bus PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME idf_pager_i2c_bus_stub_contract COMMAND test_idf_pager_i2c_bus)
+  meshable_add_test(pager_tools_pages test_pager_tools_pages
+    SOURCES firmware/tests/test_pager_tools_pages.cpp
+    INCLUDES firmware/core/include firmware/tests firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core
+    WARNINGS -Wshadow)
+  meshable_add_test(idf_pager_i2c_bus_stub_contract test_idf_pager_i2c_bus
+    SOURCES firmware/tests/test_idf_pager_i2c_bus.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 
 endif()
 if(BUILD_TESTING)
-  add_executable(test_regional_admission firmware/tests/test_regional_admission.cpp)
-  target_link_libraries(test_regional_admission PRIVATE dualmesh_core)
-  add_test(NAME regional_admission_synthetic_contract COMMAND test_regional_admission)
+  meshable_add_test(regional_admission_synthetic_contract test_regional_admission
+    SOURCES firmware/tests/test_regional_admission.cpp
+    LIBS dualmesh_core)
 endif()
 
 # Host-only model checks: always-on CHECK rather than assert (Release-safe).
@@ -438,11 +343,6 @@ if(BUILD_TESTING)
   add_executable(test_model_properties firmware/tests/test_model_properties.cpp)
   target_include_directories(test_model_properties PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
   target_link_libraries(test_model_properties PRIVATE dualmesh_core)
-  if(MSVC)
-    target_compile_options(test_model_properties PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_model_properties PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
   foreach(domain inbox countdown airtime)
     add_test(NAME model_${domain}_properties COMMAND test_model_properties ${domain})
     set_tests_properties(model_${domain}_properties PROPERTIES TIMEOUT 60 LABELS "model;host")
@@ -452,10 +352,10 @@ endif()
 # Synthetic parser mutations run in every host profile. Optional Clang libFuzzer
 # uses the same harness, with separate ASan/UBSan and bounded invocation in CI.
 if(BUILD_TESTING)
-  add_executable(test_record_mutations firmware/tests/test_record_mutations.cpp)
-  target_include_directories(test_record_mutations PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_record_mutations PRIVATE dualmesh_core)
-  add_test(NAME storage_record_mutation_contract COMMAND test_record_mutations)
+  meshable_add_test(storage_record_mutation_contract test_record_mutations
+    SOURCES firmware/tests/test_record_mutations.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   set_tests_properties(storage_record_mutation_contract PROPERTIES TIMEOUT 120 LABELS "mutation;host")
 endif()
 option(MESHABLE_FUZZ_STORAGE "Build host-only Clang storage fuzzer" OFF)
@@ -472,61 +372,45 @@ endif()
 
 # End-to-end workspace lifecycle, controller, runtime and journal contract.
 if(BUILD_TESTING)
-  add_executable(test_workspace_lifecycle firmware/tests/test_workspace_lifecycle.cpp)
-  target_include_directories(test_workspace_lifecycle PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_workspace_lifecycle PRIVATE dualmesh_core)
-  if(MSVC)
-    target_compile_options(test_workspace_lifecycle PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_workspace_lifecycle PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME workspace_lifecycle_integration COMMAND test_workspace_lifecycle)
+  meshable_add_test(workspace_lifecycle_integration test_workspace_lifecycle
+    SOURCES firmware/tests/test_workspace_lifecycle.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 endif()
 
 # Independent value model for workspace edits and canonical persistence.
 if(BUILD_TESTING)
-  add_executable(test_workspace_model firmware/tests/test_workspace_model.cpp)
-  target_include_directories(test_workspace_model PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_workspace_model PRIVATE dualmesh_core)
-  if(MSVC)
-    target_compile_options(test_workspace_model PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_workspace_model PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME model_workspace_properties COMMAND test_workspace_model)
+  meshable_add_test(model_workspace_properties test_workspace_model
+    SOURCES firmware/tests/test_workspace_model.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   set_tests_properties(model_workspace_properties PROPERTIES TIMEOUT 60 LABELS "model;host")
 endif()
 
 if(BUILD_TESTING)
-  add_executable(test_network_controls firmware/tests/test_network_controls.cpp)
-  target_include_directories(test_network_controls PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_network_controls PRIVATE dualmesh_core)
-  if(MSVC)
-    target_compile_options(test_network_controls PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_network_controls PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME network_controls_integration COMMAND test_network_controls)
+  meshable_add_test(network_controls_integration test_network_controls
+    SOURCES firmware/tests/test_network_controls.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_executable(test_mounted_directory firmware/tests/test_mounted_directory.cpp)
-  target_include_directories(test_mounted_directory PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_mounted_directory PRIVATE dualmesh_core)
-  target_compile_options(test_mounted_directory PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_test(NAME mounted_directory_integration COMMAND test_mounted_directory)
+  meshable_add_test(mounted_directory_integration test_mounted_directory
+    SOURCES firmware/tests/test_mounted_directory.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 endif()
 
 add_executable(meshable_frame_inspector simulator/frame_inspector.cpp)
 target_link_libraries(meshable_frame_inspector PRIVATE dualmesh_core)
 if(BUILD_TESTING)
-  add_executable(test_wire_frame firmware/tests/test_wire_frame.cpp)
-  target_link_libraries(test_wire_frame PRIVATE dualmesh_core)
-  add_test(NAME wire_frame_contract COMMAND test_wire_frame)
+  meshable_add_test(wire_frame_contract test_wire_frame
+    SOURCES firmware/tests/test_wire_frame.cpp
+    LIBS dualmesh_core)
   set_tests_properties(wire_frame_contract PROPERTIES TIMEOUT 60)
-  add_executable(test_mt_data firmware/tests/test_mt_data.cpp)
-  target_link_libraries(test_mt_data PRIVATE dualmesh_core)
-  add_test(NAME mt_plaintext_data_contract COMMAND test_mt_data)
+  meshable_add_test(mt_plaintext_data_contract test_mt_data
+    SOURCES firmware/tests/test_mt_data.cpp
+    LIBS dualmesh_core)
   set_tests_properties(mt_plaintext_data_contract PROPERTIES TIMEOUT 60)
 endif()
 option(MESHABLE_FUZZ_WIRE "Build host-only Clang wire envelope fuzzer" OFF)
@@ -547,84 +431,67 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_library(meshable_host_pki_fixture simulator/mt_pki_fixture.cpp simulator/fixture_vault.cpp simulator/mc_group_fixture.cpp)
   target_include_directories(meshable_host_pki_fixture PUBLIC simulator)
   target_link_libraries(meshable_host_pki_fixture PUBLIC dualmesh_core PRIVATE OpenSSL::Crypto)
-  target_compile_options(meshable_host_pki_fixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_link_libraries(meshable_pager_simulator PRIVATE meshable_host_pki_fixture)
   target_compile_definitions(meshable_pager_simulator PRIVATE MESHABLE_HOST_PKI_FIXTURE=1)
   if(BUILD_TESTING)
-    add_executable(test_mt_pki_fixture firmware/tests/test_mt_pki_fixture.cpp)
-    target_link_libraries(test_mt_pki_fixture PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_mt_pki_fixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME mt_pki_fixture_contract COMMAND test_mt_pki_fixture)
-    add_executable(test_pki_replay_file firmware/tests/test_pki_replay_file.cpp)
-    target_include_directories(test_pki_replay_file PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-    target_link_libraries(test_pki_replay_file PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_pki_replay_file PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME pki_replay_file_integration COMMAND test_pki_replay_file)
-    add_executable(test_fixture_vault firmware/tests/test_fixture_vault.cpp)
-    target_include_directories(test_fixture_vault PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-    target_link_libraries(test_fixture_vault PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_fixture_vault PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME fixture_vault_integration COMMAND test_fixture_vault)
-    add_executable(test_mc_group_fixture firmware/tests/test_mc_group_fixture.cpp)
-    target_link_libraries(test_mc_group_fixture PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_mc_group_fixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME mc_group_fixture_contract COMMAND test_mc_group_fixture)
-    add_executable(test_fixture_scheduler firmware/tests/test_fixture_scheduler.cpp)
-    target_link_libraries(test_fixture_scheduler PRIVATE meshable_host_pki_fixture)
-    target_compile_options(test_fixture_scheduler PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME fixture_scheduler_integration COMMAND test_fixture_scheduler)
-    add_executable(test_direct_fixture_session firmware/tests/test_direct_fixture_session.cpp)
-    target_link_libraries(test_direct_fixture_session PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_direct_fixture_session PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME direct_fixture_session_integration COMMAND test_direct_fixture_session)
-    add_executable(test_fixture_dispatch firmware/tests/test_fixture_dispatch.cpp)
-    target_link_libraries(test_fixture_dispatch PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_fixture_dispatch PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME fixture_dispatch_outcome_integration COMMAND test_fixture_dispatch)
-    add_executable(test_outgoing_id_file firmware/tests/test_outgoing_id_file.cpp)
-    target_include_directories(test_outgoing_id_file PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-    target_link_libraries(test_outgoing_id_file PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_outgoing_id_file PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME outgoing_id_file_integration COMMAND test_outgoing_id_file)
-    add_executable(test_fixture_vault_codec firmware/tests/test_fixture_vault_codec.cpp)
-    target_link_libraries(test_fixture_vault_codec PRIVATE meshable_host_pki_fixture OpenSSL::Crypto)
-    target_compile_options(test_fixture_vault_codec PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME fixture_vault_codec_contract COMMAND test_fixture_vault_codec)
+    meshable_add_test(mt_pki_fixture_contract test_mt_pki_fixture
+      SOURCES firmware/tests/test_mt_pki_fixture.cpp
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(pki_replay_file_integration test_pki_replay_file
+      SOURCES firmware/tests/test_pki_replay_file.cpp
+      INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(fixture_vault_integration test_fixture_vault
+      SOURCES firmware/tests/test_fixture_vault.cpp
+      INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(mc_group_fixture_contract test_mc_group_fixture
+      SOURCES firmware/tests/test_mc_group_fixture.cpp
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(fixture_scheduler_integration test_fixture_scheduler
+      SOURCES firmware/tests/test_fixture_scheduler.cpp
+      LIBS meshable_host_pki_fixture)
+    meshable_add_test(direct_fixture_session_integration test_direct_fixture_session
+      SOURCES firmware/tests/test_direct_fixture_session.cpp
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(fixture_dispatch_outcome_integration test_fixture_dispatch
+      SOURCES firmware/tests/test_fixture_dispatch.cpp
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(outgoing_id_file_integration test_outgoing_id_file
+      SOURCES firmware/tests/test_outgoing_id_file.cpp
+      INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
+    meshable_add_test(fixture_vault_codec_contract test_fixture_vault_codec
+      SOURCES firmware/tests/test_fixture_vault_codec.cpp
+      LIBS meshable_host_pki_fixture OpenSSL::Crypto)
     # Host research only; not linked to the simulator executable or target.
     add_library(meshable_host_sealed_workspace simulator/sealed_workspace.cpp simulator/posix_checkpoint.cpp firmware/boards/lilygo/tlora-pager-lr1121/storage/sealed_workspace.cpp)
     target_include_directories(meshable_host_sealed_workspace PUBLIC simulator firmware/boards/lilygo/tlora-pager-lr1121)
     target_link_libraries(meshable_host_sealed_workspace PUBLIC dualmesh_core PRIVATE OpenSSL::Crypto)
-    target_compile_options(meshable_host_sealed_workspace PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_executable(test_sealed_workspace firmware/tests/test_sealed_workspace.cpp)
-    target_link_libraries(test_sealed_workspace PRIVATE meshable_host_sealed_workspace OpenSSL::Crypto)
-    target_compile_options(test_sealed_workspace PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME sealed_workspace_integration COMMAND test_sealed_workspace)
+    meshable_add_test(sealed_workspace_integration test_sealed_workspace
+      SOURCES firmware/tests/test_sealed_workspace.cpp
+      LIBS meshable_host_sealed_workspace OpenSSL::Crypto)
     # Compile the exact native provider and public vector probe against an
     # explicitly non-ABI-compatible API double. Real SDK acceptance is separate.
     add_library(meshable_native_crypto_stub firmware/tests/idf_crypto_stub/crypto.cpp firmware/native-idf/main/idf_sealed_probe.cpp)
     target_include_directories(meshable_native_crypto_stub PUBLIC firmware/tests/idf_crypto_stub firmware/native-idf/main)
     target_link_libraries(meshable_native_crypto_stub PUBLIC meshable_host_sealed_workspace)
-    target_compile_options(meshable_native_crypto_stub PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_executable(test_native_sealed_workspace firmware/tests/test_sealed_workspace.cpp)
-    target_compile_definitions(test_native_sealed_workspace PRIVATE MESHABLE_TEST_MBEDTLS=1)
-    target_compile_options(test_native_sealed_workspace PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_link_libraries(test_native_sealed_workspace PRIVATE meshable_native_crypto_stub)
-    add_test(NAME native_sealed_workspace_stub_integration COMMAND test_native_sealed_workspace)
-    add_executable(test_idf_nvs_checkpoint firmware/tests/test_idf_nvs_checkpoint.cpp)
-    target_include_directories(test_idf_nvs_checkpoint PRIVATE firmware/tests/idf_stub)
-    target_link_libraries(test_idf_nvs_checkpoint PRIVATE meshable_native_crypto_stub)
-    target_compile_options(test_idf_nvs_checkpoint PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME native_nvs_checkpoint_stub_contract COMMAND test_idf_nvs_checkpoint)
-    add_executable(test_idf_qualified_entropy firmware/tests/test_idf_qualified_entropy.cpp)
-    target_include_directories(test_idf_qualified_entropy PRIVATE firmware/tests/idf_stub)
-    target_link_libraries(test_idf_qualified_entropy PRIVATE meshable_native_crypto_stub)
-    target_compile_options(test_idf_qualified_entropy PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME native_qualified_entropy_stub_contract COMMAND test_idf_qualified_entropy)
-    add_executable(test_idf_hmac_vault firmware/tests/test_idf_hmac_vault.cpp)
-    target_include_directories(test_idf_hmac_vault PRIVATE firmware/tests/idf_stub)
-    target_link_libraries(test_idf_hmac_vault PRIVATE meshable_native_crypto_stub OpenSSL::Crypto)
-    target_compile_options(test_idf_hmac_vault PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME native_hmac_vault_stub_integration COMMAND test_idf_hmac_vault)
+    meshable_add_test(native_sealed_workspace_stub_integration test_native_sealed_workspace
+      SOURCES firmware/tests/test_sealed_workspace.cpp
+      LIBS meshable_native_crypto_stub
+      DEFINITIONS MESHABLE_TEST_MBEDTLS=1)
+    meshable_add_test(native_nvs_checkpoint_stub_contract test_idf_nvs_checkpoint
+      SOURCES firmware/tests/test_idf_nvs_checkpoint.cpp
+      INCLUDES firmware/tests/idf_stub
+      LIBS meshable_native_crypto_stub)
+    meshable_add_test(native_qualified_entropy_stub_contract test_idf_qualified_entropy
+      SOURCES firmware/tests/test_idf_qualified_entropy.cpp
+      INCLUDES firmware/tests/idf_stub
+      LIBS meshable_native_crypto_stub)
+    meshable_add_test(native_hmac_vault_stub_integration test_idf_hmac_vault
+      SOURCES firmware/tests/test_idf_hmac_vault.cpp
+      INCLUDES firmware/tests/idf_stub
+      LIBS meshable_native_crypto_stub OpenSSL::Crypto)
     # An explicit real-library route: never substitute the API double when the
     # actual development package is unavailable. The host test still uses the
     # existing OpenSSL RNG for synthetic entropy, not target entropy.
@@ -633,12 +500,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       if(NOT TARGET MbedTLS::mbedcrypto)
         message(FATAL_ERROR "A reviewed MbedTLS::mbedcrypto development target is required")
       endif()
-      add_executable(test_real_mbedtls_workspace firmware/tests/test_sealed_workspace.cpp firmware/native-idf/main/idf_sealed_probe.cpp)
-      target_include_directories(test_real_mbedtls_workspace PRIVATE firmware/native-idf/main)
-      target_compile_definitions(test_real_mbedtls_workspace PRIVATE MESHABLE_TEST_MBEDTLS=1 MESHABLE_TEST_REAL_MBEDTLS=1)
-      target_compile_options(test_real_mbedtls_workspace PRIVATE -Wall -Wextra -Wpedantic -Werror)
-      target_link_libraries(test_real_mbedtls_workspace PRIVATE meshable_host_sealed_workspace MbedTLS::mbedcrypto)
-      add_test(NAME real_host_mbedtls_workspace_integration COMMAND test_real_mbedtls_workspace)
+      meshable_add_test(real_host_mbedtls_workspace_integration test_real_mbedtls_workspace
+        SOURCES firmware/tests/test_sealed_workspace.cpp firmware/native-idf/main/idf_sealed_probe.cpp
+        INCLUDES firmware/native-idf/main
+        LIBS meshable_host_sealed_workspace MbedTLS::mbedcrypto
+        DEFINITIONS MESHABLE_TEST_MBEDTLS=1 MESHABLE_TEST_REAL_MBEDTLS=1)
     endif()
 
     target_compile_definitions(test_native_entry PRIVATE MESHABLE_NATIVE_CRYPTO_PROBE=1)
@@ -648,13 +514,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(BUILD_TESTING)
-  add_executable(test_ingress_provenance firmware/tests/test_ingress_provenance.cpp)
-  target_include_directories(test_ingress_provenance PRIVATE firmware/boards/lilygo/tlora-pager-lr1121)
-  target_link_libraries(test_ingress_provenance PRIVATE dualmesh_core)
-  if(MSVC)
-    target_compile_options(test_ingress_provenance PRIVATE /W4 /WX)
-  else()
-    target_compile_options(test_ingress_provenance PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME ingress_provenance_integration COMMAND test_ingress_provenance)
+  meshable_add_test(ingress_provenance_integration test_ingress_provenance
+    SOURCES firmware/tests/test_ingress_provenance.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
 endif()

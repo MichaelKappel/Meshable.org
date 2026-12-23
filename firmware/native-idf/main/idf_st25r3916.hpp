@@ -43,19 +43,26 @@ public:
     Result poll(std::uint8_t* out, std::size_t capacity, std::size_t& size) noexcept override {
         size = 0;
         switch (state_) {
-            case State::off: return Result::unavailable;
+            case State::off:
+                return Result::unavailable;
             case State::done_read: {
                 const auto n = read_size_ < capacity ? read_size_ : capacity;
                 std::memcpy(out, data_.data(), n);
                 size = n;
                 return Result::read;
             }
-            case State::done_write: return Result::written;
-            case State::too_small: return Result::too_small;
-            case State::locked: return Result::locked;
-            case State::failed: return Result::failed;
-            case State::broken: return Result::unavailable;
-            case State::searching: break;
+            case State::done_write:
+                return Result::written;
+            case State::too_small:
+                return Result::too_small;
+            case State::locked:
+                return Result::locked;
+            case State::failed:
+                return Result::failed;
+            case State::broken:
+                return Result::unavailable;
+            case State::searching:
+                break;
         }
         // One tag attempt every 150 ms; a whole read or write runs in this
         // call once a tag answers (a few milliseconds per page).
@@ -63,8 +70,10 @@ public:
         if (now < next_try_) return Result::pending;
         next_try_ = now + 150000;
         if (!select_tag()) return Result::pending;
-        if (writing_) write_tag();
-        else read_tag();
+        if (writing_)
+            write_tag();
+        else
+            read_tag();
         field(false);
         return Result::pending;
     }
@@ -79,7 +88,16 @@ public:
     }
 
 private:
-    enum class State : std::uint8_t { off, searching, done_read, done_write, too_small, locked, failed, broken };
+    enum class State : std::uint8_t {
+        off,
+        searching,
+        done_read,
+        done_write,
+        too_small,
+        locked,
+        failed,
+        broken
+    };
 
     bool start(bool write, const std::uint8_t* area, std::size_t size) noexcept {
         stop();
@@ -131,19 +149,22 @@ private:
     bool command(std::uint8_t cmd) noexcept { return transfer(&cmd, nullptr, 1); }
     bool set_bits(std::uint8_t reg, std::uint8_t mask, std::uint8_t value) noexcept {
         std::uint8_t v{};
-        return read_regs(reg, &v, 1) && write_reg(reg, static_cast<std::uint8_t>((v & ~mask) | (value & mask)));
+        return read_regs(reg, &v, 1) &&
+               write_reg(reg, static_cast<std::uint8_t>((v & ~mask) | (value & mask)));
     }
 
     bool init() noexcept {
         std::uint8_t id{}, aux{};
-        if (!command(0xc1) ||                                  // set default
-            !write_reg(0x01, 0x98) ||                          // IO_CONF2: 3 V supply, MISO pull-downs
+        if (!command(0xc1) ||          // set default
+            !write_reg(0x01, 0x98) ||  // IO_CONF2: 3 V supply, MISO pull-downs
             !read_regs(0x3f, &id, 1))
             return false;
         const auto type = id & 0xf8;
-        if (type != 0x28 && type != 0x30) return false;        // ST25R3916 or ST25R3916B
-        if (!write_reg(0x16, 0) || !write_reg(0x17, 0) || !write_reg(0x18, 0) || !write_reg(0x19, 0)) return false;
-        if (!set_bits(0x02, 0x80, 0x80)) return false;         // oscillator on
+        if (type != 0x28 && type != 0x30) return false;  // ST25R3916 or ST25R3916B
+        if (!write_reg(0x16, 0) || !write_reg(0x17, 0) || !write_reg(0x18, 0) ||
+            !write_reg(0x19, 0))
+            return false;
+        if (!set_bits(0x02, 0x80, 0x80)) return false;  // oscillator on
         const auto end = esp_timer_get_time() + 20000;
         do {
             if (!read_regs(0x31, &aux, 1)) return false;
@@ -152,15 +173,15 @@ private:
         if (!(aux & 0x10)) return false;
         std::uint8_t irq[4];
         // Regulators, NFC-A poller, 106 kbit/s, correlator receiver settings.
-        return command(0xd6) && (vTaskDelay(pdMS_TO_TICKS(5) + 1), true) && read_regs(0x1a, irq, 4) &&
-               write_reg(0x03, 0x08) && write_reg(0x04, 0x00) && write_reg(0x05, 0x00) &&
-               write_reg(0x0b, 0x08) && write_reg(0x0c, 0x2d) && write_reg(0x0d, 0x00) && write_reg(0x0e, 0x00) &&
-               write_reg(0x40 | 0x0c, 0x51) && write_reg(0x40 | 0x0d, 0x00) &&
-               write_reg(0x40 | 0x30, 0x40) && write_reg(0x40 | 0x31, 0x03) &&
-               write_reg(0x40 | 0x32, 0x40) && write_reg(0x40 | 0x33, 0x03) &&
-               set_bits(0x0a, 0x04, 0x00) &&                   // correlator receiver
-               write_reg(0x12, 0x00) &&                        // no-response timer in 64/fc steps
-               write_reg(0x10, 0x04) && write_reg(0x11, 0x23); // about 5 ms
+        return command(0xd6) && (vTaskDelay(pdMS_TO_TICKS(5) + 1), true) &&
+               read_regs(0x1a, irq, 4) && write_reg(0x03, 0x08) && write_reg(0x04, 0x00) &&
+               write_reg(0x05, 0x00) && write_reg(0x0b, 0x08) && write_reg(0x0c, 0x2d) &&
+               write_reg(0x0d, 0x00) && write_reg(0x0e, 0x00) && write_reg(0x40 | 0x0c, 0x51) &&
+               write_reg(0x40 | 0x0d, 0x00) && write_reg(0x40 | 0x30, 0x40) &&
+               write_reg(0x40 | 0x31, 0x03) && write_reg(0x40 | 0x32, 0x40) &&
+               write_reg(0x40 | 0x33, 0x03) && set_bits(0x0a, 0x04, 0x00) &&  // correlator receiver
+               write_reg(0x12, 0x00) &&                         // no-response timer in 64/fc steps
+               write_reg(0x10, 0x04) && write_reg(0x11, 0x23);  // about 5 ms
     }
 
     void field(bool on) noexcept {
@@ -174,11 +195,13 @@ private:
 
     // One frame out and the response back. `bits` = valid bits in the last
     // transmitted byte (0 = whole byte). Returns received byte count or -1.
-    int transceive(const std::uint8_t* tx, std::size_t n, bool crc_out, bool crc_in, bool anticollision,
-                   std::uint8_t* rx, std::size_t cap, std::uint8_t command_code = 0) noexcept {
+    int transceive(const std::uint8_t* tx, std::size_t n, bool crc_out, bool crc_in,
+                   bool anticollision, std::uint8_t* rx, std::size_t cap,
+                   std::uint8_t command_code = 0) noexcept {
         std::uint8_t irq[4];
         if (!command(0xdb) || !read_regs(0x1a, irq, 4) ||
-            !set_bits(0x0a, 0x80, crc_in ? 0x00 : 0x80) || !write_reg(0x05, anticollision ? 0x01 : 0x00))
+            !set_bits(0x0a, 0x80, crc_in ? 0x00 : 0x80) ||
+            !write_reg(0x05, anticollision ? 0x01 : 0x00))
             return -1;
         if (command_code) {
             if (!command(command_code)) return -1;  // REQA: the chip builds the short frame
@@ -196,7 +219,8 @@ private:
         std::uint32_t seen = 0;
         while (esp_timer_get_time() < end) {
             if (!read_regs(0x1a, irq, 4)) return -1;
-            seen |= std::uint32_t{irq[0]} | std::uint32_t{irq[1]} << 8 | std::uint32_t{irq[2]} << 16;
+            seen |=
+                std::uint32_t{irq[0]} | std::uint32_t{irq[1]} << 8 | std::uint32_t{irq[2]} << 16;
             if (seen & 0x10) break;        // end of receive
             if (seen & 0x4000) return -1;  // no response
         }
@@ -233,7 +257,8 @@ private:
                 field(false);
                 return false;
             }
-            std::uint8_t sel[7] = {levels[level], 0x70, uid[0], uid[1], uid[2], uid[3], uid[4]}, sak[1];
+            std::uint8_t sel[7] = {levels[level], 0x70, uid[0], uid[1], uid[2], uid[3], uid[4]},
+                         sak[1];
             if (transceive(sel, 7, true, true, false, sak, sizeof sak) != 1) {
                 field(false);
                 return false;
@@ -269,8 +294,10 @@ private:
             n += take;
             // Stop at the terminator TLV once the NDEF TLV is complete.
             if (data_[0] == 0x03 && n >= 2) {
-                const std::size_t len = data_[1] == 0xff ? (n >= 4 ? (std::size_t{data_[2]} << 8 | data_[3]) + 4 : capacity)
-                                                         : std::size_t{data_[1]} + 2;
+                const std::size_t len =
+                    data_[1] == 0xff
+                        ? (n >= 4 ? (std::size_t{data_[2]} << 8 | data_[3]) + 4 : capacity)
+                        : std::size_t{data_[1]} + 2;
                 if (n >= len + 1) break;
             }
         }
@@ -291,11 +318,13 @@ private:
             return;
         }
         for (std::size_t at = 0; at < write_size_; at += 4) {
-            std::uint8_t cmd[6] = {0xa2, static_cast<std::uint8_t>(4 + at / 4), data_[at], data_[at + 1],
+            std::uint8_t cmd[6] = {0xa2,          static_cast<std::uint8_t>(4 + at / 4),
+                                   data_[at],     data_[at + 1],
                                    data_[at + 2], data_[at + 3]};
             std::uint8_t ack[1]{};
             // 4-bit ACK (0xA), no CRC.
-            if (transceive(cmd, 6, true, false, false, ack, sizeof ack) != 1 || (ack[0] & 0x0f) != 0x0a) {
+            if (transceive(cmd, 6, true, false, false, ack, sizeof ack) != 1 ||
+                (ack[0] & 0x0f) != 0x0a) {
                 state_ = State::failed;
                 return;
             }

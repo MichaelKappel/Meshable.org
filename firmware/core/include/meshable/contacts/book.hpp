@@ -10,17 +10,21 @@ namespace meshable::contacts {
 enum class Via : std::uint8_t { automatic = 0, bluetooth = 1, meshtastic = 2, all = 3 };
 inline const char* via_name(Via v) noexcept {
     switch (v) {
-        case Via::bluetooth: return "Bluetooth";
-        case Via::meshtastic: return "Meshtastic";
-        case Via::all: return "All networks";
-        case Via::automatic: break;
+        case Via::bluetooth:
+            return "Bluetooth";
+        case Via::meshtastic:
+            return "Meshtastic";
+        case Via::all:
+            return "All networks";
+        case Via::automatic:
+            break;
     }
     return "Auto";
 }
 
 struct Contact {
-    Address address{};    // empty for contacts added from a tag (not paired)
-    Card card{};          // the contact's card, refreshed by every message they send
+    Address address{};     // empty for contacts added from a tag (not paired)
+    Card card{};           // the contact's card, refreshed by every message they send
     std::uint8_t heard{};  // bit per Network: a message from them arrived on it
     Via via{};
 
@@ -46,7 +50,8 @@ public:
     }
     const Contact* find_meshcore(const std::array<std::uint8_t, 32>& key) const noexcept {
         for (std::size_t i = 0; i < size_; ++i)
-            if (items_[i].card.has_meshcore_key() && items_[i].card.meshcore_key == key) return &items_[i];
+            if (items_[i].card.has_meshcore_key() && items_[i].card.meshcore_key == key)
+                return &items_[i];
         return nullptr;
     }
     const Contact* find_node(std::uint32_t node) const noexcept {
@@ -118,7 +123,8 @@ public:
 
     bool remove(std::size_t i) noexcept {
         if (i >= size_) return false;
-        for (std::size_t j = i + 1; j < size_; ++j) items_[j - 1] = items_[j];
+        for (std::size_t j = i + 1; j < size_; ++j)
+            items_[j - 1] = items_[j];
         items_[--size_] = Contact{};
         return true;
     }
@@ -194,8 +200,9 @@ inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacit
     w.u8('B');
     w.u8('K');
     w.u8(2);
-    w.u8(static_cast<std::uint8_t>((s.has_identity ? 1 : 0) | (s.bluetooth ? 2 : 0) | (s.setup_done ? 4 : 0) |
-                                   (s.lora ? 8 : 0) | (s.relay ? 16 : 0) | (s.meshcore ? 32 : 0)));
+    w.u8(static_cast<std::uint8_t>((s.has_identity ? 1 : 0) | (s.bluetooth ? 2 : 0) |
+                                   (s.setup_done ? 4 : 0) | (s.lora ? 8 : 0) | (s.relay ? 16 : 0) |
+                                   (s.meshcore ? 32 : 0)));
     w.u8(static_cast<std::uint8_t>(s.book.size()));
     w.u16(0);
     w.bytes(s.id.data(), s.id.size());
@@ -230,15 +237,16 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
     out = Saved{};
     if (!data || size < 12 || size > saved_max) return Load::corrupt;
     std::uint32_t stored = 0;
-    for (unsigned i = 0; i < 4; ++i) stored |= std::uint32_t{data[size - 4 + i]} << (8 * i);
+    for (unsigned i = 0; i < 4; ++i)
+        stored |= std::uint32_t{data[size - 4 + i]} << (8 * i);
     if (crc32(data, size - 4) != stored) return Load::corrupt;
     Reader r(data, size - 4);
     std::uint8_t m{}, b{}, k{}, version{}, flags{}, count{}, len{};
     std::uint16_t reserved{};
     Saved s{};
     if (!r.u8(m) || !r.u8(b) || !r.u8(k) || m != 'M' || b != 'B' || k != 'K' || !r.u8(version) ||
-        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 63u)) || !r.u8(count) ||
-        count > ContactBook::capacity || !r.u16(reserved) || reserved ||
+        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 63u)) ||
+        !r.u8(count) || count > ContactBook::capacity || !r.u16(reserved) || reserved ||
         !r.bytes(s.id.data(), s.id.size()) || !r.u8(len) || len > name_max)
         return Load::corrupt;
     s.has_identity = flags & 1;
@@ -267,14 +275,15 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
     for (unsigned i = 0; i < count; ++i) {
         Address a{};
         std::uint8_t heard{}, via{}, n{};
-        if (!r.u8(a.type) || !r.bytes(a.bytes.data(), a.bytes.size()) || !r.u8(heard) || (heard & ~7u) ||
-            (version >= 2 && (!r.u8(via) || via > 3)) || !r.u8(n))
+        if (!r.u8(a.type) || !r.bytes(a.bytes.data(), a.bytes.size()) || !r.u8(heard) ||
+            (heard & ~7u) || (version >= 2 && (!r.u8(via) || via > 3)) || !r.u8(n))
             return Load::corrupt;
         const auto* card = r.take(n);
         const auto decoded = card ? decode_card(card, n) : std::nullopt;
         if (!decoded || s.book.find(a) || s.book.find(decoded->id)) return Load::corrupt;
-        const auto put = a.empty() ? (version >= 2 ? s.book.put_remote(*decoded) : ContactBook::Put::invalid)
-                                   : s.book.put(a, *decoded);
+        const auto put =
+            a.empty() ? (version >= 2 ? s.book.put_remote(*decoded) : ContactBook::Put::invalid)
+                      : s.book.put(a, *decoded);
         if (put != ContactBook::Put::added) return Load::corrupt;
         s.book.at(s.book.size() - 1)->heard = heard;
         s.book.at(s.book.size() - 1)->via = static_cast<Via>(via);

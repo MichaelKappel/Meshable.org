@@ -18,9 +18,13 @@ using gf = std::int64_t[16];
 inline void carry(gf o) noexcept {
     for (int i = 0; i < 16; ++i) {
         o[i] += std::int64_t{1} << 16;
-        const std::int64_t c = o[i] >> 16;  // arithmetic shift (implementation-defined, two's complement on all targets)
-        if (i < 15) o[i + 1] += c - 1;
-        else o[0] += 38 * (c - 1);
+        const std::int64_t c =
+            o[i] >>
+            16;  // arithmetic shift (implementation-defined, two's complement on all targets)
+        if (i < 15)
+            o[i + 1] += c - 1;
+        else
+            o[0] += 38 * (c - 1);
         o[i] -= c * 65536;
     }
 }
@@ -34,7 +38,8 @@ inline void select(gf p, gf q, std::int64_t b) noexcept {
 }
 inline void pack(std::uint8_t* o, const gf n) noexcept {
     gf m, t;
-    for (int i = 0; i < 16; ++i) t[i] = n[i];
+    for (int i = 0; i < 16; ++i)
+        t[i] = n[i];
     carry(t);
     carry(t);
     carry(t);
@@ -55,33 +60,43 @@ inline void pack(std::uint8_t* o, const gf n) noexcept {
     }
 }
 inline void unpack(gf o, const std::uint8_t* n) noexcept {
-    for (int i = 0; i < 16; ++i) o[i] = n[2 * i] + (std::int64_t{n[2 * i + 1]} << 8);
+    for (int i = 0; i < 16; ++i)
+        o[i] = n[2 * i] + (std::int64_t{n[2 * i + 1]} << 8);
     o[15] &= 0x7fff;
 }
 inline void add(gf o, const gf a, const gf b) noexcept {
-    for (int i = 0; i < 16; ++i) o[i] = a[i] + b[i];
+    for (int i = 0; i < 16; ++i)
+        o[i] = a[i] + b[i];
 }
 inline void sub(gf o, const gf a, const gf b) noexcept {
-    for (int i = 0; i < 16; ++i) o[i] = a[i] - b[i];
+    for (int i = 0; i < 16; ++i)
+        o[i] = a[i] - b[i];
 }
 inline void mul(gf o, const gf a, const gf b) noexcept {
     std::int64_t t[31] = {};
     for (int i = 0; i < 16; ++i)
-        for (int j = 0; j < 16; ++j) t[i + j] += a[i] * b[j];
-    for (int i = 0; i < 15; ++i) t[i] += 38 * t[i + 16];
-    for (int i = 0; i < 16; ++i) o[i] = t[i];
+        for (int j = 0; j < 16; ++j)
+            t[i + j] += a[i] * b[j];
+    for (int i = 0; i < 15; ++i)
+        t[i] += 38 * t[i + 16];
+    for (int i = 0; i < 16; ++i)
+        o[i] = t[i];
     carry(o);
     carry(o);
 }
-inline void square(gf o, const gf a) noexcept { mul(o, a, a); }
+inline void square(gf o, const gf a) noexcept {
+    mul(o, a, a);
+}
 inline void invert(gf o, const gf in) noexcept {
     gf c;
-    for (int i = 0; i < 16; ++i) c[i] = in[i];
+    for (int i = 0; i < 16; ++i)
+        c[i] = in[i];
     for (int a = 253; a >= 0; --a) {
         square(c, c);
         if (a != 2 && a != 4) mul(c, c, in);
     }
-    for (int i = 0; i < 16; ++i) o[i] = c[i];
+    for (int i = 0; i < 16; ++i)
+        o[i] = c[i];
 }
 }  // namespace detail
 
@@ -90,13 +105,15 @@ inline void invert(gf o, const gf in) noexcept {
 inline Key scalarmult(const Key& scalar, const Key& point) noexcept {
     using namespace detail;
     std::uint8_t z[32];
-    for (int i = 0; i < 32; ++i) z[i] = scalar[static_cast<std::size_t>(i)];
+    for (int i = 0; i < 32; ++i)
+        z[i] = scalar[static_cast<std::size_t>(i)];
     z[31] = static_cast<std::uint8_t>((z[31] & 127) | 64);
     z[0] &= 248;
     gf x, a{}, b, c{}, d{}, e, f;
     static constexpr std::int64_t k121665[16] = {0xdb41, 1};
     unpack(x, point.data());
-    for (int i = 0; i < 16; ++i) b[i] = x[i];
+    for (int i = 0; i < 16; ++i)
+        b[i] = x[i];
     a[0] = d[0] = 1;
     for (int i = 254; i >= 0; --i) {
         const std::int64_t r = (z[i >> 3] >> (i & 7)) & 1;
@@ -129,7 +146,8 @@ inline Key scalarmult(const Key& scalar, const Key& point) noexcept {
     pack(out.data(), a);
     // Scrub the scalar copy.
     volatile std::uint8_t* wipe = z;
-    for (int i = 0; i < 32; ++i) wipe[i] = 0;
+    for (int i = 0; i < 32; ++i)
+        wipe[i] = 0;
     return out;
 }
 
@@ -151,7 +169,8 @@ inline Key private_key(const Key& random) noexcept {
 // secret must not be used.
 inline bool is_zero(const Key& k) noexcept {
     std::uint8_t acc = 0;
-    for (auto b : k) acc = static_cast<std::uint8_t>(acc | b);
+    for (auto b : k)
+        acc = static_cast<std::uint8_t>(acc | b);
     return acc == 0;
 }
 

@@ -2,6 +2,8 @@
 const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
 const crypto=require('node:crypto');
 const source=name=>fs.readFileSync(__dirname+'/../app/static/'+name+'.js','utf8');
+// The website's version, read from its one constant (kept equal to CMakeLists.txt).
+const VERSION=fs.readFileSync(__dirname+'/../app/interfaces/http.py','utf8').match(/^SOURCE_VERSION = "([0-9.]+)"$/m)[1];
 function element(){
   return {children:[],dataset:{},textContent:'',append(...items){this.children.push(...items);},
     replaceChildren(){this.children=[];},addEventListener(name,fn){this[name]=fn;},
@@ -9,7 +11,7 @@ function element(){
     get innerText(){return this.textContent+this.children.map(x=>typeof x==='string'?x:x.innerText).join('');}};
 }
 async function run(board,mode){
-  const version='0.1.236', base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
+  const version=VERSION, base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
   const bytes=Buffer.from('test'),hash=algo=>crypto.createHash(algo).update(bytes).digest('hex');
   const parts=['bootloader.bin','partition-table.bin','meshable_native_probe.bin'].map((name,i)=>({
     offset:i*32768,path:base+name,bytes:4,sha256:hash('sha256'),md5:hash('md5')}));

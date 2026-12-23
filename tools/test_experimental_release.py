@@ -11,6 +11,8 @@ from zipfile import ZipFile, ZIP_STORED
 from test_native_flash_plan import fixture
 from native_flash_plan import inspect, FILES
 from app.application import experimental_release as release
+from version import project_version, revision
+VERSION, REV = project_version(), revision()
 
 IDENTITY = ['a'*64, 'b'*64]
 
@@ -71,7 +73,7 @@ class AutoReleaseTests(unittest.TestCase):
 
     def test_current_build_with_full_ledger_and_no_status_mock(self):
         from app.application.hosted_native_status import BUILD_STAGES
-        self.slot=self.slot.with_name('build-v211')
+        self.slot=self.slot.with_name('build-' + REV)
         self.slot.mkdir(mode=0o700)
         (self.slot/'candidate').mkdir(mode=0o700)
         self.bundle=self.slot/'candidate/meshable-candidate.zip'
@@ -80,7 +82,7 @@ class AutoReleaseTests(unittest.TestCase):
         records=self.slot.parent/'setup-recovery'
         records.mkdir(mode=0o700)
         for stage in BUILD_STAGES:
-            path=records/('v211-stage-'+stage+'.json')
+            path=records/(REV + '-stage-'+stage+'.json')
             path.write_text(json.dumps(dict(identity=IDENTITY,stage=stage)))
             path.chmod(0o600)
         def save(name):
@@ -95,16 +97,16 @@ class AutoReleaseTests(unittest.TestCase):
                    summary_sha256=save('summary.json'))
         (self.slot/'result.json').write_text(json.dumps(row))
         def current():
-            return release.current(self.root,'0.1.211',IDENTITY[0])
+            return release.current(self.root,VERSION,IDENTITY[0])
         public,manifest,parts=current()
-        self.assertEqual(public['version'],'0.1.211')
+        self.assertEqual(public['version'],VERSION)
         self.assertEqual(len(parts),3)
         self.assertTrue(all(p['path'].rsplit('/',1)[-1] in parts for p in manifest['builds'][0]['parts']))
         (self.slot/'second/native-receipt.json').write_text('{}')
         self.assertIsNone(current())
 
     def test_deck_profile_never_matches_pager(self):
-        self.slot=self.slot.with_name('build-deck-v211')
+        self.slot=self.slot.with_name('build-deck-' + REV)
         self.slot.mkdir(mode=0o700)
         (self.slot/'candidate').mkdir(mode=0o700)
         self.bundle=self.slot/'candidate/meshable-candidate.zip'
@@ -117,7 +119,7 @@ class AutoReleaseTests(unittest.TestCase):
         self.assertEqual(row['experimental_release']['profile'],release.profile(True))
         self.assertIsNone(release.inspect_runtime(self.bundle.read_bytes(),row['candidate_sha256']))
         with patch('app.application.hosted_native_status.revision_build_status',return_value={'state':'candidate-review-pending'}):
-            public, manifest, _=release.current(self.root,'0.1.211',IDENTITY[0],deck=True)
+            public, manifest, _=release.current(self.root,VERSION,IDENTITY[0],deck=True)
             self.assertEqual(public['device'],release.DECK_DEVICE)
             self.assertTrue(all(p['path'].startswith(release.PREFIX+'deck/') for p in manifest['builds'][0]['parts']))
-            self.assertIsNone(release.current(self.root,'0.1.211',IDENTITY[0]))
+            self.assertIsNone(release.current(self.root,VERSION,IDENTITY[0]))

@@ -15,8 +15,12 @@ using pager_app::Screen;
 namespace {
 constexpr auto map = native_pager::pager_base_map();
 // Raw TCA8418 bytes: event code is index + 1, bit 7 set on press.
-constexpr std::uint8_t down(unsigned index) { return static_cast<std::uint8_t>(0x80u | (index + 1)); }
-constexpr std::uint8_t up(unsigned index) { return static_cast<std::uint8_t>(index + 1); }
+constexpr std::uint8_t down(unsigned index) {
+    return static_cast<std::uint8_t>(0x80u | (index + 1));
+}
+constexpr std::uint8_t up(unsigned index) {
+    return static_cast<std::uint8_t>(index + 1);
+}
 constexpr unsigned enter = 19, alt = 20, caps = 28, space = 30;
 constexpr unsigned key_of(char c) {
     for (unsigned i = 0; i < 31; ++i)
@@ -24,10 +28,14 @@ constexpr unsigned key_of(char c) {
     return 99;
 }
 static_assert(map[alt].modifier && map[alt].action == Action::back && !map[alt].chorded);
-static_assert(map[enter].chorded && map[enter].chord == Action::confirm && map[enter].action == Action::select);
-static_assert(map[key_of('x')].chord == Action::discard && map[key_of('d')].chord == Action::dismiss);
-static_assert(map[key_of('s')].chord == Action::save_draft && map[key_of('r')].chord == Action::resume_draft);
-static_assert(map[key_of('n')].chord == Action::view_network && map[key_of('e')].chord == Action::toggle_saver);
+static_assert(map[enter].chorded && map[enter].chord == Action::confirm &&
+              map[enter].action == Action::select);
+static_assert(map[key_of('x')].chord == Action::discard &&
+              map[key_of('d')].chord == Action::dismiss);
+static_assert(map[key_of('s')].chord == Action::save_draft &&
+              map[key_of('r')].chord == Action::resume_draft);
+static_assert(map[key_of('n')].chord == Action::view_network &&
+              map[key_of('e')].chord == Action::toggle_saver);
 static_assert(map[space].chord == Action::screen_off && map[space].character == ' ');
 static_assert(!map[key_of('q')].chorded && !map[caps].chorded && !map[caps].modifier);
 
@@ -35,12 +43,18 @@ struct NoRadio final : dualmesh::IProtocol {
     explicit NoRadio(dualmesh::Network n) : n_(n) {}
     dualmesh::Network n_;
     std::uint32_t tx_epoch() const noexcept override { return 1; }
-    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override { return dualmesh::Error::none; }
+    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override {
+        return dualmesh::Error::none;
+    }
     dualmesh::Network network() const noexcept override { return n_; }
     bool start() noexcept override { return true; }
     bool stop() noexcept override { return true; }
-    dualmesh::Error submit(const dualmesh::Message&) noexcept override { return dualmesh::Error::offline; }
-    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override { return dualmesh::ServiceState::idle; }
+    dualmesh::Error submit(const dualmesh::Message&) noexcept override {
+        return dualmesh::Error::offline;
+    }
+    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override {
+        return dualmesh::ServiceState::idle;
+    }
 };
 struct NoPower final : pager_power::RegisterIo, pager_gauge::WordReader {
     bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
@@ -67,7 +81,8 @@ struct Bench {
         keys.keyboard(up(alt));
     }
     void open(std::size_t home_item) {
-        for (std::size_t i = 0; i < home_item; ++i) controls.rotate(true);
+        for (std::size_t i = 0; i < home_item; ++i)
+            controls.rotate(true);
         tap(enter);
     }
 };
@@ -104,7 +119,8 @@ void alt_enter_and_wheel_confirm() {
     b.keys.encoder_button(true);
     b.keys.encoder_button(false);
     b.keys.keyboard(up(alt));
-    CHECK(b.controls.countdown().state() == pager_app::CountdownState::ready && b.screen() == Screen::countdown);
+    CHECK(b.controls.countdown().state() == pager_app::CountdownState::ready &&
+          b.screen() == Screen::countdown);
     b.keys.encoder_button(true);
     b.keys.encoder_button(false);
     CHECK(b.controls.countdown().state() != pager_app::CountdownState::ready);
@@ -124,7 +140,8 @@ void letters_type_and_chords_act() {
     CHECK(b.shell.text() == "hxs" && b.screen() == Screen::compose &&
           b.controls.overlay() == pager_app::Overlay::none);
     b.chord(key_of('x'));  // Discard: review
-    CHECK(b.controls.overlay() == pager_app::Overlay::draft_discard_review && b.shell.text() == "hxs");
+    CHECK(b.controls.overlay() == pager_app::Overlay::draft_discard_review &&
+          b.shell.text() == "hxs");
     b.tap(alt);  // ALT tapped leaves the review, keeps the text
     CHECK(b.controls.overlay() == pager_app::Overlay::none && b.shell.text() == "hxs");
 }

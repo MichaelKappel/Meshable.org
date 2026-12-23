@@ -25,8 +25,14 @@ public:
     virtual bool write(std::uint8_t reg, std::uint8_t value) noexcept = 0;
 };
 
-enum class Result { observed_inhibited, io_error, unexpected_identity,
-                    control_mismatch, current_mismatch, sample_timeout };
+enum class Result {
+    observed_inhibited,
+    io_error,
+    unexpected_identity,
+    control_mismatch,
+    current_mismatch,
+    sample_timeout
+};
 
 // Match documented PN=000 and DEV_REV=10, reject reset in progress.
 // Not a board/SKU attestation. ICO status and TS profile are not identity bits.
@@ -38,24 +44,40 @@ constexpr bool expected_identity(std::uint8_t value) noexcept {
 // permission to boot, enable charge, or enable any other peripheral.
 class Inspection final {
 public:
-    void reset()noexcept{stage_=0;result_.reset();}
-    bool step(RegisterIo& io)noexcept{
-        if(result_)return true;
-        std::uint8_t value{};
-        const auto reg=stage_==0?identity_register:stage_==1?control_register:current_register;
-        if(!io.read(reg,value))return finish(Result::io_error);
-        if(stage_==0&&!expected_identity(value))return finish(Result::unexpected_identity);
-        if(stage_==1&&(value&0xf0U)!=0)return finish(Result::control_mismatch);
-        if(stage_==2)return finish(value==candidate_code?Result::observed_inhibited:Result::current_mismatch);
-        ++stage_;return false;
+    void reset() noexcept {
+        stage_ = 0;
+        result_.reset();
     }
-    const std::optional<Result>& result()const noexcept{return result_;}
+    bool step(RegisterIo& io) noexcept {
+        if (result_) return true;
+        std::uint8_t value{};
+        const auto reg = stage_ == 0   ? identity_register
+                         : stage_ == 1 ? control_register
+                                       : current_register;
+        if (!io.read(reg, value)) return finish(Result::io_error);
+        if (stage_ == 0 && !expected_identity(value)) return finish(Result::unexpected_identity);
+        if (stage_ == 1 && (value & 0xf0U) != 0) return finish(Result::control_mismatch);
+        if (stage_ == 2)
+            return finish(value == candidate_code ? Result::observed_inhibited
+                                                  : Result::current_mismatch);
+        ++stage_;
+        return false;
+    }
+    const std::optional<Result>& result() const noexcept { return result_; }
+
 private:
-    bool finish(Result result)noexcept{result_=result;return true;}
-    unsigned stage_{};std::optional<Result> result_;
+    bool finish(Result result) noexcept {
+        result_ = result;
+        return true;
+    }
+    unsigned stage_{};
+    std::optional<Result> result_;
 };
 inline Result inspect(RegisterIo& io) noexcept {
-    Inspection inspection;while(!inspection.step(io)){}return *inspection.result();
+    Inspection inspection;
+    while (!inspection.step(io)) {
+    }
+    return *inspection.result();
 }
 
 // Host-testable candidate sequence. Disable battery load, boost and charging;
@@ -74,4 +96,4 @@ inline Result prepare_inhibited(RegisterIo& io) noexcept {
     if (!io.write(current_register, candidate_code)) return Result::io_error;
     return inspect(io);
 }
-} // namespace meshable::pager_power
+}  // namespace meshable::pager_power

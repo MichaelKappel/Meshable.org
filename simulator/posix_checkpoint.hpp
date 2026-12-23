@@ -19,15 +19,16 @@ public:
     bool provision_empty() noexcept;
     bool read(const VaultId&, Checkpoint&) noexcept override;
     bool advance(const VaultId&, const Checkpoint&, const Checkpoint&) noexcept override;
+
 private:
     bool clean_stage() const noexcept;
     bool persist(const Checkpoint&, bool create) noexcept;
     bool current_directory() const noexcept;
-    std::array<char,PATH_MAX> path_{};
+    std::array<char, PATH_MAX> path_{};
     int directory_{-1};
     pid_t process_{};
     const VaultId vault_;
     mutable bool fault_{true};
     bool established_{};
 };
-}
+}  // namespace meshable::simulator::sealed_workspace

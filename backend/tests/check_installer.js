@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const script = fs.readFileSync(path.join(__dirname, '../app/static/installer.js'), 'utf8');
+// The website's version, read from its one constant (kept equal to CMakeLists.txt).
+const VERSION = fs.readFileSync(path.join(__dirname, '../app/interfaces/http.py'), 'utf8')
+  .match(/^SOURCE_VERSION = "([0-9.]+)"$/m)[1];
 const target = 'lilygo-tlora-pager-lr1121';
 const valid = {releases:[], flashing_enabled:false};
 function response(data=valid, ok=true) { return {ok, json:async()=>data}; }
@@ -16,11 +19,11 @@ async function run(secure, serial) {
   const location={pathname:'/install',search:'',replace(url){navigation.push(url);}};
   const fetch = (url, options) => {
     if(url==='/api/v1/firmware-build'){
-      assert.equal(options.method,'GET');return Promise.resolve(response({stage:'second',state:state||(automatic?'in_progress':'not_started'),started_at_ms:automatic?1000:null,ended_at_ms:null,server_time_ms:2000,version:'0.1.236'}));
+      assert.equal(options.method,'GET');return Promise.resolve(response({stage:'second',state:state||(automatic?'in_progress':'not_started'),started_at_ms:automatic?1000:null,ended_at_ms:null,server_time_ms:2000,version:VERSION}));
     }
-    // v0.1.236: once the Pager build is ready, the page asks once for the T-Deck build.
+    // v0.1.235: once the Pager build is ready, the page asks once for the T-Deck build.
     if(url==='/api/v1/firmware-build?device=deck'){
-      assert.equal(options.method,'GET');return Promise.resolve(response({state:other?'in_progress':'not_started',server_time_ms:2000,version:'0.1.236'}));
+      assert.equal(options.method,'GET');return Promise.resolve(response({state:other?'in_progress':'not_started',server_time_ms:2000,version:VERSION}));
     }
     if(url==='/api/v1/ensure-firmware?device=deck'){
       other++;assert.equal(options.method,'POST');assert.equal(options.body,'current');
@@ -47,7 +50,7 @@ async function run(secure, serial) {
   assert.equal(e['selected-target'].textContent,'T-LoRa Pager LR1121');
   assert.equal(e['firmware-recovery'].hidden,false);
   e['refresh-releases'].click();
-  pending.shift().resolve(response({flashing_enabled:true,releases:[{device:target,version:'0.1.236',channel:'experimental',manifest:'/api/v1/experimental/'+'a'.repeat(64)+'/manifest.json'}]})); await flush();
+  pending.shift().resolve(response({flashing_enabled:true,releases:[{device:target,version:VERSION,channel:'experimental',manifest:'/api/v1/experimental/'+'a'.repeat(64)+'/manifest.json'}]})); await flush();
   assert.equal(e['open-available-installer'].hidden,false);
   assert.equal(e['firmware-recovery'].hidden,true);
   assert.match(e['release-status'].textContent,/now available/);
@@ -113,8 +116,8 @@ async function run(secure, serial) {
   if(secure){
     await poll();assert.match(e['automatic-build-status'].textContent,/Compiling Pager firmware again .2 of 2/);
     state='available';await poll();await poll();
-    assert.deepEqual(navigation,['/install?ready=0.1.236']);
-    location.search='?ready=0.1.236';state='failed';await poll();
+    assert.deepEqual(navigation,['/install?ready='+VERSION]);
+    location.search='?ready='+VERSION;state='failed';await poll();
     assert.equal(e['open-available-installer'].hidden,true);
     state='available';await poll();assert.equal(navigation.length,1);
     assert.equal(automatic,1);
@@ -131,7 +134,7 @@ async function home() {
     fetch:async(url,options)=>{
       if(url==='/api/v1/ensure-firmware'){post++;return response({state:'requested'});}
       calls++;assert.equal(url,'/api/v1/firmware-build');assert.equal(options.method,'GET');
-      return response({state,reason,version:'0.1.236',started_at_ms:1000,server_time_ms:5000,ended_at_ms:state==='in_progress'?null:6000});
+      return response({state,reason,version:VERSION,started_at_ms:1000,server_time_ms:5000,ended_at_ms:state==='in_progress'?null:6000});
     }});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls,1);assert.equal(post,0);assert.match(label.textContent,/Build in progress/);
@@ -162,15 +165,15 @@ async function deckPanel(){
       flashConsole:{busy:false,build:(...args)=>updates.push(args)}},
     performance:{now:()=>now},AbortController,setTimeout,clearTimeout,setInterval(fn,ms){intervals[ms]=fn;},
     fetch:async url=>{
-      if(url==='/api/v1/firmware-build')return response({state:'available',version:'0.1.236',server_time_ms:86000});  // the Pager's, already built
+      if(url==='/api/v1/firmware-build')return response({state:'available',version:VERSION,server_time_ms:86000});  // the Pager's, already built
       assert.equal(url,'/api/v1/firmware-build?device=deck');
       if(state==='offline')throw Error();
-      return response({state,stage:'first',version:'0.1.236',started_at_ms:1000,server_time_ms:86000,ended_at_ms:90000});
+      return response({state,stage:'first',version:VERSION,started_at_ms:1000,server_time_ms:86000,ended_at_ms:90000});
     }});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(byId('build-clock').hidden,false);
   assert.equal(byId('build-elapsed').textContent,'00:01:25');
-  assert.equal(byId('build-version').textContent,'v0.1.236');
+  assert.equal(byId('build-version').textContent,'v'+VERSION);
   assert.equal(updates.at(-1)[0],'Compiling T-Deck Plus firmware (1 of 2)');
   now=1000;intervals[1000]();assert.equal(byId('build-elapsed').textContent,'00:01:26');
   state='offline';await intervals[10000]();now=2000;intervals[1000]();

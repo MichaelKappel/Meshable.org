@@ -10,13 +10,13 @@ namespace meshable::contacts {
 class Nfc {
 public:
     enum class Result : std::uint8_t {
-        pending,    // still looking for a tag or working on it
-        read,       // data area copied out (from page 4)
-        written,    // data written and read back identically
-        too_small,  // the tag cannot hold the data
-        locked,     // the tag is read-only
-        failed,     // the tag left the field or did not answer correctly
-        unavailable // no reader on this device, or it did not start
+        pending,     // still looking for a tag or working on it
+        read,        // data area copied out (from page 4)
+        written,     // data written and read back identically
+        too_small,   // the tag cannot hold the data
+        locked,      // the tag is read-only
+        failed,      // the tag left the field or did not answer correctly
+        unavailable  // no reader on this device, or it did not start
     };
     // Looks for one tag and reads its data area.
     virtual bool start_read() noexcept = 0;

@@ -25,25 +25,44 @@ struct Look {
 inline Look look(Screen s) noexcept {
     namespace ic = ui::ic;
     switch (s) {
-        case Screen::networks: return {ic::lora, ui::violet, "Networks"};
-        case Screen::compose: return {ic::note, ui::mint, "Compose"};
-        case Screen::review: return {ic::check, ui::mint, "Review"};
-        case Screen::inbox: return {ic::chat, ui::mint, "Inbox"};
-        case Screen::power: return {ic::battery, ui::green, "Power"};
-        case Screen::diagnostics: return {ic::tools, ui::violet, "Diagnostics"};
-        case Screen::settings: return {ic::gear, ui::amber, "Settings"};
-        case Screen::workspace: return {ic::lock, ui::cyan, "SD workspace"};
-        case Screen::history: return {ic::clock, ui::cyan, "History"};
-        case Screen::contacts: return {ic::people, ui::cyan, "Workspace contacts"};
-        case Screen::contact_edit: return {ic::person, ui::cyan, "Edit contact"};
-        case Screen::sd_initialize: return {ic::alert, ui::coral, "Set up SD card"};
-        case Screen::outbox: return {ic::send, ui::sky, "Queued outbox"};
-        case Screen::countdown: return {ic::clock, ui::pink, "Countdown timer"};
-        case Screen::workspace_remove: return {ic::cross, ui::coral, "Remove"};
-        case Screen::draft_replace: return {ic::alert, ui::amber, "Replace draft"};
-        case Screen::archive_shelf: return {ic::note, ui::cyan, "Archive"};
-        case Screen::tx_results: return {ic::send, ui::sky, "Send results"};
-        case Screen::home: break;
+        case Screen::networks:
+            return {ic::lora, ui::violet, "Networks"};
+        case Screen::compose:
+            return {ic::note, ui::mint, "Compose"};
+        case Screen::review:
+            return {ic::check, ui::mint, "Review"};
+        case Screen::inbox:
+            return {ic::chat, ui::mint, "Inbox"};
+        case Screen::power:
+            return {ic::battery, ui::green, "Power"};
+        case Screen::diagnostics:
+            return {ic::tools, ui::violet, "Diagnostics"};
+        case Screen::settings:
+            return {ic::gear, ui::amber, "Settings"};
+        case Screen::workspace:
+            return {ic::lock, ui::cyan, "SD workspace"};
+        case Screen::history:
+            return {ic::clock, ui::cyan, "History"};
+        case Screen::contacts:
+            return {ic::people, ui::cyan, "Workspace contacts"};
+        case Screen::contact_edit:
+            return {ic::person, ui::cyan, "Edit contact"};
+        case Screen::sd_initialize:
+            return {ic::alert, ui::coral, "Set up SD card"};
+        case Screen::outbox:
+            return {ic::send, ui::sky, "Queued outbox"};
+        case Screen::countdown:
+            return {ic::clock, ui::pink, "Countdown timer"};
+        case Screen::workspace_remove:
+            return {ic::cross, ui::coral, "Remove"};
+        case Screen::draft_replace:
+            return {ic::alert, ui::amber, "Replace draft"};
+        case Screen::archive_shelf:
+            return {ic::note, ui::cyan, "Archive"};
+        case Screen::tx_results:
+            return {ic::send, ui::sky, "Send results"};
+        case Screen::home:
+            break;
     }
     return {ic::tools, ui::amber, "Device tools"};
 }
@@ -75,7 +94,8 @@ inline constexpr KeyWord key_words[] = {
 inline void translate(const char* row, char* out, std::size_t size) noexcept {
     std::size_t n = 0;
     auto put = [&](const char* t, std::size_t len) noexcept {
-        for (std::size_t i = 0; i < len && n + 1 < size; ++i) out[n++] = t[i];
+        for (std::size_t i = 0; i < len && n + 1 < size; ++i)
+            out[n++] = t[i];
     };
     bool start = true;
     for (const char* p = row; *p && n + 1 < size;) {
@@ -83,7 +103,8 @@ inline void translate(const char* row, char* out, std::size_t size) noexcept {
             start = false;
             static constexpr char shortcut[] = "Save draft shortcut";
             const std::size_t sl = sizeof shortcut - 1;
-            if (std::strncmp(p, shortcut, sl) == 0 && (p[sl] == 0 || std::strncmp(p + sl, " | ", 3) == 0)) {
+            if (std::strncmp(p, shortcut, sl) == 0 &&
+                (p[sl] == 0 || std::strncmp(p + sl, " | ", 3) == 0)) {
                 put("ALT+S: save", 11);
                 p += sl;
                 continue;
@@ -91,10 +112,13 @@ inline void translate(const char* row, char* out, std::size_t size) noexcept {
             bool done = false;
             for (const auto& k : key_words) {
                 const std::size_t kl = std::strlen(k.logical);
-                if (std::strncmp(p, k.logical, kl) != 0 || (p[kl] != ':' && p[kl] != ' ' && p[kl] != 0)) continue;
+                if (std::strncmp(p, k.logical, kl) != 0 ||
+                    (p[kl] != ':' && p[kl] != ' ' && p[kl] != 0))
+                    continue;
                 put(k.physical, std::strlen(k.physical));
                 p += kl;
-                if (k.verb && std::strncmp(p, ": review", 8) == 0 && (p[8] == 0 || std::strncmp(p + 8, " | ", 3) == 0)) {
+                if (k.verb && std::strncmp(p, ": review", 8) == 0 &&
+                    (p[8] == 0 || std::strncmp(p + 8, " | ", 3) == 0)) {
                     put(": ", 2);
                     put(k.verb, std::strlen(k.verb));
                     p += 8;
@@ -117,8 +141,8 @@ inline void translate(const char* row, char* out, std::size_t size) noexcept {
 }
 // Physical key names a hint segment may start with (after translate()).
 inline bool key_name(const char* s, std::size_t n) noexcept {
-    static constexpr const char* keys[] = {"Wheel", "Enter", "ALT", "CAPS", "Wheel or Enter", "Space",
-                                           "Y", "N", "R", "P", "B"};
+    static constexpr const char* keys[] = {
+        "Wheel", "Enter", "ALT", "CAPS", "Wheel or Enter", "Space", "Y", "N", "R", "P", "B"};
     if (n > 4 && std::strncmp(s, "ALT+", 4) == 0) return true;
     for (const char* k : keys)
         if (std::strlen(k) == n && std::strncmp(k, s, n) == 0) return true;
@@ -133,12 +157,14 @@ inline bool as_hint(const char* row, char* out, std::size_t size) noexcept {
         const char* end = std::strstr(p, " | ");
         const std::size_t len = end ? static_cast<std::size_t>(end - p) : std::strlen(p);
         const char* colon = static_cast<const char*>(std::memchr(p, ':', len));
-        if (!colon || colon[1] != ' ' || !key_name(p, static_cast<std::size_t>(colon - p))) return false;
+        if (!colon || colon[1] != ' ' || !key_name(p, static_cast<std::size_t>(colon - p)))
+            return false;
         if (segments++ && n + 2 < size) {
             out[n++] = ' ';
             out[n++] = ' ';
         }
-        for (std::size_t i = 0; i < len && n + 1 < size; ++i) out[n++] = p[i];
+        for (std::size_t i = 0; i < len && n + 1 < size; ++i)
+            out[n++] = p[i];
         p = end ? end + 3 : p + len;
     }
     out[n] = 0;
@@ -162,7 +188,8 @@ inline void decorate(const char* row, char* out, std::size_t size) noexcept {
             out[n++] = ' ';
             out[n++] = on ? ui::mk::ok : ui::mk::key;
             out[n++] = ' ';
-            for (const char* w = on ? "ON" : "OFF"; *w && n + 3 < size; ++w) out[n++] = *w;
+            for (const char* w = on ? "ON" : "OFF"; *w && n + 3 < size; ++w)
+                out[n++] = *w;
             out[n++] = ' ';
             out[n++] = ui::mk::end;
             p += on ? 4 : 5;
@@ -181,32 +208,40 @@ inline bool filler(const char* row) noexcept {
 inline constexpr std::size_t wrap_cols = ui::page_cols - 2;
 inline std::size_t trimmed(const char* s) noexcept {
     std::size_t n = std::strlen(s);
-    while (n && s[n - 1] == ' ') --n;
+    while (n && s[n - 1] == ' ')
+        --n;
     return n;
 }
 
 // The states the compact row 1 carries that change what the device does:
 // radio blocked, transmit hold, queued messages, mute or silent alerts and
 // inbox overflow. Nothing when all is ordinary.
-inline void state_chips(const Shell& shell, const Controller& controls, char* out, std::size_t size) noexcept {
+inline void state_chips(const Shell& shell, const Controller& controls, char* out,
+                        std::size_t size) noexcept {
     const auto st = shell.status();
     const auto& prefs = controls.settings().value();
     std::size_t n = 0;
     out[0] = 0;
     auto chip = [&](char kind, const char* text) noexcept {
-        const int w = std::snprintf(out + n, size - n, "%s%c %s %c", n ? " " : "", kind, text, ui::mk::end);
-        if (w > 0 && static_cast<std::size_t>(w) < size - n) n += static_cast<std::size_t>(w);
-        else out[n] = 0;
+        const int w =
+            std::snprintf(out + n, size - n, "%s%c %s %c", n ? " " : "", kind, text, ui::mk::end);
+        if (w > 0 && static_cast<std::size_t>(w) < size - n)
+            n += static_cast<std::size_t>(w);
+        else
+            out[n] = 0;
     };
     if (st.release_pending) chip(ui::mk::danger, "RADIO BLOCKED");
     if (st.tx_held) chip(ui::mk::danger, "TX HOLD");
     if (st.meshtastic_pending || st.meshcore_pending) {
         char q[24];
-        std::snprintf(q, sizeof q, "QUEUE MT %zu MC %zu", st.meshtastic_pending, st.meshcore_pending);
+        std::snprintf(q, sizeof q, "QUEUE MT %zu MC %zu", st.meshtastic_pending,
+                      st.meshcore_pending);
         chip(ui::mk::info, q);
     }
-    if (prefs.mute) chip(ui::mk::warn, "MUTE");
-    else if (!controls.energy().message_sound) chip(ui::mk::warn, "VOL 0");
+    if (prefs.mute)
+        chip(ui::mk::warn, "MUTE");
+    else if (!controls.energy().message_sound)
+        chip(ui::mk::warn, "VOL 0");
     if (st.inbox_rejected) chip(ui::mk::danger, "INBOX FULL");
 }
 
@@ -214,7 +249,8 @@ inline void state_chips(const Shell& shell, const Controller& controls, char* ou
 
 // Builds the shown shell screen as a legible page; false when nothing should
 // be drawn this way (blank screen).
-inline bool legible_shell(const Frame& frame, const Shell& shell, const Controller& controls, ui::Page& p) noexcept {
+inline bool legible_shell(const Frame& frame, const Shell& shell, const Controller& controls,
+                          ui::Page& p) noexcept {
     if (frame.blank) return false;
     using namespace shell_page;
     const auto screen = shell.status().screen;
@@ -280,14 +316,16 @@ inline bool legible_shell(const Frame& frame, const Shell& shell, const Controll
         decorate(row, shown, sizeof shown);
         // The last column carries the scroll cue: rows keep one blank column
         // before it and longer ones wrap at word boundaries (without chips).
-        if (ui::visible(shown) <= wrap_cols) p.add(ui::Role::text, shown);
+        if (ui::visible(shown) <= wrap_cols)
+            p.add(ui::Role::text, shown);
         else {
             char words[ui::line_bytes + 1];
             ui::plain(shown, words, sizeof words);
             ui::para(p, ui::Role::text, words, wrap_cols);
         }
     }
-    const char* fallback = p.anchor != ui::Page::none ? "Wheel: move  Enter: open  ALT: back" : "ALT: back";
+    const char* fallback =
+        p.anchor != ui::Page::none ? "Wheel: move  Enter: open  ALT: back" : "ALT: back";
     p.hint.set(ui::Role::hint, hint[0] ? hint : fallback);
     return true;
 }

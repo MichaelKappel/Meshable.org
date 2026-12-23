@@ -36,10 +36,10 @@ enum class Role : std::uint8_t {
 
 struct Style {
     Pixel ink, fill;
-    Pixel rail;       // left rail colour when rail is set
-    bool rail_on;     // focus: rail on the left edge
-    bool underline;   // edit: 2 px line in the section hue at the bottom
-    bool hairline;    // hint: 1 px separator at the top
+    Pixel rail;      // left rail colour when rail is set
+    bool rail_on;    // focus: rail on the left edge
+    bool underline;  // edit: 2 px line in the section hue at the bottom
+    bool hairline;   // hint: 1 px separator at the top
 };
 
 struct Theme {
@@ -48,20 +48,31 @@ struct Theme {
     constexpr Pixel hue(std::uint8_t h) const noexcept { return hues[h & 7]; }
     // Focus rows and my chat bubbles: the hue at about 22 % over the surface.
     constexpr Pixel tint(std::uint8_t h) const noexcept { return mix(surface, hue(h), 56); }
-    constexpr Pixel field() const noexcept { return mix(raised, text, 18); }        // edit row fill
-    constexpr Pixel bubble_in() const noexcept { return mix(surface, hue(1), 40); }  // their bubbles
+    constexpr Pixel field() const noexcept { return mix(raised, text, 18); }  // edit row fill
+    constexpr Pixel bubble_in() const noexcept {
+        return mix(surface, hue(1), 40);
+    }  // their bubbles
     constexpr Pixel keycap() const noexcept { return muted; }
     constexpr Style style(Role role, std::uint8_t tone = 0) const noexcept {
         switch (role) {
-            case Role::strong: return {hue(tone), surface, 0, false, false, false};
-            case Role::muted: return {muted, surface, 0, false, false, false};
-            case Role::hint: return {muted, surface, raised, false, false, true};
-            case Role::warn: return {warn, surface, 0, false, false, false};
-            case Role::title: return {surface, hue(tone), 0, false, false, false};
-            case Role::saver: return {surface, warn, 0, false, false, false};
-            case Role::focus: return {text, tint(tone), hue(tone), true, false, false};
-            case Role::edit: return {text, field(), hue(tone), false, true, false};
-            case Role::text: break;
+            case Role::strong:
+                return {hue(tone), surface, 0, false, false, false};
+            case Role::muted:
+                return {muted, surface, 0, false, false, false};
+            case Role::hint:
+                return {muted, surface, raised, false, false, true};
+            case Role::warn:
+                return {warn, surface, 0, false, false, false};
+            case Role::title:
+                return {surface, hue(tone), 0, false, false, false};
+            case Role::saver:
+                return {surface, warn, 0, false, false, false};
+            case Role::focus:
+                return {text, tint(tone), hue(tone), true, false, false};
+            case Role::edit:
+                return {text, field(), hue(tone), false, true, false};
+            case Role::text:
+                break;
         }
         return {text, surface, 0, false, false, false};
     }
@@ -71,8 +82,13 @@ struct Theme {
 // v0.1.218; the eight hues are bright enough that each reaches at least 7:1
 // as ink on the surface and with the surface as ink on a hue-filled chip or
 // band (checked in test_ui).
-inline constexpr Theme night{rgb(11, 17, 23),    rgb(25, 36, 45),    rgb(233, 242, 245),
-                             rgb(151, 171, 184), rgb(142, 224, 183), rgb(255, 195, 74),
-                             {rgb(142, 224, 183), rgb(128, 200, 255), rgb(196, 168, 255), rgb(255, 150, 205),
-                              rgb(255, 195, 74), rgb(255, 135, 120), rgb(136, 224, 120), rgb(96, 222, 222)}};
+inline constexpr Theme night{
+    rgb(11, 17, 23),
+    rgb(25, 36, 45),
+    rgb(233, 242, 245),
+    rgb(151, 171, 184),
+    rgb(142, 224, 183),
+    rgb(255, 195, 74),
+    {rgb(142, 224, 183), rgb(128, 200, 255), rgb(196, 168, 255), rgb(255, 150, 205),
+     rgb(255, 195, 74), rgb(255, 135, 120), rgb(136, 224, 120), rgb(96, 222, 222)}};
 }  // namespace meshable::ui

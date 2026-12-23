@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
+from version import mismatches as version_mismatches
+
 ROOT = Path(__file__).resolve().parents[1]
 URL = 'https://uaix.org/en-us/tools/ai-memory-package-wizard/?memory=docs-folder&file-handoff=1&loops=1'
 REQUIRED = set('startup-packet memory-maintenance identity world-context totem taboo talisman index system-profile receiver-brief context overview constraints progress decisions memory stack architecture coding-standards operations test-plan owners agent-instructions open-questions risk-register style credential-inventory file-handoff intake-outcome-ledger next-actions agent-pickup long-term-memory report-synthesis next-recursive-prompt'.split())
@@ -70,11 +72,10 @@ def verify_current_versions(root):
         # Only SDK versions are independent of the shared project version.
         versions = set(re.findall(version_pattern,content)) - {'3.3.0', '5.5.6'}
         require(version in content and versions == ({version} - {'3.3.0', '5.5.6'}), f'Stale active version in {name}: {versions}; expected {version}')
-    for path, marker in [('README.md',f'v{version} development handoff'),
-                         ('tools/package.py','Meshable-v{source}.zip'),
-                         ('tools/compile_probe.py',f'version={version}'),
-                         ('firmware/boards/lilygo/tlora-pager-lr1121/bringup/bringup.ino',f'MESHABLE BRINGUP {version}')]:
-        require(marker in (root/path).read_text(), f'Stale version in {path}')
+    # Every literal copy of the version (tools/version.py COPIES) agrees with CMake.
+    stale = version_mismatches(root)
+    require(not stale, 'Stale version copies: ' + '; '.join(stale))
+    require('Meshable-v{source}.zip' in (root/'tools/package.py').read_text(), 'Stale archive name in tools/package.py')
     verify_ledger_header(root, version)
     verify_import_header(root, version)
     verify_version_transition(root, version)

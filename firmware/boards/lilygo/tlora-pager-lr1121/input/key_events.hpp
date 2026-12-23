@@ -10,114 +10,164 @@ namespace meshable::pager_input {
 // v0.1.221): tapped alone it performs `action` when it is released; held, a
 // second key performs that key's `chord` instead (`chorded` set) or nothing.
 struct Binding {
-    bool mapped{}; pager_app::Action action{}; char character{};
-    bool modifier{}; bool chorded{}; pager_app::Action chord{};
+    bool mapped{};
+    pager_app::Action action{};
+    char character{};
+    bool modifier{};
+    bool chorded{};
+    pager_app::Action chord{};
 };
-using KeyMap=std::array<Binding,60>;
+using KeyMap = std::array<Binding, 60>;
 class Events final {
 public:
-    Events(pager_app::Controller& controller,const KeyMap& verified_map) noexcept:controller_(controller),map_(verified_map){}
+    Events(pager_app::Controller& controller, const KeyMap& verified_map) noexcept
+        : controller_(controller), map_(verified_map) {}
     pager_app::ActionResult keyboard(std::uint8_t raw) noexcept {
         using namespace pager_app;
-        if(fault_)return ActionResult::consumed;
-        const unsigned code=raw&0x7fu;const bool press=(raw&0x80u)!=0;
-        if(raw==0)return ActionResult::consumed; // empty FIFO sentinel, not a key
+        if (fault_) return ActionResult::consumed;
+        const unsigned code = raw & 0x7fu;
+        const bool press = (raw & 0x80u) != 0;
+        if (raw == 0) return ActionResult::consumed;  // empty FIFO sentinel, not a key
         // Only the possible 6x10 event range; all other events require recovery.
-        if(code==0||code>map_.size()){invalidate();return ActionResult::rejected;}
-        const auto& b=map_[code-1];
-        if(b.mapped&&b.modifier)return modifier_key(code-1,press,b);
-        if(modifier_down_&&press){ // a chord: the second key never acts alone
-            modifier_used_=true;
-            if(b.mapped&&b.chorded)return controller_.key(code-1,true,b.chord,0);
-            (void)controller_.modifier(code-1,true);return ActionResult::consumed;
+        if (code == 0 || code > map_.size()) {
+            invalidate();
+            return ActionResult::rejected;
         }
-        if(!b.mapped){ // unassigned keys still take part in held-key/wake protection
-            controller_.key(code-1,press,Action::character,0);return ActionResult::consumed;
+        const auto& b = map_[code - 1];
+        if (b.mapped && b.modifier) return modifier_key(code - 1, press, b);
+        if (modifier_down_ && press) {  // a chord: the second key never acts alone
+            modifier_used_ = true;
+            if (b.mapped && b.chorded) return controller_.key(code - 1, true, b.chord, 0);
+            (void)controller_.modifier(code - 1, true);
+            return ActionResult::consumed;
         }
-        return controller_.key(code-1,press,b.action,b.character);
+        if (!b.mapped) {  // unassigned keys still take part in held-key/wake protection
+            controller_.key(code - 1, press, Action::character, 0);
+            return ActionResult::consumed;
+        }
+        return controller_.key(code - 1, press, b.action, b.character);
     }
     pager_app::ActionResult encoder_button(bool pressed) noexcept {
-        if(fault_)return pager_app::ActionResult::consumed;
-        if(button_.attached())return pager_app::ActionResult::rejected;
-        legacy_button_held_=pressed;
-        return controller_.key(60,pressed,wheel_action(pressed));
+        if (fault_) return pager_app::ActionResult::consumed;
+        if (button_.attached()) return pager_app::ActionResult::rejected;
+        legacy_button_held_ = pressed;
+        return controller_.key(60, pressed, wheel_action(pressed));
     }
-    bool attach_button(std::uint64_t now,std::uint32_t stable_ms,std::uint32_t max_gap_ms,
+    bool attach_button(std::uint64_t now, std::uint32_t stable_ms, std::uint32_t max_gap_ms,
                        bool verified_released) noexcept {
-        return !fault_&&!legacy_button_held_&&button_.attach(now,revision(),stable_ms,max_gap_ms,verified_released);
+        return !fault_ && !legacy_button_held_ &&
+               button_.attach(now, revision(), stable_ms, max_gap_ms, verified_released);
     }
-    pager_app::ActionResult button_sample(bool pressed,std::optional<std::uint64_t> now) noexcept {
+    pager_app::ActionResult button_sample(bool pressed, std::optional<std::uint64_t> now) noexcept {
         using namespace pager_app;
-        if(fault_)return ActionResult::consumed;
-        const auto edge=button_.sample(pressed,now,revision());
-        if(edge==ButtonDebounce::Edge::fault){invalidate();return ActionResult::rejected;}
-        if(edge==ButtonDebounce::Edge::none)return ActionResult::consumed;
-        const bool press=edge==ButtonDebounce::Edge::press;
-        const auto result=controller_.key(60,press,wheel_action(press));
-        button_.dispatched(revision());return result;
+        if (fault_) return ActionResult::consumed;
+        const auto edge = button_.sample(pressed, now, revision());
+        if (edge == ButtonDebounce::Edge::fault) {
+            invalidate();
+            return ActionResult::rejected;
+        }
+        if (edge == ButtonDebounce::Edge::none) return ActionResult::consumed;
+        const bool press = edge == ButtonDebounce::Edge::press;
+        const auto result = controller_.key(60, press, wheel_action(press));
+        button_.dispatched(revision());
+        return result;
     }
     // Legacy detents are synthetic-only once raw capture is attached.
     pager_app::ActionResult detent(bool forward) noexcept {
-        if(fault_)return pager_app::ActionResult::consumed;
-        if(encoder_.attached())return pager_app::ActionResult::rejected;
-        if(modifier_down_)modifier_used_=true;
+        if (fault_) return pager_app::ActionResult::consumed;
+        if (encoder_.attached()) return pager_app::ActionResult::rejected;
+        if (modifier_down_) modifier_used_ = true;
         return controller_.rotate(forward);
     }
     // Caller verifies detent phase, direction, sample clock and continuity.
-    bool attach_encoder(std::uint8_t phase,bool increasing_forward,std::uint64_t now,
-                        std::uint32_t max_gap_ms,bool verified) noexcept {
-        if(fault_||!max_gap_ms||!encoder_.attach(phase,increasing_forward,revision(),verified))return false;
-        encoder_last_=now;encoder_gap_=max_gap_ms;return true;
+    bool attach_encoder(std::uint8_t phase, bool increasing_forward, std::uint64_t now,
+                        std::uint32_t max_gap_ms, bool verified) noexcept {
+        if (fault_ || !max_gap_ms ||
+            !encoder_.attach(phase, increasing_forward, revision(), verified))
+            return false;
+        encoder_last_ = now;
+        encoder_gap_ = max_gap_ms;
+        return true;
     }
-    pager_app::ActionResult encoder_sample(std::uint8_t phase,std::optional<std::uint64_t> now) noexcept {
+    pager_app::ActionResult encoder_sample(std::uint8_t phase,
+                                           std::optional<std::uint64_t> now) noexcept {
         using namespace pager_app;
-        if(fault_||!encoder_.attached())return ActionResult::consumed;
-        if(!now||*now<encoder_last_||*now-encoder_last_>encoder_gap_){invalidate();return ActionResult::rejected;}
-        encoder_last_=*now;
-        const auto step=encoder_.sample(phase,revision());
-        if(step==Quadrature::Step::fault){invalidate();return ActionResult::rejected;}
-        if(step==Quadrature::Step::none)return ActionResult::consumed;
-        if(modifier_down_)modifier_used_=true;
-        const auto result=controller_.rotate(step==Quadrature::Step::forward);
+        if (fault_ || !encoder_.attached()) return ActionResult::consumed;
+        if (!now || *now < encoder_last_ || *now - encoder_last_ > encoder_gap_) {
+            invalidate();
+            return ActionResult::rejected;
+        }
+        encoder_last_ = *now;
+        const auto step = encoder_.sample(phase, revision());
+        if (step == Quadrature::Step::fault) {
+            invalidate();
+            return ActionResult::rejected;
+        }
+        if (step == Quadrature::Step::none) return ActionResult::consumed;
+        if (modifier_down_) modifier_used_ = true;
+        const auto result = controller_.rotate(step == Quadrature::Step::forward);
         // Rebase at the just-observed anchor without treating it as new input.
-        (void)encoder_.sample(phase,revision());
+        (void)encoder_.sample(phase, revision());
         return result;
     }
-    void invalidate() noexcept {encoder_.invalidate();button_.invalidate();legacy_button_held_=false;fault_=true;release_modifier();controller_.input_fault();}
-    bool recover(bool verified_all_released) noexcept {
-        if(!controller_.recover_input(verified_all_released))return false;
-        encoder_.invalidate();button_.invalidate();legacy_button_held_=false;fault_=false;release_modifier();return true;
+    void invalidate() noexcept {
+        encoder_.invalidate();
+        button_.invalidate();
+        legacy_button_held_ = false;
+        fault_ = true;
+        release_modifier();
+        controller_.input_fault();
     }
-    bool fault()const noexcept{return fault_;}
-    bool modifier_held()const noexcept{return modifier_down_;}
-    std::uint64_t revision()const noexcept{return controller_.input_revision();}
+    bool recover(bool verified_all_released) noexcept {
+        if (!controller_.recover_input(verified_all_released)) return false;
+        encoder_.invalidate();
+        button_.invalidate();
+        legacy_button_held_ = false;
+        fault_ = false;
+        release_modifier();
+        return true;
+    }
+    bool fault() const noexcept { return fault_; }
+    bool modifier_held() const noexcept { return modifier_down_; }
+    std::uint64_t revision() const noexcept { return controller_.input_revision(); }
+
 private:
     // ALT tapped alone is Back on release; ALT held makes the next key a chord.
-    pager_app::ActionResult modifier_key(unsigned id,bool press,const Binding& b) noexcept {
+    pager_app::ActionResult modifier_key(unsigned id, bool press, const Binding& b) noexcept {
         using pager_app::ActionResult;
-        if(press){
-            if(modifier_down_)return ActionResult::consumed;  // repeated press event
-            modifier_down_=true;modifier_used_=false;modifier_live_=controller_.modifier(id,true);
+        if (press) {
+            if (modifier_down_) return ActionResult::consumed;  // repeated press event
+            modifier_down_ = true;
+            modifier_used_ = false;
+            modifier_live_ = controller_.modifier(id, true);
             return ActionResult::consumed;
         }
-        (void)controller_.modifier(id,false);
-        const bool tap=modifier_down_&&modifier_live_&&!modifier_used_;
+        (void)controller_.modifier(id, false);
+        const bool tap = modifier_down_ && modifier_live_ && !modifier_used_;
         release_modifier();
-        if(!tap)return ActionResult::consumed;
-        const auto result=controller_.key(id,true,b.action,b.character);
-        (void)controller_.key(id,false,b.action,b.character);
+        if (!tap) return ActionResult::consumed;
+        const auto result = controller_.key(id, true, b.action, b.character);
+        (void)controller_.key(id, false, b.action, b.character);
         return result;
     }
     // ALT with the wheel press is Confirm, as ALT+Enter.
     pager_app::Action wheel_action(bool press) noexcept {
-        if(modifier_down_&&press){modifier_used_=true;wheel_chord_=true;}
-        const bool chord=wheel_chord_;
-        if(!press)wheel_chord_=false;
-        return chord?pager_app::Action::confirm:pager_app::Action::select;
+        if (modifier_down_ && press) {
+            modifier_used_ = true;
+            wheel_chord_ = true;
+        }
+        const bool chord = wheel_chord_;
+        if (!press) wheel_chord_ = false;
+        return chord ? pager_app::Action::confirm : pager_app::Action::select;
     }
-    void release_modifier() noexcept {modifier_down_=modifier_used_=modifier_live_=false;}
-    bool modifier_down_{},modifier_used_{},modifier_live_{},wheel_chord_{};
-    pager_app::Controller& controller_;const KeyMap map_;Quadrature encoder_;ButtonDebounce button_;bool legacy_button_held_{},fault_{};
-    std::uint64_t encoder_last_{};std::uint32_t encoder_gap_{};
+    void release_modifier() noexcept { modifier_down_ = modifier_used_ = modifier_live_ = false; }
+    bool modifier_down_{}, modifier_used_{}, modifier_live_{}, wheel_chord_{};
+    pager_app::Controller& controller_;
+    const KeyMap map_;
+    Quadrature encoder_;
+    ButtonDebounce button_;
+    bool legacy_button_held_{}, fault_{};
+    std::uint64_t encoder_last_{};
+    std::uint32_t encoder_gap_{};
 };
-}
+}  // namespace meshable::pager_input

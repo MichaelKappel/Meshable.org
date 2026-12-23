@@ -250,7 +250,8 @@ public:
     StoreRead load(Saved& out) noexcept override {
         if (fail_load) return StoreRead::error;
         if (bytes.empty()) return StoreRead::empty;
-        return decode(bytes.data(), bytes.size(), out) == Load::ok ? StoreRead::ok : StoreRead::corrupt;
+        return decode(bytes.data(), bytes.size(), out) == Load::ok ? StoreRead::ok
+                                                                   : StoreRead::corrupt;
     }
     bool save(const Saved& state) noexcept override {
         if (fail_save) return false;
@@ -282,7 +283,8 @@ struct Device {
         app.service(now);
     }
     void type(const char* text) {
-        for (; *text; ++text) key(Key::character, *text);
+        for (; *text; ++text)
+            key(Key::character, *text);
     }
     App::Rows screen() const {
         App::Rows rows{};
@@ -308,7 +310,8 @@ struct Device {
     }
     // Moves the list cursor to the row containing `label` and selects it.
     bool choose(const char* label) {
-        for (int i = 0; i < 40; ++i) key(Key::up);
+        for (int i = 0; i < 40; ++i)
+            key(Key::up);
         for (int i = 0; i < 40; ++i) {
             const auto rows = screen();
             for (const auto& row : rows)

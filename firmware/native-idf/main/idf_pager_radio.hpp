@@ -23,16 +23,20 @@ public:
 
     bool configure(const mesh::meshtastic::LoRaParams& p) noexcept override {
         switch (kind_) {
-            case Kind::lr1121: return lr_.configure(p);
-            case Kind::sx1262: return sx_.configure(p);
-            case Kind::unknown: break;
+            case Kind::lr1121:
+                return lr_.configure(p);
+            case Kind::sx1262:
+                return sx_.configure(p);
+            case Kind::unknown:
+                break;
         }
         if (lr_.configure(p)) {
             identified(Kind::lr1121);
             return true;
         }
-        if (!lr_.wrong_chip()) return false;  // an LR1121 that failed, or no answer: LR1121 fault stands
-        lr_.clear_fault();                     // not an LR1121: nothing to report from that driver
+        if (!lr_.wrong_chip())
+            return false;   // an LR1121 that failed, or no answer: LR1121 fault stands
+        lr_.clear_fault();  // not an LR1121: nothing to report from that driver
         if (sx_.configure(p)) {
             identified(Kind::sx1262);
             return true;
@@ -41,7 +45,8 @@ public:
             identified(Kind::sx1262);  // an SX126x answered, then failed: its fault stands
             return false;
         }
-        ESP_LOGI("meshable", "LoRa radio: %s", "neither LR1121 nor SX1262 answered; LoRa stays off");
+        ESP_LOGI("meshable", "LoRa radio: %s",
+                 "neither LR1121 nor SX1262 answered; LoRa stays off");
         unsupported_ = true;
         return false;
     }

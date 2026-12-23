@@ -46,9 +46,12 @@ struct Address {
 enum class Model : std::uint8_t { unknown = 0, pager = 1, tdeck_plus = 2 };
 inline const char* model_name(Model m) noexcept {
     switch (m) {
-        case Model::pager: return "T-LoRa Pager";
-        case Model::tdeck_plus: return "T-Deck Plus";
-        case Model::unknown: break;
+        case Model::pager:
+            return "T-LoRa Pager";
+        case Model::tdeck_plus:
+            return "T-Deck Plus";
+        case Model::unknown:
+            break;
     }
     return "Meshable device";
 }
@@ -83,7 +86,8 @@ struct Card {
 };
 
 namespace detail {
-inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2, tag_node = 3, tag_meshcore_key = 4;
+inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2, tag_node = 3,
+                              tag_meshcore_key = 4;
 
 inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
     w.u8(tag_meshtastic);
@@ -186,7 +190,8 @@ inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t siz
     if (!name || !printable(name, len) || is_zero(card.id)) return std::nullopt;
     card.model = model == 1 || model == 2 ? static_cast<Model>(model) : Model::unknown;
     std::memcpy(card.name.chars.data(), name, len);
-    if (!detail::get_settings(r, card.settings, &card.node, &card.meshcore_key)) return std::nullopt;
+    if (!detail::get_settings(r, card.settings, &card.node, &card.meshcore_key))
+        return std::nullopt;
     return card;
 }
 

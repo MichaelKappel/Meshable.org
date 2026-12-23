@@ -13,54 +13,67 @@
 // either separate fixture inhibition or stock software power policy;
 // this graph cannot attest physical protection through reset.
 namespace meshable::native_pager {
-class OfflineProtocol final:public dualmesh::IProtocol {
+class OfflineProtocol final : public dualmesh::IProtocol {
 public:
-    explicit OfflineProtocol(dualmesh::Network n)noexcept:network_(n){}
-    dualmesh::Network network()const noexcept override{return network_;}
-    bool start()noexcept override{return false;}
-    bool stop()noexcept override{return true;}
-    dualmesh::Error admit_tx(const dualmesh::Message&)noexcept override{return dualmesh::Error::offline;}
-    dualmesh::Error submit(const dualmesh::Message&)noexcept override{return dualmesh::Error::offline;}
-    dualmesh::ServiceState service(dualmesh::DecodedMessage&)noexcept override{return dualmesh::ServiceState::idle;}
+    explicit OfflineProtocol(dualmesh::Network n) noexcept : network_(n) {}
+    dualmesh::Network network() const noexcept override { return network_; }
+    bool start() noexcept override { return false; }
+    bool stop() noexcept override { return true; }
+    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override {
+        return dualmesh::Error::offline;
+    }
+    dualmesh::Error submit(const dualmesh::Message&) noexcept override {
+        return dualmesh::Error::offline;
+    }
+    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override {
+        return dualmesh::ServiceState::idle;
+    }
+
 private:
     dualmesh::Network network_;
 };
-class UnavailableAudio final:public pager_app::MessageAlert {
+class UnavailableAudio final : public pager_app::MessageAlert {
 public:
-    bool request(dualmesh::Network)noexcept override{return false;}
-    bool request_timer()noexcept override{return false;}
-    void set_muted(bool)noexcept override{}
-    void service()noexcept override{}
+    bool request(dualmesh::Network) noexcept override { return false; }
+    bool request_timer() noexcept override { return false; }
+    void set_muted(bool) noexcept override {}
+    void service() noexcept override {}
 };
 
-struct EncoderSample {std::uint8_t phase{};bool pressed{};};
-class BoardOwner:public pager_bus::InhibitOwner,public native_display::PreparedPanelOwner {
+struct EncoderSample {
+    std::uint8_t phase{};
+    bool pressed{};
+};
+class BoardOwner : public pager_bus::InhibitOwner, public native_display::PreparedPanelOwner {
 public:
     using pager_bus::InhibitOwner::continuity_epoch;
     using native_display::PreparedPanelOwner::continuity_epoch;
     // Nonzero only for the prepared board session: RF isolated by configured
     // rails, screen initially dark, checked panel/key setup, one dispatcher.
     // Stock software custody does not attest independent preboot power.
-    virtual std::optional<std::uint64_t> runtime_epoch()noexcept=0;
+    virtual std::optional<std::uint64_t> runtime_epoch() noexcept = 0;
     // Independent, verified physical release; an empty FIFO is not enough.
-    virtual bool keys_released()noexcept=0;
+    virtual bool keys_released() noexcept = 0;
     // Software-managed stock boot remains distinct from the fixture.
-    virtual bool software_power_ready()noexcept{return false;}
-    virtual bool service_power()noexcept{return true;}
-    virtual bool verify_power_now()noexcept{return service_power();}
+    virtual bool software_power_ready() noexcept { return false; }
+    virtual bool service_power() noexcept { return true; }
+    virtual bool verify_power_now() noexcept { return service_power(); }
     // Short header warning from the power policy owner, or null when healthy.
-    virtual const char* power_note()noexcept{return nullptr;}
-    virtual portable::Service* notebook()noexcept{return nullptr;}
+    virtual const char* power_note() noexcept { return nullptr; }
+    virtual portable::Service* notebook() noexcept { return nullptr; }
     // Bluetooth contacts app, when the build has a Bluetooth link.
-    virtual contacts::App* bluetooth()noexcept{return nullptr;}
-    virtual bool has_encoder()const noexcept{return false;}
-    virtual std::optional<EncoderSample> encoder_sample()noexcept{return {};}
-    virtual bool encoder_forward()const noexcept{return true;}
+    virtual contacts::App* bluetooth() noexcept { return nullptr; }
+    virtual bool has_encoder() const noexcept { return false; }
+    virtual std::optional<EncoderSample> encoder_sample() noexcept { return {}; }
+    virtual bool encoder_forward() const noexcept { return true; }
 };
 struct Handles {
-    i2c_master_dev_handle_t charger{},gauge{},keyboard{};
+    i2c_master_dev_handle_t charger{}, gauge{}, keyboard{};
     spi_device_handle_t panel{};
-    bool valid()const noexcept{return charger&&gauge&&keyboard&&panel&&charger!=gauge&&charger!=keyboard&&gauge!=keyboard;}
+    bool valid() const noexcept {
+        return charger && gauge && keyboard && panel && charger != gauge && charger != keyboard &&
+               gauge != keyboard;
+    }
 };
 
 // Keep in static storage on target, not the app_main stack. Only caller-owned
@@ -70,124 +83,180 @@ class IdfPagerRuntime final {
 public:
     enum class State { detached, initial_power, waiting_keys, running, fault, retired };
     enum class Fault { none, admission, continuity, charger, power, clock, input, display };
-    IdfPagerRuntime(BoardOwner& owner,Handles handles,native_display::PanelWindow window,
-                    const pager_input::KeyMap& map,pager_bus::SpiClock& clock,
-                    std::uint64_t strip_budget_us)noexcept
-        :owner_(owner),handles_(handles),window_(window),clock_(clock),budget_(strip_budget_us),
-         events_(controls_,map),panel_(owner,handles.panel,window,gate_,clock),
-         gated_(panel_,gate_,clock,strip_budget_us),presenter_(gated_){}
-    IdfPagerRuntime(const IdfPagerRuntime&)=delete;
-    IdfPagerRuntime& operator=(const IdfPagerRuntime&)=delete;
-    State state()const noexcept{return state_;}
-    const char* power_detail()const noexcept{return detail_;}
-    Fault fault()const noexcept{return fault_;}
-    const pager_app::Frame& frame()const noexcept{return frame_;}
+    IdfPagerRuntime(BoardOwner& owner, Handles handles, native_display::PanelWindow window,
+                    const pager_input::KeyMap& map, pager_bus::SpiClock& clock,
+                    std::uint64_t strip_budget_us) noexcept
+        : owner_(owner),
+          handles_(handles),
+          window_(window),
+          clock_(clock),
+          budget_(strip_budget_us),
+          events_(controls_, map),
+          panel_(owner, handles.panel, window, gate_, clock),
+          gated_(panel_, gate_, clock, strip_budget_us),
+          presenter_(gated_) {}
+    IdfPagerRuntime(const IdfPagerRuntime&) = delete;
+    IdfPagerRuntime& operator=(const IdfPagerRuntime&) = delete;
+    State state() const noexcept { return state_; }
+    const char* power_detail() const noexcept { return detail_; }
+    Fault fault() const noexcept { return fault_; }
+    const pager_app::Frame& frame() const noexcept { return frame_; }
     // What the panel shows: the shell frame, or the legible contacts page.
-    const pager_display::Grid& shown()const noexcept{return shown_;}
-    bool visible()const noexcept{return state_==State::running&&presenter_.visible();}
-    bool start()noexcept {
-        if(state_!=State::detached)return false;
-        const auto e=owner_.runtime_epoch();
-        if(!handles_.valid()||!window_.valid()||!budget_||!e||!*e)return reject(Fault::admission);
-        const auto i=owner_.continuity_epoch(handles_.charger), p=owner_.continuity_epoch(handles_.panel);
-        if(!i||!*i||!p||!*p)return reject(Fault::admission);
-        epoch_=*e;i2c_epoch_=*i;panel_epoch_=*p;
-        if(!current())return fail(Fault::continuity);
+    const pager_display::Grid& shown() const noexcept { return shown_; }
+    bool visible() const noexcept { return state_ == State::running && presenter_.visible(); }
+    bool start() noexcept {
+        if (state_ != State::detached) return false;
+        const auto e = owner_.runtime_epoch();
+        if (!handles_.valid() || !window_.valid() || !budget_ || !e || !*e)
+            return reject(Fault::admission);
+        const auto i = owner_.continuity_epoch(handles_.charger),
+                   p = owner_.continuity_epoch(handles_.panel);
+        if (!i || !*i || !p || !*p) return reject(Fault::admission);
+        epoch_ = *e;
+        i2c_epoch_ = *i;
+        panel_epoch_ = *p;
+        if (!current()) return fail(Fault::continuity);
         // Apply the existing narrow, read-back-verified charger inhibition
         // contract BEFORE admitting the power observer, keypad or pixels.
-        if(!owner_.software_power_ready()&&inhibit_.prepare(owner_,handles_.charger)!=pager_power::Result::observed_inhibited)
+        if (!owner_.software_power_ready() &&
+            inhibit_.prepare(owner_, handles_.charger) != pager_power::Result::observed_inhibited)
             return fail(Fault::charger);
-        if(!current()||!power_.attach(owner_,handles_.charger,handles_.gauge)||!current())
+        if (!current() || !power_.attach(owner_, handles_.charger, handles_.gauge) || !current())
             return fail(Fault::continuity);
-        state_=State::initial_power;
+        state_ = State::initial_power;
         return true;
     }
-    State step()noexcept {
-        if(state_!=State::initial_power&&state_!=State::waiting_keys&&state_!=State::running)return state_;
-        if(!current()){fail(Fault::continuity);return state_;}
-        if(!owner_.service_power()||!current()){fail(Fault::power);return state_;}
-        auto sample=[&]()noexcept{return millis();};
-        const auto now=sample();
-        if(!now){fail(Fault::clock);return state_;}
-        const auto tick=runtime_.tick_checked(now,sample);
-        if(!current()){fail(Fault::continuity);return state_;}
-        if(!tick.local_clock_valid||tick.power==pager_monitor::Poll::clock_error){fail(Fault::clock);return state_;}
+    State step() noexcept {
+        if (state_ != State::initial_power && state_ != State::waiting_keys &&
+            state_ != State::running)
+            return state_;
+        if (!current()) {
+            fail(Fault::continuity);
+            return state_;
+        }
+        if (!owner_.service_power() || !current()) {
+            fail(Fault::power);
+            return state_;
+        }
+        auto sample = [&]() noexcept { return millis(); };
+        const auto now = sample();
+        if (!now) {
+            fail(Fault::clock);
+            return state_;
+        }
+        const auto tick = runtime_.tick_checked(now, sample);
+        if (!current()) {
+            fail(Fault::continuity);
+            return state_;
+        }
+        if (!tick.local_clock_valid || tick.power == pager_monitor::Poll::clock_error) {
+            fail(Fault::clock);
+            return state_;
+        }
         // Losing the shared I2C session is structural. Everything else about
         // battery and charger telemetry is shown on screen, never fatal: a dark
         // screen protects nothing and hides the warning from the user.
-        if(tick.power==pager_monitor::Poll::unavailable){
-            detail_="power transport lost";fail(Fault::power);return state_;
+        if (tick.power == pager_monitor::Poll::unavailable) {
+            detail_ = "power transport lost";
+            fail(Fault::power);
+            return state_;
         }
         // Fixture boards (independent CE inhibition) keep their register-level
         // inhibition check on every completed sample; the stock policy owner
         // verifies its own registers in service_power().
-        if(tick.power==pager_monitor::Poll::sampled&&!owner_.software_power_ready()&&
-           pager_power::inspect(power_)!=pager_power::Result::observed_inhibited){
-            detail_="BQ25896 inhibition changed";fail(Fault::charger);return state_;
+        if (tick.power == pager_monitor::Poll::sampled && !owner_.software_power_ready() &&
+            pager_power::inspect(power_) != pager_power::Result::observed_inhibited) {
+            detail_ = "BQ25896 inhibition changed";
+            fail(Fault::charger);
+            return state_;
         }
         // The first completed attempt, good or not, admits the keypad and
         // pixels. A missing or unprovisioned battery must not block the UI.
-        if((tick.power==pager_monitor::Poll::sampled||tick.power==pager_monitor::Poll::timed_out)&&
-           state_==State::initial_power)
-            state_=State::waiting_keys;
-        if(state_==State::waiting_keys){
-            if(!owner_.keys_released())return state_;
-            if(!current()||!keyboard_.attach(owner_,handles_.keyboard,events_,true)||!current()){
-                fail(Fault::input);return state_;
+        if ((tick.power == pager_monitor::Poll::sampled ||
+             tick.power == pager_monitor::Poll::timed_out) &&
+            state_ == State::initial_power)
+            state_ = State::waiting_keys;
+        if (state_ == State::waiting_keys) {
+            if (!owner_.keys_released()) return state_;
+            if (!current() || !keyboard_.attach(owner_, handles_.keyboard, events_, true) ||
+                !current()) {
+                fail(Fault::input);
+                return state_;
             }
-            if(owner_.has_encoder()){
-                const auto e=owner_.encoder_sample();
-                const auto t=sample();
-                if(!e||e->pressed||!t||!current()||
-                   !events_.attach_encoder(e->phase,owner_.encoder_forward(),*t,100,true)||
-                   !events_.attach_button(*t,25,100,true)){
-                    fail(Fault::input);return state_;
+            if (owner_.has_encoder()) {
+                const auto e = owner_.encoder_sample();
+                const auto t = sample();
+                if (!e || e->pressed || !t || !current() ||
+                    !events_.attach_encoder(e->phase, owner_.encoder_forward(), *t, 100, true) ||
+                    !events_.attach_button(*t, 25, 100, true)) {
+                    fail(Fault::input);
+                    return state_;
                 }
             }
-            state_=State::running;
+            state_ = State::running;
         }
-        if(state_!=State::running)return state_;
+        if (state_ != State::running) return state_;
         // Bluetooth runs every loop, screen on or off: messages keep arriving.
-        auto* bt=owner_.bluetooth();
-        if(bt){
+        auto* bt = owner_.bluetooth();
+        if (bt) {
             bt->service(*now);
             // v0.1.235: the wheel check fails after a 100 ms gap, so a slow
             // app step is named in the boot log (once per 10 s at most).
-            if(const auto after=sample();after&&*after>*now+80&&*after>=slow_logged_+10000){
-                slow_logged_=*after;
-                ESP_LOGW("meshable","Slow app step: %u ms",static_cast<unsigned>(*after-*now));
+            if (const auto after = sample();
+                after && *after > *now + 80 && *after >= slow_logged_ + 10000) {
+                slow_logged_ = *after;
+                ESP_LOGW("meshable", "Slow app step: %u ms", static_cast<unsigned>(*after - *now));
             }
-            controls_.bind_bluetooth(bt,*now);
-            if(bt->attention()!=bt_attention_){bt_attention_=bt->attention();(void)controls_.wake_for_message();}
+            controls_.bind_bluetooth(bt, *now);
+            if (bt->attention() != bt_attention_) {
+                bt_attention_ = bt->attention();
+                (void)controls_.wake_for_message();
+            }
         }
-        auto* storage=owner_.notebook();
-        if(storage){
+        auto* storage = owner_.notebook();
+        if (storage) {
             storage->poll(*now);
-            if(storage->boundary())controls_.drain_profile_input();
-            controls_.bind_notebook(storage->present()?&storage->book:nullptr,*now);
+            if (storage->boundary()) controls_.drain_profile_input();
+            controls_.bind_notebook(storage->present() ? &storage->book : nullptr, *now);
         }
-        bool released=true;
-        if(owner_.has_encoder()){
-            const auto e=owner_.encoder_sample();
-            const auto t=sample();
-            if(!e||!t||!current()){fail(Fault::input);return state_;}
-            released=!e->pressed;
-            (void)events_.encoder_sample(e->phase,t);
-            (void)events_.button_sample(e->pressed,t);
+        bool released = true;
+        if (owner_.has_encoder()) {
+            const auto e = owner_.encoder_sample();
+            const auto t = sample();
+            if (!e || !t || !current()) {
+                fail(Fault::input);
+                return state_;
+            }
+            released = !e->pressed;
+            (void)events_.encoder_sample(e->phase, t);
+            (void)events_.button_sample(e->pressed, t);
             // A quarantined wheel stream (sample gap, bad phase) drops the
             // uncertain gesture; it is re-anchored at the current detent once
             // the wheel button and keys are verified released. Repeated
             // faults within a minute indicate hardware trouble and stop.
-            if(events_.fault()&&!recover_wheel(*t)){fail(Fault::input);return state_;}
+            if (events_.fault() && !recover_wheel(*t)) {
+                fail(Fault::input);
+                return state_;
+            }
         }
-        const auto input=keyboard_.poll_checked(sample,20);
-        if(input==native_input::IdfKeyboard::Result::idle&&released&&keyboard_.released())controls_.profile_input_idle();
-        if(input==native_input::IdfKeyboard::Result::fault||!current()){
-            fail(Fault::input);return state_;
+        const auto input = keyboard_.poll_checked(sample, 20);
+        if (input == native_input::IdfKeyboard::Result::idle && released && keyboard_.released())
+            controls_.profile_input_idle();
+        // v0.1.239 (review C4): a keyboard fault with the bus still current
+        // (a late read, a wheel turn during a batch, an uncertain edge) is
+        // re-synchronised without replaying any key, as the wheel is.
+        if ((input == native_input::IdfKeyboard::Result::fault && !recover_keyboard(*now)) ||
+            !current()) {
+            fail(Fault::input);
+            return state_;
         }
-        if(!pager_app::render_checked_frame(frame_,shell_,controls_,sample(),runtime_.alert_failures(),
-                    0,runtime_.suppressed_alerts(),&runtime_.receive_health(),runtime_.alert_lifecycle())||!current()){
-            fail(Fault::clock);return state_;
+        if (!pager_app::render_checked_frame(
+                frame_, shell_, controls_, sample(), runtime_.alert_failures(), 0,
+                runtime_.suppressed_alerts(), &runtime_.receive_health(),
+                runtime_.alert_lifecycle()) ||
+            !current()) {
+            fail(Fault::clock);
+            return state_;
         }
         // Actual UI, not the synthetic probe. Expose absent features on every
         // awake screen without overwriting the app's navigation or content.
@@ -195,162 +264,264 @@ public:
         // Never overwrites the app's navigation rows.
         // Bluetooth contacts use the legible tier: 8 rows of one readable
         // size, laid out by the app; the shell keeps its own frame beneath.
-        bool legible=false;
+        bool legible = false;
         char status[24]{};
-        const bool saver=controls_.energy().mode==pager_app::EnergyMode::saver;
-        if(bt&&bt->active()){bt->set_rows(ui::pager_legible.rows);bt->draw(bt_screen_);}
-        if(!frame_.blank){
-            const bool no_sd=storage&&storage->unavailable()&&!storage->present();
-            if(owner_.software_power_ready()){
-                const auto t=sample();
-                const auto view=t?monitor_.view(*t):pager_monitor::View{};
-                const char* note=owner_.power_note();
-                const char* power=note?note:pager_app::power_header(view);
-                legible_status(view,note,status);
+        const bool saver = controls_.energy().mode == pager_app::EnergyMode::saver;
+        if (bt && bt->active()) {
+            bt->set_rows(ui::pager_legible.rows);
+            bt->draw(bt_screen_);
+        }
+        if (!frame_.blank) {
+            const bool no_sd = storage && storage->unavailable() && !storage->present();
+            if (owner_.software_power_ready()) {
+                const auto t = sample();
+                const auto view = t ? monitor_.view(*t) : pager_monitor::View{};
+                const char* note = owner_.power_note();
+                const char* power = note ? note : pager_app::power_header(view);
+                legible_status(view, note, status);
                 // Scratch wider than the row; Frame::put clips to the panel.
-                char header[2*pager_app::Frame::cols]{};
-                if(bt&&bt->active()){
+                char header[2 * pager_app::Frame::cols]{};
+                if (bt && bt->active()) {
                     // The app's own title takes the brand's place; saver and
                     // power stay visible on every screen.
                     char tail[48]{};
-                    std::snprintf(tail,sizeof tail," | %s | %s",saver?"SAVER ON":"SAVER OFF",power);
-                    const auto room=pager_app::Frame::cols-std::min(std::strlen(tail),pager_app::Frame::cols);
-                    const auto title=std::min(std::strlen(bt_screen_.rows[0].text.data()),room);
-                    std::memcpy(header,bt_screen_.rows[0].text.data(),title);
-                    std::memcpy(header+title,tail,std::strlen(tail)+1);
-                }else if(bt){
-                    char badge[16]{},lora[16]{};
-                    bt->badge(badge,sizeof badge);
-                    bt->lora_badge(lora,sizeof lora);
-                    std::snprintf(header,sizeof header,"Meshable | %s | %s | %s%s | %s",saver?"SAVER ON":"SAVER OFF",
-                                  badge,lora,no_sd?" | NO SD":"",power);
-                    if(std::strlen(header)>=pager_app::Frame::cols)
-                        std::snprintf(header,sizeof header,"%s | %s | %s%s | %s",saver?"SAVER ON":"SAVER OFF",
-                                      badge,lora,no_sd?" | NO SD":"",power);
-                }else std::snprintf(header,sizeof header,"Meshable | %s | RF OFF%s | %s",saver?"SAVER ON":"SAVER OFF",
-                              no_sd?" | NO SD":"",power);
-                frame_.put(0,header);
-            }else frame_.put(0,saver?"Meshable | ENERGY SAVER ON | RF OFF | Audio unavailable":
-                               "Meshable | Energy Saver OFF | RF OFF | Audio unavailable");
+                    std::snprintf(tail, sizeof tail, " | %s | %s", saver ? "SAVER ON" : "SAVER OFF",
+                                  power);
+                    const auto room = pager_app::Frame::cols -
+                                      std::min(std::strlen(tail), pager_app::Frame::cols);
+                    const auto title = std::min(std::strlen(bt_screen_.rows[0].text.data()), room);
+                    std::memcpy(header, bt_screen_.rows[0].text.data(), title);
+                    std::memcpy(header + title, tail, std::strlen(tail) + 1);
+                } else if (bt) {
+                    char badge[16]{}, lora[16]{};
+                    bt->badge(badge, sizeof badge);
+                    bt->lora_badge(lora, sizeof lora);
+                    std::snprintf(header, sizeof header, "Meshable | %s | %s | %s%s | %s",
+                                  saver ? "SAVER ON" : "SAVER OFF", badge, lora,
+                                  no_sd ? " | NO SD" : "", power);
+                    if (std::strlen(header) >= pager_app::Frame::cols)
+                        std::snprintf(header, sizeof header, "%s | %s | %s%s | %s",
+                                      saver ? "SAVER ON" : "SAVER OFF", badge, lora,
+                                      no_sd ? " | NO SD" : "", power);
+                } else
+                    std::snprintf(header, sizeof header, "Meshable | %s | RF OFF%s | %s",
+                                  saver ? "SAVER ON" : "SAVER OFF", no_sd ? " | NO SD" : "", power);
+                frame_.put(0, header);
+            } else
+                frame_.put(0, saver ? "Meshable | ENERGY SAVER ON | RF OFF | Audio unavailable"
+                                    : "Meshable | Energy Saver OFF | RF OFF | Audio unavailable");
         }
-        const bool book=storage&&storage->present()&&storage->book.visible();
-        if(storage&&storage->present()&&!frame_.blank){
-            if(book){
-                storage->book.draw(storage->rows,true);
-                for(unsigned i=1;i<storage->rows.size();++i)frame_.put(i,storage->rows[i].data());
-            }else if(!bt&&shell_.status().screen==pager_app::Screen::home&&!shell_.draft_paused()&&
-                     controls_.overlay()==pager_app::Overlay::none)frame_.put(12,"P: Portable SD notes");
+        const bool book = storage && storage->present() && storage->book.visible();
+        if (storage && storage->present() && !frame_.blank) {
+            if (book) {
+                storage->book.draw(storage->rows, true);
+                for (unsigned i = 1; i < storage->rows.size(); ++i)
+                    frame_.put(i, storage->rows[i].data());
+            } else if (!bt && shell_.status().screen == pager_app::Screen::home &&
+                       !shell_.draft_paused() && controls_.overlay() == pager_app::Overlay::none)
+                frame_.put(12, "P: Portable SD notes");
         }
-        if(bt&&!frame_.blank&&!book){
-            if(bt->active()){
-                legible_title(bt_screen_.rows[0],saver,status);
-                legible=true;
-            }else if(shell_.status().screen==pager_app::Screen::home&&!shell_.draft_paused()&&
-                     controls_.overlay()==pager_app::Overlay::none){
-                char hint[2*pager_app::Frame::cols]{};
-                const auto unread=bt->unread();
+        if (bt && !frame_.blank && !book) {
+            if (bt->active()) {
+                legible_title(bt_screen_.rows[0], saver, status);
+                legible = true;
+            } else if (shell_.status().screen == pager_app::Screen::home &&
+                       !shell_.draft_paused() && controls_.overlay() == pager_app::Overlay::none) {
+                char hint[2 * pager_app::Frame::cols]{};
+                const auto unread = bt->unread();
                 char count[16]{};
-                if(unread)std::snprintf(count,sizeof count," (%u new)",static_cast<unsigned>(unread>99?99:unread));
-                std::snprintf(hint,sizeof hint,"B: %s%s%s",bt->lora_state()==contacts::App::Lora::absent?
-                              "Bluetooth contacts":!bt->state().setup_done?"Set up messaging":"Contacts and LoRa",count,
-                              storage&&storage->present()?" | P: SD notes":"");
-                frame_.put(12,hint);
+                if (unread)
+                    std::snprintf(count, sizeof count, " (%u new)",
+                                  static_cast<unsigned>(unread > 99 ? 99 : unread));
+                std::snprintf(hint, sizeof hint, "B: %s%s%s",
+                              bt->lora_state() == contacts::App::Lora::absent ? "Bluetooth contacts"
+                              : !bt->state().setup_done                       ? "Set up messaging"
+                                                                              : "Contacts and LoRa",
+                              count, storage && storage->present() ? " | P: SD notes" : "");
+                frame_.put(12, hint);
             }
         }
         // Device tools on the legible tier: Home (v0.1.219) and every other
         // shell screen (v0.1.220). SD notes keep their own compact view.
-        bool tools=false;
-        if(!legible&&!frame_.blank&&!book){
-            char chips[ui::line_bytes+1]{};
-            if(bt)bt->status_line(chips,sizeof chips);
+        bool tools = false;
+        if (!legible && !frame_.blank && !book) {
+            char chips[ui::line_bytes + 1]{};
+            if (bt) bt->status_line(chips, sizeof chips);
             // Home has its own page; every other shell screen and overlay is
             // the shell's frame reflowed onto the legible tier (v0.1.220).
-            if(pager_app::legible_home(shell_,controls_,bt!=nullptr,storage&&storage->present(),chips,tools_page_)||
-               pager_app::legible_shell(frame_,shell_,controls_,tools_page_)){
-                ui::layout(tools_page_,ui::pager_legible.rows,tools_screen_);
-                legible_title(tools_screen_.rows[0],saver,status);
-                tools=true;
+            if (pager_app::legible_home(shell_, controls_, bt != nullptr,
+                                        storage && storage->present(), chips, tools_page_) ||
+                pager_app::legible_shell(frame_, shell_, controls_, tools_page_)) {
+                ui::layout(tools_page_, ui::pager_legible.rows, tools_screen_);
+                legible_title(tools_screen_.rows[0], saver, status);
+                tools = true;
             }
         }
-        if(legible)shown_.from(bt_screen_,frame_.blank,frame_.brightness);
-        else if(tools)shown_.from(tools_screen_,frame_.blank,frame_.brightness);
-        else shown_.from(frame_);
-        if(!presenter_.service(shown_)||!current()){fail(Fault::display);return state_;}
+        if (legible)
+            shown_.from(bt_screen_, frame_.blank, frame_.brightness);
+        else if (tools)
+            shown_.from(tools_screen_, frame_.blank, frame_.brightness);
+        else
+            shown_.from(frame_);
+        if (!presenter_.service(shown_) || !current()) {
+            fail(Fault::display);
+            return state_;
+        }
         return state_;
     }
     // One terminal retirement; physical handle and power release stays with
     // board owner. No reuse of an uncertain bus or renderer.
-    bool retire()noexcept {
-        if(state_==State::retired)return true;
-        if(state_==State::fault)return false;
-        keyboard_.invalidate();power_.detach();gate_.inhibit();
-        if(state_!=State::detached&&!owner_.light_visible(false))return fail(Fault::display);
-        frame_.clear();frame_.blank=true;state_=State::retired;return true;
+    bool retire() noexcept {
+        if (state_ == State::retired) return true;
+        if (state_ == State::fault) return false;
+        keyboard_.invalidate();
+        power_.detach();
+        gate_.inhibit();
+        if (state_ != State::detached && !owner_.light_visible(false)) return fail(Fault::display);
+        frame_.clear();
+        frame_.blank = true;
+        state_ = State::retired;
+        return true;
     }
-    unsigned wheel_recoveries()const noexcept{return wheel_recoveries_;}
-    static constexpr unsigned wheel_recovery_limit=5;
+    unsigned wheel_recoveries() const noexcept { return wheel_recoveries_; }
+    unsigned keyboard_recoveries() const noexcept { return keyboard_recoveries_; }
+    // Recoveries allowed per minute, for the wheel and the keyboard each; more
+    // indicate hardware trouble and stop the device.
+    static constexpr unsigned wheel_recovery_limit = 5;
+    static constexpr unsigned keyboard_recovery_limit = 5;
     std::uint64_t slow_logged_{};
+
 private:
-    bool recover_wheel(std::uint64_t now)noexcept {
-        if(now-wheel_window_start_>=60000){wheel_window_start_=now;wheel_window_count_=0;}
-        if(++wheel_window_count_>wheel_recovery_limit)return false;
-        const auto e=owner_.encoder_sample();
-        if(!e||e->pressed||!owner_.keys_released()||!keyboard_.released()||!current())return false;
-        if(!events_.recover(true)||!events_.attach_encoder(e->phase,owner_.encoder_forward(),now,100,true)||
-           !events_.attach_button(now,25,100,true))return false;
-        ++wheel_recoveries_;return true;
+    // At most `limit` uses in any minute-long window.
+    struct Budget {
+        std::uint64_t start{};
+        unsigned used{};
+        bool take(std::uint64_t now, unsigned limit) noexcept {
+            if (now - start >= 60000) {
+                start = now;
+                used = 0;
+            }
+            return ++used <= limit;
+        }
+    };
+    // Clears the input quarantine and anchors the wheel and its button at
+    // their current state; neither may be held.
+    bool reanchor_input(std::uint64_t now) noexcept {
+        if (!owner_.has_encoder()) return events_.recover(owner_.keys_released());
+        const auto e = owner_.encoder_sample();
+        return e && !e->pressed && events_.recover(owner_.keys_released()) &&
+               events_.attach_encoder(e->phase, owner_.encoder_forward(), now, 100, true) &&
+               events_.attach_button(now, 25, 100, true);
     }
-    std::optional<std::uint64_t> millis()noexcept {
-        const auto t=clock_.micros();
-        if(!t||(last_us_&&*t<*last_us_))return {};
-        last_us_=*t;return *t/1000;
+    bool recover_wheel(std::uint64_t now) noexcept {
+        if (!wheel_budget_.take(now, wheel_recovery_limit) || !owner_.keys_released() ||
+            !keyboard_.released() || !current() || !reanchor_input(now))
+            return false;
+        ++wheel_recoveries_;
+        return true;
     }
-    bool current()noexcept {
-        if(owner_.runtime_epoch()!=epoch_||(!owner_.externally_inhibited(handles_.charger,i2c_epoch_)&&!owner_.software_power_ready()))return false;
-        for(auto h:{handles_.charger,handles_.gauge,handles_.keyboard})
-            if(owner_.continuity_epoch(h)!=i2c_epoch_)return false;
-        return owner_.continuity_epoch(handles_.panel)==panel_epoch_&&owner_.runtime_epoch()==epoch_;
+    bool recover_keyboard(std::uint64_t now) noexcept {
+        if (!keyboard_budget_.take(now, keyboard_recovery_limit) || !current() ||
+            !reanchor_input(now) || !keyboard_.resync(events_))
+            return false;
+        ++keyboard_recoveries_;
+        ESP_LOGW("meshable", "Keyboard input re-synchronised (%u); keys pressed then were dropped",
+                 keyboard_recoveries_);
+        return true;
     }
-    bool reject(Fault f)noexcept{fault_=f;state_=State::fault;return false;}
-    bool fail(Fault f)noexcept {
-        if(state_==State::fault)return false;
-        fault_=f;state_=State::fault;gate_.inhibit();keyboard_.invalidate();power_.detach();
-        frame_.clear();frame_.blank=true;
-        (void)owner_.light_visible(false);owner_.latch_recovery();
+    std::optional<std::uint64_t> millis() noexcept {
+        const auto t = clock_.micros();
+        if (!t || (last_us_ && *t < *last_us_)) return {};
+        last_us_ = *t;
+        return *t / 1000;
+    }
+    bool current() noexcept {
+        if (owner_.runtime_epoch() != epoch_ ||
+            (!owner_.externally_inhibited(handles_.charger, i2c_epoch_) &&
+             !owner_.software_power_ready()))
+            return false;
+        for (auto h : {handles_.charger, handles_.gauge, handles_.keyboard})
+            if (owner_.continuity_epoch(h) != i2c_epoch_) return false;
+        return owner_.continuity_epoch(handles_.panel) == panel_epoch_ &&
+               owner_.runtime_epoch() == epoch_;
+    }
+    bool reject(Fault f) noexcept {
+        fault_ = f;
+        state_ = State::fault;
+        return false;
+    }
+    bool fail(Fault f) noexcept {
+        if (state_ == State::fault) return false;
+        fault_ = f;
+        state_ = State::fault;
+        gate_.inhibit();
+        keyboard_.invalidate();
+        power_.detach();
+        frame_.clear();
+        frame_.blank = true;
+        (void)owner_.light_visible(false);
+        owner_.latch_recovery();
         return false;
     }
     const char* detail_{"power or battery observation"};
-    BoardOwner& owner_;Handles handles_;native_display::PanelWindow window_;pager_bus::SpiClock& clock_;
-    const std::uint64_t budget_;std::optional<std::uint64_t> last_us_{};
-    std::uint64_t epoch_{},i2c_epoch_{},panel_epoch_{};State state_{State::detached};Fault fault_{Fault::none};
-    std::uint64_t wheel_window_start_{};unsigned wheel_window_count_{},wheel_recoveries_{};
-    std::uint32_t bt_attention_{};ui::Screen bt_screen_{};pager_display::Grid shown_{};
-    ui::Page tools_page_{};ui::Screen tools_screen_{};
+    BoardOwner& owner_;
+    Handles handles_;
+    native_display::PanelWindow window_;
+    pager_bus::SpiClock& clock_;
+    const std::uint64_t budget_;
+    std::optional<std::uint64_t> last_us_{};
+    std::uint64_t epoch_{}, i2c_epoch_{}, panel_epoch_{};
+    State state_{State::detached};
+    Fault fault_{Fault::none};
+    Budget wheel_budget_{}, keyboard_budget_{};
+    unsigned wheel_recoveries_{}, keyboard_recoveries_{};
+    std::uint32_t bt_attention_{};
+    ui::Screen bt_screen_{};
+    pager_display::Grid shown_{};
+    ui::Page tools_page_{};
+    ui::Screen tools_screen_{};
     // Legible title: the battery badge, or an urgent power word instead.
-    static void legible_status(const pager_monitor::View& view,const char* note,char (&out)[24])noexcept{
-        const char* urgent=note?note:pager_app::power_header(view);
-        const bool alarm=note||(view.battery&&(view.battery->overtemperature()||view.battery->shutdown_requested()))||
-            !view.charger_display()||view.charger_display()->faulted();
-        if(alarm){std::snprintf(out,sizeof out,"%.23s",urgent);return;}
-        char badge[16]{};pager_app::battery_badge(badge,view);
-        std::snprintf(out,sizeof out,"%s",badge);
+    static void legible_status(const pager_monitor::View& view, const char* note,
+                               char (&out)[24]) noexcept {
+        const char* urgent = note ? note : pager_app::power_header(view);
+        const bool alarm = note ||
+                           (view.battery && (view.battery->overtemperature() ||
+                                             view.battery->shutdown_requested())) ||
+                           !view.charger_display() || view.charger_display()->faulted();
+        if (alarm) {
+            std::snprintf(out, sizeof out, "%.23s", urgent);
+            return;
+        }
+        char badge[16]{};
+        pager_app::battery_badge(badge, view);
+        std::snprintf(out, sizeof out, "%s", badge);
     }
     // App title on the left, status right-aligned; amber while Energy Saver is on.
-    static void legible_title(ui::Line& line,bool saver,const char* status)noexcept{
+    static void legible_title(ui::Line& line, bool saver, const char* status) noexcept {
         char tail[32]{};
-        std::snprintf(tail,sizeof tail,"%s%s%s ",saver?"SAVER":"",saver&&*status?" ":"",status);
-        char left[ui::line_bytes+1]{};
-        std::memcpy(left,line.text.data(),line.size());
-        ui::spread(line,saver?ui::Role::saver:ui::Role::title,left,tail);
+        std::snprintf(tail, sizeof tail, "%s%s%s ", saver ? "SAVER" : "",
+                      saver && *status ? " " : "", status);
+        char left[ui::line_bytes + 1]{};
+        std::memcpy(left, line.text.data(), line.size());
+        ui::spread(line, saver ? ui::Role::saver : ui::Role::title, left, tail);
     }
-    OfflineProtocol mt_{dualmesh::Network::meshtastic},mc_{dualmesh::Network::meshcore};
-    dualmesh::MessagingService messages_{mt_,mc_};dualmesh::Inbox inbox_;
-    pager_bus::IdfChargerInhibit inhibit_;pager_bus::IdfPower power_;
-    pager_monitor::Monitor monitor_{power_,power_};pager_app::Workspace workspace_;
-    pager_app::Shell shell_{messages_,inbox_,monitor_,&workspace_};pager_app::Controller controls_{shell_};
-    UnavailableAudio audio_;pager_app::Runtime runtime_{shell_,controls_,messages_,inbox_,audio_};
-    pager_input::Events events_;native_input::IdfKeyboard keyboard_;
-    pager_bus::SpiGate gate_;native_display::IdfPanel panel_;pager_display::GatedPanel gated_;
-    pager_display::Presenter presenter_;pager_app::Frame frame_{};
+    OfflineProtocol mt_{dualmesh::Network::meshtastic}, mc_{dualmesh::Network::meshcore};
+    dualmesh::MessagingService messages_{mt_, mc_};
+    dualmesh::Inbox inbox_;
+    pager_bus::IdfChargerInhibit inhibit_;
+    pager_bus::IdfPower power_;
+    pager_monitor::Monitor monitor_{power_, power_};
+    pager_app::Workspace workspace_;
+    pager_app::Shell shell_{messages_, inbox_, monitor_, &workspace_};
+    pager_app::Controller controls_{shell_};
+    UnavailableAudio audio_;
+    pager_app::Runtime runtime_{shell_, controls_, messages_, inbox_, audio_};
+    pager_input::Events events_;
+    native_input::IdfKeyboard keyboard_;
+    pager_bus::SpiGate gate_;
+    native_display::IdfPanel panel_;
+    pager_display::GatedPanel gated_;
+    pager_display::Presenter presenter_;
+    pager_app::Frame frame_{};
 };
-}
+}  // namespace meshable::native_pager

@@ -42,6 +42,7 @@
 // computation (a few tens of milliseconds on an ESP32-S3); the result is
 // kept.
 #include "meshtastic.hpp"
+#include "recent.hpp"
 #include "worker.hpp"
 #include "../contacts/wire.hpp"
 
@@ -100,7 +101,9 @@ inline std::uint8_t last_byte(std::uint32_t node) noexcept {
 }
 
 // Node numbers 0-3 and 0xffffffff are reserved by Meshtastic.
-inline bool valid_node(std::uint32_t n) noexcept { return n >= 4 && n != meshtastic::broadcast; }
+inline bool valid_node(std::uint32_t n) noexcept {
+    return n >= 4 && n != meshtastic::broadcast;
+}
 
 class Node {
 public:
@@ -121,8 +124,10 @@ public:
         bool proven{};
     };
     struct Stats {
-        std::uint32_t sent{}, received{}, ignored{}, acks{}, relayed{}, relays_cancelled{}, relays_skipped{};
-        std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{}, legacy_refused{}, pki_kept{};
+        std::uint32_t sent{}, received{}, ignored{}, acks{}, relayed{}, relays_cancelled{},
+            relays_skipped{};
+        std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{},
+            legacy_refused{}, pki_kept{};
         std::uint32_t acks_proven{}, ack_proofs_bad{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
@@ -134,7 +139,8 @@ public:
     // node is asked for it, and how often one node gets our node info.
     static constexpr std::uint64_t key_wait_ms = 15000, key_request_gap_ms = 5 * 60 * 1000,
                                    info_reply_gap_ms = 60 * 1000;
-    static constexpr std::size_t queue_capacity = 6, events_capacity = 12, relay_capacity = 2, peers_capacity = 16;
+    static constexpr std::size_t queue_capacity = 6, events_capacity = 12, relay_capacity = 2,
+                                 peers_capacity = 16;
     // Stock contention window bounds (RadioInterface.h CWmin/CWmax).
     static constexpr int cw_min = 3, cw_max = 8;
     // One learned key, for saving across restarts.
@@ -174,14 +180,16 @@ public:
         cfg_.user.has_public_key = cfg_.pki;
         if (cfg_.pki) {
             if (!same_key || public_key_ == x25519::Key{})
-                public_key_ = x25519::is_zero(cfg.public_key) ? x25519::public_key(cfg.private_key) : cfg.public_key;
+                public_key_ = x25519::is_zero(cfg.public_key) ? x25519::public_key(cfg.private_key)
+                                                              : cfg.public_key;
             cfg_.user.public_key = public_key_;
         } else {
             public_key_ = {};
         }
         if (!same_key) {
-            for (auto& peer : peers_) peer.shared_state = Shared::unknown;  // keys derived from the old one
-            ++pki_epoch_;  // a job still out comes back stale
+            for (auto& peer : peers_)
+                peer.shared_state = Shared::unknown;  // keys derived from the old one
+            ++pki_epoch_;                             // a job still out comes back stale
         }
         params_ = *p;
         slot_ms_ = slot_time_ms(params_);
@@ -218,8 +226,7 @@ public:
         queue_ = {};
         queued_ = 0;
         sending_ = 0;
-        seen_ = {};
-        seen_next_ = 0;
+        seen_.clear();
         peers_ = {};
         ++key_epoch_;
         events_ = {};
@@ -236,8 +243,10 @@ public:
         cfg_.user.role = on ? meshtastic::role_client : meshtastic::role_client_mute;
         if (on) return;
         for (std::size_t i = 0; i < queued_;) {
-            if (queue_[i].relay && !(transmitting_ && sending_ == i)) drop(i);
-            else ++i;
+            if (queue_[i].relay && !(transmitting_ && sending_ == i))
+                drop(i);
+            else
+                ++i;
         }
     }
     bool relaying() const noexcept { return cfg_.relay; }
@@ -267,8 +276,10 @@ public:
     // post-scan window (RadioInterface::computeSlotTimeMsec).
     static std::uint32_t slot_time_ms(const meshtastic::LoRaParams& p) noexcept {
         if (!p.bandwidth_hz) return 1;
-        const double symbol_ms = static_cast<double>(1u << p.spreading_factor) / (p.bandwidth_hz / 1000.0);
-        const double cad = p.wide ? 4.0 + (2.0 * p.spreading_factor + 3.0) / 32.0 : 2.5;  // max(2.25, 2 + 0.5)
+        const double symbol_ms =
+            static_cast<double>(1u << p.spreading_factor) / (p.bandwidth_hz / 1000.0);
+        const double cad =
+            p.wide ? 4.0 + (2.0 * p.spreading_factor + 3.0) / 32.0 : 2.5;  // max(2.25, 2 + 0.5)
         return static_cast<std::uint32_t>(cad * symbol_ms + 7.6);
     }
     // Stock CWsize: Arduino map(snr, -20, 10, CWmin, CWmax), integer, unclamped.
@@ -281,7 +292,8 @@ public:
     // Queues text for one node (direct, acknowledged) or for everyone on the
     // channel (to = broadcast). `id` is the Meshtastic packet id; retries of
     // the same message must reuse it so receivers drop duplicates.
-    bool send_text(std::uint32_t to, const char* text, std::uint32_t id, std::uint32_t token) noexcept {
+    bool send_text(std::uint32_t to, const char* text, std::uint32_t id,
+                   std::uint32_t token) noexcept {
         if (!running_ || !text || !*text || !id || !token) return false;
         if (to != meshtastic::broadcast && !valid_node(to)) return false;
         const auto n = std::strlen(text);
@@ -301,9 +313,12 @@ public:
         for (unsigned i = 0; i < 4; ++i) {
             const auto e = radio_.poll(f);
             if (e == LoRaRadio::Event::none) break;
-            if (e == LoRaRadio::Event::received) receive(f);
-            else if (e == LoRaRadio::Event::tx_done) transmitted(true);
-            else if (e == LoRaRadio::Event::tx_failed) transmitted(false);
+            if (e == LoRaRadio::Event::received)
+                receive(f);
+            else if (e == LoRaRadio::Event::tx_done)
+                transmitted(true);
+            else if (e == LoRaRadio::Event::tx_failed)
+                transmitted(false);
             else if (e == LoRaRadio::Event::fault) {
                 stop();
                 return;
@@ -335,7 +350,8 @@ public:
     bool poll(Event& out) noexcept {
         if (!events_size_) return false;
         out = events_[0];
-        for (std::size_t i = 1; i < events_size_; ++i) events_[i - 1] = events_[i];
+        for (std::size_t i = 1; i < events_size_; ++i)
+            events_[i - 1] = events_[i];
         --events_size_;
         return true;
     }
@@ -445,7 +461,8 @@ private:
         return *p;
     }
     void learn_key(std::uint32_t node, const x25519::Key& key) noexcept {
-        if (!cfg_.pki || key == public_key_ || x25519::is_zero(key)) return;  // our own key is never theirs
+        if (!cfg_.pki || key == public_key_ || x25519::is_zero(key))
+            return;  // our own key is never theirs
         auto& p = peer(node);
         if (p.has_key) {
             if (p.key != key) ++stats_.key_mismatches;  // first key heard is kept
@@ -477,7 +494,8 @@ private:
     }
     bool key_pending(std::uint32_t node) noexcept {
         Peer* p = find(node);
-        return cfg_.pki && p && p->has_key && (p->shared_state == Shared::unknown || p->shared_state == Shared::busy);
+        return cfg_.pki && p && p->has_key &&
+               (p->shared_state == Shared::unknown || p->shared_state == Shared::busy);
     }
     void collect_pki() noexcept {
         if (pki_job_.done()) {
@@ -514,19 +532,21 @@ private:
     }
 
     // ---- queue ----------------------------------------------------------------
-    bool enqueue(std::uint32_t to, const meshtastic::Data& d, std::uint32_t id, std::uint32_t token, bool want_ack,
-                 bool priority, bool pki = false) noexcept {
+    bool enqueue(std::uint32_t to, const meshtastic::Data& d, std::uint32_t id, std::uint32_t token,
+                 bool want_ack, bool priority, bool pki = false) noexcept {
         if (queued_ == queue_capacity && !evict_relay()) return false;
         for (std::size_t i = 0; i < queued_; ++i)
             if (token && queue_[i].token == token) return false;
-        if (d.payload_size > meshtastic::max_payload || (d.payload_size && !d.payload)) return false;
+        if (d.payload_size > meshtastic::max_payload || (d.payload_size && !d.payload))
+            return false;
         const auto size = meshtastic::data_size(d);
         if (size > meshtastic::max_payload) return false;
         // Built in place: an Outgoing is about 560 bytes, too much for the
         // stack of the task that also runs X25519.
         std::size_t at = queued_;
         if (priority) {
-            for (std::size_t i = queued_; i > 0; --i) queue_[i] = queue_[i - 1];
+            for (std::size_t i = queued_; i > 0; --i)
+                queue_[i] = queue_[i - 1];
             at = 0;
         }
         ++queued_;
@@ -563,11 +583,13 @@ private:
         const auto d = q.data();
         if (q.pki)
             if (const auto* k = shared_key(q.to)) {
-                q.size = meshtastic::build_pki(q.header, d, *k, jitter(0xffffffffu) | 1u, q.frame.data(), q.frame.size());
+                q.size = meshtastic::build_pki(q.header, d, *k, jitter(0xffffffffu) | 1u,
+                                               q.frame.data(), q.frame.size());
                 if (q.size) ++stats_.pki_sent;
                 return q.size != 0;
             }
-        q.size = meshtastic::build(q.header, d, cfg_.channel, cfg_.settings.preset, q.frame.data(), q.frame.size());
+        q.size = meshtastic::build(q.header, d, cfg_.channel, cfg_.settings.preset, q.frame.data(),
+                                   q.frame.size());
         return q.size != 0;
     }
 
@@ -585,7 +607,8 @@ private:
     }
     std::size_t relays_queued() const noexcept {
         std::size_t n = 0;
-        for (std::size_t i = 0; i < queued_; ++i) n += queue_[i].relay ? 1 : 0;
+        for (std::size_t i = 0; i < queued_; ++i)
+            n += queue_[i].relay ? 1 : 0;
         return n;
     }
     // The heard frame again, with one hop less and this node as relay.
@@ -604,7 +627,8 @@ private:
         o = Outgoing{};
         std::memcpy(o.frame.data(), f.data.data(), f.size);
         o.size = f.size;
-        o.frame[12] = static_cast<std::uint8_t>((f.data[12] & ~0x07u) | ((h.hop_limit() - 1) & 0x07u));
+        o.frame[12] =
+            static_cast<std::uint8_t>((f.data[12] & ~0x07u) | ((h.hop_limit() - 1) & 0x07u));
         o.frame[14] = 0;  // no next-hop preference: we learn no routes (stock NextHopRouter)
         o.frame[15] = mine;
         o.id = h.id;
@@ -632,7 +656,8 @@ private:
     }
 
     void drop(std::size_t i) noexcept {
-        for (std::size_t j = i + 1; j < queued_; ++j) queue_[j - 1] = queue_[j];
+        for (std::size_t j = i + 1; j < queued_; ++j)
+            queue_[j - 1] = queue_[j];
         --queued_;
     }
 
@@ -669,7 +694,8 @@ private:
             }
             const auto cost = meshtastic::airtime_us(params_, q.size);
             const auto allowed = window_ms * 1000u * params_.duty_permille / 1000u;
-            if (params_.duty_permille < 1000 && window_used(now_) + cost > (q.relay ? allowed / 2 : allowed)) {
+            if (params_.duty_permille < 1000 &&
+                window_used(now_) + cost > (q.relay ? allowed / 2 : allowed)) {
                 if (q.token) emit_failed(q.token, q.id, Failure::busy);
                 if (q.relay) ++stats_.relays_skipped;
                 drop(i);
@@ -716,11 +742,7 @@ private:
     }
 
     bool seen(std::uint32_t from, std::uint32_t id) noexcept {
-        for (const auto& s : seen_)
-            if (s.from == from && s.id == id) return true;
-        seen_[seen_next_] = Seen{from, id};
-        seen_next_ = (seen_next_ + 1) % seen_.size();
-        return false;
+        return seen_.seen_or_remember(Seen{from, id});
     }
 
     void receive(const LoRaRadio::Frame& f) noexcept {
@@ -732,8 +754,9 @@ private:
         if (h.from == cfg_.node || !valid_node(h.from)) return;
         // A private packet for us whose pair key the worker is still making:
         // keep it (before the duplicate check) and read it when the key is ready.
-        if (!reading_kept_ && cfg_.pki && h.to == cfg_.node && meshtastic::maybe_pki(f.data.data(), f.size) &&
-            !shared_key(h.from) && key_pending(h.from)) {
+        if (!reading_kept_ && cfg_.pki && h.to == cfg_.node &&
+            meshtastic::maybe_pki(f.data.data(), f.size) && !shared_key(h.from) &&
+            key_pending(h.from)) {
             Kept* slot = &kept_[0];
             for (auto& k : kept_) {
                 if (!k.used) {
@@ -754,10 +777,13 @@ private:
         meshtastic::Parsed p;
         bool ok = false, pki_unknown = false;
         if (cfg_.pki && h.to == cfg_.node && meshtastic::maybe_pki(f.data.data(), f.size)) {
-            if (const auto* k = shared_key(h.from)) ok = meshtastic::parse_pki(f.data.data(), f.size, *k, p);
-            else pki_unknown = !knows_key(h.from);
+            if (const auto* k = shared_key(h.from))
+                ok = meshtastic::parse_pki(f.data.data(), f.size, *k, p);
+            else
+                pki_unknown = !knows_key(h.from);
         }
-        if (!ok) ok = meshtastic::parse(f.data.data(), f.size, cfg_.channel, cfg_.settings.preset, p);
+        if (!ok)
+            ok = meshtastic::parse(f.data.data(), f.size, cfg_.channel, cfg_.settings.preset, p);
         if (!ok) {
             if (pki_unknown) {
                 // They wrote to us privately but we lack their key: say so,
@@ -777,10 +803,12 @@ private:
         relay(f, h);
         const bool to_me = h.to == cfg_.node;
         if (h.to != meshtastic::broadcast && !to_me) return;  // someone else's direct message
-        push(Event{EventKind::heard, h.from, h.to, 0, h.id, Failure::none, {}, {}, f.rssi_dbm, f.snr_db});
+        push(Event{
+            EventKind::heard, h.from, h.to, 0, h.id, Failure::none, {}, {}, f.rssi_dbm, f.snr_db});
         const auto& d = p.data;
         if (cfg_.pki && to_me && !p.pki && d.portnum == meshtastic::port_text) {
-            ++stats_.legacy_refused;  // stock "Rejecting legacy DM" (CVE-2025-53627): no event, no ACK
+            ++stats_.legacy_refused;  // stock "Rejecting legacy DM" (CVE-2025-53627): no event, no
+                                      // ACK
             return;
         }
         if (d.portnum == meshtastic::port_text && d.payload_size) {
@@ -812,10 +840,12 @@ private:
                     if (q.pki) {
                         std::uint8_t rest[24];
                         std::size_t rest_size = sizeof rest;
-                        const auto proof = meshtastic::split_ack_proof(d.payload, d.payload_size, rest, rest_size);
+                        const auto proof =
+                            meshtastic::split_ack_proof(d.payload, d.payload_size, rest, rest_size);
                         if (proof) {
                             const auto* k = shared_key(h.from);
-                            if (!k || meshtastic::ack_proof(*k, h.from, h.to, d.request_id, rest, rest_size) != *proof) {
+                            if (!k || meshtastic::ack_proof(*k, h.from, h.to, d.request_id, rest,
+                                                            rest_size) != *proof) {
                                 ++stats_.ack_proofs_bad;
                                 break;
                             }
@@ -824,8 +854,8 @@ private:
                         }
                     }
                     push(done);
-                } else if (reason && *reason == meshtastic::routing_pki_unknown_pubkey && q.pki && !q.retried &&
-                           !(transmitting_ && sending_ == i)) {
+                } else if (reason && *reason == meshtastic::routing_pki_unknown_pubkey && q.pki &&
+                           !q.retried && !(transmitting_ && sending_ == i)) {
                     // They lacked our key: send it, then the message once
                     // more under a new id (theirs marks the old one seen).
                     announce(h.from, false);
@@ -836,11 +866,14 @@ private:
                     break;
                 } else {
                     emit_failed(q.token, q.id,
-                                reason && *reason == meshtastic::routing_pki_unknown_pubkey ? Failure::no_key
-                                                                                            : Failure::rejected);
+                                reason && *reason == meshtastic::routing_pki_unknown_pubkey
+                                    ? Failure::no_key
+                                    : Failure::rejected);
                 }
-                if (!(transmitting_ && sending_ == i)) drop(i);
-                else q.token = 0;  // finishing transmission; nothing more to report
+                if (!(transmitting_ && sending_ == i))
+                    drop(i);
+                else
+                    q.token = 0;  // finishing transmission; nothing more to report
                 break;
             }
         }
@@ -867,7 +900,8 @@ private:
         const auto n = meshtastic::encode_routing_error(reason, routing, sizeof routing);
         send_routing(h, routing, n);
     }
-    void send_routing(const meshtastic::Header& h, const std::uint8_t* routing, std::size_t n) noexcept {
+    void send_routing(const meshtastic::Header& h, const std::uint8_t* routing,
+                      std::size_t n) noexcept {
         meshtastic::Data d{};
         d.portnum = meshtastic::port_routing;
         d.payload = routing;
@@ -901,7 +935,8 @@ private:
 
     std::uint32_t fresh_id() noexcept {
         std::uint32_t id = 0;
-        while (!id) id = jitter(0xfffffffeu) + 1;
+        while (!id)
+            id = jitter(0xfffffffeu) + 1;
         return id;
     }
 
@@ -916,7 +951,8 @@ private:
             // Keep delivery results; drop the oldest arrival notice instead.
             for (std::size_t i = 0; i < events_size_; ++i)
                 if (events_[i].kind == EventKind::heard) {
-                    for (std::size_t j = i + 1; j < events_size_; ++j) events_[j - 1] = events_[j];
+                    for (std::size_t j = i + 1; j < events_size_; ++j)
+                        events_[j - 1] = events_[j];
                     --events_size_;
                     break;
                 }
@@ -927,6 +963,7 @@ private:
 
     struct Seen {
         std::uint32_t from{}, id{};
+        bool operator==(const Seen& o) const noexcept { return from == o.from && id == o.id; }
     };
 
     LoRaRadio& radio_;
@@ -943,8 +980,7 @@ private:
     std::array<Outgoing, queue_capacity> queue_{};
     std::size_t queued_{};
     std::array<Spend, 60> spend_{};
-    std::array<Seen, 64> seen_{};
-    std::size_t seen_next_{};
+    Recent<Seen, 64> seen_{};
     std::array<Peer, peers_capacity> peers_{};
     std::uint32_t use_clock_{}, key_epoch_{}, slot_ms_{1};
     std::array<Event, events_capacity> events_{};

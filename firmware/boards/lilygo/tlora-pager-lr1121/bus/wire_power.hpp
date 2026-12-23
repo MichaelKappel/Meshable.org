@@ -23,24 +23,39 @@ public:
     bool attached() const noexcept { return attached_; }
     bool read(std::uint8_t reg, std::uint8_t& value) noexcept override {
         if (reg != pager_power::identity_register && reg != pager_power::control_register &&
-            reg != pager_power::current_register) return false;
+            reg != pager_power::current_register)
+            return false;
         std::array<std::uint8_t, 2> bytes{};
         if (!read_bytes(charger_address, reg, 1, bytes)) return false;
-        value = bytes[0]; return true;
+        value = bytes[0];
+        return true;
     }
     // Explicitly deny all data writes. Only address-pointer transactions below.
     bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
     bool read(std::uint8_t cmd, std::uint8_t& low, std::uint8_t& high) noexcept override {
         using namespace pager_gauge;
         switch (cmd) {
-            case battery_status: case operation_status: case voltage: case current:
-            case temperature: case remaining: case full: case time_empty: case time_full: case soc: break;
-            default: return false;
+            case battery_status:
+            case operation_status:
+            case voltage:
+            case current:
+            case temperature:
+            case remaining:
+            case full:
+            case time_empty:
+            case time_full:
+            case soc:
+                break;
+            default:
+                return false;
         }
         std::array<std::uint8_t, 2> bytes{};
         if (!read_bytes(gauge_address, cmd, 2, bytes)) return false;
-        low = bytes[0]; high = bytes[1]; return true;
+        low = bytes[0];
+        high = bytes[1];
+        return true;
     }
+
 private:
     bool read_bytes(std::uint8_t address, std::uint8_t reg, std::size_t count,
                     std::array<std::uint8_t, 2>& bytes) noexcept {
@@ -49,15 +64,20 @@ private:
         // On an unexpected buffer failure do not transmit a partial command.
         // Latch fault; owner must reset/recreate bus and port before reuse.
         if (wire_.write(reg) != 1 || wire_.endTransmission(false) != 0) {
-            fault_ = true; return false;
+            fault_ = true;
+            return false;
         }
         if (wire_.requestFrom(address, count, true) != count ||
             wire_.available() != static_cast<int>(count)) {
-            fault_ = true; return false;
+            fault_ = true;
+            return false;
         }
         for (std::size_t i = 0; i < count; ++i) {
             const int byte = wire_.read();
-            if (byte < 0 || byte > 255) { fault_ = true; return false; }
+            if (byte < 0 || byte > 255) {
+                fault_ = true;
+                return false;
+            }
             bytes[i] = static_cast<std::uint8_t>(byte);
         }
         return true;
@@ -65,4 +85,4 @@ private:
     TwoWire& wire_;
     bool attached_{}, fault_{};
 };
-} // namespace meshable::pager_bus
+}  // namespace meshable::pager_bus

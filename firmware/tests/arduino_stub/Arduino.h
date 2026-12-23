@@ -10,6 +10,7 @@ struct StubSerial {
 };
 extern StubSerial Serial;
 extern std::uint32_t fake_millis;
-inline std::uint32_t millis() { return fake_millis; }
+inline std::uint32_t millis() {
+    return fake_millis;
+}
 inline void delay(unsigned) {}
-

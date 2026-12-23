@@ -7,6 +7,8 @@ import subprocess
 import unittest
 from unittest.mock import patch
 from compile_probe import compile_probe, FQBN, SKETCH, CORE_ROOT, ROOT, APP_LIMIT, main, board_sources, BOARD_ROOT, source_hashes
+from version import project_version
+VERSION = project_version()
 
 
 class CompileProbeTests(unittest.TestCase):
@@ -26,7 +28,7 @@ class CompileProbeTests(unittest.TestCase):
                     self.assertEqual((lib/'src'/name).read_bytes(), (CORE_ROOT/'src'/name).read_bytes())
                 self.assertIn('includes=DualMeshCore.h', (lib/'library.properties').read_text())
                 self.assertIn('url=https://meshable.org', (lib/'library.properties').read_text())
-                self.assertIn('version=0.1.189', (lib/'library.properties').read_text())
+                self.assertIn('version=' + VERSION, (lib/'library.properties').read_text())
                 self.assertEqual((lib/'src/dualmesh/inbox.hpp').read_bytes(), (CORE_ROOT/'include/dualmesh/inbox.hpp').read_bytes())
                 self.assertEqual((lib/'src/dualmesh/wire_frame.hpp').read_bytes(), (CORE_ROOT/'include/dualmesh/wire_frame.hpp').read_bytes())
                 for path in board_sources():

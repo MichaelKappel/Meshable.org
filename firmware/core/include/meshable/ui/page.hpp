@@ -94,8 +94,10 @@ inline Window window(const Page& page, std::size_t rows) noexcept {
     if (w.kept > w.view) {
         const long last = static_cast<long>(w.kept - w.view);
         long base = 0;
-        if (anchor != Page::none) base = anchor >= w.view ? static_cast<long>(anchor - w.view + 1) : 0;
-        else if (page.bottom) base = last;
+        if (anchor != Page::none)
+            base = anchor >= w.view ? static_cast<long>(anchor - w.view + 1) : 0;
+        else if (page.bottom)
+            base = last;
         base += page.scroll;
         w.start = static_cast<std::size_t>(base < 0 ? 0 : base > last ? last : base);
     }
@@ -115,12 +117,16 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
         char hint[line_bytes + 2]{' '};
         std::memcpy(hint + 1, page.hint.text.data(), page.hint.size());
         out.rows[w.rows - 1].set(page.hint.role == Role::text ? Role::hint : page.hint.role,
-                                 page.hint.columns() + 2 <= page_cols && page.hint.size() ? hint : page.hint.text.data());
+                                 page.hint.columns() + 2 <= page_cols && page.hint.size()
+                                     ? hint
+                                     : page.hint.text.data());
     }
-    for (std::size_t i = 0; i < w.footers; ++i) out.rows[w.rows - 1 - w.footers + i] = page.footer[i];
+    for (std::size_t i = 0; i < w.footers; ++i)
+        out.rows[w.rows - 1 - w.footers + i] = page.footer[i];
     const std::size_t shown = w.kept - w.start < w.view ? w.kept - w.start : w.view;
     const std::size_t top = page.pack_bottom ? 1 + w.view - shown : 1;
-    for (std::size_t r = 0; r < shown; ++r) out.rows[top + r] = page.body[w.keep[w.start + r]];
+    for (std::size_t r = 0; r < shown; ++r)
+        out.rows[top + r] = page.body[w.keep[w.start + r]];
     if (w.kept > w.view) {
         out.hidden_above = w.start;
         out.hidden_below = w.kept - w.start - w.view;
@@ -152,17 +158,20 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
 // Adds `text` as word-wrapped lines of at most 40 columns (plain text only).
 // Returns the number of lines added.
 // `width` below 40 leaves room before the scroll cue in the last column.
-inline std::size_t para(Page& page, Role role, const char* text, std::size_t width = page_cols) noexcept {
+inline std::size_t para(Page& page, Role role, const char* text,
+                        std::size_t width = page_cols) noexcept {
     if (width == 0 || width > page_cols) width = page_cols;
     std::size_t added = 0;
     while (text && *text) {
-        while (*text == ' ') ++text;
+        while (*text == ' ')
+            ++text;
         if (!*text) break;
         const std::size_t len = std::strlen(text);
         std::size_t take = len;
         if (len > width) {
             take = width;
-            while (take > 0 && text[take] != ' ') --take;
+            while (take > 0 && text[take] != ' ')
+                --take;
             if (take == 0) take = width;  // one long word: split it
         }
         char line[page_cols + 1]{};
@@ -191,7 +200,8 @@ inline void spread(Line& line, Role role, const char* left, const char* right) n
         text[n++] = ' ';
         ++cols;
     }
-    for (std::size_t i = 0; right && right[i] && n < line_bytes; ++i) text[n++] = right[i];
+    for (std::size_t i = 0; right && right[i] && n < line_bytes; ++i)
+        text[n++] = right[i];
     line.set(role, text);
 }
 
@@ -199,7 +209,8 @@ inline void spread(Line& line, Role role, const char* left, const char* right) n
 #if defined(__GNUC__)
 __attribute__((format(printf, 3, 4)))
 #endif
-inline std::size_t addf(Page& page, Role role, const char* format, ...) noexcept {
+inline std::size_t
+addf(Page& page, Role role, const char* format, ...) noexcept {
     char scratch[200];
     va_list args;
     va_start(args, format);

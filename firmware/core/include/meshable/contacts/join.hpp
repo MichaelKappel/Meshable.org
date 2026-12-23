@@ -42,7 +42,8 @@ inline constexpr const char* join_url_prefix = "https://meshable.org/join#";
 
 inline std::size_t encode(const Join& j, std::uint8_t* out, std::size_t capacity) noexcept {
     if (!j.has_network() && !j.has_contact) return 0;
-    if (!meshtastic::valid(j.meshtastic) || !meshcore::valid(j.meshcore) || !j.channel.valid()) return 0;
+    if (!meshtastic::valid(j.meshtastic) || !meshcore::valid(j.meshcore) || !j.channel.valid())
+        return 0;
     if (j.key == Join::Key::included && j.channel.public_key()) return 0;
     if (j.has_contact && (is_zero(j.id) || j.name.empty())) return 0;
     Writer w(out, capacity);
@@ -98,8 +99,8 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
     if (!data || size < 4 || size > join_payload_max) return std::nullopt;
     Reader r(data, size);
     std::uint8_t m{}, j{}, version{}, flags{};
-    if (!r.u8(m) || !r.u8(j) || m != 'M' || j != 'J' || !r.u8(version) || version != 1 || !r.u8(flags) ||
-        (flags & ~1u))
+    if (!r.u8(m) || !r.u8(j) || m != 'M' || j != 'J' || !r.u8(version) || version != 1 ||
+        !r.u8(flags) || (flags & ~1u))
         return std::nullopt;
     Join out{};
     unsigned seen = 0;
@@ -118,7 +119,8 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
                 break;
             case 2: {
                 const auto* p = r.take(len);
-                if (!p || len > mesh::meshtastic::channel_name_max || !printable(p, len)) return std::nullopt;
+                if (!p || len > mesh::meshtastic::channel_name_max || !printable(p, len))
+                    return std::nullopt;
                 std::memcpy(out.channel.name.chars.data(), p, len);
                 break;
             }
@@ -134,8 +136,9 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
             }
             case 4: {
                 std::uint8_t model{}, n{};
-                if (len < 16 + 1 + 4 + 1 + 1 || !r.bytes(out.id.data(), out.id.size()) || !r.u8(model) ||
-                    !r.u32(out.node) || !r.u8(n) || n == 0 || n > name_max || 16u + 1 + 4 + 1 + n != len)
+                if (len < 16 + 1 + 4 + 1 + 1 || !r.bytes(out.id.data(), out.id.size()) ||
+                    !r.u8(model) || !r.u32(out.node) || !r.u8(n) || n == 0 || n > name_max ||
+                    16u + 1 + 4 + 1 + n != len)
                     return std::nullopt;
                 const auto* p = r.take(n);
                 if (!p || !printable(p, n) || is_zero(out.id)) return std::nullopt;
@@ -145,8 +148,9 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
                 break;
             }
             case 5:
-                if (len != 10 || !r.u32(out.meshcore.frequency_khz) || !r.u32(out.meshcore.bandwidth_hz) ||
-                    !r.u8(out.meshcore.spreading_factor) || !r.u8(out.meshcore.coding_rate))
+                if (len != 10 || !r.u32(out.meshcore.frequency_khz) ||
+                    !r.u32(out.meshcore.bandwidth_hz) || !r.u8(out.meshcore.spreading_factor) ||
+                    !r.u8(out.meshcore.coding_rate))
                     return std::nullopt;
                 break;
             case 6:
@@ -167,13 +171,16 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
 }
 
 // ---- base64url (RFC 4648 section 5, no padding) ------------------------------
-inline std::size_t base64url(const std::uint8_t* in, std::size_t n, char* out, std::size_t cap) noexcept {
-    static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+inline std::size_t base64url(const std::uint8_t* in, std::size_t n, char* out,
+                             std::size_t cap) noexcept {
+    static constexpr char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     const std::size_t need = (n * 4 + 2) / 3;
     if (cap < need + 1) return 0;
     std::size_t k = 0;
     for (std::size_t i = 0; i < n; i += 3) {
-        const std::uint32_t v = std::uint32_t{in[i]} << 16 | (i + 1 < n ? std::uint32_t{in[i + 1]} << 8 : 0) |
+        const std::uint32_t v = std::uint32_t{in[i]} << 16 |
+                                (i + 1 < n ? std::uint32_t{in[i + 1]} << 8 : 0) |
                                 (i + 2 < n ? in[i + 2] : 0u);
         out[k++] = alphabet[(v >> 18) & 63];
         out[k++] = alphabet[(v >> 12) & 63];
@@ -192,7 +199,8 @@ inline std::size_t unbase64url(std::string_view in, std::uint8_t* out, std::size
         if (c == '_' || c == '/') return 63;
         return -1;
     };
-    while (!in.empty() && in.back() == '=') in.remove_suffix(1);
+    while (!in.empty() && in.back() == '=')
+        in.remove_suffix(1);
     if (in.size() % 4 == 1) return 0;
     std::size_t k = 0;
     std::uint32_t acc = 0;
@@ -265,7 +273,8 @@ inline std::size_t ndef_uri(std::string_view url, std::uint8_t* out, std::size_t
 }
 
 // The URL of the first URI record of an NDEF message, written into `out`.
-inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* out, std::size_t cap) noexcept {
+inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* out,
+                                  std::size_t cap) noexcept {
     std::size_t at = 0;
     while (at + 3 <= n) {
         const std::uint8_t h = msg[at];
@@ -279,8 +288,8 @@ inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* 
             payload_len = msg[p++];
         } else {
             if (p + 4 > n) return 0;
-            payload_len = std::size_t{msg[p]} << 24 | std::size_t{msg[p + 1]} << 16 | std::size_t{msg[p + 2]} << 8 |
-                          msg[p + 3];
+            payload_len = std::size_t{msg[p]} << 24 | std::size_t{msg[p + 1]} << 16 |
+                          std::size_t{msg[p + 2]} << 8 | msg[p + 3];
             p += 4;
         }
         std::size_t id_len = 0;
@@ -292,7 +301,8 @@ inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* 
         const std::uint8_t* type = msg + p;
         const std::uint8_t* payload = type + type_len + id_len;
         if (tnf == 1 && type_len == 1 && type[0] == 'U' && payload_len >= 1) {
-            static constexpr const char* prefixes[] = {"", "http://www.", "https://www.", "http://", "https://"};
+            static constexpr const char* prefixes[] = {"", "http://www.", "https://www.", "http://",
+                                                       "https://"};
             const char* prefix = payload[0] < 5 ? prefixes[payload[0]] : "";
             const auto pl = std::strlen(prefix), rest = payload_len - 1;
             if (pl + rest + 1 > cap) return 0;
@@ -300,7 +310,9 @@ inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* 
             std::memcpy(out + pl, payload + 1, rest);
             out[pl + rest] = 0;
             for (std::size_t i = 0; i < pl + rest; ++i)
-                if (static_cast<unsigned char>(out[i]) < 32 || static_cast<unsigned char>(out[i]) > 126) return 0;
+                if (static_cast<unsigned char>(out[i]) < 32 ||
+                    static_cast<unsigned char>(out[i]) > 126)
+                    return 0;
             return pl + rest;
         }
         if (h & 0x40) return 0;  // message end without a URI record
@@ -311,7 +323,8 @@ inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* 
 
 // Type 2 tag data area (from page 4): NDEF TLV then terminator, padded to
 // whole 4-byte pages. Returns bytes to write (a multiple of 4).
-inline std::size_t type2_image(const std::uint8_t* ndef, std::size_t n, std::uint8_t* out, std::size_t cap) noexcept {
+inline std::size_t type2_image(const std::uint8_t* ndef, std::size_t n, std::uint8_t* out,
+                               std::size_t cap) noexcept {
     if (n > 0xfffe) return 0;  // checked first, so the sums below cannot wrap
     const std::size_t header = n < 0xff ? 2 : 4;
     std::size_t total = header + n + 1;
@@ -332,7 +345,8 @@ inline std::size_t type2_image(const std::uint8_t* ndef, std::size_t n, std::uin
 }
 
 // Finds the NDEF message in a Type 2 data area (bytes from page 4).
-inline bool type2_ndef(const std::uint8_t* area, std::size_t n, const std::uint8_t*& msg, std::size_t& len) noexcept {
+inline bool type2_ndef(const std::uint8_t* area, std::size_t n, const std::uint8_t*& msg,
+                       std::size_t& len) noexcept {
     std::size_t at = 0;
     while (at < n) {
         const std::uint8_t t = area[at++];

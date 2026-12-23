@@ -10,6 +10,8 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 from app.application.hosted_native_status import console_report, RECOVERY_IDENTITY
 import run_sdk_setup, run_sdk_recovery, run_firmware_build, run_verify_site
+from version import project_version, revision
+VERSION, REV = project_version(), revision()
 
 class ConsoleTests(unittest.TestCase):
     def setUp(self):
@@ -54,14 +56,14 @@ class ConsoleTests(unittest.TestCase):
             with patch('sys.argv',['entry','build']),patch('run_hosted_native.main') as run:
                 self.assertEqual(module.main(),2);run.assert_not_called()
     def test_deploy_reconciles_only_missing_current_build(self):
-        expected={'project_version':'0.1.211','build_id':self.rev}
+        expected={'project_version':VERSION,'build_id':self.rev}
         eligible={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
                   'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
         with patch('app.deployment.read_expected',return_value=expected), patch(
                 'app.application.hosted_native_status.console_report',return_value=eligible), patch(
                 'run_verify_site._build_revision',return_value=0) as run:
             self.assertEqual(run_verify_site.ensure_current_build(self.root),0)
-            run.assert_called_once_with(self.root,'v211',quiet=False)
+            run.assert_called_once_with(self.root,REV,quiet=False)
         for state in ('active','failed','interrupted','candidate-review-pending','source_mismatch','unavailable'):
             with patch('app.deployment.read_expected',return_value=expected), patch(
                     'app.application.hosted_native_status.console_report',return_value=dict(eligible,current_build={'state':state})), patch(
@@ -75,7 +77,7 @@ class ConsoleTests(unittest.TestCase):
                 self.assertEqual(run_verify_site.ensure_current_build(self.root),0);run.assert_not_called()
 
     def test_scheduled_future_version_and_no_repeat(self):
-        expected={'project_version':'0.1.211','build_id':self.rev}
+        expected={'project_version':VERSION,'build_id':self.rev}
         eligible={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
                   'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
         with patch('app.deployment.read_expected',return_value=expected), patch(
@@ -84,18 +86,18 @@ class ConsoleTests(unittest.TestCase):
                 'run_verify_site._build_revision',return_value=0) as run:
             self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),0)
             verify.assert_called_once_with(self.root,quiet=True)
-            run.assert_called_once_with(self.root,'v211',quiet=True)
+            run.assert_called_once_with(self.root,REV,quiet=True)
             for mock in (report,verify,run): mock.reset_mock()
-            (self.base/'build-v211').mkdir(mode=0o700)
+            (self.base/('build-' + REV)).mkdir(mode=0o700)
             self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),0)
             report.assert_not_called();verify.assert_not_called();run.assert_not_called()
-            (self.base/'build-v211').rmdir()
+            (self.base/('build-' + REV)).rmdir()
             (self.base.parent/'update-transaction').mkdir(mode=0o700)
             self.assertEqual(run_verify_site.ensure_current_build(self.root,scheduled=True),0)
             report.assert_not_called();verify.assert_not_called();run.assert_not_called()
 
     def test_scheduled_deployment_identity_gate(self):
-        expected={'project_version':'0.1.211','build_id':self.rev}
+        expected={'project_version':VERSION,'build_id':self.rev}
         eligible={'current_build':{'state':'not_started'},'operation_lock':'free_at_observation',
                   'source_update':{'state':'not_observed'},'next_entry':'run_firmware_build.py'}
         with patch('app.deployment.read_expected',return_value=expected), patch(

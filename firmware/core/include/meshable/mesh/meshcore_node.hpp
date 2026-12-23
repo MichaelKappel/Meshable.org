@@ -37,6 +37,7 @@
 // node never transmits anywhere the Meshtastic node could not.
 #include "meshcore.hpp"
 #include "node.hpp"
+#include "recent.hpp"
 #include "worker.hpp"
 
 namespace meshable::mesh {
@@ -53,13 +54,16 @@ struct CoreConfig {
 // spreading factor and coding rate as set, sync word 0x12, the MeshCore
 // preamble, and power and duty cycle from the unlicensed band holding the
 // channel. Empty when the settings are not usable.
-inline std::optional<meshtastic::LoRaParams> core_params(const contacts::MeshCoreSettings& s) noexcept {
+inline std::optional<meshtastic::LoRaParams> core_params(
+    const contacts::MeshCoreSettings& s) noexcept {
     if (!s.set() || !contacts::meshcore::valid(s)) return std::nullopt;
     const std::uint64_t f = std::uint64_t{s.frequency_khz} * 1000u;
     const std::uint64_t half = s.bandwidth_hz / 2;
     for (const auto& r : contacts::meshtastic::regions) {
         if (r.licensed) continue;
-        if (f - half < std::uint64_t{r.lower_khz} * 1000u || f + half > std::uint64_t{r.upper_khz} * 1000u) continue;
+        if (f - half < std::uint64_t{r.lower_khz} * 1000u ||
+            f + half > std::uint64_t{r.upper_khz} * 1000u)
+            continue;
         const auto* facts = meshtastic::radio_facts(r.code);
         if (!facts) continue;
         meshtastic::LoRaParams p{};
@@ -93,8 +97,8 @@ public:
         std::uint32_t timestamp{};
         std::int16_t rssi_dbm{};
         std::int8_t snr_db{};
-        bool direct{};  // text: arrived along a route (not flooded)
-        bool is_new{};  // peer: first advert from them, or a new name
+        bool direct{};           // text: arrived along a route (not flooded)
+        bool is_new{};           // peer: first advert from them, or a new name
         std::uint8_t channel{};  // channel text: 0 Public, 1.. hashtag channels (v0.1.234)
     };
     struct Peer {
@@ -112,18 +116,22 @@ public:
         bool route_known() const noexcept { return out_len != meshcore::path_unknown; }
     };
     struct Stats {
-        std::uint32_t sent{}, received{}, ignored{}, duplicates{}, adverts{}, adverts_bad{}, adverts_skipped{},
-            texts{}, channel_texts{}, acks{}, paths{}, undecryptable{}, kept{};
+        std::uint32_t sent{}, received{}, ignored{}, duplicates{}, adverts{}, adverts_bad{},
+            adverts_skipped{}, texts{}, channel_texts{}, acks{}, paths{}, undecryptable{}, kept{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
     };
 
-    static constexpr std::size_t peers_capacity = 32, queue_capacity = 8, events_capacity = 12, attempts = 3;
+    static constexpr std::size_t peers_capacity = 32, queue_capacity = 8, events_capacity = 12,
+                                 attempts = 3;
     // Public plus up to four hashtag channels (v0.1.234).
     static constexpr std::size_t channels_capacity = 5;
-    static constexpr std::uint64_t first_advert_ms = 20000, advert_interval_ms = 12ull * 3600 * 1000,
-                                   window_ms = 3600ull * 1000, ack_delay_ms = 200, path_delay_ms = 500;
-    static constexpr std::uint8_t secret_unknown = 0, secret_busy = 1, secret_ready = 2, secret_bad = 3;
+    static constexpr std::uint64_t first_advert_ms = 20000,
+                                   advert_interval_ms = 12ull * 3600 * 1000,
+                                   window_ms = 3600ull * 1000, ack_delay_ms = 200,
+                                   path_delay_ms = 500;
+    static constexpr std::uint8_t secret_unknown = 0, secret_busy = 1, secret_ready = 2,
+                                  secret_bad = 3;
     static constexpr std::uint64_t secret_wait_ms = 20000, pending_keep_ms = 10000;
     static constexpr std::size_t pending_capacity = 3, adverts_waiting = 4;
     static constexpr std::uint32_t real_time_min = 1735689600u;  // 2025-01-01
@@ -137,7 +145,8 @@ public:
 
     bool start(const CoreConfig& cfg, std::uint64_t now) noexcept {
         stop();
-        if (cfg.public_key == ed25519::PublicKey{} || cfg.public_key[0] == 0 || cfg.public_key[0] == 0xff)
+        if (cfg.public_key == ed25519::PublicKey{} || cfg.public_key[0] == 0 ||
+            cfg.public_key[0] == 0xff)
             return false;
         auto p = core_params(cfg.settings);
         if (!p) return false;
@@ -192,10 +201,8 @@ public:
         ++identity_epoch_;
         pending_ = {};
         adverts_waiting_size_ = 0;
-        seen_ = {};
-        seen_next_ = 0;
-        recent_ = {};
-        recent_next_ = 0;
+        seen_.clear();
+        recent_.clear();
         ++epoch_;
         next_advert_ = 0;
         return true;
@@ -222,7 +229,8 @@ public:
     const std::array<Peer, peers_capacity>& peers() const noexcept { return peers_; }
     // Adds or renames a person known some other way (a paired Meshable
     // device, a saved peer). Keeps their route and advert time.
-    bool add_peer(const ed25519::PublicKey& key, std::string_view name, std::uint8_t type = meshcore::advert_chat) noexcept {
+    bool add_peer(const ed25519::PublicKey& key, std::string_view name,
+                  std::uint8_t type = meshcore::advert_chat) noexcept {
         if (key == cfg_.public_key || key == ed25519::PublicKey{}) return false;
         auto* p = slot_for(key);
         if (!p) return false;
@@ -237,7 +245,8 @@ public:
     // The 16 most recently heard are kept (about 2 KB at most), leaving NVS
     // room beside the contact record and Bluetooth bonds.
     static constexpr std::size_t saved_peers = 16;
-    static constexpr std::size_t saved_max = 9 + saved_peers * (32 + 1 + 4 + 1 + meshcore::max_path + 1 + 31);
+    static constexpr std::size_t saved_max =
+        9 + saved_peers * (32 + 1 + 4 + 1 + meshcore::max_path + 1 + 31);
     std::size_t save(std::uint8_t* out, std::size_t cap) const noexcept {
         if (cap < 9) return 0;
         std::size_t i = 0;
@@ -254,7 +263,8 @@ public:
         while (count < saved_peers) {
             std::size_t best = peers_capacity;
             for (std::size_t k = 0; k < peers_capacity; ++k)
-                if (peers_[k].used() && !taken[k] && (best == peers_capacity || peers_[k].heard_ms > peers_[best].heard_ms))
+                if (peers_[k].used() && !taken[k] &&
+                    (best == peers_capacity || peers_[k].heard_ms > peers_[best].heard_ms))
                     best = k;
             if (best == peers_capacity) break;
             taken[best] = true;
@@ -280,7 +290,8 @@ public:
     }
     // Restores what save() wrote; false (and nothing changed) if malformed.
     bool restore(const std::uint8_t* in, std::size_t n) noexcept {
-        if (!in || n < 9 || in[0] != 'M' || in[1] != 'C' || in[2] != 'P' || in[3] != 1) return false;
+        if (!in || n < 9 || in[0] != 'M' || in[1] != 'C' || in[2] != 'P' || in[3] != 1)
+            return false;
         std::array<Peer, peers_capacity> list{};
         const std::uint32_t clock = meshtastic::get32(in + 4);
         const std::uint8_t count = in[8];
@@ -343,10 +354,14 @@ public:
     }
     // A message on the Public channel (no acknowledgement in MeshCore:
     // "delivered" means sent).
-    bool send_channel(const char* text, std::uint32_t token) noexcept { return send_channel(0, text, token); }
+    bool send_channel(const char* text, std::uint32_t token) noexcept {
+        return send_channel(0, text, token);
+    }
     // The same on channel `slot` (0 Public, 1.. hashtag channels).
     bool send_channel(std::size_t slot, const char* text, std::uint32_t token) noexcept {
-        if (!running_ || !text || !*text || !token || slot >= channels_capacity || !channels_[slot].set) return false;
+        if (!running_ || !text || !*text || !token || slot >= channels_capacity ||
+            !channels_[slot].set)
+            return false;
         const auto n = std::strlen(text);
         Outgoing q{};
         q.kind = Kind::channel;
@@ -371,7 +386,9 @@ public:
         channels_[slot] = ch;
         return true;
     }
-    bool channel_set(std::size_t slot) const noexcept { return slot < channels_capacity && channels_[slot].set; }
+    bool channel_set(std::size_t slot) const noexcept {
+        return slot < channels_capacity && channels_[slot].set;
+    }
 
     // Floods this node's advert now (also sent automatically after start
     // and every 12 hours).
@@ -388,9 +405,12 @@ public:
         for (unsigned i = 0; i < 4; ++i) {
             const auto e = radio_.poll(f);
             if (e == LoRaRadio::Event::none) break;
-            if (e == LoRaRadio::Event::received) receive(f);
-            else if (e == LoRaRadio::Event::tx_done) transmitted(true);
-            else if (e == LoRaRadio::Event::tx_failed) transmitted(false);
+            if (e == LoRaRadio::Event::received)
+                receive(f);
+            else if (e == LoRaRadio::Event::tx_done)
+                transmitted(true);
+            else if (e == LoRaRadio::Event::tx_failed)
+                transmitted(false);
             else if (e == LoRaRadio::Event::fault) {
                 stop();
                 return;
@@ -413,19 +433,24 @@ public:
         if (now_ >= next_advert_) {
             Outgoing q{};
             q.kind = Kind::advert;
-            if (enqueue(q)) next_advert_ = now_ + advert_interval_ms;
-            else next_advert_ = now_ + 60000;
+            if (enqueue(q))
+                next_advert_ = now_ + advert_interval_ms;
+            else
+                next_advert_ = now_ + 60000;
         }
         pump();
         if (!transmitting_) transmit_next();
     }
     // True while any crypto job is out on the worker (tests).
-    bool working() const noexcept { return kx_job_.busy() || sign_job_.busy() || verify_job_.busy(); }
+    bool working() const noexcept {
+        return kx_job_.busy() || sign_job_.busy() || verify_job_.busy();
+    }
 
     bool poll(Event& out) noexcept {
         if (!events_size_) return false;
         out = events_[0];
-        for (std::size_t i = 1; i < events_size_; ++i) events_[i - 1] = events_[i];
+        for (std::size_t i = 1; i < events_size_; ++i)
+            events_[i - 1] = events_[i];
         --events_size_;
         return true;
     }
@@ -490,7 +515,8 @@ private:
         return max_ms ? static_cast<std::uint32_t>(rng_ % max_ms) : 0;
     }
     void random_bytes(std::uint8_t* out, std::size_t n) noexcept {
-        for (std::size_t i = 0; i < n; ++i) out[i] = static_cast<std::uint8_t>(jitter(256));
+        for (std::size_t i = 0; i < n; ++i)
+            out[i] = static_cast<std::uint8_t>(jitter(256));
     }
     std::uint32_t unique_time() noexcept {
         auto t = clock_now();
@@ -524,19 +550,23 @@ private:
     // The shared secret with this person if made; asks for it otherwise.
     const meshcore::Secret* secret_for(const ed25519::PublicKey& key) noexcept {
         for (auto& p : peers_)
-            if (p.used() && p.key == key) return p.secret_state == secret_ready ? &p.secret : nullptr;
+            if (p.used() && p.key == key)
+                return p.secret_state == secret_ready ? &p.secret : nullptr;
         return nullptr;
     }
     void forget_secrets() noexcept {
         ++identity_epoch_;  // jobs still out come back stale
-        for (auto& p : peers_) p.secret_state = secret_unknown;
+        for (auto& p : peers_)
+            p.secret_state = secret_unknown;
     }
     Peer* peer_by_key(const ed25519::PublicKey& key) noexcept {
         for (auto& p : peers_)
             if (p.used() && p.key == key) return &p;
         return nullptr;
     }
-    bool needs_secret(const Peer& p) const noexcept { return p.used() && p.secret_state == secret_unknown; }
+    bool needs_secret(const Peer& p) const noexcept {
+        return p.used() && p.secret_state == secret_unknown;
+    }
     // Collects finished jobs and hands out new ones; with the inline worker
     // a job finishes inside submit, so this loops a few times.
     void pump() noexcept {
@@ -564,7 +594,8 @@ private:
                 auto& q = queue_[i];
                 if (q.kind != Kind::advert || !q.signing) continue;
                 q.signing = false;
-                if (sign_job_.epoch != identity_epoch_) break;  // signed with an old key: sign again
+                if (sign_job_.epoch != identity_epoch_)
+                    break;  // signed with an old key: sign again
                 meshcore::Packet p{};
                 meshcore::assemble_advert(p, sign_job_.msg.data(), sign_job_.n, sign_job_.sig);
                 meshcore::route_flood_way(p);
@@ -576,8 +607,10 @@ private:
         }
         if (verify_job_.done()) {
             any = true;
-            if (verify_job_.ok) apply_advert(verify_job_.advert);
-            else ++stats_.adverts_bad;
+            if (verify_job_.ok)
+                apply_advert(verify_job_.advert);
+            else
+                ++stats_.adverts_bad;
             verify_job_.reset();
         }
         return any;
@@ -612,13 +645,16 @@ private:
         if (running_ && verify_job_.idle()) {
             while (adverts_waiting_size_) {
                 const auto packet = adverts_waiting_[0];
-                for (std::size_t i = 1; i < adverts_waiting_size_; ++i) adverts_waiting_[i - 1] = adverts_waiting_[i];
+                for (std::size_t i = 1; i < adverts_waiting_size_; ++i)
+                    adverts_waiting_[i - 1] = adverts_waiting_[i];
                 --adverts_waiting_size_;
                 // Still newer than what we know? (Another advert may have come first.)
                 ed25519::PublicKey key{};
                 std::memcpy(key.data(), packet.payload.data(), 32);
                 const auto ts = meshtastic::get32(packet.payload.data() + 32);
-                if (const auto* known = find(key); known && known->last_advert && ts <= known->last_advert) continue;
+                if (const auto* known = find(key);
+                    known && known->last_advert && ts <= known->last_advert)
+                    continue;
                 verify_job_.packet = packet;
                 if (worker_->submit(verify_job_)) any = true;
                 break;
@@ -629,8 +665,10 @@ private:
                 auto& q = queue_[i];
                 if (q.kind != Kind::advert || q.size || q.signing) continue;
                 std::uint8_t app[meshcore::max_advert_data];
-                const auto a = meshcore::advert_app_data(app, meshcore::advert_chat, cfg_.name.view());
-                sign_job_.n = meshcore::advert_signed_part(sign_job_.msg.data(), cfg_.public_key, unique_time(), app, a);
+                const auto a =
+                    meshcore::advert_app_data(app, meshcore::advert_chat, cfg_.name.view());
+                sign_job_.n = meshcore::advert_signed_part(sign_job_.msg.data(), cfg_.public_key,
+                                                           unique_time(), app, a);
                 sign_job_.prv = cfg_.private_key;
                 sign_job_.pub = cfg_.public_key;
                 sign_job_.epoch = identity_epoch_;
@@ -680,7 +718,8 @@ private:
         ++queued_;
     }
     void drop(std::size_t i) noexcept {
-        for (std::size_t k = i + 1; k < queued_; ++k) queue_[k - 1] = queue_[k];
+        for (std::size_t k = i + 1; k < queued_; ++k)
+            queue_[k - 1] = queue_[k];
         --queued_;
         if (transmitting_ && sending_ > i) --sending_;
     }
@@ -715,9 +754,11 @@ private:
             if (!peer || !secret) return false;  // transmit_next waits for the secret first
             std::uint8_t body[5 + meshcore::max_text + 2];
             std::uint32_t expected = 0;
-            const auto n = meshcore::text_body(body, q.timestamp, q.attempt, std::string_view(q.text.data(), q.text_len),
+            const auto n = meshcore::text_body(body, q.timestamp, q.attempt,
+                                               std::string_view(q.text.data(), q.text_len),
                                                cfg_.public_key, expected);
-            if (!n || !meshcore::make_datagram(p, meshcore::type_txt, q.to[0], cfg_.public_key[0], *secret, body, n))
+            if (!n || !meshcore::make_datagram(p, meshcore::type_txt, q.to[0], cfg_.public_key[0],
+                                               *secret, body, n))
                 return false;
             q.expected[q.attempt] = expected;
             q.flooded = !peer->route_known();
@@ -804,7 +845,8 @@ private:
         if (q.kind == Kind::text) {
             const auto air_ms = meshtastic::airtime_us(params_, q.size) / 1000u;
             q.sent = true;
-            q.ack_deadline = now_ + (q.flooded ? 500 + 16 * air_ms : 500 + (6 * air_ms + 250) * (q.hops + 1u));
+            q.ack_deadline =
+                now_ + (q.flooded ? 500 + 16 * air_ms : 500 + (6 * air_ms + 250) * (q.hops + 1u));
             return;
         }
         if (q.kind == Kind::channel && q.token) {
@@ -816,13 +858,7 @@ private:
         drop(sending_);
     }
 
-    bool seen(const meshcore::Hash& h) noexcept {
-        for (const auto& s : seen_)
-            if (s == h) return true;
-        seen_[seen_next_] = h;
-        seen_next_ = (seen_next_ + 1) % seen_.size();
-        return false;
-    }
+    bool seen(const meshcore::Hash& h) noexcept { return seen_.seen_or_remember(h); }
 
     void receive(const LoRaRadio::Frame& f) noexcept {
         meshcore::Packet p{};
@@ -835,7 +871,8 @@ private:
         stats_.last_snr = f.snr_db;
         // A routed packet still on its way: only an ACK can matter here.
         if (p.direct() && p.path_count() > 0) {
-            if (p.type() == meshcore::type_ack && p.payload_len >= 4) ack_received(meshtastic::get32(p.payload.data()));
+            if (p.type() == meshcore::type_ack && p.payload_len >= 4)
+                ack_received(meshtastic::get32(p.payload.data()));
             return;
         }
         if (seen(meshcore::packet_hash(p))) {
@@ -858,16 +895,24 @@ private:
                 }
                 break;
             case meshcore::type_txt:
-            case meshcore::type_path: datagram(p, f, true); break;
-            case meshcore::type_grp_txt: group(p, f); break;
+            case meshcore::type_path:
+                datagram(p, f, true);
+                break;
+            case meshcore::type_grp_txt:
+                group(p, f);
+                break;
             case meshcore::type_multipart:
                 // A multipart ACK (Mesh::onRecvPacket): remaining << 4 | ACK, then the ACK.
                 // Companions with "multi ACKs" send one 300 ms before the plain ACK.
                 if (p.payload_len >= 5 && (p.payload[0] & 15) == meshcore::type_ack)
                     ack_received(meshtastic::get32(p.payload.data() + 1));
                 break;
-            case meshcore::type_advert: advert(p); break;
-            default: ++stats_.ignored; break;
+            case meshcore::type_advert:
+                advert(p);
+                break;
+            default:
+                ++stats_.ignored;
+                break;
         }
     }
 
@@ -899,20 +944,24 @@ private:
     }
 
     void datagram(const meshcore::Packet& p, const LoRaRadio::Frame& f, bool may_keep) noexcept {
-        if (p.payload_len < 2 + meshcore::mac_size + 1 || p.payload[0] != cfg_.public_key[0]) return;
+        if (p.payload_len < 2 + meshcore::mac_size + 1 || p.payload[0] != cfg_.public_key[0])
+            return;
         const std::uint8_t src = p.payload[1];
         std::uint8_t data[meshcore::max_payload + 1];
         bool waiting = false;
         for (auto& peer : peers_) {
             if (!peer.used() || peer.key[0] != src) continue;
-            if (peer.secret_state == secret_unknown || peer.secret_state == secret_busy) waiting = true;
+            if (peer.secret_state == secret_unknown || peer.secret_state == secret_busy)
+                waiting = true;
             const auto* secret = secret_for(peer.key);
             if (!secret) continue;
-            const auto len = meshcore::mac_then_decrypt(*secret, data, sizeof data - 1, p.payload.data() + 2,
-                                                        p.payload_len - 2);
+            const auto len = meshcore::mac_then_decrypt(*secret, data, sizeof data - 1,
+                                                        p.payload.data() + 2, p.payload_len - 2);
             if (!len) continue;
-            if (p.type() == meshcore::type_path) path_received(p, peer, *secret, data, len);
-            else text_received(p, f, peer, *secret, data, len);
+            if (p.type() == meshcore::type_path)
+                path_received(p, peer, *secret, data, len);
+            else
+                text_received(p, f, peer, *secret, data, len);
             return;
         }
         if (waiting && may_keep) {  // read it once the worker has the secret
@@ -931,8 +980,8 @@ private:
         ++stats_.undecryptable;
     }
 
-    void path_received(const meshcore::Packet& p, Peer& peer, const meshcore::Secret& secret, const std::uint8_t* d,
-                       std::size_t len) noexcept {
+    void path_received(const meshcore::Packet& p, Peer& peer, const meshcore::Secret& secret,
+                       const std::uint8_t* d, std::size_t len) noexcept {
         const std::uint8_t path_len = d[0];
         if (!meshcore::valid_path_len(path_len)) return;
         const auto pb = meshcore::path_bytes(path_len);
@@ -943,31 +992,38 @@ private:
         peer.heard_ms = now_;
         ++epoch_;
         const std::uint8_t extra_type = d[1 + pb] & 0x0f;
-        if (extra_type == meshcore::type_ack && len >= 1 + pb + 1 + 4) ack_received(meshtastic::get32(d + 2 + pb));
+        if (extra_type == meshcore::type_ack && len >= 1 + pb + 1 + 4)
+            ack_received(meshtastic::get32(d + 2 + pb));
         if (p.flood()) send_path_return(peer, secret, p, 0, nullptr, 0, true);
     }
 
     // A path return to `peer` with the route their packet took to us.
     // reciprocal: sent directly along the route they just told us.
-    void send_path_return(const Peer& peer, const meshcore::Secret& secret, const meshcore::Packet& in,
-                          std::uint8_t extra_type, const std::uint8_t* extra, std::size_t extra_len,
-                          bool reciprocal, std::uint64_t delay_ms = 0) noexcept {
+    void send_path_return(const Peer& peer, const meshcore::Secret& secret,
+                          const meshcore::Packet& in, std::uint8_t extra_type,
+                          const std::uint8_t* extra, std::size_t extra_len, bool reciprocal,
+                          std::uint64_t delay_ms = 0) noexcept {
         std::uint8_t body[meshcore::max_payload];
         std::uint8_t rnd[4];
         random_bytes(rnd, 4);
-        const auto n = meshcore::path_body(body, sizeof body, in.path_len, in.path.data(), extra_type, extra, extra_len, rnd);
+        const auto n = meshcore::path_body(body, sizeof body, in.path_len, in.path.data(),
+                                           extra_type, extra, extra_len, rnd);
         meshcore::Packet out{};
-        if (!n || !meshcore::make_datagram(out, meshcore::type_path, peer.key[0], cfg_.public_key[0], secret, body, n))
+        if (!n || !meshcore::make_datagram(out, meshcore::type_path, peer.key[0],
+                                           cfg_.public_key[0], secret, body, n))
             return;
-        if (reciprocal && peer.route_known()) meshcore::route_direct_way(out, peer.out_len, peer.out.data());
-        else meshcore::route_flood_way(out);
+        if (reciprocal && peer.route_known())
+            meshcore::route_direct_way(out, peer.out_len, peer.out.data());
+        else
+            meshcore::route_flood_way(out);
         queue_raw(out, delay_ms ? delay_ms : reciprocal ? path_delay_ms : ack_delay_ms);
     }
 
-    void text_received(const meshcore::Packet& p, const LoRaRadio::Frame& f, Peer& peer, const meshcore::Secret& secret,
-                       std::uint8_t* d, std::size_t len) noexcept {
+    void text_received(const meshcore::Packet& p, const LoRaRadio::Frame& f, Peer& peer,
+                       const meshcore::Secret& secret, std::uint8_t* d, std::size_t len) noexcept {
         if (len <= 5) return;
-        if ((d[4] >> 2) != meshcore::txt_plain) return;  // CLI and signed text are not for this device
+        if ((d[4] >> 2) != meshcore::txt_plain)
+            return;  // CLI and signed text are not for this device
         const int tl = meshcore::text_length(d + 5, len - 5);
         if (tl <= 0) return;
         const auto text_len = static_cast<std::size_t>(tl);
@@ -990,10 +1046,7 @@ private:
         }
         // A retry of a message already shown is acknowledged again, not shown twice.
         const auto key = recent_key(peer.key, ts, d + 5, text_len);
-        for (const auto r : recent_)
-            if (r == key) return;
-        recent_[recent_next_] = key;
-        recent_next_ = (recent_next_ + 1) % recent_.size();
+        if (recent_.seen_or_remember(key)) return;
         ++stats_.texts;
         Event e{};
         e.kind = EventKind::text;
@@ -1006,8 +1059,8 @@ private:
         meshtastic::assign_lossy(e.text, d + 5, text_len);
         push(e);
     }
-    static std::uint32_t recent_key(const ed25519::PublicKey& k, std::uint32_t ts, const std::uint8_t* t,
-                                    std::size_t n) noexcept {
+    static std::uint32_t recent_key(const ed25519::PublicKey& k, std::uint32_t ts,
+                                    const std::uint8_t* t, std::size_t n) noexcept {
         Sha256 h;
         h.update(k.data(), 8);
         std::uint8_t b[4];
@@ -1026,7 +1079,8 @@ private:
         // Channel hashes are one byte, so several may match: the MAC decides.
         for (std::size_t i = 0; i < channels_capacity && !len; ++i) {
             if (!channels_[i].set || channels_[i].hash != p.payload[0]) continue;
-            len = meshcore::mac_then_decrypt(channels_[i].secret, d, sizeof d - 1, p.payload.data() + 1, p.payload_len - 1);
+            len = meshcore::mac_then_decrypt(channels_[i].secret, d, sizeof d - 1,
+                                             p.payload.data() + 1, p.payload_len - 1);
             slot = static_cast<std::uint8_t>(i);
         }
         if (!len) return;  // not one of our channels
@@ -1061,7 +1115,8 @@ private:
         if (known && known->last_advert && ts <= known->last_advert) return;  // replay
         // The signature is checked on the worker; the newest few wait.
         if (adverts_waiting_size_ == adverts_waiting_.size()) {
-            for (std::size_t i = 1; i < adverts_waiting_size_; ++i) adverts_waiting_[i - 1] = adverts_waiting_[i];
+            for (std::size_t i = 1; i < adverts_waiting_size_; ++i)
+                adverts_waiting_[i - 1] = adverts_waiting_[i];
             --adverts_waiting_size_;
         }
         adverts_waiting_[adverts_waiting_size_++] = p;
@@ -1070,7 +1125,8 @@ private:
         const auto& key = a.key;
         if (key == cfg_.public_key) return;
         const auto* known = find(key);
-        if (known && known->last_advert && a.timestamp <= known->last_advert) return;  // a newer one came first
+        if (known && known->last_advert && a.timestamp <= known->last_advert)
+            return;  // a newer one came first
         ++stats_.adverts;
         auto* peer = slot_for(key);
         if (!peer) return;
@@ -1099,7 +1155,8 @@ private:
     }
     void push(const Event& e) noexcept {
         if (events_size_ == events_.size()) {
-            for (std::size_t i = 1; i < events_size_; ++i) events_[i - 1] = events_[i];
+            for (std::size_t i = 1; i < events_size_; ++i)
+                events_[i - 1] = events_[i];
             --events_size_;
         }
         events_[events_size_++] = e;
@@ -1131,10 +1188,8 @@ private:
     std::array<Pending, pending_capacity> pending_{};
     std::array<meshcore::Packet, adverts_waiting> adverts_waiting_{};
     std::size_t adverts_waiting_size_{};
-    std::array<meshcore::Hash, 64> seen_{};
-    std::size_t seen_next_{};
-    std::array<std::uint32_t, 16> recent_{};
-    std::size_t recent_next_{};
+    Recent<meshcore::Hash, 64> seen_{};
+    Recent<std::uint32_t, 16> recent_{};  // texts already shown, by recent_key()
     std::array<Spend, 64> spends_{};
     std::size_t spend_next_{};
     Stats stats_{};

@@ -36,23 +36,33 @@ inline constexpr char ink_tone = '\x0B';
 inline constexpr char ink_ok = '\x0C';
 inline constexpr char ink_danger = '\x0E';
 inline constexpr char ink_muted = '\x0F';
-constexpr char avatar(std::uint8_t hue) noexcept { return static_cast<char>(0x10 + (hue & 7)); }  // chip in hue
-constexpr char ink(std::uint8_t hue) noexcept { return static_cast<char>(0x18 + (hue & 7)); }     // text in hue
+constexpr char avatar(std::uint8_t hue) noexcept {
+    return static_cast<char>(0x10 + (hue & 7));
+}  // chip in hue
+constexpr char ink(std::uint8_t hue) noexcept {
+    return static_cast<char>(0x18 + (hue & 7));
+}  // text in hue
 }  // namespace mk
 
 namespace ic {
-inline constexpr char bt = '\x80', lora = '\x81', nfc = '\x82', person = '\x83', people = '\x84', chat = '\x85',
-                      gear = '\x86', check = '\x87', checks = '\x88', clock = '\x89', cross = '\x8A',
-                      alert = '\x8B', lock = '\x8C', globe = '\x8D', plus = '\x8E', chevron = '\x8F',
-                      battery = '\x90', tools = '\x91', power = '\x92', dot = '\x93', ring = '\x94',
-                      key = '\x95', note = '\x96', hash = '\x97', back = '\x98', send = '\x99',
-                      sun = '\x9A', link = '\x9B';
+inline constexpr char bt = '\x80', lora = '\x81', nfc = '\x82', person = '\x83', people = '\x84',
+                      chat = '\x85', gear = '\x86', check = '\x87', checks = '\x88', clock = '\x89',
+                      cross = '\x8A', alert = '\x8B', lock = '\x8C', globe = '\x8D', plus = '\x8E',
+                      chevron = '\x8F', battery = '\x90', tools = '\x91', power = '\x92',
+                      dot = '\x93', ring = '\x94', key = '\x95', note = '\x96', hash = '\x97',
+                      back = '\x98', send = '\x99', sun = '\x9A', link = '\x9B';
 inline constexpr unsigned first = 0x80, count = 28;
 }  // namespace ic
 
-constexpr bool is_style(unsigned char c) noexcept { return c >= 1 && c < 32; }
-constexpr bool is_icon(unsigned char c) noexcept { return c >= ic::first && c < ic::first + ic::count; }
-constexpr bool is_visible(unsigned char c) noexcept { return (c >= 32 && c <= 126) || is_icon(c); }
+constexpr bool is_style(unsigned char c) noexcept {
+    return c >= 1 && c < 32;
+}
+constexpr bool is_icon(unsigned char c) noexcept {
+    return c >= ic::first && c < ic::first + ic::count;
+}
+constexpr bool is_visible(unsigned char c) noexcept {
+    return (c >= 32 && c <= 126) || is_icon(c);
+}
 
 // Columns a row occupies on screen (style codes are zero-width).
 inline std::size_t visible(const char* s) noexcept {
@@ -86,7 +96,8 @@ inline void plain(const char* in, char* out, std::size_t size) noexcept {
 // A stable avatar hue for a name (FNV-1a), so a contact keeps its colour.
 inline std::uint8_t hue_of(const char* name) noexcept {
     std::uint32_t h = 2166136261u;
-    for (; name && *name; ++name) h = (h ^ static_cast<unsigned char>(*name)) * 16777619u;
+    for (; name && *name; ++name)
+        h = (h ^ static_cast<unsigned char>(*name)) * 16777619u;
     return static_cast<std::uint8_t>(h % hue_count);
 }
 // Up to two initials ("Alex Kim" -> "AK", "Sam" -> "SA"), upper case.
@@ -94,16 +105,20 @@ inline void initials(const char* name, char (&out)[3]) noexcept {
     out[0] = out[1] = out[2] = 0;
     auto up = [](char c) noexcept { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; };
     const char* p = name;
-    while (p && *p == ' ') ++p;
+    while (p && *p == ' ')
+        ++p;
     if (!p || !*p) {
         out[0] = '?';
         return;
     }
     out[0] = up(*p);
     const char* space = std::strchr(p, ' ');
-    while (space && *space == ' ') ++space;
-    if (space && *space) out[1] = up(*space);
-    else if (p[1] && p[1] != ' ') out[1] = up(p[1]);
+    while (space && *space == ' ')
+        ++space;
+    if (space && *space)
+        out[1] = up(*space);
+    else if (p[1] && p[1] != ' ')
+        out[1] = up(p[1]);
 }
 
 // Icon art. Large: 12x16 for 12-pixel cells (Pager legible tier), drawn

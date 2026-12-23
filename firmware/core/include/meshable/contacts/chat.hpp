@@ -155,7 +155,8 @@ public:
     }
     std::size_t unread() const noexcept {
         std::size_t n = 0;
-        for (std::size_t i = 0; i < size_; ++i) n += items_[(head_ + i) % capacity].unread;
+        for (std::size_t i = 0; i < size_; ++i)
+            n += items_[(head_ + i) % capacity].unread;
         return n;
     }
     void read(const DeviceId& peer) noexcept {
@@ -164,14 +165,16 @@ public:
     }
     std::size_t count(const DeviceId& peer) const noexcept {
         std::size_t n = 0;
-        for (std::size_t i = 0; i < size_; ++i) n += items_[(head_ + i) % capacity].peer == peer;
+        for (std::size_t i = 0; i < size_; ++i)
+            n += items_[(head_ + i) % capacity].peer == peer;
         return n;
     }
 
     // In place: a copy of the whole log (about 12 KB) would overflow the
     // 8 KB device task stack.
     void erase(const DeviceId& peer) noexcept {
-        std::rotate(items_.begin(), items_.begin() + static_cast<std::ptrdiff_t>(head_), items_.end());
+        std::rotate(items_.begin(), items_.begin() + static_cast<std::ptrdiff_t>(head_),
+                    items_.end());
         head_ = 0;
         std::size_t n = 0;
         for (std::size_t i = 0; i < size_; ++i)
@@ -179,7 +182,8 @@ public:
                 if (n != i) items_[n] = items_[i];
                 ++n;
             }
-        for (std::size_t i = n; i < size_; ++i) items_[i] = Entry{};
+        for (std::size_t i = n; i < size_; ++i)
+            items_[i] = Entry{};
         size_ = n;
         for (std::size_t i = 0; i < seen_size_; ++i)
             if (seen_[i].peer == peer) seen_[i] = Seen{};

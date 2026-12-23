@@ -24,7 +24,8 @@ void pair_both(Device& a, Device& b, bool a_yes = true, bool b_yes = true) {
     a.tick();
     if (a.app.stage() == App::Stage::code) a.key(a_yes ? Key::select : Key::back);
     b.tick();
-    if (b.app.stage() == App::Stage::code) b.key(b_yes ? Key::character : Key::character, b_yes ? 'y' : 'n');
+    if (b.app.stage() == App::Stage::code)
+        b.key(b_yes ? Key::character : Key::character, b_yes ? 'y' : 'n');
     for (int i = 0; i < 4; ++i) {
         a.tick();
         b.tick();
@@ -35,8 +36,10 @@ bool all_rows_clean(const App::Rows& rows) {
     for (const auto& row : rows) {
         bool end = false;
         for (const char c : row) {
-            if (!c) end = true;
-            else if (end || c < 32 || c > 126) return false;
+            if (!c)
+                end = true;
+            else if (end || c < 32 || c > 126)
+                return false;
         }
         if (!end) return false;
     }
@@ -269,8 +272,10 @@ void preset_choices_follow_region() {
     a.key(Key::up);
     a.key(Key::select);
     CHECK(a.choose("Not set"));
-    CHECK(!a.app.state().settings.meshtastic.set() && a.app.state().settings.meshtastic.preset == 0);
-    for (const auto& r : meshtastic::regions) CHECK(r.code != 15);
+    CHECK(!a.app.state().settings.meshtastic.set() &&
+          a.app.state().settings.meshtastic.preset == 0);
+    for (const auto& r : meshtastic::regions)
+        CHECK(r.code != 15);
 }
 
 void messaging_delivery_and_retry() {
@@ -577,8 +582,9 @@ void extra_item_and_screens_stay_clean() {
     bool clean = all_rows_clean(a.screen()) && all_rows_clean(b.screen());
     a.key(Key::select);
     a.key(Key::select);
-    a.type("a message long enough to wrap across several rows of the forty column screen "
-           "and then some more words to be sure it wraps four times or so at least");
+    a.type(
+        "a message long enough to wrap across several rows of the forty column screen "
+        "and then some more words to be sure it wraps four times or so at least");
     clean &= all_rows_clean(a.screen());
     a.key(Key::select);
     a.tick();

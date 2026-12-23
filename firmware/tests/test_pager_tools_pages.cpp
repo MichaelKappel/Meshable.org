@@ -23,12 +23,18 @@ struct NoRadio final : dualmesh::IProtocol {
     explicit NoRadio(dualmesh::Network n) : n_(n) {}
     dualmesh::Network n_;
     std::uint32_t tx_epoch() const noexcept override { return 1; }
-    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override { return dualmesh::Error::none; }
+    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override {
+        return dualmesh::Error::none;
+    }
     dualmesh::Network network() const noexcept override { return n_; }
     bool start() noexcept override { return true; }
     bool stop() noexcept override { return true; }
-    dualmesh::Error submit(const dualmesh::Message&) noexcept override { return dualmesh::Error::offline; }
-    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override { return dualmesh::ServiceState::idle; }
+    dualmesh::Error submit(const dualmesh::Message&) noexcept override {
+        return dualmesh::Error::offline;
+    }
+    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override {
+        return dualmesh::ServiceState::idle;
+    }
 };
 struct NoPower final : pager_power::RegisterIo, pager_gauge::WordReader {
     bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
@@ -49,7 +55,8 @@ struct Bench {
         controls.key(5, false, a);
     }
     void open(std::size_t home_item) {
-        for (std::size_t i = 0; i < home_item; ++i) controls.rotate(true);
+        for (std::size_t i = 0; i < home_item; ++i)
+            controls.rotate(true);
         press(Action::select);
     }
     bool page(ui::Page& p) {
@@ -80,8 +87,8 @@ std::uint32_t golden(const char* name, const ui::Screen& s, std::uint32_t expect
     const auto& tier = ui::pager_legible;
     std::vector<ui::Pixel> px(std::size_t{tier.width} * tier.height, ui::night.surface);
     for (std::size_t r = 0; r < s.count && r < tier.rows; ++r)
-        ui::render_row(tier, ui::night, std::string_view(s.rows[r].text.data()), s.rows[r].role, 0, tier.cell_h,
-                       px.data() + r * tier.cell_h * tier.width, s.tone);
+        ui::render_row(tier, ui::night, std::string_view(s.rows[r].text.data()), s.rows[r].role, 0,
+                       tier.cell_h, px.data() + r * tier.cell_h * tier.width, s.tone);
     if (const char* dir = std::getenv("MESHABLE_SCREENSHOTS")) {
         const std::string path = std::string(dir) + "/" + name + ".ppm";
         if (FILE* f = std::fopen(path.c_str(), "wb")) {
@@ -113,15 +120,20 @@ void hint_rows_name_physical_keys() {
         translate(row, t, sizeof t);
         return as_hint(t, out, sizeof out);
     };
-    CHECK(hint("Wheel: duration | Select: start") && std::strcmp(out, "Wheel: duration  Enter: start") == 0);
-    CHECK(hint("Wheel/Select: RX details | Back: home") && std::strcmp(out, "Wheel or Enter: RX details  ALT: home") == 0);
+    CHECK(hint("Wheel: duration | Select: start") &&
+          std::strcmp(out, "Wheel: duration  Enter: start") == 0);
+    CHECK(hint("Wheel/Select: RX details | Back: home") &&
+          std::strcmp(out, "Wheel or Enter: RX details  ALT: home") == 0);
     // v0.1.221: the actions with no key of their own are ALT chords.
-    CHECK(hint("Confirm: cancel | Back: keep running") && std::strcmp(out, "ALT+Enter: cancel  ALT: keep running") == 0);
+    CHECK(hint("Confirm: cancel | Back: keep running") &&
+          std::strcmp(out, "ALT+Enter: cancel  ALT: keep running") == 0);
     CHECK(hint("Back: pause | Discard: review | Save draft shortcut") &&
           std::strcmp(out, "ALT: pause  ALT+X: discard  ALT+S: save") == 0);
-    CHECK(hint("Dismiss: review draft removal") && std::strcmp(out, "ALT+D: review draft removal") == 0);
+    CHECK(hint("Dismiss: review draft removal") &&
+          std::strcmp(out, "ALT+D: review draft removal") == 0);
     CHECK(hint("Resume: saved draft") && std::strcmp(out, "ALT+R: saved draft") == 0);
-    CHECK(!hint("Select opens review; one active network") && std::strcmp(t, "Enter opens review; one active network") == 0);
+    CHECK(!hint("Select opens review; one active network") &&
+          std::strcmp(t, "Enter opens review; one active network") == 0);
     translate("Confirm queues only; Back edits", t, sizeof t);
     CHECK(std::strcmp(t, "ALT+Enter queues only; ALT edits") == 0);
     translate("Save draft key: review copy to RAM history", t, sizeof t);
@@ -170,7 +182,8 @@ void screens() {
         CHECK(row(s, s.count - 1).find("Back:") == std::string::npos);
         CHECK(row(s, s.count - 1).find("Select:") == std::string::npos);
         // Nothing reaches the scroll-cue column.
-        for (std::size_t r = 1; r + 1 < s.count; ++r) CHECK(ui::visible(s.rows[r].text.data()) <= ui::page_cols);
+        for (std::size_t r = 1; r + 1 < s.count; ++r)
+            CHECK(ui::visible(s.rows[r].text.data()) <= ui::page_cols);
         golden(c.name, s, c.hash);
     }
     CHECK(!shows(laid([] {

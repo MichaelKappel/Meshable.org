@@ -23,6 +23,18 @@ All portable, no board code, in `firmware/core/include/meshable/ui/`:
 
 Pager 227 PPI: legible capitals are 1.68 mm, about 16.5 arcmin at 35 cm and 14.4 at 40 cm, against the cited 16 arcmin floor and 20–22 comfort level. The interim font was 13.5 arcmin at 40 cm. Letter width grew from 0.56 mm to about 1.1 mm and vertical strokes from 1 to 2 px. A larger option (about 18 px capitals, 34 columns) is a tier change if hardware reading shows it is needed.
 
+## Touch pattern (owner direction, 2026-12-22)
+
+Owner, after tapping USA/Canada on the T-Deck Plus and getting EU: "We need to highlight choices on the first click and do action on the second click of the same element. This should be the general strategy for touch not just this one screen." Every touch screen follows it, from v0.1.237:
+
+- A first tap on an element only highlights it: the focus moves there, exactly as the trackball would move it. Nothing is chosen, opened, sent or changed.
+- A second tap on the highlighted element acts, like a trackball click or Enter.
+- A tap on a different element moves the highlight there instead. A tap on something that cannot be highlighted (title, hint, text) changes nothing.
+- The device says what happens next: the T-Deck Plus bottom row shows "Tap again to choose" for 6 s after a tap that only highlighted.
+- Swipes only scroll. Trackball, wheel and keys keep their one-step behaviour.
+
+All app screens get this from one place, `contacts::tap` in [touch.hpp](../../../firmware/core/include/meshable/contacts/touch.hpp) (it returns `TapResult::moved` or `selected`). New touch screens must route taps through it, or follow the same two-step rule, rather than act on the first touch. Taps also use where the finger was last, not its first report, which on the GT911 can still carry the previous touch.
+
 ## T-Deck Plus touch (v0.1.230)
 
 The owner reported on 2026-12-21 that the T-Deck Plus screen did not respond to touch: no touch driver existed (the catalog said "touch and GNSS are inactive"). [touch.hpp](../../../firmware/core/include/meshable/contacts/touch.hpp) recognises taps (at most 12 px of movement, at most 700 ms) and vertical swipes (24 px or more, one list step per 16 px row, at most 8). A finger whose lift is never reported is released after 250 ms without reports. A tap on a row moves the app's focus there with the same up/down keys the trackball sends, then selects; a row the focus cannot reach (title, hint, text) undoes those steps. A touch that wakes the dark screen is not acted on. [idf_tdeck_plus.hpp](../../../firmware/native-idf/main/idf_tdeck_plus.hpp) polls a GT911 at 0x5D (or 0x14) on the keyboard's I2C bus, identified by product ID "911" at 0x8140, reading status 0x814E and point 1 at 0x814F, then clearing status. Orientation comes from LilyGO's T-Deck Touchpad example (`setMaxCoordinates(320, 240)`, `setSwapXY(true)`, `setMirrorXY(false, true)`) and SensorLib's `updateXY` order (swap, then mirror), for the same display rotation (MADCTL 0x60): screen x = raw y, screen y = 240 - raw x. The boot log names the panel (`Touch panel: GT911 at 0x5D`) and each tap's row. Not yet checked on a real panel: if taps land on the wrong row, the mirror is the first suspect.

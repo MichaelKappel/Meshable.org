@@ -5,6 +5,7 @@
 // Bluetooth bonds in the same partition. A full web install erases the whole
 // chip, which clears all of them; "Keep contacts and settings" keeps them.
 #include "meshable/contacts/link.hpp"
+#include "meshable/contacts/records.hpp"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -39,8 +40,9 @@ public:
         if (e == ESP_ERR_NVS_NOT_FOUND) return contacts::StoreRead::empty;
         if (e == ESP_ERR_NVS_INVALID_LENGTH) return contacts::StoreRead::corrupt;
         if (e != ESP_OK) return contacts::StoreRead::error;
-        return contacts::decode(buffer_, size, out) == contacts::Load::ok ? contacts::StoreRead::ok
-                                                                           : contacts::StoreRead::corrupt;
+        return contacts::decode(buffer_, size, out) == contacts::Load::ok
+                   ? contacts::StoreRead::ok
+                   : contacts::StoreRead::corrupt;
     }
 
     bool save(const contacts::Saved& state) noexcept override {
@@ -67,7 +69,8 @@ public:
         if (!ready_) return false;
         nvs_handle_t h{};
         if (nvs_open(space, NVS_READWRITE, &h) != ESP_OK) return false;
-        const bool ok = nvs_set_blob(h, secret_key, value.data(), value.size()) == ESP_OK && nvs_commit(h) == ESP_OK;
+        const bool ok = nvs_set_blob(h, secret_key, value.data(), value.size()) == ESP_OK &&
+                        nvs_commit(h) == ESP_OK;
         nvs_close(h);
         return ok;
     }
@@ -91,8 +94,8 @@ public:
 
 private:
     static constexpr const char* space = "meshable";
-    static constexpr const char* key = "contacts";
-    static constexpr const char* secret_key = "meshkey";
+    static constexpr const char* key = contacts::records::contacts;
+    static constexpr const char* secret_key = contacts::records::secret;
     bool ready_{};
     std::uint8_t buffer_[contacts::saved_max]{};
 };

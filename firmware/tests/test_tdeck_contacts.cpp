@@ -16,8 +16,12 @@ void stub_log(const char*, const char* format, const char* arg) {
     logged += arg;
     logged += '\n';
 }
-extern "C" std::int64_t esp_timer_get_time() { return now_us; }
-static esp_err_t transmit(spi_device_handle_t, spi_transaction_t*) { return ESP_OK; }
+extern "C" std::int64_t esp_timer_get_time() {
+    return now_us;
+}
+static esp_err_t transmit(spi_device_handle_t, spi_transaction_t*) {
+    return ESP_OK;
+}
 
 namespace {
 using namespace meshable;
@@ -26,7 +30,8 @@ struct Rig {
     sim::Air air;
     sim::FakeLink link{air, 0x20};
     sim::MemoryStore store;
-    contacts::App bt{link, store, contacts::Model::tdeck_plus, firmware_version, contacts::deck_keys};
+    contacts::App bt{link, store, contacts::Model::tdeck_plus, firmware_version,
+                     contacts::deck_keys};
     sim::Device pager{air, 0x10, contacts::Model::pager};
     deck::Session session{&bt};
     Rig() { air.links.push_back(&link); }
@@ -123,9 +128,11 @@ int main() {
     rig.step();
     CHECK(logged.find("Touch panel: %s|GT911 at 0x5D") != std::string::npos);
     // Bluetooth contacts is the home screen; the trackball interrupts are wired.
-    for (const int pin : deck::trackball::pins) CHECK(handlers[static_cast<std::size_t>(pin)] != nullptr);
+    for (const int pin : deck::trackball::pins)
+        CHECK(handlers[static_cast<std::size_t>(pin)] != nullptr);
     CHECK(rig.row(0) == "Bluetooth contacts");
-    CHECK(rig.shows("BT OFF") && rig.shows("v0.1.234"));  // status chips, version right
+    // Status chips, and the version on the right (read from version.hpp, v0.1.238).
+    CHECK(rig.shows("BT OFF") && rig.shows(std::string("v") + meshable::version_text));
     CHECK(rig.shows("> Pair a nearby device"));
     CHECK(rig.shows("Roll: move  Click: open  Left: back"));
     // Two pulses are not a step; three are.
@@ -178,7 +185,8 @@ int main() {
     rig.click();  // open the contact
     CHECK(rig.shows("> Message"));
     rig.click();  // Message
-    for (char c : std::string("Hello, Pager!")) rig.key(c);
+    for (char c : std::string("Hello, Pager!"))
+        rig.key(c);
     rig.key('\r');
     rig.step();
     rig.pager.tick();
@@ -203,7 +211,8 @@ int main() {
 
     // Touch (v0.1.231). The panel was found at 0x5D and nothing else probed.
     CHECK(logged.find("Touch panel: %s|GT911 at 0x5D") != std::string::npos);
-    CHECK(sdk_i2c_alloc_stub::additions == 3 && sdk_i2c_alloc_stub::configs[1].device_address == 0x5D);
+    CHECK(sdk_i2c_alloc_stub::additions == 3 &&
+          sdk_i2c_alloc_stub::configs[1].device_address == 0x5D);
     // LilyGO orientation for MADCTL 0x60: swap XY, mirror Y, max 320x240.
     CHECK(deck::touch::to_screen(0, 0).x == 0 && deck::touch::to_screen(0, 0).y == 239);
     CHECK(deck::touch::to_screen(240, 319).x == 319 && deck::touch::to_screen(240, 319).y == 0);
@@ -217,7 +226,8 @@ int main() {
     CHECK(rig.row(14).find("Touch 5,5 row 0 (raw 235,5)") != std::string::npos);
     now_us += 7000000;
     rig.step();
-    CHECK(rig.row(14).find("Touch") == std::string::npos && rig.row(14).find("SD unavailable") != std::string::npos);
+    CHECK(rig.row(14).find("Touch") == std::string::npos &&
+          rig.row(14).find("SD unavailable") != std::string::npos);
     // A report with a finger but without the ready bit still counts (as SensorLib).
     Rig::panel().touch(200, 40);
     Rig::panel().wide[0x14E] = 0x01;
@@ -227,11 +237,23 @@ int main() {
     now_us += 7000000;
     rig.step();
     // Back to the contacts list with the trackball.
-    for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i) rig.roll(1);
+    for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i)
+        rig.roll(1);
     CHECK(rig.row(0) == "Bluetooth contacts");
-    // Tapping a list row moves the cursor there and opens it: Notes.
+    // v0.1.237: the first tap on a row only highlights it; a second tap on
+    // the same row opens it: Notes.
     const int notes = rig.find("Notes (RAM only)");
     CHECK(notes > 0 && notes != rig.focus());
+    rig.tap_row(static_cast<unsigned>(notes));
+    CHECK(rig.bt.active() && rig.focus() == notes && rig.row(0) == "Bluetooth contacts");
+    CHECK(rig.row(14).find("Tap again to choose (row ") != std::string::npos);
+    // A tap on another row moves the highlight there instead.
+    const int other = rig.find("Pair a nearby device");
+    CHECK(other > 0 && other != notes);
+    rig.tap_row(static_cast<unsigned>(other));
+    CHECK(rig.bt.active() && rig.focus() == other);
+    rig.tap_row(static_cast<unsigned>(notes));
+    CHECK(rig.bt.active() && rig.focus() == notes);
     rig.tap_row(static_cast<unsigned>(notes));
     CHECK(!rig.bt.active() && rig.shows("Trackball left: Bluetooth contacts"));
     rig.roll(1);
@@ -240,12 +262,15 @@ int main() {
     const int f = rig.focus();
     rig.tap_row(0);
     CHECK(rig.bt.active() && rig.row(0) == "Bluetooth contacts" && rig.focus() == f);
-    // Tapping the focused row opens it, like a click.
+    // Tapping the highlighted row opens it, like a click.
     const int pair = rig.find("Pair a nearby device");
     CHECK(pair > 0);
     rig.tap_row(static_cast<unsigned>(pair));
+    CHECK(rig.focus() == pair && rig.row(0) == "Bluetooth contacts");
+    rig.tap_row(static_cast<unsigned>(pair));
     CHECK(rig.shows("Open Pair on the other device too.") || rig.row(0) != "Bluetooth contacts");
-    for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i) rig.roll(1);
+    for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i)
+        rig.roll(1);
     CHECK(rig.row(0) == "Bluetooth contacts");
     // A swipe up moves down the list (finger up shows what is below); down returns.
     const int top = rig.focus();
@@ -260,7 +285,8 @@ int main() {
     rig.lift();
     CHECK(rig.focus() == top);
     // A long press (the panel keeps reporting the finger) is not a tap.
-    for (int i = 0; i < 40; ++i) rig.press(160, static_cast<int>(notes) * 16 + 8);  // 800 ms
+    for (int i = 0; i < 40; ++i)
+        rig.press(160, static_cast<int>(notes) * 16 + 8);  // 800 ms
     rig.lift();
     CHECK(rig.bt.active() && rig.focus() == top);
     // A finger whose lift is never reported is released after a quiet spell.
@@ -270,6 +296,7 @@ int main() {
     CHECK(g.feed(std::nullopt, 1300).kind == contacts::Gestures::Kind::tap);
     CHECK(g.feed(contacts::Touch{true, 10, 10}, 2000).kind == contacts::Gestures::Kind::none);
     CHECK(g.feed(contacts::Touch{true, 40, 12}, 2020).kind == contacts::Gestures::Kind::none);
-    CHECK(g.feed(contacts::Touch{false, 0, 0}, 2040).kind == contacts::Gestures::Kind::none);  // sideways drag
+    CHECK(g.feed(contacts::Touch{false, 0, 0}, 2040).kind ==
+          contacts::Gestures::Kind::none);  // sideways drag
     return meshable_test::summary("tdeck_contacts");
 }

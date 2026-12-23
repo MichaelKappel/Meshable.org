@@ -123,11 +123,10 @@ inline const Region* region(std::uint8_t code) noexcept {
     return nullptr;
 }
 
-inline constexpr std::uint8_t standard_presets[] = {long_fast,   long_slow,  medium_slow,
-                                                    medium_fast, short_slow, short_fast,
-                                                    long_moderate, short_turbo, long_turbo,
-                                                    medium_turbo};
-inline constexpr std::uint8_t eu868_presets[] = {long_fast,  long_slow,  medium_slow, medium_fast,
+inline constexpr std::uint8_t standard_presets[] = {
+    long_fast,  long_slow,     medium_slow, medium_fast, short_slow,
+    short_fast, long_moderate, short_turbo, long_turbo,  medium_turbo};
+inline constexpr std::uint8_t eu868_presets[] = {long_fast,  long_slow,  medium_slow,  medium_fast,
                                                  short_slow, short_fast, long_moderate};
 inline constexpr std::uint8_t lite_presets[] = {lite_fast, lite_slow};
 inline constexpr std::uint8_t narrow_presets[] = {narrow_fast, narrow_slow};
@@ -139,21 +138,26 @@ struct PresetList {
 };
 inline PresetList presets(Profile p) noexcept {
     switch (p) {
-        case Profile::eu868: return {eu868_presets, sizeof eu868_presets};
-        case Profile::lite: return {lite_presets, sizeof lite_presets};
-        case Profile::narrow: return {narrow_presets, sizeof narrow_presets};
-        case Profile::tiny: return {tiny_presets, sizeof tiny_presets};
-        case Profile::standard: break;
+        case Profile::eu868:
+            return {eu868_presets, sizeof eu868_presets};
+        case Profile::lite:
+            return {lite_presets, sizeof lite_presets};
+        case Profile::narrow:
+            return {narrow_presets, sizeof narrow_presets};
+        case Profile::tiny:
+            return {tiny_presets, sizeof tiny_presets};
+        case Profile::standard:
+            break;
     }
     return {standard_presets, sizeof standard_presets};
 }
 
 inline const char* preset_name(std::uint8_t code) noexcept {
     constexpr const char* names[] = {
-        "Long Fast",   "Long Slow",  "Very Long Slow", "Medium Slow", "Medium Fast",
-        "Short Slow",  "Short Fast", "Long Moderate",  "Short Turbo", "Long Turbo",
-        "Lite Fast",   "Lite Slow",  "Narrow Fast",    "Narrow Slow", "Tiny Fast",
-        "Tiny Slow",   "Medium Turbo"};
+        "Long Fast",  "Long Slow",   "Very Long Slow", "Medium Slow", "Medium Fast",
+        "Short Slow", "Short Fast",  "Long Moderate",  "Short Turbo", "Long Turbo",
+        "Lite Fast",  "Lite Slow",   "Narrow Fast",    "Narrow Slow", "Tiny Fast",
+        "Tiny Slow",  "Medium Turbo"};
     return code < sizeof names / sizeof names[0] ? names[code] : "Unknown preset";
 }
 
@@ -200,9 +204,8 @@ inline bool valid(const MeshCoreSettings& s) noexcept {
     if (!s.set()) return s.bandwidth_hz == 0 && s.spreading_factor == 0 && s.coding_rate == 0;
     const bool sub_ghz = s.frequency_khz >= 137000 && s.frequency_khz <= 1020000;
     const bool wide = s.frequency_khz >= 2400000 && s.frequency_khz <= 2500000;
-    return (sub_ghz || wide) && valid_bandwidth(s.bandwidth_hz, wide) &&
-           s.spreading_factor >= 5 && s.spreading_factor <= 12 && s.coding_rate >= 5 &&
-           s.coding_rate <= 8;
+    return (sub_ghz || wide) && valid_bandwidth(s.bandwidth_hz, wide) && s.spreading_factor >= 5 &&
+           s.spreading_factor <= 12 && s.coding_rate >= 5 && s.coding_rate <= 8;
 }
 
 // Frequency, bandwidth and spreading factor must agree; coding rate need not.
@@ -231,7 +234,9 @@ inline bool mismatch(Match m) noexcept {
            m == Match::unsupported;
 }
 // Whether "switch to their settings" is possible for this network.
-inline bool adoptable(Match m) noexcept { return m == Match::different || m == Match::we_unset; }
+inline bool adoptable(Match m) noexcept {
+    return m == Match::different || m == Match::we_unset;
+}
 
 inline Match compare(const MeshtasticSettings& ours, const MeshtasticSettings& theirs) noexcept {
     if (!meshtastic::valid(theirs)) return Match::unsupported;
@@ -262,7 +267,7 @@ inline void describe(const MeshtasticSettings& s, char* out, std::size_t size) n
     }
     if (s.slot)
         fit(out, size, "%s %s slot %u", r->name, meshtastic::preset_name(s.preset),
-                      static_cast<unsigned>(s.slot));
+            static_cast<unsigned>(s.slot));
     else
         fit(out, size, "%s %s", r->name, meshtastic::preset_name(s.preset));
 }
@@ -271,8 +276,8 @@ inline void describe_band(std::uint32_t lower_khz, std::uint32_t upper_khz, char
                           std::size_t size) noexcept {
     if (!size) return;
     fit(out, size, "%u.%03u-%u.%03u MHz", static_cast<unsigned>(lower_khz / 1000),
-                  static_cast<unsigned>(lower_khz % 1000), static_cast<unsigned>(upper_khz / 1000),
-                  static_cast<unsigned>(upper_khz % 1000));
+        static_cast<unsigned>(lower_khz % 1000), static_cast<unsigned>(upper_khz / 1000),
+        static_cast<unsigned>(upper_khz % 1000));
 }
 
 inline void describe(const MeshCoreSettings& s, char* out, std::size_t size) noexcept {
@@ -284,17 +289,14 @@ inline void describe(const MeshCoreSettings& s, char* out, std::size_t size) noe
     const auto bw = s.bandwidth_hz;
     if (bw % 1000)
         fit(out, size, "%u.%03u MHz BW%u.%u SF%u CR%u",
-                      static_cast<unsigned>(s.frequency_khz / 1000),
-                      static_cast<unsigned>(s.frequency_khz % 1000),
-                      static_cast<unsigned>(bw / 1000), static_cast<unsigned>((bw % 1000) / 100),
-                      static_cast<unsigned>(s.spreading_factor),
-                      static_cast<unsigned>(s.coding_rate));
+            static_cast<unsigned>(s.frequency_khz / 1000),
+            static_cast<unsigned>(s.frequency_khz % 1000), static_cast<unsigned>(bw / 1000),
+            static_cast<unsigned>((bw % 1000) / 100), static_cast<unsigned>(s.spreading_factor),
+            static_cast<unsigned>(s.coding_rate));
     else
-        fit(out, size, "%u.%03u MHz BW%u SF%u CR%u",
-                      static_cast<unsigned>(s.frequency_khz / 1000),
-                      static_cast<unsigned>(s.frequency_khz % 1000),
-                      static_cast<unsigned>(bw / 1000), static_cast<unsigned>(s.spreading_factor),
-                      static_cast<unsigned>(s.coding_rate));
+        fit(out, size, "%u.%03u MHz BW%u SF%u CR%u", static_cast<unsigned>(s.frequency_khz / 1000),
+            static_cast<unsigned>(s.frequency_khz % 1000), static_cast<unsigned>(bw / 1000),
+            static_cast<unsigned>(s.spreading_factor), static_cast<unsigned>(s.coding_rate));
 }
 
 }  // namespace meshable::contacts

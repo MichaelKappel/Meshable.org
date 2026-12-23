@@ -10,7 +10,7 @@ namespace meshable::pager_bus {
 class InhibitOwner : public PreparedI2cOwner {
 public:
     virtual bool externally_inhibited(i2c_master_dev_handle_t device,
-                                       std::uint64_t epoch) noexcept = 0;
+                                      std::uint64_t epoch) noexcept = 0;
 };
 
 // One attempt on a previously prepared fixture. No generic register writer
@@ -47,8 +47,9 @@ private:
     }
     bool read(std::uint8_t reg, std::uint8_t& out) noexcept override {
         using namespace pager_power;
-        constexpr std::uint8_t reads[] = {identity_register, control_register, 0xff,
-            control_register, 0xff, identity_register, control_register, current_register};
+        constexpr std::uint8_t reads[] = {
+            identity_register, control_register, 0xff, control_register, 0xff, identity_register,
+            control_register,  current_register};
         if (phase_ >= 8 || reg == 0xff || reads[phase_] != reg || !valid()) return false;
         std::uint8_t byte{};
         if (i2c_master_transmit_receive(dev_, &reg, 1, &byte, 1, 20) != ESP_OK || !valid())
@@ -76,4 +77,4 @@ private:
     i2c_master_dev_handle_t dev_{};
     std::uint64_t epoch_{};
 };
-} // namespace meshable::pager_bus
+}  // namespace meshable::pager_bus

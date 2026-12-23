@@ -15,3 +15,5 @@ DerivePointerAlignment: false
 PointerAlignment: Left
 IncludeBlocks: Preserve
 SortIncludes: Never
+# Keeps the reformat provably token-for-token (tools/format_cpp.py).
+SortUsingDeclarations: Never

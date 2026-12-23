@@ -17,10 +17,10 @@
 // service copies it to the card on its own task. With no card it passes every
 // call to the base store unchanged.
 #include "link.hpp"
-#include "../mesh/node.hpp"
-#include "../mesh/meshcore_node.hpp"
+#include "records.hpp"
 #include <array>
 #include <cstring>
+#include <string>
 
 namespace meshable::contacts {
 
@@ -30,20 +30,30 @@ namespace identity_file {
 //   "MSID" | version 1 | 3 zero bytes | generation u32 LE | payload length
 //   u32 LE | payload | CRC-32 of everything before it.
 // Payload: records, each name length u8 | name | data length u16 LE | data.
-// Record names are the store's: "contacts" (record v2), "meshkey" (32
-// bytes), "meshpeers", "corepeers", "corechans".
+// Records carry the store's names and formats (records.hpp).
 inline constexpr std::size_t header = 16, trailer = 4, name_room = 15;
-inline constexpr std::size_t payload_max = (3 + 8 + saved_max) + (3 + 7 + 32) +
-                                           (3 + 9 + 2 + mesh::Node::peers_capacity * 36) +
-                                           (3 + 9 + mesh::CoreNode::saved_max) +
-                                           (3 + 9 + 4 + mesh::CoreNode::channels_capacity * (1 + name_max)) + 256;
+// Room for one record of at most `data_max` bytes.
+constexpr std::size_t record_room(const char* name, std::size_t data_max) noexcept {
+    return 3 + std::char_traits<char>::length(name) + data_max;
+}
+// Every record at its largest, and 256 bytes for records a later version adds.
+inline constexpr std::size_t payload_max =
+    record_room(records::contacts, saved_max) + record_room(records::secret, records::secret_size) +
+    record_room(records::mesh_peers, records::mesh_peers_max) +
+    record_room(records::core_peers, records::core_peers_max) +
+    record_room(records::channels, records::channels_max) + 256;
+static_assert(saved_max <= 0xffff && records::mesh_peers_max <= 0xffff &&
+                  records::core_peers_max <= 0xffff,
+              "a record's length is 16 bits");
 inline constexpr std::size_t file_max = header + payload_max + trailer;
 
 inline std::uint32_t get32(const std::uint8_t* p) noexcept {
-    return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24;
+    return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 |
+           std::uint32_t(p[3]) << 24;
 }
 inline void put32(std::uint8_t* p, std::uint32_t v) noexcept {
-    for (int i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+    for (int i = 0; i < 4; ++i)
+        p[i] = static_cast<std::uint8_t>(v >> (8 * i));
 }
 // True when the payload is a clean run of records.
 inline bool well_formed(const std::uint8_t* p, std::size_t n) noexcept {
@@ -59,8 +69,8 @@ inline bool well_formed(const std::uint8_t* p, std::size_t n) noexcept {
     return true;
 }
 // Checks a whole file. On success `payload` points into `f`.
-inline bool check(const std::uint8_t* f, std::size_t n, std::uint32_t& generation, const std::uint8_t*& payload,
-                  std::size_t& length) noexcept {
+inline bool check(const std::uint8_t* f, std::size_t n, std::uint32_t& generation,
+                  const std::uint8_t*& payload, std::size_t& length) noexcept {
     if (!f || n < header + trailer || std::memcmp(f, "MSID", 4) != 0) return false;
     const auto len = get32(f + 12);
     if (len > payload_max || header + len + trailer != n) return false;
@@ -100,9 +110,11 @@ public:
 
     // ---- card events (UI task, from the card service) ----------------------
     // A card went in. For `ok`, `payload` is the checked payload of its file.
-    void card_in(CardRead read, const std::uint8_t* payload, std::size_t length, std::uint32_t generation) noexcept {
+    void card_in(CardRead read, const std::uint8_t* payload, std::size_t length,
+                 std::uint32_t generation) noexcept {
         ++serial_;
-        if (read == CardRead::ok && (!payload || length > image_.size() || !identity_file::well_formed(payload, length)))
+        if (read == CardRead::ok &&
+            (!payload || length > image_.size() || !identity_file::well_formed(payload, length)))
             read = CardRead::unreadable;
         if (read == CardRead::unreadable) {
             unreadable_ = true;
@@ -129,8 +141,8 @@ public:
     }
     // The identity file to write when the card's identity changed. `serial`
     // and `generation` go back to written(). Generation N goes to copy N % 2.
-    bool take_write(std::uint8_t* out, std::size_t capacity, std::size_t& size, std::uint32_t& serial,
-                    std::uint32_t& generation) noexcept {
+    bool take_write(std::uint8_t* out, std::size_t capacity, std::size_t& size,
+                    std::uint32_t& serial, std::uint32_t& generation) noexcept {
         if (!dirty()) return false;
         const auto next = gen_ + 1;
         size = identity_file::build(out, capacity, next, image_.data(), len_);
@@ -166,7 +178,7 @@ public:
         if (r == Route::base) return base_->load(out);
         if (r == Route::gone) return StoreRead::error;
         std::size_t n = 0;
-        const auto* d = find("contacts", n);
+        const auto* d = find(records::contacts, n);
         if (!d) return StoreRead::empty;
         return decode(d, n, out) == Load::ok ? StoreRead::ok : StoreRead::corrupt;
     }
@@ -175,13 +187,13 @@ public:
         if (r == Route::base) return base_->save(state);
         if (r == Route::gone) return false;
         const auto n = encode(state, scratch_.data(), scratch_.size());
-        return n && put("contacts", scratch_.data(), n);
+        return n && put(records::contacts, scratch_.data(), n);
     }
     bool load_secret(std::array<std::uint8_t, 32>& out) noexcept override {
         const auto r = route();
         if (r == Route::base) return base_->load_secret(out);
         std::size_t n = 0;
-        const auto* d = r == Route::card ? find("meshkey", n) : nullptr;
+        const auto* d = r == Route::card ? find(records::secret, n) : nullptr;
         if (!d || n != out.size()) return false;
         std::memcpy(out.data(), d, n);
         return true;
@@ -189,7 +201,7 @@ public:
     bool save_secret(const std::array<std::uint8_t, 32>& key) noexcept override {
         const auto r = route();
         if (r == Route::base) return base_->save_secret(key);
-        return r == Route::card && put("meshkey", key.data(), key.size());
+        return r == Route::card && put(records::secret, key.data(), key.size());
     }
     bool load_blob(const char* name, std::uint8_t* out, std::size_t& size) noexcept override {
         const auto r = route();
@@ -236,7 +248,8 @@ private:
         if (!nl || nl > identity_file::name_room || size > 0xffff) return false;
         std::size_t old = 0, at = 0, total = 0;
         const auto* d = find(name, old, &at, &total);
-        if (d && old == size && (size == 0 || std::memcmp(d, data, size) == 0)) return true;  // unchanged
+        if (d && old == size && (size == 0 || std::memcmp(d, data, size) == 0))
+            return true;  // unchanged
         const std::size_t rest = len_ - (d ? total : 0);
         if (rest + 3 + nl + size > image_.size()) return false;
         if (d) {

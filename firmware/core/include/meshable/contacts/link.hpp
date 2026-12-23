@@ -24,9 +24,9 @@ enum class Failure : std::uint8_t {
     rejected,      // the other side declined (pairing) or refused us (message)
     timeout,
     link_lost,
-    security,      // encryption or bond failed: pair again
-    busy,          // the link is doing something else; try again shortly
-    invalid,       // malformed data from the other side
+    security,  // encryption or bond failed: pair again
+    busy,      // the link is doing something else; try again shortly
+    invalid,   // malformed data from the other side
 };
 
 struct Event {
@@ -52,7 +52,7 @@ public:
     virtual bool trust(const Address* peers, std::size_t count) noexcept = 0;
     // Pairing mode: become visible to other pairing devices and look for them.
     virtual bool discover(bool on) noexcept = 0;
-    virtual bool pair(const Address& peer) noexcept = 0;  // -> code | pair_failed
+    virtual bool pair(const Address& peer) noexcept = 0;                  // -> code | pair_failed
     virtual bool confirm(const Address& peer, bool accept) noexcept = 0;  // -> paired | pair_failed
     // One message at a time. -> delivered | not_delivered with the same token.
     virtual bool send(const Address& peer, const Frame& frame, std::uint32_t token) noexcept = 0;

@@ -911,6 +911,8 @@ def main():
         for tool in ('cmake', 'ctest', 'node'):
             if not shutil.which(tool):
                 raise ValueError('Missing local check dependency: '+tool)
+        # C++ layout (v0.1.238): skipped with a note where clang-format 18 is not installed.
+        run([sys.executable, ROOT/'tools/format_cpp.py', '--check'])
         with tempfile.TemporaryDirectory(prefix='meshable-check-') as temp:
             build = Path(temp)/'build'
             run(['cmake', '-S', ROOT, '-B', build, '-DCMAKE_BUILD_TYPE=Release', '-DMESHABLE_TEST_PROFILE='+args.profile])

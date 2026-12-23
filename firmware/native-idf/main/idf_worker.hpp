@@ -24,7 +24,8 @@ public:
             return false;
         }
         const BaseType_t core = portNUM_PROCESSORS > 1 ? 1 : 0;
-        if (xTaskCreatePinnedToCore(&IdfWorker::loop, "mesh_crypto", stack_bytes, this, priority, nullptr, core) != pdPASS) {
+        if (xTaskCreatePinnedToCore(&IdfWorker::loop, "mesh_crypto", stack_bytes, this, priority,
+                                    nullptr, core) != pdPASS) {
             ESP_LOGI("meshable", "Crypto worker: %s", "no task; running inline");
             queue_ = nullptr;
             return false;

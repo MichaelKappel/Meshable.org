@@ -5,15 +5,35 @@
 namespace meshable::native_bt {
 using namespace meshable::contacts;
 IdfBluetooth::IdfBluetooth() noexcept = default;
-bool IdfBluetooth::start() noexcept { return false; }
+bool IdfBluetooth::start() noexcept {
+    return false;
+}
 void IdfBluetooth::stop() noexcept {}
-bool IdfBluetooth::publish(const Card&) noexcept { return false; }
-bool IdfBluetooth::trust(const Address*, std::size_t) noexcept { return false; }
-bool IdfBluetooth::discover(bool) noexcept { return false; }
-bool IdfBluetooth::pair(const Address&) noexcept { return false; }
-bool IdfBluetooth::confirm(const Address&, bool) noexcept { return false; }
-bool IdfBluetooth::send(const Address&, const Frame&, std::uint32_t) noexcept { return false; }
-bool IdfBluetooth::forget(const Address&) noexcept { return false; }
-bool IdfBluetooth::poll(Event&) noexcept { return false; }
-bool IdfBluetooth::random(std::uint8_t*, std::size_t) noexcept { return false; }
+bool IdfBluetooth::publish(const Card&) noexcept {
+    return false;
+}
+bool IdfBluetooth::trust(const Address*, std::size_t) noexcept {
+    return false;
+}
+bool IdfBluetooth::discover(bool) noexcept {
+    return false;
+}
+bool IdfBluetooth::pair(const Address&) noexcept {
+    return false;
+}
+bool IdfBluetooth::confirm(const Address&, bool) noexcept {
+    return false;
+}
+bool IdfBluetooth::send(const Address&, const Frame&, std::uint32_t) noexcept {
+    return false;
+}
+bool IdfBluetooth::forget(const Address&) noexcept {
+    return false;
+}
+bool IdfBluetooth::poll(Event&) noexcept {
+    return false;
+}
+bool IdfBluetooth::random(std::uint8_t*, std::size_t) noexcept {
+    return false;
+}
 }  // namespace meshable::native_bt

@@ -25,11 +25,11 @@ public:
         int x{}, y{};
         unsigned steps{};  // list steps for a swipe
     };
-    static constexpr int tap_slop = 12;           // px a finger may wander in a tap
-    static constexpr int swipe_px = 24;           // px before a vertical move is a swipe
-    static constexpr int row_px = 16;             // one list step per row height
-    static constexpr std::uint64_t tap_ms = 700;  // longer presses are not taps
-    static constexpr std::uint64_t lost_ms = 250; // no report this long: finger lifted
+    static constexpr int tap_slop = 12;            // px a finger may wander in a tap
+    static constexpr int swipe_px = 24;            // px before a vertical move is a swipe
+    static constexpr int row_px = 16;              // one list step per row height
+    static constexpr std::uint64_t tap_ms = 700;   // longer presses are not taps
+    static constexpr std::uint64_t lost_ms = 250;  // no report this long: finger lifted
     static constexpr unsigned max_steps = 8;
 
     // One poll: a new report, or nothing new from the panel this time.
@@ -73,9 +73,11 @@ private:
             const unsigned steps = static_cast<unsigned>(ay / row_px);
             r.steps = steps < 1 ? 1 : steps > max_steps ? max_steps : steps;
         } else if (ax <= tap_slop && ay <= tap_slop && end_ms_ - t0_ <= tap_ms) {
+            // Where the finger was last (v0.1.237): the panel's first report
+            // of a press can still carry the previous touch.
             r.kind = Kind::tap;
-            r.x = x0_;
-            r.y = y0_;
+            r.x = x1_;
+            r.y = y1_;
         }
         return r;
     }
@@ -93,9 +95,12 @@ inline int focus_row(const ui::Screen& s) noexcept {
     return -1;
 }
 
-// A tap on screen row `row`: the focused row opens; another row is reached
-// with up/down steps, then opened. A row the cursor cannot reach (title,
-// hint, text) changes nothing: the steps taken are undone.
+// A tap on screen row `row` (v0.1.237, owner 2026-12-22: "highlight choices
+// on the first click and do action on the second click of the same
+// element"): a tap on the highlighted row opens it; a tap on another row only
+// moves the highlight there (up/down steps), so the user sees what a second
+// tap will choose. A row the cursor cannot reach (title, hint, text) changes
+// nothing: the steps taken are undone.
 template <class AppT>
 TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_ms) {
     app.draw(screen);
@@ -114,15 +119,13 @@ TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_
         ++taken;
         app.draw(screen);
         const int g = focus_row(screen);
-        if (g == target) {
-            app.input(Key::select, 0, now_ms);
-            return TapResult::selected;
-        }
+        if (g == target) return TapResult::moved;
         // Stuck at the end of a list, scrolled, or stepped past the row.
         if (g < 0 || g == f || (step == Key::down ? g > target : g < target)) break;
         f = g;
     }
-    for (unsigned i = 0; i < taken; ++i) app.input(undo, 0, now_ms);
+    for (unsigned i = 0; i < taken; ++i)
+        app.input(undo, 0, now_ms);
     app.draw(screen);
     return TapResult::none;
 }
@@ -131,7 +134,8 @@ TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_
 template <class AppT>
 void swipe(AppT& app, const Gestures::Result& g, std::uint64_t now_ms) {
     const Key k = g.kind == Gestures::Kind::swipe_up ? Key::down : Key::up;
-    for (unsigned i = 0; i < g.steps; ++i) app.input(k, 0, now_ms);
+    for (unsigned i = 0; i < g.steps; ++i)
+        app.input(k, 0, now_ms);
 }
 
 }  // namespace meshable::contacts

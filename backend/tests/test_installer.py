@@ -1,5 +1,6 @@
 import unittest
 import test_http
+from app.interfaces.http import SOURCE_VERSION as VERSION  # one source: CMakeLists.txt
 
 
 class InstallerTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class InstallerTests(unittest.TestCase):
         from app.interfaces.http import Portal
         import json
         base='/api/v1/experimental/'+'a'*64+'/'
-        offer=({'version':'0.1.211','device':'lilygo-tlora-pager-lr1121',
+        offer=({'version':VERSION,'device':'lilygo-tlora-pager-lr1121',
                 'channel':'experimental','manifest':base+'manifest.json'},
                {'builds':[{'chipFamily':'ESP32-S3','parts':[{'path':base+'bootloader.bin','offset':0}]}]},
                {'bootloader.bin':b'fixture-only'})
@@ -50,13 +51,13 @@ class InstallerTests(unittest.TestCase):
         self.assertIn(b'data-board="deck"',html)
         self.assertNotIn(b'data-install-check',html)
         base='/api/v1/experimental/deck/'+'a'*64+'/'
-        offer=({'version':'0.1.211','manifest':base+'manifest.json'}, {}, {'bootloader.bin':b'deck-only'})
+        offer=({'version':VERSION,'manifest':base+'manifest.json'}, {}, {'bootloader.bin':b'deck-only'})
         with patch.object(Portal,'experimental_release',side_effect=lambda deck=False: offer if deck else None):
             status,h,html=self.portal.request('/install',query='device=deck&ready=1')
             self.assertIn(b'T-Deck Plus',html)
             self.assertEqual(html.count(b'data-install-check'),4)
             self.assertIn(b'class="installer-screen"',html)
-            self.assertIn(b'data-version="0.1.211"',html)
+            self.assertIn(('data-version="' + VERSION + '"').encode(),html)
             self.assertIn(b'/experimental/deck/',html)
             self.assertIn('serial=(self)',h['Permissions-Policy'])
             self.assertNotIn(b'data-install-check',self.portal.request('/install')[2])

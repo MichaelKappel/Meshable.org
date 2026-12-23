@@ -35,7 +35,8 @@ using contacts::MeshtasticSettings;
 namespace mt = contacts::meshtastic;
 
 inline constexpr std::uint32_t broadcast = 0xffffffffu;
-inline constexpr std::size_t header_size = 16, max_frame = 255, max_payload = max_frame - header_size;
+inline constexpr std::size_t header_size = 16, max_frame = 255,
+                             max_payload = max_frame - header_size;
 inline constexpr std::uint8_t sync_word = 0x2b;
 inline constexpr std::uint8_t default_hop_limit = 3;
 // Port numbers.
@@ -56,40 +57,40 @@ struct RegionRadio {
 };
 
 inline constexpr std::array<RegionRadio, 34> region_radio{{
-    {1, 1000, 30, 0, 0, 0, false},         // US
-    {2, 100, 10, 0, 0, 0, false},          // EU_433
-    {3, 100, 27, 0, 0, 0, false},          // EU_868
-    {29, 25, 27, 400000, 37500, 0, false}, // EU_866 (lite profile)
-    {32, 100, 27, 0, 10400, 1, false},     // EU_N_868 (narrow profile)
-    {4, 1000, 19, 0, 0, 0, false},         // CN
-    {5, 1000, 13, 0, 0, 0, false},         // JP
-    {6, 1000, 30, 0, 0, 0, false},         // ANZ
-    {22, 1000, 14, 0, 0, 0, false},        // ANZ_433
-    {9, 1000, 20, 0, 0, 0, false},         // RU
-    {7, 1000, 23, 0, 0, 0, false},         // KR
-    {8, 1000, 27, 0, 0, 0, false},         // TW
-    {10, 1000, 30, 0, 0, 0, false},        // IN
-    {11, 1000, 36, 0, 0, 0, false},        // NZ_865
-    {12, 100, 27, 0, 0, 0, false},         // TH
-    {14, 100, 10, 0, 0, 0, false},         // UA_433
-    {16, 1000, 20, 0, 0, 0, false},        // MY_433
-    {17, 1000, 27, 0, 0, 0, false},        // MY_919
-    {18, 1000, 20, 0, 0, 0, false},        // SG_923
-    {19, 1000, 10, 0, 0, 0, false},        // PH_433
-    {20, 1000, 14, 0, 0, 0, false},        // PH_868
-    {21, 1000, 24, 0, 0, 0, false},        // PH_915
-    {23, 1000, 10, 0, 0, 0, false},        // KZ_433
-    {24, 1000, 30, 0, 0, 0, false},        // KZ_863
-    {25, 1000, 30, 0, 0, 0, false},        // NP_865
-    {26, 1000, 30, 0, 0, 0, false},        // BR_902
-    {13, 1000, 10, 0, 0, 0, true},         // LORA_24
-    {27, 1000, 30, 0, 2200, 26, false},    // ITU1_2M
-    {28, 1000, 30, 0, 2200, 51, false},    // ITU2_2M
-    {33, 1000, 30, 0, 2200, 33, false},    // ITU3_2M
-    {37, 1000, 30, 0, 18750, 37, false},   // ITU2_125CM
-    {34, 1000, 30, 0, 18750, 37, false},   // ITU1_70CM
-    {35, 1000, 30, 0, 18750, 137, false},  // ITU2_70CM
-    {36, 1000, 30, 0, 18750, 37, false},   // ITU3_70CM
+    {1, 1000, 30, 0, 0, 0, false},          // US
+    {2, 100, 10, 0, 0, 0, false},           // EU_433
+    {3, 100, 27, 0, 0, 0, false},           // EU_868
+    {29, 25, 27, 400000, 37500, 0, false},  // EU_866 (lite profile)
+    {32, 100, 27, 0, 10400, 1, false},      // EU_N_868 (narrow profile)
+    {4, 1000, 19, 0, 0, 0, false},          // CN
+    {5, 1000, 13, 0, 0, 0, false},          // JP
+    {6, 1000, 30, 0, 0, 0, false},          // ANZ
+    {22, 1000, 14, 0, 0, 0, false},         // ANZ_433
+    {9, 1000, 20, 0, 0, 0, false},          // RU
+    {7, 1000, 23, 0, 0, 0, false},          // KR
+    {8, 1000, 27, 0, 0, 0, false},          // TW
+    {10, 1000, 30, 0, 0, 0, false},         // IN
+    {11, 1000, 36, 0, 0, 0, false},         // NZ_865
+    {12, 100, 27, 0, 0, 0, false},          // TH
+    {14, 100, 10, 0, 0, 0, false},          // UA_433
+    {16, 1000, 20, 0, 0, 0, false},         // MY_433
+    {17, 1000, 27, 0, 0, 0, false},         // MY_919
+    {18, 1000, 20, 0, 0, 0, false},         // SG_923
+    {19, 1000, 10, 0, 0, 0, false},         // PH_433
+    {20, 1000, 14, 0, 0, 0, false},         // PH_868
+    {21, 1000, 24, 0, 0, 0, false},         // PH_915
+    {23, 1000, 10, 0, 0, 0, false},         // KZ_433
+    {24, 1000, 30, 0, 0, 0, false},         // KZ_863
+    {25, 1000, 30, 0, 0, 0, false},         // NP_865
+    {26, 1000, 30, 0, 0, 0, false},         // BR_902
+    {13, 1000, 10, 0, 0, 0, true},          // LORA_24
+    {27, 1000, 30, 0, 2200, 26, false},     // ITU1_2M
+    {28, 1000, 30, 0, 2200, 51, false},     // ITU2_2M
+    {33, 1000, 30, 0, 2200, 33, false},     // ITU3_2M
+    {37, 1000, 30, 0, 18750, 37, false},    // ITU2_125CM
+    {34, 1000, 30, 0, 18750, 37, false},    // ITU1_70CM
+    {35, 1000, 30, 0, 18750, 137, false},   // ITU2_70CM
+    {36, 1000, 30, 0, 18750, 37, false},    // ITU3_70CM
 }};
 
 inline const RegionRadio* radio_facts(std::uint8_t code) noexcept {
@@ -106,59 +107,93 @@ struct Modem {
 
 inline Modem modem(std::uint8_t preset, bool wide) noexcept {
     switch (preset) {
-        case mt::short_turbo: return {wide ? 1625000u : 500000u, 7, 5};
-        case mt::short_fast: return {wide ? 812500u : 250000u, 7, 5};
-        case mt::short_slow: return {wide ? 812500u : 250000u, 8, 5};
-        case mt::medium_fast: return {wide ? 812500u : 250000u, 9, 5};
-        case mt::medium_slow: return {wide ? 812500u : 250000u, 10, 5};
-        case mt::medium_turbo: return {wide ? 1625000u : 500000u, 9, 5};
-        case mt::long_turbo: return {wide ? 1625000u : 500000u, 11, 8};
-        case mt::long_moderate: return {wide ? 406250u : 125000u, 11, 8};
-        case mt::long_slow: return {wide ? 406250u : 125000u, 12, 8};
-        case mt::lite_fast: return {125000, 9, 5};
-        case mt::lite_slow: return {125000, 10, 5};
-        case mt::narrow_fast: return {62500, 7, 6};
-        case mt::narrow_slow: return {62500, 8, 6};
-        case mt::tiny_fast: return {15600, 7, 5};
-        case mt::tiny_slow: return {15600, 8, 6};
-        default: return {wide ? 812500u : 250000u, 11, 5};  // LONG_FAST
+        case mt::short_turbo:
+            return {wide ? 1625000u : 500000u, 7, 5};
+        case mt::short_fast:
+            return {wide ? 812500u : 250000u, 7, 5};
+        case mt::short_slow:
+            return {wide ? 812500u : 250000u, 8, 5};
+        case mt::medium_fast:
+            return {wide ? 812500u : 250000u, 9, 5};
+        case mt::medium_slow:
+            return {wide ? 812500u : 250000u, 10, 5};
+        case mt::medium_turbo:
+            return {wide ? 1625000u : 500000u, 9, 5};
+        case mt::long_turbo:
+            return {wide ? 1625000u : 500000u, 11, 8};
+        case mt::long_moderate:
+            return {wide ? 406250u : 125000u, 11, 8};
+        case mt::long_slow:
+            return {wide ? 406250u : 125000u, 12, 8};
+        case mt::lite_fast:
+            return {125000, 9, 5};
+        case mt::lite_slow:
+            return {125000, 10, 5};
+        case mt::narrow_fast:
+            return {62500, 7, 6};
+        case mt::narrow_slow:
+            return {62500, 8, 6};
+        case mt::tiny_fast:
+            return {15600, 7, 5};
+        case mt::tiny_slow:
+            return {15600, 8, 6};
+        default:
+            return {wide ? 812500u : 250000u, 11, 5};  // LONG_FAST
     }
 }
 
 // Name Meshtastic uses for the default (blank) channel of a preset.
 inline const char* preset_channel_name(std::uint8_t preset) noexcept {
     switch (preset) {
-        case mt::short_turbo: return "ShortTurbo";
-        case mt::short_slow: return "ShortSlow";
-        case mt::short_fast: return "ShortFast";
-        case mt::medium_slow: return "MediumSlow";
-        case mt::medium_fast: return "MediumFast";
-        case mt::medium_turbo: return "MediumTurbo";
-        case mt::long_slow: return "LongSlow";
-        case mt::long_fast: return "LongFast";
-        case mt::long_turbo: return "LongTurbo";
-        case mt::long_moderate: return "LongMod";
-        case mt::lite_fast: return "LiteFast";
-        case mt::lite_slow: return "LiteSlow";
-        case mt::narrow_fast: return "NarrowFast";
-        case mt::narrow_slow: return "NarrowSlow";
-        case mt::tiny_fast: return "TinyFast";
-        case mt::tiny_slow: return "TinySlow";
-        default: return "Invalid";
+        case mt::short_turbo:
+            return "ShortTurbo";
+        case mt::short_slow:
+            return "ShortSlow";
+        case mt::short_fast:
+            return "ShortFast";
+        case mt::medium_slow:
+            return "MediumSlow";
+        case mt::medium_fast:
+            return "MediumFast";
+        case mt::medium_turbo:
+            return "MediumTurbo";
+        case mt::long_slow:
+            return "LongSlow";
+        case mt::long_fast:
+            return "LongFast";
+        case mt::long_turbo:
+            return "LongTurbo";
+        case mt::long_moderate:
+            return "LongMod";
+        case mt::lite_fast:
+            return "LiteFast";
+        case mt::lite_slow:
+            return "LiteSlow";
+        case mt::narrow_fast:
+            return "NarrowFast";
+        case mt::narrow_slow:
+            return "NarrowSlow";
+        case mt::tiny_fast:
+            return "TinyFast";
+        case mt::tiny_slow:
+            return "TinySlow";
+        default:
+            return "Invalid";
     }
 }
 
 // djb2, as used for the default frequency slot.
 inline std::uint32_t djb2(const char* s) noexcept {
     std::uint32_t h = 5381;
-    for (; s && *s; ++s) h = h * 33u + static_cast<unsigned char>(*s);
+    for (; s && *s; ++s)
+        h = h * 33u + static_cast<unsigned char>(*s);
     return h;
 }
 
 // ---- channels ---------------------------------------------------------------
 inline constexpr std::size_t channel_name_max = 11;
-inline constexpr std::array<std::uint8_t, 16> default_key{0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
-                                                          0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01};
+inline constexpr std::array<std::uint8_t, 16> default_key{
+    0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59, 0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01};
 
 // A channel as configured: name (blank = the preset's name) and the stored
 // key: 0 bytes = no encryption, 1 byte = index into the default-key family
@@ -175,7 +210,9 @@ struct Channel {
                std::memcmp(key.data(), o.key.data(), key_size) == 0;
     }
     bool operator!=(const Channel& o) const noexcept { return !(*this == o); }
-    bool valid() const noexcept { return key_size == 0 || key_size == 1 || key_size == 16 || key_size == 32; }
+    bool valid() const noexcept {
+        return key_size == 0 || key_size == 1 || key_size == 16 || key_size == 32;
+    }
     // The well-known default key: anyone with the same preset can read it.
     bool public_key() const noexcept { return key_size == 0 || key_size == 1; }
 };
@@ -206,14 +243,16 @@ inline const char* effective_name(const Channel& c, std::uint8_t preset) noexcep
 
 inline std::uint8_t xor_hash(const std::uint8_t* p, std::size_t n) noexcept {
     std::uint8_t h = 0;
-    for (std::size_t i = 0; i < n; ++i) h ^= p[i];
+    for (std::size_t i = 0; i < n; ++i)
+        h ^= p[i];
     return h;
 }
 inline std::uint8_t channel_hash(const Channel& c, std::uint8_t preset) noexcept {
     const char* name = effective_name(c, preset);
     const auto k = expand(c);
-    const auto h = static_cast<std::uint8_t>(xor_hash(reinterpret_cast<const std::uint8_t*>(name), std::strlen(name)) ^
-                                             xor_hash(k.bytes.data(), k.size));
+    const auto h = static_cast<std::uint8_t>(
+        xor_hash(reinterpret_cast<const std::uint8_t*>(name), std::strlen(name)) ^
+        xor_hash(k.bytes.data(), k.size));
     // AEAD channels get their own hash (stock Channels.cpp: hash ^ 0xAE), so
     // nodes with the setting off never try to read them.
     return c.aead && k.size ? static_cast<std::uint8_t>(h ^ 0xae) : h;
@@ -236,7 +275,8 @@ struct LoRaParams {
     }
 };
 
-inline std::uint32_t slot_count(const mt::Region& r, const RegionRadio& f, std::uint32_t bw_hz) noexcept {
+inline std::uint32_t slot_count(const mt::Region& r, const RegionRadio& f,
+                                std::uint32_t bw_hz) noexcept {
     const std::uint64_t width = std::uint64_t{f.spacing_hz} + 2u * f.padding_hz + bw_hz;
     const std::uint64_t span = (std::uint64_t{r.upper_khz} - r.lower_khz) * 1000u + f.spacing_hz;
     return width ? static_cast<std::uint32_t>((span + width / 2) / width) : 0;  // round()
@@ -253,13 +293,17 @@ inline std::optional<LoRaParams> params(const MeshtasticSettings& s, const Chann
     const auto slots = slot_count(*r, *f, m.bandwidth_hz);
     if (!slots) return std::nullopt;
     std::uint32_t slot = 0;
-    if (s.slot >= 1 && s.slot <= slots) slot = s.slot;
-    else if (f->override_slot >= 1 && f->override_slot <= slots) slot = f->override_slot;
-    else slot = djb2(effective_name(c, s.preset)) % slots + 1;
+    if (s.slot >= 1 && s.slot <= slots)
+        slot = s.slot;
+    else if (f->override_slot >= 1 && f->override_slot <= slots)
+        slot = f->override_slot;
+    else
+        slot = djb2(effective_name(c, s.preset)) % slots + 1;
     const std::uint64_t width = std::uint64_t{f->spacing_hz} + 2u * f->padding_hz + m.bandwidth_hz;
     LoRaParams p{};
-    p.frequency_hz = static_cast<std::uint32_t>(std::uint64_t{r->lower_khz} * 1000u + m.bandwidth_hz / 2 +
-                                                f->padding_hz + (slot - 1) * width);
+    p.frequency_hz =
+        static_cast<std::uint32_t>(std::uint64_t{r->lower_khz} * 1000u + m.bandwidth_hz / 2 +
+                                   f->padding_hz + (slot - 1) * width);
     p.bandwidth_hz = m.bandwidth_hz;
     p.spreading_factor = m.spreading_factor;
     p.coding_rate = m.coding_rate;
@@ -295,13 +339,16 @@ struct Header {
     bool via_mqtt() const noexcept { return flags & 0x10; }
 };
 inline std::uint8_t flags(std::uint8_t hop_limit, bool want_ack) noexcept {
-    return static_cast<std::uint8_t>((hop_limit & 7) | (want_ack ? 0x08 : 0) | ((hop_limit & 7) << 5));
+    return static_cast<std::uint8_t>((hop_limit & 7) | (want_ack ? 0x08 : 0) |
+                                     ((hop_limit & 7) << 5));
 }
 inline void put32(std::uint8_t* p, std::uint32_t v) noexcept {
-    for (unsigned i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+    for (unsigned i = 0; i < 4; ++i)
+        p[i] = static_cast<std::uint8_t>(v >> (8 * i));
 }
 inline std::uint32_t get32(const std::uint8_t* p) noexcept {
-    return std::uint32_t{p[0]} | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 | std::uint32_t{p[3]} << 24;
+    return std::uint32_t{p[0]} | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 |
+           std::uint32_t{p[3]} << 24;
 }
 inline void put_header(const Header& h, std::uint8_t* out) noexcept {
     put32(out, h.to);
@@ -348,19 +395,23 @@ public:
         tag(field, 2);
         varint(n);
         const auto* p = static_cast<const std::uint8_t*>(data);
-        for (std::size_t i = 0; i < n; ++i) byte(p[i]);
+        for (std::size_t i = 0; i < n; ++i)
+            byte(p[i]);
     }
     void field_fixed32(unsigned field, std::uint32_t v) noexcept {
         tag(field, 5);
-        for (unsigned i = 0; i < 4; ++i) byte(static_cast<std::uint8_t>(v >> (8 * i)));
+        for (unsigned i = 0; i < 4; ++i)
+            byte(static_cast<std::uint8_t>(v >> (8 * i)));
     }
     bool ok() const noexcept { return ok_; }
     std::size_t size() const noexcept { return n_; }
 
 private:
     void byte(std::uint8_t b) noexcept {
-        if (n_ < cap_) out_[n_++] = b;
-        else ok_ = false;
+        if (n_ < cap_)
+            out_[n_++] = b;
+        else
+            ok_ = false;
     }
     std::uint8_t* out_;
     std::size_t cap_, n_{};
@@ -369,7 +420,8 @@ private:
 
 class ProtoReader {
 public:
-    ProtoReader(const std::uint8_t* data, std::size_t size) noexcept : begin_(data), p_(data), end_(data + size) {}
+    ProtoReader(const std::uint8_t* data, std::size_t size) noexcept
+        : begin_(data), p_(data), end_(data + size) {}
     // Bytes consumed so far.
     std::size_t position() const noexcept { return static_cast<std::size_t>(p_ - begin_); }
     // Next field; false at the end or on malformed input (check bad()).
@@ -410,17 +462,20 @@ public:
         const std::uint8_t* d = nullptr;
         std::size_t n = 0;
         switch (wire) {
-            case 0: return varint(v);
+            case 0:
+                return varint(v);
             case 1:
                 if (end_ - p_ < 8) return fail();
                 p_ += 8;
                 return true;
-            case 2: return bytes(d, n);
+            case 2:
+                return bytes(d, n);
             case 5:
                 if (end_ - p_ < 4) return fail();
                 p_ += 4;
                 return true;
-            default: return fail();
+            default:
+                return fail();
         }
     }
     bool bad() const noexcept { return bad_; }
@@ -458,7 +513,8 @@ inline std::size_t data_size(const Data& d) noexcept {
         return n;
     };
     std::size_t n = 1 + varint(d.portnum);
-    if (d.payload_size || d.portnum == port_routing) n += 1 + varint(d.payload_size) + d.payload_size;
+    if (d.payload_size || d.portnum == port_routing)
+        n += 1 + varint(d.payload_size) + d.payload_size;
     if (d.want_response) n += 2;
     if (d.request_id) n += 5;
     return n;
@@ -520,7 +576,8 @@ struct User {
 inline void node_id(std::uint32_t node, char out[10]) noexcept {
     static constexpr char hex[] = "0123456789abcdef";
     out[0] = '!';
-    for (unsigned i = 0; i < 8; ++i) out[1 + i] = hex[(node >> (28 - 4 * i)) & 0xf];
+    for (unsigned i = 0; i < 8; ++i)
+        out[1 + i] = hex[(node >> (28 - 4 * i)) & 0xf];
     out[9] = 0;
 }
 
@@ -543,7 +600,8 @@ inline void assign_lossy(contacts::Text<N>& t, const std::uint8_t* p, std::size_
     for (std::size_t i = 0; i < n && k < N; ++i) {
         const auto c = p[i];
         if (c >= 0x80) {
-            while (i + 1 < n && (p[i + 1] & 0xc0) == 0x80) ++i;  // one '?' per UTF-8 character
+            while (i + 1 < n && (p[i + 1] & 0xc0) == 0x80)
+                ++i;  // one '?' per UTF-8 character
             t.chars[k++] = '?';
         } else {
             t.chars[k++] = c >= 32 && c < 127 ? static_cast<char>(c) : '?';
@@ -588,7 +646,8 @@ inline std::optional<User> decode_user(const std::uint8_t* in, std::size_t n) no
 
 // meshtastic.Routing: only error_reason (field 3). 0 = delivered.
 inline constexpr std::uint32_t routing_pki_failed = 34, routing_pki_unknown_pubkey = 35;
-inline std::size_t encode_routing_error(std::uint32_t reason, std::uint8_t* out, std::size_t cap) noexcept {
+inline std::size_t encode_routing_error(std::uint32_t reason, std::uint8_t* out,
+                                        std::size_t cap) noexcept {
     ProtoWriter w(out, cap);
     w.field_varint(3, reason);
     return w.ok() ? w.size() : 0;
@@ -603,27 +662,30 @@ inline std::size_t encode_routing_ack(std::uint8_t* out, std::size_t cap) noexce
 // stock reports it and never requires it (mesh.proto AckProofStatus;
 // CryptoEngine.cpp ackProofCompute, firmware develop 0144c00a).
 using AckProof = std::array<std::uint8_t, 8>;
-inline AckProof ack_proof(const std::array<std::uint8_t, 32>& pair_key, std::uint32_t ack_from, std::uint32_t ack_to,
-                          std::uint32_t request_id, const std::uint8_t* routing, std::size_t routing_size) noexcept {
+inline AckProof ack_proof(const std::array<std::uint8_t, 32>& pair_key, std::uint32_t ack_from,
+                          std::uint32_t ack_to, std::uint32_t request_id,
+                          const std::uint8_t* routing, std::size_t routing_size) noexcept {
     std::uint8_t ids[15] = {'a', 'c', 'k'};
     put32(ids + 3, ack_from);
     put32(ids + 7, ack_to);
     put32(ids + 11, request_id);
-    const auto mac = hmac_sha256(pair_key.data(), pair_key.size(), {{ids, sizeof ids}, {routing, routing_size}});
+    const auto mac =
+        hmac_sha256(pair_key.data(), pair_key.size(), {{ids, sizeof ids}, {routing, routing_size}});
     AckProof p{};
     std::memcpy(p.data(), mac.data(), p.size());
     return p;
 }
 // Routing{error_reason, ack_proof}: field 3 then field 4, as protobuf orders them.
-inline std::size_t encode_routing_with_proof(std::uint32_t reason, const AckProof& proof, std::uint8_t* out,
-                                             std::size_t cap) noexcept {
+inline std::size_t encode_routing_with_proof(std::uint32_t reason, const AckProof& proof,
+                                             std::uint8_t* out, std::size_t cap) noexcept {
     ProtoWriter w(out, cap);
     w.field_varint(3, reason);
     w.field_bytes(4, proof.data(), proof.size());
     return w.ok() ? w.size() : 0;
 }
 // The proof carried by a Routing message, and that message without it.
-inline std::optional<AckProof> split_ack_proof(const std::uint8_t* in, std::size_t n, std::uint8_t* rest,
+inline std::optional<AckProof> split_ack_proof(const std::uint8_t* in, std::size_t n,
+                                               std::uint8_t* rest,
                                                std::size_t& rest_size) noexcept {
     ProtoReader r(in, n);
     unsigned field = 0, wire = 0;
@@ -653,7 +715,8 @@ inline std::optional<AckProof> split_ack_proof(const std::uint8_t* in, std::size
     rest_size = kept;
     return proof;
 }
-inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in, std::size_t n) noexcept {
+inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in,
+                                                         std::size_t n) noexcept {
     ProtoReader r(in, n);
     unsigned field = 0, wire = 0;
     std::uint32_t reason = 0;
@@ -678,7 +741,8 @@ inline std::optional<std::uint32_t> decode_routing_error(const std::uint8_t* in,
 // and a 12-byte tag after the ciphertext. Source: meshtastic/firmware develop
 // 0144c00a CryptoEngine.cpp 580-619 and 680-700, CryptoEngine.h 152-155.
 inline constexpr std::size_t aead_tag = 12;
-inline void aead_inputs(const Header& h, std::uint8_t nonce[ccm::nonce_size], std::uint8_t aad[8]) noexcept {
+inline void aead_inputs(const Header& h, std::uint8_t nonce[ccm::nonce_size],
+                        std::uint8_t aad[8]) noexcept {
     std::memset(nonce, 0, ccm::nonce_size);
     put32(nonce, h.id);
     put32(nonce + 8, h.from);
@@ -689,13 +753,16 @@ inline bool aead_seal(const Key& key, const Header& h, std::uint8_t* data, std::
     Aes aes;
     std::uint8_t nonce[ccm::nonce_size], aad[8];
     aead_inputs(h, nonce, aad);
-    return aes.set_key(key.bytes.data(), key.size) && ccm::encrypt(aes, nonce, aad, 8, data, n, data, data + n, aead_tag);
+    return aes.set_key(key.bytes.data(), key.size) &&
+           ccm::encrypt(aes, nonce, aad, 8, data, n, data, data + n, aead_tag);
 }
-inline bool aead_open(const Key& key, const Header& h, const std::uint8_t* in, std::size_t n, std::uint8_t* out) noexcept {
+inline bool aead_open(const Key& key, const Header& h, const std::uint8_t* in, std::size_t n,
+                      std::uint8_t* out) noexcept {
     Aes aes;
     std::uint8_t nonce[ccm::nonce_size], aad[8];
     aead_inputs(h, nonce, aad);
-    return aes.set_key(key.bytes.data(), key.size) && ccm::decrypt(aes, nonce, aad, 8, in, n, in + n, aead_tag, out);
+    return aes.set_key(key.bytes.data(), key.size) &&
+           ccm::decrypt(aes, nonce, aad, 8, in, n, in + n, aead_tag, out);
 }
 
 // ---- whole frames -----------------------------------------------------------
@@ -727,17 +794,20 @@ struct Parsed {
 };
 
 // ---- PKI direct messages ------------------------------------------------------
-inline constexpr std::size_t pki_tag = 8, pki_overhead = pki_tag + 4, pki_max_data = max_payload - pki_overhead;
+inline constexpr std::size_t pki_tag = 8, pki_overhead = pki_tag + 4,
+                             pki_max_data = max_payload - pki_overhead;
 using PkiKey = std::array<std::uint8_t, 32>;  // AES-256 key for one pair of nodes
 
 // SHA-256 of the X25519 secret between our private key and their public
 // key. Empty for a key that gives an all-zero secret (small order).
-inline std::optional<PkiKey> pki_key(const x25519::Key& ours_private, const x25519::Key& theirs_public) noexcept {
+inline std::optional<PkiKey> pki_key(const x25519::Key& ours_private,
+                                     const x25519::Key& theirs_public) noexcept {
     const auto secret = x25519::scalarmult(ours_private, theirs_public);
     if (x25519::is_zero(secret)) return std::nullopt;
     return Sha256::of(secret.data(), secret.size());
 }
-inline void pki_nonce(std::uint32_t id, std::uint32_t extra, std::uint32_t from, std::uint8_t out[ccm::nonce_size]) noexcept {
+inline void pki_nonce(std::uint32_t id, std::uint32_t extra, std::uint32_t from,
+                      std::uint8_t out[ccm::nonce_size]) noexcept {
     put32(out, id);
     put32(out + 4, extra);
     put32(out + 8, from);
@@ -745,8 +815,9 @@ inline void pki_nonce(std::uint32_t id, std::uint32_t extra, std::uint32_t from,
 }
 // A direct message encrypted for one node: channel hash 0, Data encrypted
 // with AES-256-CCM, then the tag and the extra nonce.
-inline std::size_t build_pki(const Header& h, const Data& d, const PkiKey& key, std::uint32_t extra_nonce,
-                             std::uint8_t* out, std::size_t cap) noexcept {
+inline std::size_t build_pki(const Header& h, const Data& d, const PkiKey& key,
+                             std::uint32_t extra_nonce, std::uint8_t* out,
+                             std::size_t cap) noexcept {
     if (cap < header_size + pki_overhead) return 0;
     const auto room = cap - header_size - pki_overhead;
     const auto limit = room < pki_max_data ? room : pki_max_data;
@@ -770,7 +841,8 @@ inline std::size_t build_pki(const Header& h, const Data& d, const PkiKey& key, 
 inline bool maybe_pki(const std::uint8_t* frame, std::size_t size) noexcept {
     return frame && size > header_size + pki_overhead && size <= max_frame && frame[13] == 0;
 }
-inline bool parse_pki(const std::uint8_t* frame, std::size_t size, const PkiKey& key, Parsed& out) noexcept {
+inline bool parse_pki(const std::uint8_t* frame, std::size_t size, const PkiKey& key,
+                      Parsed& out) noexcept {
     if (!maybe_pki(frame, size)) return false;
     out.header = get_header(frame);
     const auto n = size - header_size - pki_overhead;
@@ -791,8 +863,8 @@ inline bool parse_pki(const std::uint8_t* frame, std::size_t size, const PkiKey&
 
 // Decrypts and decodes a frame for this channel. Empty when the channel hash
 // differs, the frame is malformed or the payload does not decode.
-inline bool parse(const std::uint8_t* frame, std::size_t size, const Channel& c, std::uint8_t preset,
-                  Parsed& out) noexcept {
+inline bool parse(const std::uint8_t* frame, std::size_t size, const Channel& c,
+                  std::uint8_t preset, Parsed& out) noexcept {
     if (!frame || size <= header_size || size > max_frame) return false;
     out.header = get_header(frame);
     if (out.header.channel != channel_hash(c, preset)) return false;
@@ -801,11 +873,13 @@ inline bool parse(const std::uint8_t* frame, std::size_t size, const Channel& c,
     if (c.aead && key.size) {
         if (size <= header_size + aead_tag) return false;
         out.plain_size = size - header_size - aead_tag;
-        if (!aead_open(key, out.header, frame + header_size, out.plain_size, out.plain.data())) return false;
+        if (!aead_open(key, out.header, frame + header_size, out.plain_size, out.plain.data()))
+            return false;
     } else {
         out.plain_size = size - header_size;
         std::memcpy(out.plain.data(), frame + header_size, out.plain_size);
-        if (!crypt(key, out.header.from, out.header.id, out.plain.data(), out.plain_size)) return false;
+        if (!crypt(key, out.header.from, out.header.id, out.plain.data(), out.plain_size))
+            return false;
     }
     const auto d = decode_data(out.plain.data(), out.plain_size);
     if (!d) return false;

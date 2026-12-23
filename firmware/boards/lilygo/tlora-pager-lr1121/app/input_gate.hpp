@@ -5,7 +5,10 @@ namespace meshable::pager_app {
 // All keys held during wake are consumed until EVERY key is released.
 class InputGate {
 public:
-    void sleep() noexcept { awake_ = false; suppress_ = held_ != 0; }
+    void sleep() noexcept {
+        awake_ = false;
+        suppress_ = held_ != 0;
+    }
     bool awake() const noexcept { return awake_; }
     bool wake_from_rotation() noexcept {
         if (awake_ || fault_ || held_) return false;
@@ -23,14 +26,29 @@ public:
         }
         if (held_ & bit) return false;
         held_ |= bit;
-        if (!awake_) { awake_ = true; suppress_ = true; return false; }
+        if (!awake_) {
+            awake_ = true;
+            suppress_ = true;
+            return false;
+        }
         return !suppress_;
     }
-    void invalidate() noexcept { fault_=true; held_=0; suppress_=true; }
+    void invalidate() noexcept {
+        fault_ = true;
+        held_ = 0;
+        suppress_ = true;
+    }
     // Only a verified physical all-released observation may clear a lost-event fault.
-    bool recover(bool all_released) noexcept { if(!all_released)return false; fault_=false;held_=0;suppress_=false;return true; }
+    bool recover(bool all_released) noexcept {
+        if (!all_released) return false;
+        fault_ = false;
+        held_ = 0;
+        suppress_ = false;
+        return true;
+    }
+
 private:
     std::uint64_t held_{};
     bool awake_{true}, suppress_{}, fault_{};
 };
-}
+}  // namespace meshable::pager_app

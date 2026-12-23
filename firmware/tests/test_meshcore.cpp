@@ -25,7 +25,8 @@ std::vector<std::uint8_t> hex(const char* s) {
     int high = -1;
     for (; *s; ++s) {
         if (*s == ' ') continue;
-        if (high < 0) high = v(*s);
+        if (high < 0)
+            high = v(*s);
         else {
             out.push_back(static_cast<std::uint8_t>(high * 16 + v(*s)));
             high = -1;
@@ -37,7 +38,8 @@ template <std::size_t N>
 std::array<std::uint8_t, N> arr(const char* s) {
     const auto v = hex(s);
     std::array<std::uint8_t, N> a{};
-    for (std::size_t i = 0; i < N && i < v.size(); ++i) a[i] = v[i];
+    for (std::size_t i = 0; i < N && i < v.size(); ++i)
+        a[i] = v[i];
     return a;
 }
 template <std::size_t N>
@@ -56,7 +58,8 @@ constexpr const char* b_pub = "da29e95b02e00ffa15645775fb1d2ba222a1943395eea06b9
 constexpr const char* ab_sig =
     "458341ef4c04f340c83dec25bbe0ddf28c1ada227e7dedec1515ad8e6b130952"
     "c0ddf23758fe13429c4d31441701a2118839bbd42b012ef2bfdc89596dd8040b";
-constexpr const char* ab_shared = "f4220c7019c0ae5bb8011a5058e871f1166b777d2903d5c3a4793d9a9b084940";
+constexpr const char* ab_shared =
+    "f4220c7019c0ae5bb8011a5058e871f1166b777d2903d5c3a4793d9a9b084940";
 
 struct Keys {
     ed25519::PublicKey pub{};
@@ -74,13 +77,15 @@ void aes_decrypt() {
     CHECK(a.set_key(hex("000102030405060708090a0b0c0d0e0f").data(), 16));
     a.decrypt_block(hex("69c4e0d86a7b0430d8cdb78070b4c55a").data(), out);
     CHECK(std::memcmp(out, hex("00112233445566778899aabbccddeeff").data(), 16) == 0);
-    CHECK(a.set_key(hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").data(), 32));
+    CHECK(a.set_key(hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").data(),
+                    32));
     a.decrypt_block(hex("8ea2b7ca516745bfeafc49904b496089").data(), out);
     CHECK(std::memcmp(out, hex("00112233445566778899aabbccddeeff").data(), 16) == 0);
     // Round trip over many blocks.
     std::uint8_t in[16], enc[16], back[16];
     for (int t = 0; t < 64; ++t) {
-        for (int i = 0; i < 16; ++i) in[i] = static_cast<std::uint8_t>(t * 31 + i * 7);
+        for (int i = 0; i < 16; ++i)
+            in[i] = static_cast<std::uint8_t>(t * 31 + i * 7);
         a.encrypt_block(in, enc);
         a.decrypt_block(enc, back);
         CHECK(std::memcmp(in, back, 16) == 0);
@@ -90,17 +95,20 @@ void aes_decrypt() {
 void sha512_vectors() {
     Sha512 h;
     h.update(reinterpret_cast<const std::uint8_t*>("abc"), 3);
-    CHECK(same(h.finish(), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
-                           "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"));
+    CHECK(same(h.finish(),
+               "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+               "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"));
     Sha512 e;
-    CHECK(same(e.finish(), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce"
-                           "47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"));
+    CHECK(same(e.finish(),
+               "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce"
+               "47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"));
     const std::string a200(200, 'a');
     Sha512 l;
     l.update(reinterpret_cast<const std::uint8_t*>(a200.data()), 100);
     l.update(reinterpret_cast<const std::uint8_t*>(a200.data()) + 100, 100);
-    CHECK(same(l.finish(), "4b11459c33f52a22ee8236782714c150a3b2c60994e9acee17fe68947a3e6789"
-                           "f31e7668394592da7bef827cddca88c4e6f86e4df7ed1ae6cba71f3e98faee9f"));
+    CHECK(same(l.finish(),
+               "4b11459c33f52a22ee8236782714c150a3b2c60994e9acee17fe68947a3e6789"
+               "f31e7668394592da7bef827cddca88c4e6f86e4df7ed1ae6cba71f3e98faee9f"));
 }
 
 void ed25519_vectors() {
@@ -108,7 +116,9 @@ void ed25519_vectors() {
     const auto k = keys_from("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
     CHECK(same(k.pub, "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"));
     const auto sig = ed25519::sign(k.prv, k.pub, nullptr, 0);
-    CHECK(same(sig, "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"));
+    CHECK(same(sig,
+               "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61"
+               "e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"));
     CHECK(ed25519::verify(k.pub, nullptr, 0, sig.data()));
     auto bad = sig;
     bad[40] ^= 1;
@@ -119,10 +129,13 @@ void ed25519_vectors() {
     CHECK(same(a.prv, a_prv));
     CHECK(same(b.pub, b_pub));
     const std::string msg = "MeshCore advert test";
-    const auto s = ed25519::sign(a.prv, a.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size());
+    const auto s =
+        ed25519::sign(a.prv, a.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size());
     CHECK(same(s, ab_sig));
-    CHECK(ed25519::verify(a.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size(), s.data()));
-    CHECK(!ed25519::verify(b.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size(), s.data()));
+    CHECK(ed25519::verify(a.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size(),
+                          s.data()));
+    CHECK(!ed25519::verify(b.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size(),
+                           s.data()));
     x25519::Key ab{}, ba{};
     CHECK(ed25519::key_exchange(a.prv, b.pub, ab));
     CHECK(ed25519::key_exchange(b.prv, a.pub, ba));
@@ -134,17 +147,21 @@ void ed25519_vectors() {
     // S at or above 2^253 is refused before any arithmetic.
     auto high = s;
     high[63] |= 0x20;
-    CHECK(!ed25519::verify(a.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size(), high.data()));
+    CHECK(!ed25519::verify(a.pub, reinterpret_cast<const std::uint8_t*>(msg.data()), msg.size(),
+                           high.data()));
 }
 
 // Built independently from the MeshCore source (Python, keys from orlp).
 constexpr std::uint32_t golden_ts = 1766000000;
 constexpr const char* golden_advert =
-    "110079b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad04966480054369981768bee9ed93257e27c3438ac56c25"
-    "4ca2e693d3bd1885e007fa09764cd1dd83af7358a355646985c9869eb94d6af45971df097f5e1a236742d905befd950e81416c696365";
+    "110079b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad04966480054369981768bee9ed93257e"
+    "27c3438ac56c25"
+    "4ca2e693d3bd1885e007fa09764cd1dd83af7358a355646985c9869eb94d6af45971df097f5e1a236742d905befd95"
+    "0e81416c696365";
 constexpr const char* golden_txt = "0900da79afbbff0b8393cd54a98b89607d1b31465f68";
 constexpr std::uint32_t golden_ack = 3037948152u;
-constexpr const char* golden_grp = "1500110a964096dfe66ef0c9728b79a8bf7d8243f8dfece48f44745e4c654974f8c1edabc1";
+constexpr const char* golden_grp =
+    "1500110a964096dfe66ef0c9728b79a8bf7d8243f8dfece48f44745e4c654974f8c1edabc1";
 constexpr const char* golden_path = "210079da8d3efa8ffcb9d80ff05339aa20ba2f89cba6";
 
 std::vector<std::uint8_t> frame(const mc::Packet& p) {
@@ -188,14 +205,17 @@ void golden_packets() {
     CHECK(frame(p) == hex(golden_txt));
     const auto txt = hex(golden_txt);
     REQUIRE(mc::parse(txt.data(), txt.size(), q));
-    CHECK(q.type() == mc::type_txt && q.flood() && q.payload[0] == b.pub[0] && q.payload[1] == a.pub[0]);
+    CHECK(q.type() == mc::type_txt && q.flood() && q.payload[0] == b.pub[0] &&
+          q.payload[1] == a.pub[0]);
     std::uint8_t plain[mc::max_payload];
-    const auto len = mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2, q.payload_len - 2);
+    const auto len =
+        mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2, q.payload_len - 2);
     CHECK(len == 16);
     CHECK(mc::text_length(plain + 5, len - 5) == 10);
     CHECK(mc::ack_for(plain, 10, a.pub) == golden_ack);
     q.payload[3] ^= 1;  // MAC
-    CHECK(mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2, q.payload_len - 2) == 0);
+    CHECK(mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2,
+                               q.payload_len - 2) == 0);
     // Attempts above 3 hide the attempt after a NUL; still valid text.
     const auto n5 = mc::text_body(body, golden_ts, 5, "hi", a.pub, expected);
     CHECK(n5 == 9 && body[7] == 0 && body[8] == 5 && body[4] == 1);
@@ -212,7 +232,8 @@ void golden_packets() {
     const auto path = hex(golden_path);
     REQUIRE(mc::parse(path.data(), path.size(), q));
     CHECK(q.type() == mc::type_path && q.payload[0] == a.pub[0] && q.payload[1] == b.pub[0]);
-    const auto pl = mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2, q.payload_len - 2);
+    const auto pl =
+        mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2, q.payload_len - 2);
     REQUIRE(pl == 16);
     CHECK(plain[0] == 2 && plain[1] == 0x42 && plain[2] == 0x17 && (plain[3] & 15) == mc::type_ack);
     CHECK(meshtastic::get32(plain + 4) == golden_ack);
@@ -230,15 +251,18 @@ void golden_packets() {
 void codec_rules() {
     mc::Packet p{};
     // Transport codes on transport routes, little-endian.
-    const auto t = hex("0812345678000501020304");  // transport flood TXT? header 0x08 = type 2, route 0
+    const auto t =
+        hex("0812345678000501020304");  // transport flood TXT? header 0x08 = type 2, route 0
     REQUIRE(mc::parse(t.data(), t.size(), p));
-    CHECK(p.route() == mc::route_transport_flood && p.transport[0] == 0x3412 && p.transport[1] == 0x7856);
+    CHECK(p.route() == mc::route_transport_flood && p.transport[0] == 0x3412 &&
+          p.transport[1] == 0x7856);
     CHECK(p.path_len == 0 && p.payload_len == 5);
     CHECK(frame(p) == t);
     // Path with 2-byte hashes: count 2, four path bytes.
     const auto two = hex("0a42aabbccdd99");
     REQUIRE(mc::parse(two.data(), two.size(), p));
-    CHECK(p.direct() && p.path_count() == 2 && mc::path_bytes(p.path_len) == 4 && p.payload_len == 1);
+    CHECK(p.direct() && p.path_count() == 2 && mc::path_bytes(p.path_len) == 4 &&
+          p.payload_len == 1);
     // Hash size 4 is reserved; a path longer than 64 bytes is refused.
     const auto reserved = hex("09c1aabbccdd99");
     CHECK(!mc::parse(reserved.data(), reserved.size(), p));
@@ -274,9 +298,10 @@ void codec_rules() {
 void radio_parameters() {
     const auto us = core_params(cs::meshcore::presets[0].settings);
     REQUIRE(us.has_value());
-    CHECK(us->frequency_hz == 910525000u && us->bandwidth_hz == 62500 && us->spreading_factor == 7 &&
-          us->coding_rate == 5);
-    CHECK(us->preamble == 32 && us->sync_word == 0x12 && !us->low_data_rate && us->duty_permille == 1000);
+    CHECK(us->frequency_hz == 910525000u && us->bandwidth_hz == 62500 &&
+          us->spreading_factor == 7 && us->coding_rate == 5);
+    CHECK(us->preamble == 32 && us->sync_word == 0x12 && !us->low_data_rate &&
+          us->duty_permille == 1000);
     CHECK(us->power_dbm == 30);  // US band ceiling; the radio caps it (22 dBm)
     const auto eu = core_params({869618, 62500, 8, 8});
     REQUIRE(eu.has_value());
@@ -337,8 +362,8 @@ bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     ++done;
     if (!air->drop_all)
         for (auto* r : air->radios)
-            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz && r->p.sync_word == p.sync_word &&
-                air->hears(this, r)) {
+            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz &&
+                r->p.sync_word == p.sync_word && air->hears(this, r)) {
                 Frame f{};
                 std::memcpy(f.data.data(), d, n);
                 f.size = n;
@@ -371,7 +396,8 @@ struct Repeater {
                 const auto h = mc::packet_hash(p);
                 if (std::find(seen.begin(), seen.end(), h) != seen.end()) continue;
                 seen.push_back(h);
-                for (std::size_t i = 1; i < p.path_count(); ++i) p.path[i - 1] = p.path[i];
+                for (std::size_t i = 1; i < p.path_count(); ++i)
+                    p.path[i - 1] = p.path[i];
                 p.path_len = static_cast<std::uint8_t>(p.path_len - 1);
             } else {
                 const auto h = mc::packet_hash(p);
@@ -424,8 +450,10 @@ struct Sim {
             b.service(now);
             rep.service();
             CoreNode::Event e{};
-            while (a.poll(e)) ea.push_back(e);
-            while (b.poll(e)) eb.push_back(e);
+            while (a.poll(e))
+                ea.push_back(e);
+            while (b.poll(e))
+                eb.push_back(e);
         }
     }
     static const CoreNode::Event* find(const std::vector<CoreNode::Event>& v, CoreNode::EventKind k,
@@ -461,7 +489,8 @@ void companions_meet_and_message(bool through_repeater) {
     s.run(8000);
     const auto* got = Sim::find(s.eb, CoreNode::EventKind::text);
     REQUIRE(got != nullptr);
-    CHECK(std::string(got->text.chars.data()) == "hello Bob" && got->from == ka.pub && !got->direct);
+    CHECK(std::string(got->text.chars.data()) == "hello Bob" && got->from == ka.pub &&
+          !got->direct);
     CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 7) != nullptr);
     CHECK(!Sim::find(s.ea, CoreNode::EventKind::failed, 7));
     // Alice learned the route to Bob; Bob learned Alice's from the reciprocal path.
@@ -470,7 +499,8 @@ void companions_meet_and_message(bool through_repeater) {
     const std::uint8_t hops = through_repeater ? 1 : 0;
     CHECK((s.a.find(kb.pub)->out_len & 63) == hops);
     CHECK((s.b.find(ka.pub)->out_len & 63) == hops);
-    if (through_repeater) CHECK(s.a.find(kb.pub)->out[0] == 0x42 && s.b.find(ka.pub)->out[0] == 0x42);
+    if (through_repeater)
+        CHECK(s.a.find(kb.pub)->out[0] == 0x42 && s.b.find(ka.pub)->out[0] == 0x42);
 
     // Now both go direct, and acknowledgements come back direct.
     s.ea.clear();
@@ -501,7 +531,8 @@ void companions_meet_and_message(bool through_repeater) {
     for (const auto& f : s.rb.sent) {
         mc::Packet p{};
         REQUIRE(mc::parse(f.data(), f.size(), p));
-        if (p.type() == mc::type_advert) CHECK(std::memcmp(p.payload.data(), kb.pub.data(), 32) == 0);
+        if (p.type() == mc::type_advert)
+            CHECK(std::memcmp(p.payload.data(), kb.pub.data(), 32) == 0);
     }
 }
 
@@ -537,7 +568,8 @@ void retries_then_failure() {
     s.run(8000);
     CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 5) != nullptr);
     unsigned texts = 0;
-    for (const auto& e : s.eb) texts += e.kind == CoreNode::EventKind::text;
+    for (const auto& e : s.eb)
+        texts += e.kind == CoreNode::EventKind::text;
     CHECK(texts == 1);
 }
 
@@ -662,10 +694,12 @@ void hashtag_channels() {
     const auto test = mc::hashtag_channel("#test");
     REQUIRE(test.set);
     CHECK(std::memcmp(test.secret.data(), hex("9cd8fcf22a47333b591d96a2b848b73f").data(), 16) == 0);
-    for (std::size_t i = 16; i < 32; ++i) CHECK(test.secret[i] == 0);
+    for (std::size_t i = 16; i < 32; ++i)
+        CHECK(test.secret[i] == 0);
     CHECK(test.hash == Sha256::of(test.secret.data(), 16)[0]);
     CHECK(!mc::hashtag_channel("test").set && !mc::hashtag_channel("#").set);
-    CHECK(mc::hashtag_channel("#Test").hash != test.hash || mc::hashtag_channel("#Test").secret != test.secret);
+    CHECK(mc::hashtag_channel("#Test").hash != test.hash ||
+          mc::hashtag_channel("#Test").secret != test.secret);
 
     const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
     Sim s(true);
@@ -673,7 +707,7 @@ void hashtag_channels() {
     REQUIRE(s.b.start(core_config(kb, "Bob"), s.now));
     CHECK(!s.a.send_channel(1, "nobody", 1));  // not joined
     REQUIRE(s.a.set_channel(1, "#test"));
-    REQUIRE(s.b.set_channel(3, "#test"));     // slots are local
+    REQUIRE(s.b.set_channel(3, "#test"));  // slots are local
     CHECK(!s.a.set_channel(0, "#x") && !s.a.set_channel(5, "#x") && !s.a.set_channel(2, "nohash"));
     REQUIRE(s.a.send_channel(1, "on topic", 21));
     s.run(4000);
@@ -713,7 +747,8 @@ void multipart_ack() {
     REQUIRE(ed25519::key_exchange(kb.prv, ka.pub, k));
     std::memcpy(secret.data(), k.data(), 32);
     std::uint8_t plain[mc::max_payload];
-    const auto len = mc::mac_then_decrypt(secret, plain, sizeof plain, out.payload.data() + 2, out.payload_len - 2);
+    const auto len = mc::mac_then_decrypt(secret, plain, sizeof plain, out.payload.data() + 2,
+                                          out.payload_len - 2);
     REQUIRE(len >= 10);
     const auto ack = mc::ack_for(plain, 5, ka.pub);  // "multi"
     // What a companion with multi ACKs sends first: MULTIPART, (1 << 4) | ACK, the ACK.
@@ -778,8 +813,10 @@ void slow_worker(std::uint64_t drain_every_ms) {
                 since = 0;
             }
             CoreNode::Event e{};
-            while (s.a.poll(e)) s.ea.push_back(e);
-            while (s.b.poll(e)) s.eb.push_back(e);
+            while (s.a.poll(e))
+                s.ea.push_back(e);
+            while (s.b.poll(e))
+                s.eb.push_back(e);
         }
     };
     run(36000);
@@ -828,6 +865,17 @@ void kept_until_secret() {
 
 }  // namespace
 
+// v0.1.238: the ring both nodes use to drop what they already handled.
+void recent_ring() {
+    Recent<std::uint32_t, 3> r;
+    CHECK(!r.seen_or_remember(7) && r.seen_or_remember(7) && r.contains(7));
+    CHECK(!r.seen_or_remember(8) && !r.seen_or_remember(9));
+    CHECK(!r.seen_or_remember(10));  // drops 7, the oldest
+    CHECK(!r.contains(7) && r.contains(8) && r.contains(9) && r.contains(10));
+    r.clear();
+    CHECK(!r.contains(8) && r.contains(0));  // starts filled with T{}, as before
+}
+
 int main() {
     aes_decrypt();
     sha512_vectors();
@@ -847,5 +895,6 @@ int main() {
     slow_worker(3000);
     slow_worker(50);
     kept_until_secret();
+    recent_ring();
     return meshable_test::summary("meshcore_core");
 }

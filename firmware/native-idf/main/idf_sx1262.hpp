@@ -47,21 +47,25 @@ public:
         if (!powered_ && !power_up()) return absent_ ? false : fail();
         const auto bw = bandwidth_code(p.bandwidth_hz);
         // Sub-GHz only (150-960 MHz); no 2.4 GHz on this chip.
-        if (p.wide || !bw || p.frequency_hz < 150000000u || p.frequency_hz > 960000000u || p.spreading_factor < 5 ||
-            p.spreading_factor > 12 || p.coding_rate < 5 || p.coding_rate > 8)
+        if (p.wide || !bw || p.frequency_hz < 150000000u || p.frequency_hz > 960000000u ||
+            p.spreading_factor < 5 || p.spreading_factor > 12 || p.coding_rate < 5 ||
+            p.coding_rate > 8)
             return false;
         std::uint8_t cal[2];
         image_band(p.frequency_hz, cal);
         if (!standby() || !command(0x98, cal, 2) || !wait_busy(100)) return fail();
         // Frequency word = f * 2^25 / 32 MHz.
-        const std::uint32_t word = static_cast<std::uint32_t>((std::uint64_t{p.frequency_hz} << 25) / 32000000u);
+        const std::uint32_t word =
+            static_cast<std::uint32_t>((std::uint64_t{p.frequency_hz} << 25) / 32000000u);
         std::uint8_t f[4];
         be32(f, word);
-        const std::uint8_t mod[4] = {p.spreading_factor, bw, static_cast<std::uint8_t>(p.coding_rate - 4),
+        const std::uint8_t mod[4] = {p.spreading_factor, bw,
+                                     static_cast<std::uint8_t>(p.coding_rate - 4),
                                      static_cast<std::uint8_t>(p.low_data_rate ? 1 : 0)};
         // Sync word 0x2B with control bits 0x44 (registers 0x0740/0x0741).
-        const std::uint8_t sync[2] = {static_cast<std::uint8_t>((p.sync_word & 0xf0) | 0x04),
-                                      static_cast<std::uint8_t>(((p.sync_word & 0x0f) << 4) | 0x04)};
+        const std::uint8_t sync[2] = {
+            static_cast<std::uint8_t>((p.sync_word & 0xf0) | 0x04),
+            static_cast<std::uint8_t>(((p.sync_word & 0x0f) << 4) | 0x04)};
         if (!command(0x86, f, 4) || !command(0x8B, mod, 4) || !packet_params(p.preamble, 0xff) ||
             !write_register(0x0740, sync, 2))
             return fail();
@@ -69,16 +73,18 @@ public:
         // Errata 15.4: with standard IQ, bit 2 of 0x0736 must be set.
         std::uint8_t sens = 0, iq = 0;
         if (!read_register(0x0889, &sens, 1) || !read_register(0x0736, &iq, 1)) return fail();
-        sens = p.bandwidth_hz == 500000 ? static_cast<std::uint8_t>(sens & 0xFB) : static_cast<std::uint8_t>(sens | 0x04);
+        sens = p.bandwidth_hz == 500000 ? static_cast<std::uint8_t>(sens & 0xFB)
+                                        : static_cast<std::uint8_t>(sens | 0x04);
         iq = static_cast<std::uint8_t>(iq | 0x04);
         if (!write_register(0x0889, &sens, 1) || !write_register(0x0736, &iq, 1)) return fail();
         std::int8_t power = p.power_dbm;
         if (power > 22) power = 22;
         if (power < -9) power = -9;
-        const std::uint8_t pa[4] = {0x04, 0x07, 0x00, 0x01};                 // SX1262 high-power PA, up to +22 dBm
+        const std::uint8_t pa[4] = {0x04, 0x07, 0x00, 0x01};  // SX1262 high-power PA, up to +22 dBm
         const std::uint8_t tx[2] = {static_cast<std::uint8_t>(power), 0x04};  // 200 us ramp
-        const std::uint8_t ocp[1] = {0x38};                                  // 140 mA; SetPaConfig resets it
-        if (!command(0x95, pa, 4) || !command(0x8E, tx, 2) || !write_register(0x08E7, ocp, 1)) return fail();
+        const std::uint8_t ocp[1] = {0x38};  // 140 mA; SetPaConfig resets it
+        if (!command(0x95, pa, 4) || !command(0x8E, tx, 2) || !write_register(0x08E7, ocp, 1))
+            return fail();
         // DIO1: TX done, RX done, preamble, header valid, header error, CRC error, timeout.
         constexpr std::uint16_t mask = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x0040 | 0x0200;
         const std::uint8_t irq[8] = {mask >> 8, mask & 0xff, mask >> 8, mask & 0xff, 0, 0, 0, 0};
@@ -98,7 +104,8 @@ public:
         if (!command(0x83, timeout, 3)) return fail();
         transmitting_ = true;
         busy_since_ = 0;
-        tx_deadline_ = esp_timer_get_time() + static_cast<std::int64_t>(mesh::meshtastic::airtime_us(params_, size)) * 2 +
+        tx_deadline_ = esp_timer_get_time() +
+                       static_cast<std::int64_t>(mesh::meshtastic::airtime_us(params_, size)) * 2 +
                        2000000;
         return true;
     }
@@ -121,7 +128,8 @@ public:
         if (!configured_) return Event::none;
         if (transmitting_ && esp_timer_get_time() > tx_deadline_) {
             transmitting_ = false;
-            if (!standby() || !clear_irq() || !packet_params(params_.preamble, 0xff) || !receive()) fail();
+            if (!standby() || !clear_irq() || !packet_params(params_.preamble, 0xff) || !receive())
+                fail();
             return Event::tx_failed;
         }
         const auto irq = refresh();
@@ -187,23 +195,49 @@ private:
     }
     static std::uint8_t bandwidth_code(std::uint32_t hz) noexcept {
         switch (hz) {
-            case 15600: return 0x01;
-            case 62500: return 0x03;
-            case 125000: return 0x04;
-            case 250000: return 0x05;
-            case 500000: return 0x06;
-            default: return 0;
+            case 15600:
+                return 0x01;
+            case 62500:
+                return 0x03;
+            case 125000:
+                return 0x04;
+            case 250000:
+                return 0x05;
+            case 500000:
+                return 0x06;
+            default:
+                return 0;
         }
     }
     // Datasheet image-calibration bands; otherwise +/- 4 MHz around the
     // channel in 4 MHz units, first value odd and second even-rounded up.
     static void image_band(std::uint32_t hz, std::uint8_t* out) noexcept {
         constexpr std::uint32_t mhz = 1000000u;
-        if (hz >= 902 * mhz && hz <= 928 * mhz) { out[0] = 0xE1; out[1] = 0xE9; return; }
-        if (hz >= 863 * mhz && hz <= 870 * mhz) { out[0] = 0xD7; out[1] = 0xDB; return; }
-        if (hz >= 779 * mhz && hz <= 787 * mhz) { out[0] = 0xC1; out[1] = 0xC5; return; }
-        if (hz >= 470 * mhz && hz <= 510 * mhz) { out[0] = 0x75; out[1] = 0x81; return; }
-        if (hz >= 430 * mhz && hz <= 440 * mhz) { out[0] = 0x6B; out[1] = 0x6F; return; }
+        if (hz >= 902 * mhz && hz <= 928 * mhz) {
+            out[0] = 0xE1;
+            out[1] = 0xE9;
+            return;
+        }
+        if (hz >= 863 * mhz && hz <= 870 * mhz) {
+            out[0] = 0xD7;
+            out[1] = 0xDB;
+            return;
+        }
+        if (hz >= 779 * mhz && hz <= 787 * mhz) {
+            out[0] = 0xC1;
+            out[1] = 0xC5;
+            return;
+        }
+        if (hz >= 470 * mhz && hz <= 510 * mhz) {
+            out[0] = 0x75;
+            out[1] = 0x81;
+            return;
+        }
+        if (hz >= 430 * mhz && hz <= 440 * mhz) {
+            out[0] = 0x6B;
+            out[1] = 0x6F;
+            return;
+        }
         std::uint8_t lo = static_cast<std::uint8_t>((hz - 4 * mhz - mhz) / (4 * mhz));
         std::uint8_t hi = static_cast<std::uint8_t>((hz + 4 * mhz + mhz) / (4 * mhz));
         out[0] = (lo % 2) ? lo : static_cast<std::uint8_t>(lo - 1);
@@ -294,8 +328,12 @@ private:
         return command(0x02, all, 2);
     }
     bool packet_params(std::uint16_t preamble, std::uint8_t length) noexcept {
-        const std::uint8_t pp[6] = {static_cast<std::uint8_t>(preamble >> 8), static_cast<std::uint8_t>(preamble),
-                                    0x00, length, 0x01, 0x00};  // explicit header, CRC on, standard IQ
+        const std::uint8_t pp[6] = {static_cast<std::uint8_t>(preamble >> 8),
+                                    static_cast<std::uint8_t>(preamble),
+                                    0x00,
+                                    length,
+                                    0x01,
+                                    0x00};  // explicit header, CRC on, standard IQ
         return command(0x8C, pp, 6);
     }
     bool receive() noexcept {
@@ -336,7 +374,8 @@ private:
         vTaskDelay(pdMS_TO_TICKS(10) + 1);
         powered_ = true;
         char version[16]{};
-        if (!wait_busy(500) || !read_register(0x0320, reinterpret_cast<std::uint8_t*>(version), 15) ||
+        if (!wait_busy(500) ||
+            !read_register(0x0320, reinterpret_cast<std::uint8_t*>(version), 15) ||
             std::strncmp(version, "SX126", 5) != 0) {
             // No SX126x answered: not ours. Hold reset and drop the rail.
             absent_ = true;
@@ -349,7 +388,8 @@ private:
         const std::uint8_t one[1] = {0x01}, all[1] = {0x7f}, zero2[2] = {0, 0}, base[2] = {0, 0};
         const std::uint8_t gain[1] = {0x96};  // boosted receive gain (0x08AC)
         // Clear the oscillator error left from before the TCXO was powered, then calibrate.
-        if (!standby() || !command(0x07, zero2, 2) || !command(0x97, tcxo, 4) || !command(0x89, all, 1))
+        if (!standby() || !command(0x07, zero2, 2) || !command(0x97, tcxo, 4) ||
+            !command(0x89, all, 1))
             return false;
         vTaskDelay(pdMS_TO_TICKS(5) + 1);
         if (!wait_busy(200)) return false;
@@ -362,9 +402,10 @@ private:
         if (!read_register(0x08D8, &clamp, 1)) return false;
         clamp = static_cast<std::uint8_t>(clamp | 0x1E);
         const std::uint8_t fallback[1] = {0x20};  // standby RC after TX/RX
-        if (!write_register(0x08D8, &clamp, 1) || !command(0x07, zero2, 2) || !command(0x9D, one, 1) ||
-            !command(0x96, one, 1) || !command(0x8A, one, 1) || !command(0x8F, base, 2) ||
-            !command(0x93, fallback, 1) || !write_register(0x08AC, gain, 1))
+        if (!write_register(0x08D8, &clamp, 1) || !command(0x07, zero2, 2) ||
+            !command(0x9D, one, 1) || !command(0x96, one, 1) || !command(0x8A, one, 1) ||
+            !command(0x8F, base, 2) || !command(0x93, fallback, 1) ||
+            !write_register(0x08AC, gain, 1))
             return false;
         return true;
     }

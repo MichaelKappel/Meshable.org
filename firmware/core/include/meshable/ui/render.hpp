@@ -20,7 +20,8 @@ struct Tier {
     std::uint8_t glyph_y;         // glyph top inside its cell
     std::uint8_t rail;            // focus rail width
     const Font* font;
-    std::uint8_t margin{};        // glyphs and chips start this many pixels in (last column keeps its ink)
+    std::uint8_t
+        margin{};  // glyphs and chips start this many pixels in (last column keeps its ink)
     constexpr std::size_t text_height() const noexcept { return std::size_t{rows} * cell_h; }
 };
 
@@ -41,25 +42,57 @@ struct Cell {
     bool top{}, bottom{};  // bubble: first / last row of its message
 };
 // Which style a markup code opens, against the row's own style.
-inline void open(unsigned char code, const Theme& t, std::uint8_t tone, const Style& base, Cell& proto) noexcept {
+inline void open(unsigned char code, const Theme& t, std::uint8_t tone, const Style& base,
+                 Cell& proto) noexcept {
     switch (code) {
-        case 0x02: proto = {' ', t.surface, t.hue(6), Span::chip}; return;
-        case 0x03: proto = {' ', t.surface, t.hue(4), Span::chip}; return;
-        case 0x04: proto = {' ', t.surface, t.hue(5), Span::chip}; return;
-        case 0x05: proto = {' ', t.surface, t.hue(1), Span::chip}; return;
-        case 0x06: proto = {' ', t.surface, t.keycap(), Span::chip}; return;
-        case 0x07: proto = {' ', t.surface, t.hue(tone), Span::chip}; return;
-        case 0x08: proto = {' ', t.text, t.tint(tone), Span::bubble}; return;
-        case 0x09: proto = {' ', t.text, t.bubble_in(), Span::bubble}; return;
-        case 0x0D: proto.ink = proto.span == Span::none ? base.ink : proto.span == Span::bubble ? t.text : t.surface; return;
-        case 0x0B: proto.ink = t.hue(tone); return;
-        case 0x0C: proto.ink = t.hue(6); return;
-        case 0x0E: proto.ink = t.hue(5); return;
-        case 0x0F: proto.ink = t.muted; return;
-        default: break;
+        case 0x02:
+            proto = {' ', t.surface, t.hue(6), Span::chip};
+            return;
+        case 0x03:
+            proto = {' ', t.surface, t.hue(4), Span::chip};
+            return;
+        case 0x04:
+            proto = {' ', t.surface, t.hue(5), Span::chip};
+            return;
+        case 0x05:
+            proto = {' ', t.surface, t.hue(1), Span::chip};
+            return;
+        case 0x06:
+            proto = {' ', t.surface, t.keycap(), Span::chip};
+            return;
+        case 0x07:
+            proto = {' ', t.surface, t.hue(tone), Span::chip};
+            return;
+        case 0x08:
+            proto = {' ', t.text, t.tint(tone), Span::bubble};
+            return;
+        case 0x09:
+            proto = {' ', t.text, t.bubble_in(), Span::bubble};
+            return;
+        case 0x0D:
+            proto.ink = proto.span == Span::none     ? base.ink
+                        : proto.span == Span::bubble ? t.text
+                                                     : t.surface;
+            return;
+        case 0x0B:
+            proto.ink = t.hue(tone);
+            return;
+        case 0x0C:
+            proto.ink = t.hue(6);
+            return;
+        case 0x0E:
+            proto.ink = t.hue(5);
+            return;
+        case 0x0F:
+            proto.ink = t.muted;
+            return;
+        default:
+            break;
     }
-    if (code >= 0x10 && code < 0x18) proto = {' ', t.surface, t.hue(static_cast<std::uint8_t>(code - 0x10)), Span::chip};
-    else if (code >= 0x18 && code < 0x20) proto.ink = t.hue(static_cast<std::uint8_t>(code - 0x18));
+    if (code >= 0x10 && code < 0x18)
+        proto = {' ', t.surface, t.hue(static_cast<std::uint8_t>(code - 0x10)), Span::chip};
+    else if (code >= 0x18 && code < 0x20)
+        proto.ink = t.hue(static_cast<std::uint8_t>(code - 0x18));
 }
 // Hint rows: "Enter: open  ALT: back" draws each key ("Enter", "ALT", and
 // both keys of "Y or Enter") as a keycap and hides the colon.
@@ -67,7 +100,8 @@ inline void keycaps(std::array<Cell, 64>& cells, std::size_t n, const Theme& t) 
     std::size_t seg = 0;
     for (std::size_t i = 0; i < n; ++i) {
         if (cells[i].c == ' ' && i + 1 < n && cells[i + 1].c == ' ') {
-            while (i + 1 < n && cells[i + 1].c == ' ') ++i;
+            while (i + 1 < n && cells[i + 1].c == ' ')
+                ++i;
             seg = i + 1;
             continue;
         }
@@ -76,7 +110,8 @@ inline void keycaps(std::array<Cell, 64>& cells, std::size_t n, const Theme& t) 
         cells[i].c = ' ';
         for (std::size_t k = seg; k < i;) {
             // " or " between two keys stays plain text.
-            if (k + 3 < i && cells[k].c == ' ' && cells[k + 1].c == 'o' && cells[k + 2].c == 'r' && cells[k + 3].c == ' ') {
+            if (k + 3 < i && cells[k].c == ' ' && cells[k + 1].c == 'o' && cells[k + 2].c == 'r' &&
+                cells[k + 3].c == ' ') {
                 k += 4;
                 continue;
             }
@@ -95,7 +130,8 @@ inline void keycaps(std::array<Cell, 64>& cells, std::size_t n, const Theme& t) 
 // `tone` is the screen's section hue. A focused row's leading '>' becomes a
 // chevron in the section hue beside its rail.
 inline void render_row(const Tier& tier, const Theme& theme, std::string_view text, Role role,
-                       std::size_t first, std::size_t count, Pixel* out, std::uint8_t tone = 0) noexcept {
+                       std::size_t first, std::size_t count, Pixel* out,
+                       std::uint8_t tone = 0) noexcept {
     using detail::Cell;
     using detail::Span;
     const auto style = theme.style(role, tone);
@@ -107,13 +143,15 @@ inline void render_row(const Tier& tier, const Theme& theme, std::string_view te
     Cell proto{' ', style.ink, style.fill, Span::none};
     std::size_t n = 0;
     const auto byte_at = [&](std::size_t i) noexcept {
-        return i < text.size() ? static_cast<unsigned char>(text[i]) : static_cast<unsigned char>(0);
+        return i < text.size() ? static_cast<unsigned char>(text[i])
+                               : static_cast<unsigned char>(0);
     };
     for (std::size_t i = 0; i < text.size() && text[i] && n < cols; ++i) {
         const auto c = static_cast<unsigned char>(text[i]);
         if (c == static_cast<unsigned char>(mk::end)) {
             if (proto.span == Span::bubble && byte_at(i + 1) == c)
-                for (std::size_t k = n; k-- > 0 && cells[k].span == Span::bubble && cells[k].fill == proto.fill;)
+                for (std::size_t k = n;
+                     k-- > 0 && cells[k].span == Span::bubble && cells[k].fill == proto.fill;)
                     cells[k].bottom = true;
             proto = {' ', style.ink, style.fill, Span::none};
             continue;
@@ -128,12 +166,15 @@ inline void render_row(const Tier& tier, const Theme& theme, std::string_view te
         cells[n].c = is_visible(c) ? c : '?';
         ++n;
     }
-    for (std::size_t i = n; i < cols; ++i) cells[i] = {' ', style.ink, style.fill, Span::none};
+    for (std::size_t i = n; i < cols; ++i)
+        cells[i] = {' ', style.ink, style.fill, Span::none};
     if (role == Role::hint) detail::keycaps(cells, n, theme);
     for (std::size_t i = 0; i < cols; ++i)
         if (cells[i].span != Span::none) {
-            cells[i].start = i == 0 || cells[i - 1].span != cells[i].span || cells[i - 1].fill != cells[i].fill;
-            cells[i].stop = i + 1 == cols || cells[i + 1].span != cells[i].span || cells[i + 1].fill != cells[i].fill;
+            cells[i].start =
+                i == 0 || cells[i - 1].span != cells[i].span || cells[i - 1].fill != cells[i].fill;
+            cells[i].stop = i + 1 == cols || cells[i + 1].span != cells[i].span ||
+                            cells[i + 1].fill != cells[i].fill;
         }
     const bool chevron = role == Role::focus && n && cells[0].c == '>';
     const std::size_t inset = tier.cell_h / 8, pad = big ? 3 : 2;
@@ -153,12 +194,17 @@ inline void render_row(const Tier& tier, const Theme& theme, std::string_view te
             const Cell& cell = cells[col];
             if (cell.span == Span::none) continue;
             if (cell.span == Span::chip && !chip_row) continue;
-            if (cell.span == Span::bubble && ((cell.top && y == 0) || (cell.bottom && y + 1 == tier.cell_h))) continue;
-            const bool round = cell.span == Span::bubble && ((cell.top && y == 1) || (cell.bottom && y + 2 == tier.cell_h));
+            if (cell.span == Span::bubble &&
+                ((cell.top && y == 0) || (cell.bottom && y + 1 == tier.cell_h)))
+                continue;
+            const bool round = cell.span == Span::bubble &&
+                               ((cell.top && y == 1) || (cell.bottom && y + 2 == tier.cell_h));
             std::size_t x0 = tier.margin + col * tier.cell_w, x1 = x0 + tier.cell_w;
-            if (cell.start && col > 0 && cells[col - 1].c == ' ' && cells[col - 1].span == Span::none)
+            if (cell.start && col > 0 && cells[col - 1].c == ' ' &&
+                cells[col - 1].span == Span::none)
                 x0 = x0 >= pad ? x0 - pad : 0;
-            if (cell.stop && col + 1 < cols && cells[col + 1].c == ' ' && cells[col + 1].span == Span::none)
+            if (cell.stop && col + 1 < cols && cells[col + 1].c == ' ' &&
+                cells[col + 1].span == Span::none)
                 x1 = std::min(width, x1 + pad);
             if ((cell.span == Span::chip && chip_edge) || round) {
                 if (cell.start) x0 += round ? 2 : 1;
@@ -170,12 +216,15 @@ inline void render_row(const Tier& tier, const Theme& theme, std::string_view te
         for (std::size_t col = 0; col < n; ++col) {
             const Cell& cell = cells[col];
             Pixel* at = line + tier.margin + col * tier.cell_w;
-            const std::size_t room = width - std::min(width, tier.margin + col * tier.cell_w);  // pixels left on the line
+            const std::size_t room =
+                width -
+                std::min(width, tier.margin + col * tier.cell_w);  // pixels left on the line
             if (col == 0 && chevron) {
                 const std::size_t gy = y - std::min<std::size_t>(y, tier.glyph_y + (big ? 4u : 2u));
                 if (y >= tier.glyph_y + (big ? 4u : 2u))
                     for (std::size_t gx = 0; gx < tier.cell_w; ++gx)
-                        if (icon_ink(static_cast<unsigned char>(ic::chevron), big, gx, gy) && gx + shift < room)
+                        if (icon_ink(static_cast<unsigned char>(ic::chevron), big, gx, gy) &&
+                            gx + shift < room)
                             at[gx + shift] = style.rail;
                 continue;
             }

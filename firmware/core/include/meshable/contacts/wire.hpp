@@ -68,12 +68,14 @@ public:
     }
     void u32(std::uint32_t v) noexcept {
         std::uint8_t b[4];
-        for (unsigned i = 0; i < 4; ++i) b[i] = static_cast<std::uint8_t>(v >> (8 * i));
+        for (unsigned i = 0; i < 4; ++i)
+            b[i] = static_cast<std::uint8_t>(v >> (8 * i));
         bytes(b, 4);
     }
     void u64(std::uint64_t v) noexcept {
         std::uint8_t b[8];
-        for (unsigned i = 0; i < 8; ++i) b[i] = static_cast<std::uint8_t>(v >> (8 * i));
+        for (unsigned i = 0; i < 8; ++i)
+            b[i] = static_cast<std::uint8_t>(v >> (8 * i));
         bytes(b, 8);
     }
     void bytes(const void* data, std::size_t size) noexcept {
@@ -108,14 +110,16 @@ public:
         std::uint8_t b[4];
         if (!bytes(b, 4)) return false;
         v = 0;
-        for (unsigned i = 0; i < 4; ++i) v |= std::uint32_t{b[i]} << (8 * i);
+        for (unsigned i = 0; i < 4; ++i)
+            v |= std::uint32_t{b[i]} << (8 * i);
         return true;
     }
     bool u64(std::uint64_t& v) noexcept {
         std::uint8_t b[8];
         if (!bytes(b, 8)) return false;
         v = 0;
-        for (unsigned i = 0; i < 8; ++i) v |= std::uint64_t{b[i]} << (8 * i);
+        for (unsigned i = 0; i < 8; ++i)
+            v |= std::uint64_t{b[i]} << (8 * i);
         return true;
     }
     bool bytes(void* out, std::size_t size) noexcept {
@@ -144,7 +148,8 @@ inline std::uint32_t crc32(const std::uint8_t* data, std::size_t size) noexcept 
     std::uint32_t crc = ~0u;
     for (std::size_t i = 0; i < size; ++i) {
         crc ^= data[i];
-        for (int b = 0; b < 8; ++b) crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+        for (int b = 0; b < 8; ++b)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
     }
     return ~crc;
 }

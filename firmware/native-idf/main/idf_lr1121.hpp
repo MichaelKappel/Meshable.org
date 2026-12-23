@@ -41,24 +41,29 @@ public:
         }
         if (!powered_ && !power_up()) return fail();
         const auto bw = bandwidth_code(p.bandwidth_hz, p.wide);
-        if (!bw || p.spreading_factor < 5 || p.spreading_factor > 12 || p.coding_rate < 5 || p.coding_rate > 8)
+        if (!bw || p.spreading_factor < 5 || p.spreading_factor > 12 || p.coding_rate < 5 ||
+            p.coding_rate > 8)
             return false;  // not a radio fault: these settings are not possible on the LR1121
         const bool wide = p.frequency_hz > 1000000000u;
         if (wide != p.wide) return false;
         if (!standby()) return fail();
         if (!wide) {
             // Image calibration for +/- 4 MHz around the channel, in 4 MHz units.
-            const std::uint8_t cal[2] = {static_cast<std::uint8_t>((p.frequency_hz - 4000000u - 1000000u) / 4000000u),
-                                         static_cast<std::uint8_t>((p.frequency_hz + 4000000u + 1000000u - 1) / 4000000u + 1)};
+            const std::uint8_t cal[2] = {
+                static_cast<std::uint8_t>((p.frequency_hz - 4000000u - 1000000u) / 4000000u),
+                static_cast<std::uint8_t>((p.frequency_hz + 4000000u + 1000000u - 1) / 4000000u +
+                                          1)};
             if (!command(0x0111, cal, 2) || !wait_busy(100)) return fail();
         }
         std::uint8_t f[4];
         be32(f, p.frequency_hz);
-        const std::uint8_t cr = static_cast<std::uint8_t>(p.coding_rate - 4);  // 4/5 .. 4/8 short interleaver
-        const std::uint8_t mod[4] = {p.spreading_factor, bw, cr, static_cast<std::uint8_t>(p.low_data_rate ? 1 : 0)};
+        const std::uint8_t cr =
+            static_cast<std::uint8_t>(p.coding_rate - 4);  // 4/5 .. 4/8 short interleaver
+        const std::uint8_t mod[4] = {p.spreading_factor, bw, cr,
+                                     static_cast<std::uint8_t>(p.low_data_rate ? 1 : 0)};
         const std::uint8_t sync[1] = {p.sync_word};
-        if (!command(0x020B, f, 4) || !command(0x020F, mod, 4) || !packet_params(p.preamble, 0xff) ||
-            !command(0x022B, sync, 1))
+        if (!command(0x020B, f, 4) || !command(0x020F, mod, 4) ||
+            !packet_params(p.preamble, 0xff) || !command(0x022B, sync, 1))
             return fail();
         // PA: high-frequency PA at 2.4 GHz; above 14 dBm the high-power PA on VBAT.
         std::int8_t power = p.power_dbm;
@@ -78,7 +83,8 @@ public:
         if (!command(0x0215, pa, 4) || !command(0x0211, tx, 2)) return fail();
         // IRQ on DIO9 (GPIO 14): TX done, RX done, preamble, header valid,
         // header error, CRC error, timeout.
-        constexpr std::uint32_t mask = (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 10);
+        constexpr std::uint32_t mask =
+            (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 10);
         std::uint8_t irq[8]{};
         be32(irq, mask);
         if (!command(0x0113, irq, 8) || !clear_irq() || !receive()) return fail();
@@ -96,7 +102,8 @@ public:
         if (!command(0x020A, timeout, 3)) return fail();
         transmitting_ = true;
         busy_since_ = 0;
-        tx_deadline_ = esp_timer_get_time() + static_cast<std::int64_t>(mesh::meshtastic::airtime_us(params_, size)) * 2 +
+        tx_deadline_ = esp_timer_get_time() +
+                       static_cast<std::int64_t>(mesh::meshtastic::airtime_us(params_, size)) * 2 +
                        2000000;
         return true;
     }
@@ -120,7 +127,8 @@ public:
         if (!configured_) return Event::none;
         if (transmitting_ && esp_timer_get_time() > tx_deadline_) {
             transmitting_ = false;
-            if (!standby() || !clear_irq() || !packet_params(params_.preamble, 0xff) || !receive()) fail();
+            if (!standby() || !clear_irq() || !packet_params(params_.preamble, 0xff) || !receive())
+                fail();
             return Event::tx_failed;
         }
         const auto irq = refresh();
@@ -176,9 +184,7 @@ public:
 
     bool faulted() const noexcept { return fault_; }
     // After a fault the owner may try once more later (fresh reset).
-    void clear_fault() noexcept {
-        fault_ = fault_reported_ = false;
-    }
+    void clear_fault() noexcept { fault_ = fault_reported_ = false; }
     std::uint16_t firmware() const noexcept { return firmware_; }
     // True after GetVersion answered with another chip type (not a fault:
     // the Pager radio selector then tries the SX1262 driver).
@@ -194,18 +200,27 @@ private:
     static std::uint8_t bandwidth_code(std::uint32_t hz, bool wide) noexcept {
         if (wide) {
             switch (hz) {
-                case 203125: return 0x0d;
-                case 406250: return 0x0e;
-                case 812500: return 0x0f;
-                default: return 0;
+                case 203125:
+                    return 0x0d;
+                case 406250:
+                    return 0x0e;
+                case 812500:
+                    return 0x0f;
+                default:
+                    return 0;
             }
         }
         switch (hz) {
-            case 62500: return 0x03;
-            case 125000: return 0x04;
-            case 250000: return 0x05;
-            case 500000: return 0x06;
-            default: return 0;  // 15.6 kHz ham presets and 1625 kHz are not available
+            case 62500:
+                return 0x03;
+            case 125000:
+                return 0x04;
+            case 250000:
+                return 0x05;
+            case 500000:
+                return 0x06;
+            default:
+                return 0;  // 15.6 kHz ham presets and 1625 kHz are not available
         }
     }
     bool fail() noexcept {
@@ -247,7 +262,8 @@ private:
         return transfer(tx, nullptr, 2 + n);
     }
     // Command phase, then a read phase whose first byte is status (dropped).
-    bool read(std::uint16_t op, const std::uint8_t* params, std::size_t n, std::uint8_t* out, std::size_t m) noexcept {
+    bool read(std::uint16_t op, const std::uint8_t* params, std::size_t n, std::uint8_t* out,
+              std::size_t m) noexcept {
         if (!command(op, params, n) || !wait_busy(20)) return false;
         std::uint8_t zero[1 + 255]{}, rx[1 + 255];
         if (m > 255 || !transfer(zero, rx, 1 + m)) return false;
@@ -265,8 +281,12 @@ private:
     }
     bool packet_params(std::uint16_t preamble, std::uint8_t length) noexcept {
         // Explicit header, CRC on, standard IQ.
-        const std::uint8_t pp[6] = {static_cast<std::uint8_t>(preamble >> 8), static_cast<std::uint8_t>(preamble),
-                                    0x00, length, 0x01, 0x00};
+        const std::uint8_t pp[6] = {static_cast<std::uint8_t>(preamble >> 8),
+                                    static_cast<std::uint8_t>(preamble),
+                                    0x00,
+                                    length,
+                                    0x01,
+                                    0x00};
         return command(0x0210, pp, 6);
     }
     bool receive() noexcept {
@@ -288,7 +308,8 @@ private:
             fail();
             return 0;
         }
-        const std::uint32_t irq = std::uint32_t{rx[2]} << 24 | std::uint32_t{rx[3]} << 16 | std::uint32_t{rx[4]} << 8 | rx[5];
+        const std::uint32_t irq = std::uint32_t{rx[2]} << 24 | std::uint32_t{rx[3]} << 16 |
+                                  std::uint32_t{rx[4]} << 8 | rx[5];
         if (!transmitting_ && (irq & ((1u << 4) | (1u << 5))) && !(irq & (1u << 3))) {
             if (!busy_since_) busy_since_ = esp_timer_get_time();
             std::uint8_t bits[4];
@@ -327,14 +348,16 @@ private:
         const std::uint8_t rfsw[8] = {0x03, 0x00, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00};
         if (!standby() || !read(0x010D, nullptr, 0, errors, 2) || !command(0x010E, nullptr, 0) ||
             !command(0x0117, tcxo, 4) || !command(0x012A, one, 1) || !command(0x020E, lora, 1) ||
-            !command(0x0213, one, 1) || !clear_irq() || !command(0x0113, none, 8) || !command(0x010F, all, 1))
+            !command(0x0213, one, 1) || !clear_irq() || !command(0x0113, none, 8) ||
+            !command(0x010F, all, 1))
             return false;
         vTaskDelay(pdMS_TO_TICKS(5) + 1);
         if (!wait_busy(200) || !read(0x010D, nullptr, 0, errors, 2)) return false;
         // The TCXO must start (HF_XOSC_START_ERR, bit 5). Other calibration
         // flags (such as the absent 32 kHz crystal) do not stop LoRa use.
         if (errors[1] & 0x20) return false;
-        if (!command(0x0112, rfsw, 8) || !command(0x0110, one, 1) || !command(0x0227, one, 1)) return false;
+        if (!command(0x0112, rfsw, 8) || !command(0x0110, one, 1) || !command(0x0227, one, 1))
+            return false;
         return true;
     }
 

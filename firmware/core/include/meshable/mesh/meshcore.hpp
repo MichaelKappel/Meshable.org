@@ -31,19 +31,23 @@ namespace meshable::mesh::meshcore {
 
 inline constexpr std::uint8_t route_transport_flood = 0, route_flood = 1, route_direct = 2,
                               route_transport_direct = 3;
-inline constexpr std::uint8_t type_req = 0, type_response = 1, type_txt = 2, type_ack = 3, type_advert = 4,
-                              type_grp_txt = 5, type_grp_data = 6, type_anon_req = 7, type_path = 8,
-                              type_trace = 9, type_multipart = 10, type_control = 11, type_raw = 15;
+inline constexpr std::uint8_t type_req = 0, type_response = 1, type_txt = 2, type_ack = 3,
+                              type_advert = 4, type_grp_txt = 5, type_grp_data = 6,
+                              type_anon_req = 7, type_path = 8, type_trace = 9, type_multipart = 10,
+                              type_control = 11, type_raw = 15;
 inline constexpr std::size_t max_payload = 184, max_path = 64, max_frame = 255, max_text = 160,
                              max_advert_data = 32, mac_size = 2, block_size = 16, hash_size = 8;
 inline constexpr std::uint8_t sync_word = 0x12;  // RadioLib "private" LoRa sync word
-inline constexpr std::uint8_t advert_chat = 1, advert_repeater = 2, advert_room = 3, advert_sensor = 4;
-inline constexpr std::uint8_t advert_location = 0x10, advert_feature1 = 0x20, advert_feature2 = 0x40,
-                              advert_name = 0x80;
+inline constexpr std::uint8_t advert_chat = 1, advert_repeater = 2, advert_room = 3,
+                              advert_sensor = 4;
+inline constexpr std::uint8_t advert_location = 0x10, advert_feature1 = 0x20,
+                              advert_feature2 = 0x40, advert_name = 0x80;
 inline constexpr std::uint8_t txt_plain = 0;
 inline constexpr std::uint8_t path_unknown = 0xff;  // out path not learned yet
 // Preamble: longer for low spreading factors (RadioLibWrappers::preambleLengthForSF).
-inline constexpr std::uint16_t preamble_for(std::uint8_t sf) noexcept { return sf <= 8 ? 32 : 16; }
+inline constexpr std::uint16_t preamble_for(std::uint8_t sf) noexcept {
+    return sf <= 8 ? 32 : 16;
+}
 
 using Secret = std::array<std::uint8_t, 32>;
 using Hash = std::array<std::uint8_t, hash_size>;
@@ -67,8 +71,12 @@ struct Packet {
     std::uint8_t route() const noexcept { return header & 3; }
     std::uint8_t type() const noexcept { return (header >> 2) & 15; }
     std::uint8_t version() const noexcept { return header >> 6; }
-    bool has_transport() const noexcept { return route() == route_transport_flood || route() == route_transport_direct; }
-    bool flood() const noexcept { return route() == route_flood || route() == route_transport_flood; }
+    bool has_transport() const noexcept {
+        return route() == route_transport_flood || route() == route_transport_direct;
+    }
+    bool flood() const noexcept {
+        return route() == route_flood || route() == route_transport_flood;
+    }
     bool direct() const noexcept { return !flood(); }
     std::uint8_t path_count() const noexcept { return path_len & 63; }
     void set(std::uint8_t type, std::uint8_t route) noexcept {
@@ -101,7 +109,8 @@ inline bool parse(const std::uint8_t* in, std::size_t n, Packet& p) noexcept {
 }
 
 inline std::size_t serialize(const Packet& p, std::uint8_t* out, std::size_t cap) noexcept {
-    if (!out || !valid_path_len(p.path_len) || !p.payload_len || p.payload_len > max_payload) return 0;
+    if (!out || !valid_path_len(p.path_len) || !p.payload_len || p.payload_len > max_payload)
+        return 0;
     const std::size_t pb = path_bytes(p.path_len);
     const std::size_t total = 1 + (p.has_transport() ? 4 : 0) + 1 + pb + p.payload_len;
     if (total > cap || total > max_frame) return 0;
@@ -136,8 +145,8 @@ inline Hash packet_hash(const Packet& p) noexcept {
 
 // ---- payload encryption ------------------------------------------------------
 // Returns MAC + ciphertext size (2 + n rounded up to 16), 0 if it won't fit.
-inline std::size_t encrypt_then_mac(const Secret& secret, std::uint8_t* out, std::size_t cap, const std::uint8_t* in,
-                                    std::size_t n) noexcept {
+inline std::size_t encrypt_then_mac(const Secret& secret, std::uint8_t* out, std::size_t cap,
+                                    const std::uint8_t* in, std::size_t n) noexcept {
     const std::size_t blocks = (n + block_size - 1) / block_size;
     const std::size_t total = mac_size + blocks * block_size;
     if (!out || !n || total > cap) return 0;
@@ -149,15 +158,16 @@ inline std::size_t encrypt_then_mac(const Secret& secret, std::uint8_t* out, std
         std::memcpy(blk, in + b * 16, take);
         aes.encrypt_block(blk, out + mac_size + b * 16);
     }
-    const auto mac = hmac_sha256(secret.data(), secret.size(), {{out + mac_size, blocks * block_size}});
+    const auto mac =
+        hmac_sha256(secret.data(), secret.size(), {{out + mac_size, blocks * block_size}});
     out[0] = mac[0];
     out[1] = mac[1];
     return total;
 }
 // Returns the plaintext size (a multiple of 16, zero padding included), 0 if
 // the MAC does not match or the size is wrong.
-inline std::size_t mac_then_decrypt(const Secret& secret, std::uint8_t* out, std::size_t cap, const std::uint8_t* in,
-                                    std::size_t n) noexcept {
+inline std::size_t mac_then_decrypt(const Secret& secret, std::uint8_t* out, std::size_t cap,
+                                    const std::uint8_t* in, std::size_t n) noexcept {
     if (!out || !in || n <= mac_size || (n - mac_size) % block_size) return 0;
     const std::size_t len = n - mac_size;
     if (len > cap) return 0;
@@ -165,7 +175,8 @@ inline std::size_t mac_then_decrypt(const Secret& secret, std::uint8_t* out, std
     if (mac[0] != in[0] || mac[1] != in[1]) return 0;
     Aes aes;
     if (!aes.set_key(secret.data(), 16)) return 0;
-    for (std::size_t b = 0; b < len; b += 16) aes.decrypt_block(in + mac_size + b, out + b);
+    for (std::size_t b = 0; b < len; b += 16)
+        aes.decrypt_block(in + mac_size + b, out + b);
     return len;
 }
 
@@ -213,11 +224,16 @@ inline int text_length(const std::uint8_t* d, std::size_t n) noexcept {
         if (c == 0) break;
         std::size_t len = 0;
         if (c < 0x20 && c != '\t' && c != '\n' && c != '\r') return -1;
-        if (c <= 0x7f) len = 1;
-        else if (c >= 0xc2 && c <= 0xdf) len = 2;
-        else if (c >= 0xe0 && c <= 0xef) len = 3;
-        else if (c >= 0xf0 && c <= 0xf4) len = 4;
-        else return -1;
+        if (c <= 0x7f)
+            len = 1;
+        else if (c >= 0xc2 && c <= 0xdf)
+            len = 2;
+        else if (c >= 0xe0 && c <= 0xef)
+            len = 3;
+        else if (c >= 0xf0 && c <= 0xf4)
+            len = 4;
+        else
+            return -1;
         if (i + len > n) return -1;
         for (std::size_t k = 1; k < len; ++k)
             if ((d[i + k] & 0xc0) != 0x80) return -1;
@@ -234,8 +250,9 @@ inline int text_length(const std::uint8_t* d, std::size_t n) noexcept {
 
 // ---- datagrams ---------------------------------------------------------------------
 // dest hash | src hash | MAC + ciphertext (TXT_MSG, REQ, RESPONSE, PATH).
-inline bool make_datagram(Packet& p, std::uint8_t type, std::uint8_t dest_hash, std::uint8_t src_hash,
-                          const Secret& secret, const std::uint8_t* data, std::size_t n) noexcept {
+inline bool make_datagram(Packet& p, std::uint8_t type, std::uint8_t dest_hash,
+                          std::uint8_t src_hash, const Secret& secret, const std::uint8_t* data,
+                          std::size_t n) noexcept {
     p = Packet{};
     p.set(type, route_flood);
     p.payload[0] = dest_hash;
@@ -249,9 +266,11 @@ inline bool make_datagram(Packet& p, std::uint8_t type, std::uint8_t dest_hash, 
 // Direct text body (composeMsgPacket): timestamp LE32, attempt & 3 with
 // type 0, the text; attempts above 3 add a NUL and the attempt byte.
 // `expected_ack` is what the receiver will send back.
-inline std::size_t text_body(std::uint8_t* out, std::uint32_t timestamp, std::uint8_t attempt, std::string_view text,
-                             const ed25519::PublicKey& sender, std::uint32_t& expected_ack) noexcept {
-    if (text.empty() || text.size() > max_text || (attempt > 3 && text.size() > max_text - 2)) return 0;
+inline std::size_t text_body(std::uint8_t* out, std::uint32_t timestamp, std::uint8_t attempt,
+                             std::string_view text, const ed25519::PublicKey& sender,
+                             std::uint32_t& expected_ack) noexcept {
+    if (text.empty() || text.size() > max_text || (attempt > 3 && text.size() > max_text - 2))
+        return 0;
     meshtastic::put32(out, timestamp);  // little-endian
     out[4] = static_cast<std::uint8_t>(attempt & 3);
     std::memcpy(out + 5, text.data(), text.size());
@@ -269,7 +288,8 @@ inline std::size_t text_body(std::uint8_t* out, std::uint32_t timestamp, std::ui
 }
 // The 4-byte acknowledgement a receiver computes for a plain text body of
 // `text_len` bytes from `sender`, read as a little-endian number.
-inline std::uint32_t ack_for(const std::uint8_t* body, std::size_t text_len, const ed25519::PublicKey& sender) noexcept {
+inline std::uint32_t ack_for(const std::uint8_t* body, std::size_t text_len,
+                             const ed25519::PublicKey& sender) noexcept {
     Sha256 h;
     h.update(body, 5 + text_len);
     h.update(sender.data(), sender.size());
@@ -295,7 +315,8 @@ inline std::size_t channel_body(std::uint8_t* out, std::uint32_t timestamp, std:
     return n + take;
 }
 
-inline bool make_group(Packet& p, const Channel& ch, const std::uint8_t* data, std::size_t n) noexcept {
+inline bool make_group(Packet& p, const Channel& ch, const std::uint8_t* data,
+                       std::size_t n) noexcept {
     p = Packet{};
     p.set(type_grp_txt, route_flood);
     p.payload[0] = ch.hash;
@@ -307,8 +328,9 @@ inline bool make_group(Packet& p, const Channel& ch, const std::uint8_t* data, s
 
 // PATH body: path_len, path, then extra type and extra bytes, or 0xFF and
 // four random bytes when there is no extra.
-inline std::size_t path_body(std::uint8_t* out, std::size_t cap, std::uint8_t path_len, const std::uint8_t* path,
-                             std::uint8_t extra_type, const std::uint8_t* extra, std::size_t extra_len,
+inline std::size_t path_body(std::uint8_t* out, std::size_t cap, std::uint8_t path_len,
+                             const std::uint8_t* path, std::uint8_t extra_type,
+                             const std::uint8_t* extra, std::size_t extra_len,
                              const std::uint8_t random4[4]) noexcept {
     if (!valid_path_len(path_len)) return 0;
     const auto pb = path_bytes(path_len);
@@ -366,13 +388,15 @@ struct Advert {
 // [ ] \ : , ? * (AdvertDataParser::isValidName, used by the companion UI).
 // The advert's app data (flags, then the name without the characters
 // companions refuse), at most 32 bytes; returns its size.
-inline std::size_t advert_app_data(std::uint8_t* app, std::uint8_t type, std::string_view name) noexcept {
+inline std::size_t advert_app_data(std::uint8_t* app, std::uint8_t type,
+                                   std::string_view name) noexcept {
     std::size_t a = 0;
     app[a++] = type;
     std::size_t take = 0;
     for (const char c : name) {
         if (take == max_advert_data - 1) break;
-        if (c == '[' || c == ']' || c == '\\' || c == ':' || c == ',' || c == '?' || c == '*') continue;
+        if (c == '[' || c == ']' || c == '\\' || c == ':' || c == ',' || c == '?' || c == '*')
+            continue;
         app[a + take++] = static_cast<std::uint8_t>(c);
     }
     if (take) {
@@ -382,15 +406,17 @@ inline std::size_t advert_app_data(std::uint8_t* app, std::uint8_t type, std::st
     return a;
 }
 // What the signature covers: public key | timestamp | app data (68 at most).
-inline std::size_t advert_signed_part(std::uint8_t* msg, const ed25519::PublicKey& pub, std::uint32_t timestamp,
-                                      const std::uint8_t* app, std::size_t a) noexcept {
+inline std::size_t advert_signed_part(std::uint8_t* msg, const ed25519::PublicKey& pub,
+                                      std::uint32_t timestamp, const std::uint8_t* app,
+                                      std::size_t a) noexcept {
     std::memcpy(msg, pub.data(), 32);
     meshtastic::put32(msg + 32, timestamp);
     std::memcpy(msg + 36, app, a);
     return 36 + a;
 }
 // The advert packet from the signed part and its signature.
-inline void assemble_advert(Packet& p, const std::uint8_t* msg, std::size_t n, const ed25519::Signature& sig) noexcept {
+inline void assemble_advert(Packet& p, const std::uint8_t* msg, std::size_t n,
+                            const ed25519::Signature& sig) noexcept {
     p = Packet{};
     p.set(type_advert, route_flood);
     std::memcpy(p.payload.data(), msg, 36);
@@ -398,8 +424,9 @@ inline void assemble_advert(Packet& p, const std::uint8_t* msg, std::size_t n, c
     std::memcpy(p.payload.data() + 100, msg + 36, n - 36);
     p.payload_len = 100 + (n - 36);
 }
-inline bool make_advert(Packet& p, const ed25519::PublicKey& pub, const ed25519::PrivateKey& prv, std::uint32_t timestamp,
-                        std::uint8_t type, std::string_view name) noexcept {
+inline bool make_advert(Packet& p, const ed25519::PublicKey& pub, const ed25519::PrivateKey& prv,
+                        std::uint32_t timestamp, std::uint8_t type,
+                        std::string_view name) noexcept {
     std::uint8_t app[max_advert_data];
     const auto a = advert_app_data(app, type, name);
     std::uint8_t msg[32 + 4 + max_advert_data];
