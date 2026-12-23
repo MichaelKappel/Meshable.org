@@ -8,6 +8,8 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 ## Current maintenance priority
 
+v241 next: nothing new to test on devices (firmware behaviour unchanged); install it in place of v240 and run the v239 checks below. For tests, `python tools/coverage.py --under 60` lists what host tests miss; the ST25R3916 NFC driver is next to simulate. Remaining items in [review section 10](../docs/long-term-memory/reports/code-quality-review.md#10-follow-up-in-01241-owner-2026-12-23-continue-high-quality-refactoring-and-automated-testing-deep-dive).
+
 v240 next: nothing new to test on devices (screens unchanged); install it in place of v239 and run the v239 checks below. Remaining quality work in [review section 9](../docs/long-term-memory/reports/code-quality-review.md#9-follow-up-in-01240-owner-2026-12-23-continue-improvements).
 
 v239 next: install on the Pager and use it normally; keyboard faults now recover. In the boot log, "Keyboard input re-synchronised (n)" means a hiccup was recovered (the key pressed at that moment is dropped); if it appears often, or the Pager still stops with "keyboard or encoder", send the log. Release procedure: `python tools/version.py set X --previous-archive SHA`, edit the next prompt, `python tools/format_cpp.py --write`, then the checks. Remaining quality work in [review section 8](../docs/long-term-memory/reports/code-quality-review.md#8-follow-up-in-01239-owner-2026-12-23-continue-quality-improvement-deepdive).

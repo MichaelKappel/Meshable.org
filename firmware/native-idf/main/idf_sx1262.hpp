@@ -209,8 +209,9 @@ private:
                 return 0;
         }
     }
-    // Datasheet image-calibration bands; otherwise +/- 4 MHz around the
-    // channel in 4 MHz units, first value odd and second even-rounded up.
+    // Datasheet image-calibration bands; otherwise about +/- 5 MHz around the
+    // channel in 4 MHz units, both values odd as in the datasheet table
+    // (the first rounded down to odd, the second up to odd).
     static void image_band(std::uint32_t hz, std::uint8_t* out) noexcept {
         constexpr std::uint32_t mhz = 1000000u;
         if (hz >= 902 * mhz && hz <= 928 * mhz) {

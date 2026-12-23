@@ -35,10 +35,18 @@ struct Default {
 inline Default contacts{};
 inline Default meshkey{};    // v0.1.222: the Meshtastic private key beside the record
 inline Default meshpeers{};  // v0.1.223: learned Meshtastic keys
+inline Default corepeers{};  // v0.1.232: MeshCore peers
+inline Default corechans{};  // v0.1.234: MeshCore hashtag channels
+// Every key of the "meshable" namespace, for commit and erase.
+inline std::array<Default*, 5> all() {
+    return {&contacts, &meshkey, &meshpeers, &corepeers, &corechans};
+}
 inline Default* blob(const char* key) {
     if (!std::strcmp(key, "contacts")) return &contacts;
     if (!std::strcmp(key, "meshkey")) return &meshkey;
     if (!std::strcmp(key, "meshpeers")) return &meshpeers;
+    if (!std::strcmp(key, "corepeers")) return &corepeers;
+    if (!std::strcmp(key, "corechans")) return &corechans;
     return nullptr;
 }
 }  // namespace sdk_nvs_stub
@@ -110,7 +118,7 @@ inline esp_err_t nvs_commit(nvs_handle_t handle) {
         auto& d = sdk_nvs_stub::contacts;
         ++d.commits;
         if (d.commit_fail) return ESP_ERR_INVALID_STATE;
-        for (auto* b : {&sdk_nvs_stub::contacts, &sdk_nvs_stub::meshkey, &sdk_nvs_stub::meshpeers})
+        for (auto* b : sdk_nvs_stub::all())
             if (b->pending_set) {
                 b->bytes = b->pending;
                 b->length = b->pending_length;

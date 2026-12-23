@@ -1,4 +1,6 @@
-# Meshable OS — v0.1.240 development handoff (unpublished local checkpoint)
+# Meshable OS — v0.1.241 development handoff (unpublished local checkpoint)
+
+v241 is a testing round; the firmware behaves as before. A new coverage tool showed which code the host tests never ran. The biggest gaps were the LoRa radio drivers, which now run against simulated SX1262 and LR1121 chips that answer as the datasheets describe. The tests check every byte the drivers write and every way a chip can fail, including a stuck BUSY line and a failed transfer at each step. Every decoder of bytes from the air, an NFC tag, a link or storage is now fuzzed with damaged real messages under the address and undefined-behaviour sanitizers. A random-input test drives the whole app on three devices at once, including reboots from storage. Host test coverage went from 87.8% to 91.6% of lines.
 
 v240 continues the code-quality work with no change to any screen. The Pager's screen drawing was one 1,200-line function; it is now one short function per screen and per review overlay (checked by comparing ten million randomly driven frames with the previous version). The contacts app's drawing helpers moved to their own file (every gallery screen is unchanged to the byte).
 

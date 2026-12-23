@@ -12,9 +12,8 @@ inline esp_err_t nvs_flash_init() {
 }
 inline esp_err_t nvs_flash_erase() {
     ++sdk_nvs_stub::erases;
-    sdk_nvs_stub::contacts = sdk_nvs_stub::Default{};
-    sdk_nvs_stub::meshkey = sdk_nvs_stub::Default{};
-    sdk_nvs_stub::meshpeers = sdk_nvs_stub::Default{};
+    for (auto* b : sdk_nvs_stub::all())
+        *b = sdk_nvs_stub::Default{};
     sdk_nvs_stub::init_result = ESP_OK;
     return ESP_OK;
 }

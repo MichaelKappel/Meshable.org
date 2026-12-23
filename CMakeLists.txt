@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.240 LANGUAGES CXX)
+project(Meshable VERSION 0.1.241 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -274,6 +274,29 @@ if(BUILD_TESTING AND UNIX)
     SOURCES firmware/tests/test_idf_keyboard.cpp
     INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
     LIBS dualmesh_core)
+
+  # v0.1.241: radio drivers against simulated chips.
+  meshable_add_test(idf_sx1262_simulated_chip test_idf_sx1262
+    SOURCES firmware/tests/test_idf_sx1262.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+  # v0.1.241: random input through the whole contacts app on three devices.
+  meshable_add_test(app_monkey test_app_monkey
+    SOURCES firmware/tests/test_app_monkey.cpp
+    INCLUDES firmware/core/include firmware/tests
+    DEFINITIONS MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
+  # v0.1.241: deterministic mutation fuzzing of every decoder of untrusted bytes.
+  meshable_add_test(decoder_fuzz test_decoder_fuzz
+    SOURCES firmware/tests/test_decoder_fuzz.cpp
+    INCLUDES firmware/core/include firmware/tests)
+  meshable_add_test(idf_lr1121_simulated_chip test_idf_lr1121
+    SOURCES firmware/tests/test_idf_lr1121.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+  meshable_add_test(idf_contact_store_nvs test_idf_contact_store
+    SOURCES firmware/tests/test_idf_contact_store.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include)
+  meshable_add_test(idf_pager_radio_selector test_idf_pager_radio
+    SOURCES firmware/tests/test_idf_pager_radio.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
 
   meshable_add_test(portable_profile_stub_contract test_portable_profile
     SOURCES firmware/tests/test_portable_profile.cpp
