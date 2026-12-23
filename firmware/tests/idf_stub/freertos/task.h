@@ -1,6 +1,7 @@
 #pragma once
 #include "FreeRTOS.h"
 #include <mutex>
+#include <thread>
 // API-shape double only: no RTOS scheduling, timed waits, priority or ISR model.
 namespace sdk_task_stub {
 struct Task {
@@ -41,15 +42,22 @@ inline BaseType_t xTaskNotifyWait(std::uint32_t clear_entry, std::uint32_t clear
 inline void vTaskDelay(TickType_t) {}
 namespace sdk_task_stub {
 inline bool accept_worker{};
-}
+// v0.1.242, the worker test: accepted tasks really run, each on its own
+// detached host thread (tasks never return on the device either).
+inline bool spawn{};
+inline BaseType_t last_core{-1};
+}  // namespace sdk_task_stub
 inline BaseType_t xTaskCreate(void (*)(void*), const char*, unsigned, void*, unsigned,
                               TaskHandle_t*) {
     return sdk_task_stub::accept_worker ? pdPASS : pdFAIL;
 }
 inline void vTaskDelete(TaskHandle_t) {}
-inline BaseType_t xTaskCreatePinnedToCore(void (*)(void*), const char*, unsigned, void*, unsigned,
-                                          TaskHandle_t*, BaseType_t) {
-    return sdk_task_stub::accept_worker ? pdPASS : pdFAIL;
+inline BaseType_t xTaskCreatePinnedToCore(void (*fn)(void*), const char*, unsigned, void* arg,
+                                          unsigned, TaskHandle_t*, BaseType_t core) {
+    if (!sdk_task_stub::accept_worker) return pdFAIL;
+    sdk_task_stub::last_core = core;
+    if (sdk_task_stub::spawn) std::thread(fn, arg).detach();
+    return pdPASS;
 }
 #ifndef portNUM_PROCESSORS
 #define portNUM_PROCESSORS 2

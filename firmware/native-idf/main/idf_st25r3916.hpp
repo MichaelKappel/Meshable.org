@@ -15,6 +15,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -289,7 +290,10 @@ private:
                 state_ = State::failed;
                 return;
             }
-            const auto take = capacity - n < 16 ? capacity - n : 16;
+            // Never past the buffer, whatever size the tag claims (v0.1.242: a
+            // capability container above 888 bytes overran it by up to 8 bytes).
+            const std::size_t room = std::min(capacity, data_.size()) - n;
+            const auto take = room < 16 ? room : std::size_t{16};
             std::memcpy(data_.data() + n, block, take);
             n += take;
             // Stop at the terminator TLV once the NDEF TLV is complete.
@@ -309,7 +313,10 @@ private:
         std::uint8_t cc[16];
         if (!read_page4(3, cc)) return;
         const std::size_t capacity = cc[0] == 0xe1 ? std::size_t{cc[2]} * 8 : 0;
-        if (cc[0] == 0xe1 && (cc[3] & 0xf0)) {
+        // Capability container byte 3: read access in the high nibble, write
+        // access in the low nibble (0x0F marks a read-only tag; v0.1.242, was
+        // the high nibble, so a locked tag failed instead of saying locked).
+        if (cc[0] == 0xe1 && (cc[3] & 0x0f)) {
             state_ = State::locked;
             return;
         }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.241 LANGUAGES CXX)
+project(Meshable VERSION 0.1.242 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -291,6 +291,17 @@ if(BUILD_TESTING AND UNIX)
   meshable_add_test(idf_lr1121_simulated_chip test_idf_lr1121
     SOURCES firmware/tests/test_idf_lr1121.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+  # v0.1.242: the NFC reader against a simulated chip and tag.
+  meshable_add_test(idf_st25r3916_simulated_chip test_idf_st25r3916
+    SOURCES firmware/tests/test_idf_st25r3916.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+  meshable_add_test(bq25896_decode test_bq25896
+    SOURCES firmware/tests/test_bq25896.cpp
+    INCLUDES firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests)
+  meshable_add_test(idf_worker_threads test_idf_worker
+    SOURCES firmware/tests/test_idf_worker.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include
+    LIBS Threads::Threads)
   meshable_add_test(idf_contact_store_nvs test_idf_contact_store
     SOURCES firmware/tests/test_idf_contact_store.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include)

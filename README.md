@@ -1,4 +1,6 @@
-# Meshable OS — v0.1.241 development handoff (unpublished local checkpoint)
+# Meshable OS — v0.1.242 development handoff (unpublished local checkpoint)
+
+v242 fixes two faults in the Pager's NFC reader, found by testing it against a simulated reader chip and tag. A tag claiming to hold more than the reader's buffer could make it write a few bytes past that buffer. A read-only tag was written anyway and reported as a failed write; it now says the tag is locked. The crypto worker and the charger status decoding now have tests too. Host test coverage is 93.1% of lines.
 
 v241 is a testing round; the firmware behaves as before. A new coverage tool showed which code the host tests never ran. The biggest gaps were the LoRa radio drivers, which now run against simulated SX1262 and LR1121 chips that answer as the datasheets describe. The tests check every byte the drivers write and every way a chip can fail, including a stuck BUSY line and a failed transfer at each step. Every decoder of bytes from the air, an NFC tag, a link or storage is now fuzzed with damaged real messages under the address and undefined-behaviour sanitizers. A random-input test drives the whole app on three devices at once, including reboots from storage. Host test coverage went from 87.8% to 91.6% of lines.
 

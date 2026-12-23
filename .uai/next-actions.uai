@@ -8,6 +8,8 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 ## Current maintenance priority
 
+v242 next: on an LR1121 Pager, write a join tag and read it back with the Pager and a phone (should behave as before); if a read-only tag is at hand, writing it should now say the tag is locked rather than failed. Otherwise install it in place of v241 and run the v239 checks below. Remaining items in [review section 11](../docs/long-term-memory/reports/code-quality-review.md#11-follow-up-in-01242-owner-2026-12-23-the-v01241-next-prompt-continue).
+
 v241 next: nothing new to test on devices (firmware behaviour unchanged); install it in place of v240 and run the v239 checks below. For tests, `python tools/coverage.py --under 60` lists what host tests miss; the ST25R3916 NFC driver is next to simulate. Remaining items in [review section 10](../docs/long-term-memory/reports/code-quality-review.md#10-follow-up-in-01241-owner-2026-12-23-continue-high-quality-refactoring-and-automated-testing-deep-dive).
 
 v240 next: nothing new to test on devices (screens unchanged); install it in place of v239 and run the v239 checks below. Remaining quality work in [review section 9](../docs/long-term-memory/reports/code-quality-review.md#9-follow-up-in-01240-owner-2026-12-23-continue-improvements).
