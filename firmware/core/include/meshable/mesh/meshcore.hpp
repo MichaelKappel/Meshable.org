@@ -364,9 +364,9 @@ struct Advert {
 // app_data: flags (type in the low 4 bits, then location, two feature words
 // and the name as the remainder), at most 32 bytes. Names may not contain
 // [ ] \ : , ? * (AdvertDataParser::isValidName, used by the companion UI).
-inline bool make_advert(Packet& p, const ed25519::PublicKey& pub, const ed25519::PrivateKey& prv, std::uint32_t timestamp,
-                        std::uint8_t type, std::string_view name) noexcept {
-    std::uint8_t app[max_advert_data];
+// The advert's app data (flags, then the name without the characters
+// companions refuse), at most 32 bytes; returns its size.
+inline std::size_t advert_app_data(std::uint8_t* app, std::uint8_t type, std::string_view name) noexcept {
     std::size_t a = 0;
     app[a++] = type;
     std::size_t take = 0;
@@ -379,17 +379,32 @@ inline bool make_advert(Packet& p, const ed25519::PublicKey& pub, const ed25519:
         app[0] |= advert_name;
         a += take;
     }
-    std::uint8_t msg[32 + 4 + max_advert_data];
+    return a;
+}
+// What the signature covers: public key | timestamp | app data (68 at most).
+inline std::size_t advert_signed_part(std::uint8_t* msg, const ed25519::PublicKey& pub, std::uint32_t timestamp,
+                                      const std::uint8_t* app, std::size_t a) noexcept {
     std::memcpy(msg, pub.data(), 32);
     meshtastic::put32(msg + 32, timestamp);
     std::memcpy(msg + 36, app, a);
-    const auto sig = ed25519::sign(prv, pub, msg, 36 + a);
+    return 36 + a;
+}
+// The advert packet from the signed part and its signature.
+inline void assemble_advert(Packet& p, const std::uint8_t* msg, std::size_t n, const ed25519::Signature& sig) noexcept {
     p = Packet{};
     p.set(type_advert, route_flood);
     std::memcpy(p.payload.data(), msg, 36);
     std::memcpy(p.payload.data() + 36, sig.data(), 64);
-    std::memcpy(p.payload.data() + 100, app, a);
-    p.payload_len = 100 + a;
+    std::memcpy(p.payload.data() + 100, msg + 36, n - 36);
+    p.payload_len = 100 + (n - 36);
+}
+inline bool make_advert(Packet& p, const ed25519::PublicKey& pub, const ed25519::PrivateKey& prv, std::uint32_t timestamp,
+                        std::uint8_t type, std::string_view name) noexcept {
+    std::uint8_t app[max_advert_data];
+    const auto a = advert_app_data(app, type, name);
+    std::uint8_t msg[32 + 4 + max_advert_data];
+    const auto n = advert_signed_part(msg, pub, timestamp, app, a);
+    assemble_advert(p, msg, n, ed25519::sign(prv, pub, msg, n));
     return true;
 }
 

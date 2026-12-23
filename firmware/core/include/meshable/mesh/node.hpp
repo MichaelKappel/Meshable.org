@@ -42,6 +42,7 @@
 // computation (a few tens of milliseconds on an ESP32-S3); the result is
 // kept.
 #include "meshtastic.hpp"
+#include "worker.hpp"
 #include "../contacts/wire.hpp"
 
 namespace meshable::mesh {
@@ -83,6 +84,9 @@ struct NodeConfig {
     // x25519::private_key makes it). The public key is derived from it.
     bool pki{};
     x25519::Key private_key{};
+    // Its public key, when the caller already made it on a worker (v0.1.235:
+    // making it takes about 0.2 s on the device). All zero: made here.
+    x25519::Key public_key{};
     // Amateur-licensed region: plain text only (encryption is not allowed),
     // no relaying. Overrides pki, relay and the channel key.
     bool licensed{};
@@ -118,7 +122,7 @@ public:
     };
     struct Stats {
         std::uint32_t sent{}, received{}, ignored{}, acks{}, relayed{}, relays_cancelled{}, relays_skipped{};
-        std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{}, legacy_refused{};
+        std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{}, legacy_refused{}, pki_kept{};
         std::uint32_t acks_proven{}, ack_proofs_bad{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
@@ -140,6 +144,9 @@ public:
     };
 
     explicit Node(LoRaRadio& radio) noexcept : radio_(radio) {}
+    // The worker for pair keys (about 0.2 s each on the device); the inline
+    // one by default (v0.1.235).
+    void attach_worker(Worker& worker) noexcept { worker_ = &worker; }
     Node(const Node&) = delete;
     Node& operator=(const Node&) = delete;
 
@@ -166,13 +173,16 @@ public:
         }
         cfg_.user.has_public_key = cfg_.pki;
         if (cfg_.pki) {
-            if (!same_key || public_key_ == x25519::Key{}) public_key_ = x25519::public_key(cfg.private_key);
+            if (!same_key || public_key_ == x25519::Key{})
+                public_key_ = x25519::is_zero(cfg.public_key) ? x25519::public_key(cfg.private_key) : cfg.public_key;
             cfg_.user.public_key = public_key_;
         } else {
             public_key_ = {};
         }
-        if (!same_key)
+        if (!same_key) {
             for (auto& peer : peers_) peer.shared_state = Shared::unknown;  // keys derived from the old one
+            ++pki_epoch_;  // a job still out comes back stale
+        }
         params_ = *p;
         slot_ms_ = slot_time_ms(params_);
         running_ = true;
@@ -190,6 +200,33 @@ public:
         running_ = false;
     }
     bool running() const noexcept { return running_; }
+    // True while a key job is out on the worker.
+    bool working() const noexcept { return pki_job_.busy(); }
+    // v0.1.236: another identity takes over (an SD card swapped). Stops and
+    // forgets everything learned for this one: peers and their keys, queued
+    // and remembered packets. Airtime spent, statistics and the random state
+    // belong to the device and stay. Refused while a job is out.
+    bool forget_identity() noexcept {
+        if (working()) return false;
+        stop();
+        cfg_ = {};
+        public_key_ = {};
+        pki_job_.reset();
+        ++pki_epoch_;
+        kept_ = {};
+        reading_kept_ = false;
+        queue_ = {};
+        queued_ = 0;
+        sending_ = 0;
+        seen_ = {};
+        seen_next_ = 0;
+        peers_ = {};
+        ++key_epoch_;
+        events_ = {};
+        events_size_ = 0;
+        next_info_ = 0;
+        return true;
+    }
     bool supports_wide() const noexcept { return radio_.supports_wide(); }
     // Turns relaying on or off without restarting the radio. Off drops any
     // relay still waiting.
@@ -259,6 +296,7 @@ public:
     void service(std::uint64_t now) noexcept {
         now_ = now;
         if (!running_) return;
+        collect_pki();
         LoRaRadio::Frame f{};
         for (unsigned i = 0; i < 4; ++i) {
             const auto e = radio_.poll(f);
@@ -334,7 +372,22 @@ private:
     struct Spend {
         std::uint64_t minute{}, us{};
     };
-    enum class Shared : std::uint8_t { unknown, ready, bad };
+    enum class Shared : std::uint8_t { unknown, ready, bad, busy };
+    // A pair key made on the worker (v0.1.235).
+    struct PkiJob final : Job {
+        x25519::Key ours{}, theirs{};
+        std::optional<meshtastic::PkiKey> out{};
+        std::uint32_t node{}, epoch{};
+        void run() noexcept override { out = meshtastic::pki_key(ours, theirs); }
+    };
+    // A private packet that came before its pair key was ready.
+    struct Kept {
+        bool used{};
+        LoRaRadio::Frame frame{};
+        std::uint64_t at{};
+    };
+    static constexpr std::size_t kept_capacity = 2;
+    static constexpr std::uint64_t kept_ms = 10000;
     struct Peer {
         std::uint32_t node{};
         bool has_key{};
@@ -403,16 +456,51 @@ private:
         p.shared_state = Shared::unknown;
         ++key_epoch_;
     }
+    // The pair key with this node if made. Otherwise it is asked of the
+    // worker and null comes back until it is done (senders already wait for
+    // keys; receivers keep the packet).
     const meshtastic::PkiKey* shared_key(std::uint32_t node) noexcept {
         Peer* p = find(node);
         if (!cfg_.pki || !p || !p->has_key) return nullptr;
-        if (p->shared_state == Shared::unknown) {
-            const auto k = meshtastic::pki_key(cfg_.private_key, p->key);
-            p->shared_state = k ? Shared::ready : Shared::bad;
-            if (k) p->shared = *k;
+        if (p->shared_state == Shared::unknown && pki_job_.idle()) {
+            pki_job_.ours = cfg_.private_key;
+            pki_job_.theirs = p->key;
+            pki_job_.node = node;
+            pki_job_.epoch = pki_epoch_;
+            if (worker_->submit(pki_job_)) {
+                p->shared_state = Shared::busy;
+                collect_pki();  // the inline worker is already done
+            }
         }
         p->used = ++use_clock_;
         return p->shared_state == Shared::ready ? &p->shared : nullptr;
+    }
+    bool key_pending(std::uint32_t node) noexcept {
+        Peer* p = find(node);
+        return cfg_.pki && p && p->has_key && (p->shared_state == Shared::unknown || p->shared_state == Shared::busy);
+    }
+    void collect_pki() noexcept {
+        if (pki_job_.done()) {
+            if (pki_job_.epoch == pki_epoch_)
+                if (Peer* p = find(pki_job_.node); p && p->has_key && p->key == pki_job_.theirs) {
+                    p->shared_state = pki_job_.out ? Shared::ready : Shared::bad;
+                    if (pki_job_.out) p->shared = *pki_job_.out;
+                }
+            pki_job_.reset();
+        }
+        // Kept packets are read once their key is settled, or after ten seconds.
+        for (auto& k : kept_) {
+            if (!k.used) continue;
+            const auto h = meshtastic::get_header(k.frame.data.data());
+            if (key_pending(h.from) && now_ < k.at + kept_ms) {
+                (void)shared_key(h.from);  // asks again if the worker was full
+                continue;
+            }
+            k.used = false;
+            reading_kept_ = true;
+            receive(k.frame);
+            reading_kept_ = false;
+        }
     }
     // Asks a node for its node info (and sends ours), at most once per gap.
     void request_key(std::uint32_t node) noexcept {
@@ -464,7 +552,7 @@ private:
         o.not_before = now_ + jitter(600);
         if (o.pki && !shared_key(to)) {
             o.key_deadline = now_ + key_wait_ms;
-            request_key(to);  // may queue our node info behind this message
+            if (!knows_key(to)) request_key(to);  // may queue our node info behind this message
         }
         return true;
     }
@@ -642,6 +730,22 @@ private:
         }
         const auto h = meshtastic::get_header(f.data.data());
         if (h.from == cfg_.node || !valid_node(h.from)) return;
+        // A private packet for us whose pair key the worker is still making:
+        // keep it (before the duplicate check) and read it when the key is ready.
+        if (!reading_kept_ && cfg_.pki && h.to == cfg_.node && meshtastic::maybe_pki(f.data.data(), f.size) &&
+            !shared_key(h.from) && key_pending(h.from)) {
+            Kept* slot = &kept_[0];
+            for (auto& k : kept_) {
+                if (!k.used) {
+                    slot = &k;
+                    break;
+                }
+                if (k.at < slot->at) slot = &k;
+            }
+            *slot = Kept{true, f, now_};
+            ++stats_.pki_kept;
+            return;
+        }
         if (seen(h.from, h.id)) {
             cancel_relay(h.from, h.id);
             return;
@@ -828,6 +932,11 @@ private:
     LoRaRadio& radio_;
     NodeConfig cfg_{};
     x25519::Key public_key_{};
+    Worker* worker_{&inline_worker()};
+    PkiJob pki_job_{};
+    std::uint32_t pki_epoch_{};
+    std::array<Kept, kept_capacity> kept_{};
+    bool reading_kept_{};
     meshtastic::LoRaParams params_{};
     bool running_{}, transmitting_{};
     std::size_t sending_{};

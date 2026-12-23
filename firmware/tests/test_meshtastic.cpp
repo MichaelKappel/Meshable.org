@@ -752,6 +752,65 @@ void pki_nodes() {
 
 // The receiver lost our key (it restarted): it refuses with
 // PKI_UNKNOWN_PUBKEY, we send our node info and the message once more.
+// v0.1.235: pair keys on a worker that finishes only when told (the
+// device's task, a few hundred milliseconds later). The sender waits for
+// the key; a private packet that arrives before the receiver's key is ready
+// is kept and read afterwards. Public keys made elsewhere are taken as given.
+struct DeferredWorker final : Worker {
+    std::vector<Job*> queue;
+    bool submit(Job& job) noexcept override {
+        if (!job.claim()) return false;
+        queue.push_back(&job);
+        return true;
+    }
+    void drain() {
+        for (auto* j : queue) {
+            j->run();
+            j->finish();
+        }
+        queue.clear();
+    }
+};
+void pki_slow_worker() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    DeferredWorker w;
+    a.attach_worker(w);
+    b.attach_worker(w);
+    std::uint64_t now = 1000;
+    auto ca = config_pki(0x1000a, "Alice", a_priv), cb = config_pki(0x2000b, "Bob", b_priv);
+    ca.public_key = key32(a_pub);  // made on a worker by the app
+    cb.public_key = key32(b_pub);
+    CHECK(a.start(ca, now) && b.start(cb, now));
+    CHECK(a.public_key() == key32(a_pub) && b.public_key() == key32(b_pub));
+    CHECK(a.send_text(0x2000b, "slow secret", 0x6161, 7));
+    // Keys learned, but nothing private yet: the worker has not run.
+    run(a, b, now, 6000);
+    CHECK(a.knows_key(0x2000b) && b.knows_key(0x1000a));
+    CHECK(a.stats().pki_sent == 0 && !w.queue.empty());
+    w.drain();  // Alice's pair key
+    run(a, b, now, 2000);
+    CHECK(a.stats().pki_sent == 1);
+    // Bob had not made his pair key: the packet waits for it.
+    CHECK(b.stats().pki_kept >= 1 && b.stats().pki_received == 0);
+    w.drain();  // Bob's pair key
+    run(a, b, now, 3000);
+    w.drain();
+    run(a, b, now, 3000);
+    CHECK(b.stats().pki_received == 1);
+    bool got = false, delivered = false;
+    Node::Event e{};
+    while (b.poll(e))
+        if (e.kind == Node::EventKind::text) got = got || (e.pki && std::string(e.text.chars.data()) == "slow secret");
+    while (a.poll(e))
+        if (e.kind == Node::EventKind::delivered && e.token == 7) delivered = true;
+    CHECK(got && delivered);
+}
+
 void pki_retry_after_nak() {
     Air air;
     SimRadio ra, rb;
@@ -1138,6 +1197,7 @@ int main() {
     relay_limits();
     pki_codec();
     pki_nodes();
+    pki_slow_worker();
     pki_retry_after_nak();
     pki_no_legacy();
     stock_relay_rules();

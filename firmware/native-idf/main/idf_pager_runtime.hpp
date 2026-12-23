@@ -151,6 +151,12 @@ public:
         auto* bt=owner_.bluetooth();
         if(bt){
             bt->service(*now);
+            // v0.1.235: the wheel check fails after a 100 ms gap, so a slow
+            // app step is named in the boot log (once per 10 s at most).
+            if(const auto after=sample();after&&*after>*now+80&&*after>=slow_logged_+10000){
+                slow_logged_=*after;
+                ESP_LOGW("meshable","Slow app step: %u ms",static_cast<unsigned>(*after-*now));
+            }
             controls_.bind_bluetooth(bt,*now);
             if(bt->attention()!=bt_attention_){bt_attention_=bt->attention();(void)controls_.wake_for_message();}
         }
@@ -227,7 +233,7 @@ public:
             }else frame_.put(0,saver?"Meshable | ENERGY SAVER ON | RF OFF | Audio unavailable":
                                "Meshable | Energy Saver OFF | RF OFF | Audio unavailable");
         }
-        const bool book=storage&&storage->present()&&storage->book.active();
+        const bool book=storage&&storage->present()&&storage->book.visible();
         if(storage&&storage->present()&&!frame_.blank){
             if(book){
                 storage->book.draw(storage->rows,true);
@@ -283,6 +289,7 @@ public:
     }
     unsigned wheel_recoveries()const noexcept{return wheel_recoveries_;}
     static constexpr unsigned wheel_recovery_limit=5;
+    std::uint64_t slow_logged_{};
 private:
     bool recover_wheel(std::uint64_t now)noexcept {
         if(now-wheel_window_start_>=60000){wheel_window_start_=now;wheel_window_count_=0;}

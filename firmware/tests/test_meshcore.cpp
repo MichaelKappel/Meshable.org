@@ -734,6 +734,98 @@ void multipart_ack() {
     CHECK(!Sim::find(s.ea, CoreNode::EventKind::failed, 31));
 }
 
+// v0.1.235: crypto on a worker that finishes jobs only when told, as the
+// device's task does a few hundred milliseconds later. Nothing heavy may run
+// inside service(): adverts wait for signatures, messages for secrets, and a
+// private packet that arrives before its secret is kept and read later.
+struct DeferredWorker final : Worker {
+    std::vector<Job*> queue;
+    unsigned ran = 0;
+    bool submit(Job& job) noexcept override {
+        if (!job.claim()) return false;
+        queue.push_back(&job);
+        return true;
+    }
+    void drain() {
+        for (auto* j : queue) {
+            j->run();
+            j->finish();
+            ++ran;
+        }
+        queue.clear();
+    }
+};
+void slow_worker(std::uint64_t drain_every_ms) {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Sim s(true);
+    DeferredWorker w;
+    s.a.attach_worker(w);
+    s.b.attach_worker(w);
+    REQUIRE(s.a.start(core_config(ka, "Alice", golden_ts), s.now));
+    REQUIRE(s.b.start(core_config(kb, "Bob"), s.now));
+    std::uint64_t since = 0;
+    bool saw_pending_advert = false;
+    auto run = [&](std::uint64_t ms) {
+        for (std::uint64_t t = 0; t < ms; t += 50) {
+            s.now += 50;
+            since += 50;
+            s.a.service(s.now);
+            s.b.service(s.now);
+            s.rep.service();
+            if (s.a.working() || s.b.working()) saw_pending_advert = true;
+            if (since >= drain_every_ms) {
+                w.drain();
+                since = 0;
+            }
+            CoreNode::Event e{};
+            while (s.a.poll(e)) s.ea.push_back(e);
+            while (s.b.poll(e)) s.eb.push_back(e);
+        }
+    };
+    run(36000);
+    CHECK(saw_pending_advert && w.ran >= 4);  // two signatures and two checks, at least
+    REQUIRE(s.a.find(kb.pub) && s.b.find(ka.pub));
+    REQUIRE(s.a.send_text(kb.pub, "slow hello", 41));
+    run(20000);
+    const auto* got = Sim::find(s.eb, CoreNode::EventKind::text);
+    REQUIRE(got != nullptr);
+    CHECK(std::string(got->text.chars.data()) == "slow hello");
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 41) != nullptr);
+    REQUIRE(s.b.send_text(ka.pub, "slow reply", 42));
+    run(20000);
+    CHECK(Sim::find(s.eb, CoreNode::EventKind::delivered, 42) != nullptr);
+    CHECK(s.a.find(kb.pub)->route_known() && s.b.find(ka.pub)->route_known());
+}
+// A packet from someone whose secret is not made yet is kept, then read.
+void kept_until_secret() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Sim s(false);
+    REQUIRE(s.a.start(core_config(ka, "Alice"), s.now));
+    REQUIRE(s.b.start(core_config(kb, "Bob"), s.now));
+    s.run(32000);
+    REQUIRE(s.b.find(ka.pub));
+    // Bob forgets every secret (a restore), and his worker is now slow.
+    std::vector<std::uint8_t> buf(CoreNode::saved_max);
+    const auto n = s.b.save(buf.data(), buf.size());
+    REQUIRE(s.b.restore(buf.data(), n));
+    DeferredWorker w;
+    s.b.attach_worker(w);
+    REQUIRE(s.a.send_text(kb.pub, "wait for it", 43));
+    s.run(1500);
+    CHECK(!Sim::find(s.eb, CoreNode::EventKind::text));
+    CHECK(s.b.stats().kept >= 1 && s.b.working());
+    w.drain();
+    s.run(3000);
+    const auto* got = Sim::find(s.eb, CoreNode::EventKind::text);
+    REQUIRE(got != nullptr);
+    CHECK(std::string(got->text.chars.data()) == "wait for it");
+    w.drain();
+    s.run(6000);
+    w.drain();
+    s.run(6000);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 43) != nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -751,5 +843,9 @@ int main() {
     refuses_bad_config();
     hashtag_channels();
     multipart_ack();
+    slow_worker(400);
+    slow_worker(3000);
+    slow_worker(50);
+    kept_until_secret();
     return meshable_test::summary("meshcore_core");
 }

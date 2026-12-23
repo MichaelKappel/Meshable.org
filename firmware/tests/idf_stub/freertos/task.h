@@ -27,3 +27,7 @@ inline void vTaskDelay(TickType_t){}
 namespace sdk_task_stub {inline bool accept_worker{};}
 inline BaseType_t xTaskCreate(void(*)(void*),const char*,unsigned,void*,unsigned,TaskHandle_t*){return sdk_task_stub::accept_worker?pdPASS:pdFAIL;}
 inline void vTaskDelete(TaskHandle_t){}
+inline BaseType_t xTaskCreatePinnedToCore(void(*)(void*),const char*,unsigned,void*,unsigned,TaskHandle_t*,BaseType_t){return sdk_task_stub::accept_worker?pdPASS:pdFAIL;}
+#ifndef portNUM_PROCESSORS
+#define portNUM_PROCESSORS 2
+#endif

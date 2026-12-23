@@ -9,7 +9,7 @@ function element(){
     get innerText(){return this.textContent+this.children.map(x=>typeof x==='string'?x:x.innerText).join('');}};
 }
 async function run(board,mode){
-  const version='0.1.221', base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
+  const version='0.1.236', base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
   const bytes=Buffer.from('test'),hash=algo=>crypto.createHash(algo).update(bytes).digest('hex');
   const parts=['bootloader.bin','partition-table.bin','meshable_native_probe.bin'].map((name,i)=>({
     offset:i*32768,path:base+name,bytes:4,sha256:hash('sha256'),md5:hash('md5')}));
@@ -58,7 +58,7 @@ async function run(board,mode){
   vm.runInContext(source('experimental-install').replace(/import\('[^']+'\)/,'load()'),ctx);
   if(mode==='monitor'){
     const ui=window.flashConsole;
-    ui.build('Compiling firmware (1 of 2)','in_progress','first');
+    ui.build('Compiling Pager firmware (1 of 2)','in_progress','first');
     assert.equal(el('flash-stages').children[1].className,'current');
     assert.equal(el('flash-stages').children[1].textContent,'Pass 1');
     assert.ok(el('flash-time').hidden && el('flash-progress').hidden);

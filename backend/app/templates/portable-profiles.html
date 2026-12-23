@@ -2,53 +2,45 @@
   <div class="profile-intro">
     <div>
       <p class="eyebrow">Meshable OS / Experimental</p>
-      <h1>Portable Profiles</h1>
-      <p class="intro">One card, one profile. Put a microSD card in a compatible device to reopen your notebook where you left it. Ten cards can hold ten independent profiles.</p>
-      <p>The preview targets the LILYGO T-LoRa Pager LR1121 and T-Deck Plus 915 MHz. Card switching has passed simulation tests. Testing on both physical readers is still pending.</p>
-      <a href="#setup">Set up a card</a> · <a href="#eject">Switch devices</a> · <a href="#backup">Back up and recover</a>
+      <h1>SD card identities</h1>
+      <p class="intro">One card, one identity. Each microSD card carries a whole Meshable identity: your name, contacts, keys, network settings and channels. Swap cards to switch identities. With no card, the device uses its own base identity.</p>
+      <p>The preview targets the LILYGO T-LoRa Pager and the T-Deck Plus. Switching identities has passed simulation tests. Testing on both physical card readers is still pending.</p>
+      <a href="#setup">Start an identity</a> · <a href="#eject">Switch identities</a> · <a href="#backup">Back up and recover</a>
     </div>
     <fieldset class="profile-demo">
       <legend>Try switching cards</legend>
-      <p>Choose a sample card or remove it to reveal the original device session.</p>
+      <p>Choose a sample card or remove it to return to the base identity.</p>
       <input id="card-a" type="radio" name="sample" checked><label for="card-a">Trail</label>
       <input id="card-b" type="radio" name="sample"><label for="card-b">Workshop</label>
       <input id="card-out" type="radio" name="sample"><label for="card-out">Remove</label>
       <div class="profile-screen">
-        <div class="sample-a"><small>microSD 01 · Draft</small><strong>Trail</strong><p>Meet at the north gate at sunrise.</p></div>
-        <div class="sample-b"><small>microSD 02 · Saved note</small><strong>Workshop</strong><p>Pack jumper wires and a spare antenna.</p></div>
-        <div class="sample-out"><small>Device memory · Draft</small><strong>Local session</strong><p>Pick up batteries on the way home.</p></div>
+        <div class="sample-a"><small>microSD 01 · MeshCore</small><strong>Trail</strong><p>12 contacts, #hike channel.</p></div>
+        <div class="sample-b"><small>microSD 02 · Meshtastic</small><strong>Workshop</strong><p>4 contacts, private channel.</p></div>
+        <div class="sample-out"><small>No card · Base identity</small><strong>Your device</strong><p>The contacts and settings kept on the device.</p></div>
       </div>
       <small>Illustration only. This page never accesses your card.</small>
     </fieldset>
   </div>
-  <section class="profile-scope"><h2>What goes with you?</h2>
-    <p>The card holds a display name (20 characters), a saved note and a draft (320 characters each), and your last open view. The editor accepts printable ASCII. Keys, radio identity, contacts, settings, messages and queued transmissions stay out of the profile.</p>
-    <p><strong>The card is unencrypted. Anyone holding it can read, copy or change its contents.</strong> The display name is a label. Keep passwords and sensitive information off the card.</p>
+  <section class="profile-scope"><h2>What is on the card?</h2>
+    <p>Everything that makes up an identity: your name and device ID, your contacts, your Meshtastic and MeshCore settings (region, preset, which network LoRa uses), the private key, the keys and routes learned from other people, and your MeshCore channels. Messages are not kept on the card. Screens look and work the same with or without a card.</p>
+    <p><strong>Keys on the card are unencrypted, so a card works in any Meshable device. Anyone holding the card can read or copy them and send messages as you.</strong> Keep your cards safe. Bluetooth pairings stay on each device: after moving a card to another device, pair Bluetooth contacts again there.</p>
   </section>
-  <section id="setup"><p class="eyebrow">01 / First use</p><h2>Choose what to put on the card</h2>
-    <p>Back up the card, then insert a readable FAT32 microSD. An existing profile opens automatically. If there’s no profile, press Enter to keep working locally or choose an option below. To reopen setup, press P on Pager Home or hold the T-Deck trackball for two seconds.</p>
-    <div class="profile-options">
-      <div><h3><kbd>M</kbd> Move current session</h3><p>Keep other files. On the Pager, bring the composer text as your draft and the saved draft as your note. On the Deck, bring your note, draft and view.</p></div>
-      <div><h3><kbd>N</kbd> Start fresh</h3><p>Create a blank notebook and keep other files. Give each card a distinct name so you can tell at a glance which one is active.</p></div>
-      <div><h3><kbd>F</kbd> Format and move</h3><p><strong>Erases every file on the card.</strong> Use only if you intend to wipe it. After review, type <kbd>ERASE SD</kbd> and press Enter. Keep power connected.</p></div>
-    </div>
-    <p>Enter a name, press Enter, then review your choice. Press Y to confirm or click the wheel or trackball to cancel. Setup cancels after 30 seconds without input. Wait for <strong>SD saved</strong> while Meshable writes and verifies both copies. Your original session stays in device memory until restart.</p>
+  <section id="setup"><p class="eyebrow">01 / First use</p><h2>Start a new identity on a card</h2>
+    <p>Back up anything you need from the card, then insert a readable FAT32 microSD while Meshable is running. Nothing is formatted and other files stay. Meshable shows <strong>New SD card: starting a new identity</strong> and opens first-run setup. Choose a name and a region, then set up the networks as you like. The card’s identity is saved in a <code>MESHABLE</code> folder on the card each time it changes.</p>
   </section>
-  <section id="eject"><p class="eyebrow">02 / Everyday use</p><h2>Pick up where you left off</h2>
+  <section id="eject"><p class="eyebrow">02 / Everyday use</p><h2>Switch identities</h2>
     <ol>
-      <li>Check the display name before typing. Pause for a moment to save your draft. Press Enter to save a nonempty draft as your note. If a different note exists, press Y to replace it or another key to keep both. A successful replacement clears the draft.</li>
-      <li>To keep the draft intact, click the wheel or trackball to show the saved note, then press Enter. On the Pager you can also press ALT to eject.</li>
-      <li>Wait for <strong>Safe to move the card</strong>. Physically remove it to resume the local session. There’s no need to delete the profile.</li>
-      <li>Insert the card in the other device running compatible firmware. Wait for the name to appear. Click to switch between your note and draft.</li>
+      <li>Insert a card that holds an identity. Meshable shows <strong>Now using the identity on this SD card</strong>. The card’s name, contacts and settings are in use. Settings shows <strong>Identity: on this SD card</strong>.</li>
+      <li>To switch, remove the card and insert another. Removing a card returns the base identity, with the note <strong>SD card out: using the base identity</strong>. LoRa restarts with that identity’s settings.</li>
+      <li>Restarting with a card in starts on the card’s identity.</li>
     </ol>
-    <p>Before a firmware update, eject and remove the card. Reinsert it after startup. Device-only work in RAM disappears on restart.</p>
+    <p>Wait a few seconds after a change before removing a card, so it can be saved. Meshable keeps two copies, so an interrupted save leaves the previous one.</p>
   </section>
-  <section id="backup"><p class="eyebrow">03 / Recovery</p><h2>Protect your notebook</h2>
-    <details open><summary>How do I back it up?</summary><p>After ejecting, copy <code>MSHNOTE0.DAT</code> and <code>MSHNOTE1.DAT</code> from the card’s root into one dated folder. If only one exists, keep it. Store backups privately. To restore, copy the matching files to the root of a spare FAT32 card with no profile. Never mix files from different backups.</p></details>
-    <details><summary>What if saving fails?</summary><p>Stop typing. If you see SAVE FAILED, click to switch between the read-only note and draft. Copy the text by hand before removing the card. Back up the files before trying another reader. A previous save may be recoverable, but an interrupted write can lose recent changes. Formatting destroys the originals.</p></details>
-    <details><summary>What does Read only mean?</summary><p>Meshable can display an intact copy but cannot safely update the pair. Click to view the draft and note, then press Enter to eject. Back up both files before recovery. Keep the originals until you verify your text on another card.</p></details>
-    <details><summary>Why did an older draft open?</summary><p>Meshable alternates between two files and checks each save. If a write was interrupted, it may open the last intact copy. Back up both files before editing. These checks cannot prove who wrote a file.</p></details>
-    <details><summary>Why didn’t my card open?</summary><p>Check that both devices have current compatible firmware. New profiles created in v0.1.209 require that version or a compatible successor. Older v0.1.208 notebooks retain their original format. If you see the device session or setup instead of your name, stop and check the files and FAT32 volume on a computer before creating anything.</p></details>
+  <section id="backup"><p class="eyebrow">03 / Recovery</p><h2>Protect your identities</h2>
+    <details open><summary>How do I back up an identity?</summary><p>Copy the <code>MESHABLE</code> folder with <code>IDENT0.DAT</code> and <code>IDENT1.DAT</code> into one dated folder on a computer. Store backups privately: they hold your keys. To restore, copy the folder to a FAT32 card. Never mix files from different backups.</p></details>
+    <details><summary>What if a card’s identity cannot be read?</summary><p>Meshable shows <strong>Could not read the SD card identity</strong>, keeps using the base identity and never writes to that card. Back up the <code>MESHABLE</code> folder, then try the card in another reader. To start over on that card, remove the folder on a computer.</p></details>
+    <details><summary>Why did an older version open?</summary><p>Meshable alternates between two files and checks each one. If a save was interrupted, it opens the last intact copy. These checks cannot prove who wrote a file.</p></details>
+    <details><summary>What about the old SD notebook?</summary><p>Inserting a card no longer opens the notebook. On the Pager it is still in Device tools: press P on the Home screen. Its files are <code>MSHNOTE0.DAT</code> and <code>MSHNOTE1.DAT</code>.</p></details>
   </section>
   <p><a class="action" href="/getting-started">Find your device controls</a> <a class="secondary" href="/install">Open the installer</a></p>
 </article>

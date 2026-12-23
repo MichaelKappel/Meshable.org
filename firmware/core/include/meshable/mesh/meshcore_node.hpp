@@ -20,6 +20,11 @@
 //    their signature: this node cannot message them, and a check costs two
 //    Ed25519 scalar multiplications. Replayed adverts (timestamp not newer
 //    than the last one from that key) are dropped before checking.
+//  - Crypto runs on a Worker (v0.1.235, worker.hpp): shared secrets per
+//    person, advert signatures and advert checks are jobs, one of each at a
+//    time, so the UI loop never waits for them. Messages wait for their
+//    person's secret; a private packet that arrives before it is ready is
+//    kept (three at most, ten seconds) and read when it is.
 //  - The clock: MeshCore timestamps are Unix seconds and receivers reject
 //    an advert that is not newer than the last one from the same key. The
 //    node continues from the last timestamp it used (saved with the
@@ -32,6 +37,7 @@
 // node never transmits anywhere the Meshtastic node could not.
 #include "meshcore.hpp"
 #include "node.hpp"
+#include "worker.hpp"
 
 namespace meshable::mesh {
 
@@ -99,12 +105,15 @@ public:
         std::uint8_t out_len{meshcore::path_unknown};
         std::array<std::uint8_t, meshcore::max_path> out{};
         std::uint64_t heard_ms{};
+        // Shared secret with this person, made on the worker (v0.1.235).
+        meshcore::Secret secret{};
+        std::uint8_t secret_state{};  // secret_unknown, secret_busy, secret_ready, secret_bad
         bool used() const noexcept { return key != ed25519::PublicKey{}; }
         bool route_known() const noexcept { return out_len != meshcore::path_unknown; }
     };
     struct Stats {
         std::uint32_t sent{}, received{}, ignored{}, duplicates{}, adverts{}, adverts_bad{}, adverts_skipped{},
-            texts{}, channel_texts{}, acks{}, paths{}, undecryptable{};
+            texts{}, channel_texts{}, acks{}, paths{}, undecryptable{}, kept{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
     };
@@ -114,10 +123,15 @@ public:
     static constexpr std::size_t channels_capacity = 5;
     static constexpr std::uint64_t first_advert_ms = 20000, advert_interval_ms = 12ull * 3600 * 1000,
                                    window_ms = 3600ull * 1000, ack_delay_ms = 200, path_delay_ms = 500;
+    static constexpr std::uint8_t secret_unknown = 0, secret_busy = 1, secret_ready = 2, secret_bad = 3;
+    static constexpr std::uint64_t secret_wait_ms = 20000, pending_keep_ms = 10000;
+    static constexpr std::size_t pending_capacity = 3, adverts_waiting = 4;
     static constexpr std::uint32_t real_time_min = 1735689600u;  // 2025-01-01
     static constexpr std::uint32_t real_time_max = 2208988800u;  // 2040-01-01
 
     explicit CoreNode(LoRaRadio& radio) noexcept : radio_(radio) {}
+    // The worker for slow arithmetic; the inline one (at once) by default.
+    void attach_worker(Worker& worker) noexcept { worker_ = &worker; }
     CoreNode(const CoreNode&) = delete;
     CoreNode& operator=(const CoreNode&) = delete;
 
@@ -134,8 +148,7 @@ public:
             radio_.sleep();
             return false;
         }
-        if (cfg.public_key != cfg_.public_key)
-            for (auto& s : secrets_) s = SecretSlot{};
+        if (cfg.public_key != cfg_.public_key) forget_secrets();
         cfg_ = cfg;
         params_ = *p;
         now_ = now;
@@ -157,6 +170,36 @@ public:
         running_ = false;
     }
     bool running() const noexcept { return running_; }
+    // v0.1.236: another identity takes over (an SD card swapped). Stops and
+    // forgets this identity's peers, paths, secrets and channels. The clock,
+    // airtime spent, statistics and the random state stay with the device.
+    // Refused while a job is out on the worker.
+    bool forget_identity() noexcept {
+        if (working()) return false;
+        stop();
+        cfg_ = {};
+        channels_ = {};
+        acked_ = {};
+        queue_ = {};
+        queued_ = 0;
+        sending_ = 0;
+        events_ = {};
+        events_size_ = 0;
+        peers_ = {};
+        kx_job_.reset();
+        sign_job_.reset();
+        verify_job_.reset();
+        ++identity_epoch_;
+        pending_ = {};
+        adverts_waiting_size_ = 0;
+        seen_ = {};
+        seen_next_ = 0;
+        recent_ = {};
+        recent_next_ = 0;
+        ++epoch_;
+        next_advert_ = 0;
+        return true;
+    }
     bool supports_wide() const noexcept { return radio_.supports_wide(); }
     const meshtastic::LoRaParams& params() const noexcept { return params_; }
     const CoreConfig& config() const noexcept { return cfg_; }
@@ -270,7 +313,7 @@ public:
         peers_ = list;
         if (clock > last_time_) last_time_ = clock;
         if (clock_base_ <= last_time_) clock_base_ = last_time_ + 1;
-        for (auto& s : secrets_) s = SecretSlot{};
+        forget_secrets();
         return true;
     }
     // Changes whenever a person or route is learned, to know when to save.
@@ -295,6 +338,7 @@ public:
         std::memcpy(q.text.data(), text, n);
         q.text_len = n;
         q.timestamp = unique_time();
+        q.queued_at = now_;
         return enqueue(q);
     }
     // A message on the Public channel (no acknowledgement in MeshCore:
@@ -340,6 +384,7 @@ public:
         now_ = now;
         if (!running_) return;
         LoRaRadio::Frame f{};
+        pump();
         for (unsigned i = 0; i < 4; ++i) {
             const auto e = radio_.poll(f);
             if (e == LoRaRadio::Event::none) break;
@@ -371,8 +416,11 @@ public:
             if (enqueue(q)) next_advert_ = now_ + advert_interval_ms;
             else next_advert_ = now_ + 60000;
         }
+        pump();
         if (!transmitting_) transmit_next();
     }
+    // True while any crypto job is out on the worker (tests).
+    bool working() const noexcept { return kx_job_.busy() || sign_job_.busy() || verify_job_.busy(); }
 
     bool poll(Event& out) noexcept {
         if (!events_size_) return false;
@@ -396,15 +444,42 @@ private:
         std::array<std::uint32_t, attempts> expected{};  // one per attempt made
         bool sent{}, flooded{};
         std::uint8_t hops{};
-        std::uint64_t ack_deadline{}, not_before{};
+        std::uint64_t ack_deadline{}, not_before{}, queued_at{};
+        bool signing{};  // advert: waiting for its signature
         // raw: a built reply (ACK, path return) sent as is.
         std::array<std::uint8_t, meshcore::max_frame> frame{};
         std::size_t size{};
     };
-    struct SecretSlot {
-        ed25519::PublicKey key{};
-        meshcore::Secret secret{};
+    // ---- jobs (v0.1.235) ------------------------------------------------------------
+    struct KxJob final : Job {
+        ed25519::PrivateKey prv{};
+        ed25519::PublicKey peer{};
+        x25519::Key out{};
         bool ok{};
+        std::uint32_t epoch{};
+        void run() noexcept override { ok = ed25519::key_exchange(prv, peer, out); }
+    };
+    struct SignJob final : Job {
+        ed25519::PrivateKey prv{};
+        ed25519::PublicKey pub{};
+        std::array<std::uint8_t, 32 + 4 + meshcore::max_advert_data> msg{};
+        std::size_t n{};
+        ed25519::Signature sig{};
+        std::uint32_t epoch{};
+        void run() noexcept override { sig = ed25519::sign(prv, pub, msg.data(), n); }
+    };
+    struct VerifyJob final : Job {
+        meshcore::Packet packet{};
+        meshcore::Advert advert{};
+        bool ok{};
+        void run() noexcept override { ok = meshcore::read_advert(packet, advert); }
+    };
+    struct Pending {
+        bool used{};
+        meshcore::Packet packet{};
+        std::int16_t rssi{};
+        std::int8_t snr{};
+        std::uint64_t at{};
     };
 
     std::uint32_t jitter(std::uint32_t max_ms) noexcept {
@@ -446,18 +521,144 @@ private:
         victim->heard_ms = now_;
         return victim;
     }
+    // The shared secret with this person if made; asks for it otherwise.
     const meshcore::Secret* secret_for(const ed25519::PublicKey& key) noexcept {
-        for (const auto& s : secrets_)
-            if (s.ok && s.key == key) return &s.secret;
-        auto& s = secrets_[secrets_next_];
-        secrets_next_ = (secrets_next_ + 1) % secrets_.size();
-        s = SecretSlot{};
-        x25519::Key k{};
-        if (!ed25519::key_exchange(cfg_.private_key, key, k)) return nullptr;
-        s.key = key;
-        std::memcpy(s.secret.data(), k.data(), 32);
-        s.ok = true;
-        return &s.secret;
+        for (auto& p : peers_)
+            if (p.used() && p.key == key) return p.secret_state == secret_ready ? &p.secret : nullptr;
+        return nullptr;
+    }
+    void forget_secrets() noexcept {
+        ++identity_epoch_;  // jobs still out come back stale
+        for (auto& p : peers_) p.secret_state = secret_unknown;
+    }
+    Peer* peer_by_key(const ed25519::PublicKey& key) noexcept {
+        for (auto& p : peers_)
+            if (p.used() && p.key == key) return &p;
+        return nullptr;
+    }
+    bool needs_secret(const Peer& p) const noexcept { return p.used() && p.secret_state == secret_unknown; }
+    // Collects finished jobs and hands out new ones; with the inline worker
+    // a job finishes inside submit, so this loops a few times.
+    void pump() noexcept {
+        for (int round = 0; round < 4; ++round) {
+            bool progress = collect();
+            progress |= schedule();
+            if (!progress) break;
+        }
+        retry_pending();
+    }
+    bool collect() noexcept {
+        bool any = false;
+        if (kx_job_.done()) {
+            any = true;
+            if (kx_job_.epoch == identity_epoch_)
+                if (auto* p = peer_by_key(kx_job_.peer)) {
+                    p->secret_state = kx_job_.ok ? secret_ready : secret_bad;
+                    if (kx_job_.ok) std::memcpy(p->secret.data(), kx_job_.out.data(), 32);
+                }
+            kx_job_.reset();
+        }
+        if (sign_job_.done()) {
+            any = true;
+            for (std::size_t i = 0; i < queued_; ++i) {
+                auto& q = queue_[i];
+                if (q.kind != Kind::advert || !q.signing) continue;
+                q.signing = false;
+                if (sign_job_.epoch != identity_epoch_) break;  // signed with an old key: sign again
+                meshcore::Packet p{};
+                meshcore::assemble_advert(p, sign_job_.msg.data(), sign_job_.n, sign_job_.sig);
+                meshcore::route_flood_way(p);
+                q.size = meshcore::serialize(p, q.frame.data(), q.frame.size());
+                if (q.size) seen(meshcore::packet_hash(p));
+                break;
+            }
+            sign_job_.reset();
+        }
+        if (verify_job_.done()) {
+            any = true;
+            if (verify_job_.ok) apply_advert(verify_job_.advert);
+            else ++stats_.adverts_bad;
+            verify_job_.reset();
+        }
+        return any;
+    }
+    bool schedule() noexcept {
+        bool any = false;
+        if (running_ && kx_job_.idle()) {
+            // People waiting most first: a kept packet, then a queued message, then anyone.
+            Peer* pick = nullptr;
+            for (const auto& w : pending_)
+                if (w.used && !pick)
+                    for (auto& p : peers_)
+                        if (needs_secret(p) && p.key[0] == w.packet.payload[1]) {
+                            pick = &p;
+                            break;
+                        }
+            for (std::size_t i = 0; i < queued_ && !pick; ++i)
+                if (queue_[i].kind == Kind::text)
+                    if (auto* p = peer_by_key(queue_[i].to); p && needs_secret(*p)) pick = p;
+            for (auto& p : peers_)
+                if (!pick && needs_secret(p) && p.type == meshcore::advert_chat) pick = &p;
+            if (pick) {
+                kx_job_.prv = cfg_.private_key;
+                kx_job_.peer = pick->key;
+                kx_job_.epoch = identity_epoch_;
+                if (worker_->submit(kx_job_)) {
+                    pick->secret_state = secret_busy;
+                    any = true;
+                }
+            }
+        }
+        if (running_ && verify_job_.idle()) {
+            while (adverts_waiting_size_) {
+                const auto packet = adverts_waiting_[0];
+                for (std::size_t i = 1; i < adverts_waiting_size_; ++i) adverts_waiting_[i - 1] = adverts_waiting_[i];
+                --adverts_waiting_size_;
+                // Still newer than what we know? (Another advert may have come first.)
+                ed25519::PublicKey key{};
+                std::memcpy(key.data(), packet.payload.data(), 32);
+                const auto ts = meshtastic::get32(packet.payload.data() + 32);
+                if (const auto* known = find(key); known && known->last_advert && ts <= known->last_advert) continue;
+                verify_job_.packet = packet;
+                if (worker_->submit(verify_job_)) any = true;
+                break;
+            }
+        }
+        if (running_ && sign_job_.idle())
+            for (std::size_t i = 0; i < queued_; ++i) {
+                auto& q = queue_[i];
+                if (q.kind != Kind::advert || q.size || q.signing) continue;
+                std::uint8_t app[meshcore::max_advert_data];
+                const auto a = meshcore::advert_app_data(app, meshcore::advert_chat, cfg_.name.view());
+                sign_job_.n = meshcore::advert_signed_part(sign_job_.msg.data(), cfg_.public_key, unique_time(), app, a);
+                sign_job_.prv = cfg_.private_key;
+                sign_job_.pub = cfg_.public_key;
+                sign_job_.epoch = identity_epoch_;
+                if (worker_->submit(sign_job_)) {
+                    q.signing = true;
+                    any = true;
+                }
+                break;
+            }
+        return any;
+    }
+    // Kept private packets: read once their people's secrets are known (or
+    // given up on), dropped after ten seconds.
+    void retry_pending() noexcept {
+        for (auto& w : pending_) {
+            if (!w.used) continue;
+            bool waiting = false;
+            for (const auto& p : peers_)
+                if (p.used() && p.key[0] == w.packet.payload[1] &&
+                    (p.secret_state == secret_unknown || p.secret_state == secret_busy))
+                    waiting = true;
+            if (waiting && now_ < w.at + pending_keep_ms) continue;
+            w.used = false;
+            LoRaRadio::Frame f{};
+            f.rssi_dbm = w.rssi;
+            f.snr_db = w.snr;
+            datagram(w.packet, f, false);
+        }
     }
 
     bool enqueue(const Outgoing& q) noexcept {
@@ -500,9 +701,7 @@ private:
     bool build(Outgoing& q) noexcept {
         meshcore::Packet p{};
         if (q.kind == Kind::advert) {
-            meshcore::make_advert(p, cfg_.public_key, cfg_.private_key, unique_time(), meshcore::advert_chat,
-                                  cfg_.name.view());
-            meshcore::route_flood_way(p);
+            return q.size != 0;  // signed on the worker (schedule, collect)
         } else if (q.kind == Kind::channel) {
             std::uint8_t body[5 + meshcore::max_text];
             const auto n = meshcore::channel_body(body, q.timestamp, cfg_.name.view(),
@@ -513,7 +712,7 @@ private:
         } else if (q.kind == Kind::text) {
             const auto* peer = find(q.to);
             const auto* secret = secret_for(q.to);
-            if (!peer || !secret) return false;
+            if (!peer || !secret) return false;  // transmit_next waits for the secret first
             std::uint8_t body[5 + meshcore::max_text + 2];
             std::uint32_t expected = 0;
             const auto n = meshcore::text_body(body, q.timestamp, q.attempt, std::string_view(q.text.data(), q.text_len),
@@ -553,7 +752,18 @@ private:
         for (std::size_t i = 0; i < queued_; ++i) {
             auto& q = queue_[i];
             if (q.sent || now_ < q.not_before) continue;
-            if (q.kind != Kind::raw && !build(q)) {
+            if (q.kind == Kind::advert && !q.size) continue;  // its signature is still being made
+            if (q.kind == Kind::text) {
+                const auto* peer = peer_by_key(q.to);
+                if (!peer || peer->secret_state == secret_bad ||
+                    (peer->secret_state != secret_ready && now_ >= q.queued_at + secret_wait_ms)) {
+                    if (q.token) emit_failed(q.token, Failure::unknown);
+                    drop(i);
+                    return;
+                }
+                if (peer->secret_state != secret_ready) continue;  // the worker is making it
+            }
+            if (q.kind != Kind::raw && q.kind != Kind::advert && !build(q)) {
                 if (q.token) emit_failed(q.token, Failure::unknown);
                 drop(i);
                 return;
@@ -648,7 +858,7 @@ private:
                 }
                 break;
             case meshcore::type_txt:
-            case meshcore::type_path: datagram(p, f); break;
+            case meshcore::type_path: datagram(p, f, true); break;
             case meshcore::type_grp_txt: group(p, f); break;
             case meshcore::type_multipart:
                 // A multipart ACK (Mesh::onRecvPacket): remaining << 4 | ACK, then the ACK.
@@ -688,12 +898,14 @@ private:
         return nullptr;
     }
 
-    void datagram(const meshcore::Packet& p, const LoRaRadio::Frame& f) noexcept {
+    void datagram(const meshcore::Packet& p, const LoRaRadio::Frame& f, bool may_keep) noexcept {
         if (p.payload_len < 2 + meshcore::mac_size + 1 || p.payload[0] != cfg_.public_key[0]) return;
         const std::uint8_t src = p.payload[1];
         std::uint8_t data[meshcore::max_payload + 1];
+        bool waiting = false;
         for (auto& peer : peers_) {
             if (!peer.used() || peer.key[0] != src) continue;
+            if (peer.secret_state == secret_unknown || peer.secret_state == secret_busy) waiting = true;
             const auto* secret = secret_for(peer.key);
             if (!secret) continue;
             const auto len = meshcore::mac_then_decrypt(*secret, data, sizeof data - 1, p.payload.data() + 2,
@@ -701,6 +913,19 @@ private:
             if (!len) continue;
             if (p.type() == meshcore::type_path) path_received(p, peer, *secret, data, len);
             else text_received(p, f, peer, *secret, data, len);
+            return;
+        }
+        if (waiting && may_keep) {  // read it once the worker has the secret
+            Pending* slot = &pending_[0];
+            for (auto& w : pending_) {
+                if (!w.used) {
+                    slot = &w;
+                    break;
+                }
+                if (w.at < slot->at) slot = &w;
+            }
+            *slot = Pending{true, p, f.rssi_dbm, f.snr_db, now_};
+            ++stats_.kept;
             return;
         }
         ++stats_.undecryptable;
@@ -834,11 +1059,18 @@ private:
         const auto ts = meshtastic::get32(p.payload.data() + 32);
         const auto* known = find(key);
         if (known && known->last_advert && ts <= known->last_advert) return;  // replay
-        meshcore::Advert a{};
-        if (!meshcore::read_advert(p, a)) {
-            ++stats_.adverts_bad;
-            return;
+        // The signature is checked on the worker; the newest few wait.
+        if (adverts_waiting_size_ == adverts_waiting_.size()) {
+            for (std::size_t i = 1; i < adverts_waiting_size_; ++i) adverts_waiting_[i - 1] = adverts_waiting_[i];
+            --adverts_waiting_size_;
         }
+        adverts_waiting_[adverts_waiting_size_++] = p;
+    }
+    void apply_advert(const meshcore::Advert& a) noexcept {
+        const auto& key = a.key;
+        if (key == cfg_.public_key) return;
+        const auto* known = find(key);
+        if (known && known->last_advert && a.timestamp <= known->last_advert) return;  // a newer one came first
         ++stats_.adverts;
         auto* peer = slot_for(key);
         if (!peer) return;
@@ -891,8 +1123,14 @@ private:
     std::array<Event, events_capacity> events_{};
     std::size_t events_size_{};
     std::array<Peer, peers_capacity> peers_{};
-    std::array<SecretSlot, 8> secrets_{};
-    std::size_t secrets_next_{};
+    Worker* worker_{&inline_worker()};
+    KxJob kx_job_{};
+    SignJob sign_job_{};
+    VerifyJob verify_job_{};
+    std::uint32_t identity_epoch_{};
+    std::array<Pending, pending_capacity> pending_{};
+    std::array<meshcore::Packet, adverts_waiting> adverts_waiting_{};
+    std::size_t adverts_waiting_size_{};
     std::array<meshcore::Hash, 64> seen_{};
     std::size_t seen_next_{};
     std::array<std::uint32_t, 16> recent_{};

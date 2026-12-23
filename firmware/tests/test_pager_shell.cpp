@@ -77,7 +77,7 @@ int main() {
     {
         portable::Notebook book;
         portable::Profile profile{};profile.name[0]='a';
-        book.open(portable::Read::ok,profile);
+        book.open(portable::Read::ok,profile);book.show();
         controls.bind_notebook(&book,0);controls.drain_profile_input();
         tap(3,Action::character,'x');tap(1,Action::select);
         CHECK(!book.leaving()&&!book.snapshot(5000,profile));

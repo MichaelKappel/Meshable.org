@@ -163,6 +163,61 @@ THIRD_PARTY_NOTICES.md).
   talk, saved blob, leave); gallery 54 screens (`20-meshcore-channels`,
   `21-meshcore-home-channels`).
 
+## Crypto off the UI loop
+
+v0.1.235. Owner report, 2026-12-22: after installing v0.1.234 on the
+LR1121 Pager, the boot log ended four seconds in with `Pager stopped:
+keyboard or encoder` and `Returned from app_main()`, on both boots.
+
+- **Cause.** The Pager runtime marks the wheel stream faulty when more than
+  100 ms pass between two samples (`key_events.hpp`, `encoder_gap_`). The
+  recovery changes the input revision, which fails a keyboard read that is
+  in progress (`idf_keyboard.hpp`, `poll_checked`). That ends in
+  `Fault::input`, a hard stop. The contacts app ran X25519 and Ed25519 in
+  the same loop.
+- **Measured.** Instruction counts in ESP-IDF's QEMU for esp32s3 (`-icount`,
+  calibrated with a known loop; same compiler and -Og), at 160 MHz assuming
+  about one instruction per cycle:
+  - one field multiply: about 8,500 instructions;
+  - X25519 public key or pair key: 27-32 M (about 0.2 s);
+  - Ed25519 key pair: 59 M (0.37 s);
+  - signature: 46 M (0.29 s);
+  - signature check: 93 M (0.58 s).
+  - -O2 saves about 20 %, not enough.
+  So even v0.1.228's Meshtastic public key (made at start) was over the
+  limit. It survived only when the keyboard read happened not to be in
+  progress. MeshCore's identity, adverts and secrets made the stop near
+  certain.
+- **Fix.** `mesh/worker.hpp`: a `Job` (run, idle, busy, done, reset) and a
+  `Worker` (submit). The inline worker runs jobs at once; on the device,
+  `native-idf/main/idf_worker.hpp` is a FreeRTOS task pinned to core 1,
+  with an 8-job queue and a one-tick rest after each job (task watchdog).
+  It starts right after the runtime's identity line, so that line stays
+  first, and logs `Crypto worker: running on its own core`.
+  - App: the Meshtastic public key (`PubJob`; Meshtastic starts once it is
+    back, passed in `NodeConfig::public_key`) and the MeshCore identity
+    (`CoreKeyJob`).
+  - Meshtastic node: pair keys (`PkiJob`, one at a time; senders already
+    wait up to 15 s for keys). A private packet that arrives before its key
+    is kept (two slots, 10 s) before the duplicate check, and read when the
+    key is ready.
+  - MeshCore node: per-person secrets (`KxJob`, made in the background for
+    everyone heard, people waiting first), advert signatures (`SignJob`;
+    the advert waits in the queue) and advert checks (`VerifyJob`; four
+    adverts wait at most, replays dropped before and after). A private
+    packet before its secret is kept (three slots, 10 s); a message waits
+    up to 20 s for its secret.
+- **Safety net.** The Pager runtime logs `Slow app step: N ms` (at most
+  once per 10 s) when the app's step takes more than 80 ms, so a boot log
+  names any stall left.
+- **Checked.** QEMU esp32s3 with the real `IdfWorker`: a signature check, a
+  key pair and an X25519 key all finished correct on core 1, while the
+  loop's longest gap was one scheduler tick. Host tests with a deferred
+  worker that finishes only when drained: MeshCore at three drain speeds,
+  packets kept until the secret is ready, Meshtastic private messages with
+  late pair keys, and two full apps on MeshCore. Not checked: the device
+  itself.
+
 ## Cost
 
 On the host, at -O2: verify 1.6 ms, sign 0.8 ms, key exchange 0.55 ms.

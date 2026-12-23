@@ -8,6 +8,10 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 ## Current maintenance priority
 
+v236 next: deploy, install, and with a FAT32 microSD card that has no MESHABLE folder: insert it while Meshable runs (a note says a new identity starts, then first-run setup), set it up with a different name and network (for example MeshCore), add a contact or channel, then remove the card (note "SD card out: using the base identity", the base name and settings return) and insert it again (the card's identity returns whole). Check that messaging works with the card in, that a second card gives a third identity, and that restarting with a card in starts on the card's identity. Then the v235 steps below.
+
+v235 next: deploy, install on the LR1121 Pager keeping data, and send the boot log. It should show "Crypto worker: running on its own core" after the runtime line, no "Pager stopped", and ideally no "Slow app step". Then the v234 MeshCore steps below. On the install page, check that after the Pager firmware is ready the T-Deck Plus one is building or ready when you choose it.
+
 v234 next: deploy and run the v233 and v232 steps below with v234, then on two MeshCore devices join the same hashtag channel (My network and tags → MeshCore channels, type a name such as test, Enter) and send a line each way; if the MeshCore phone app is at hand, join the same #name there (exact capitals) and check both directions; check the Route line on a MeshCore contact after the first message (in range, or hops).
 
 v233 next: the v232 steps below, with two shortcuts: My network and tags → People nearby → Announce me now makes a device appear in the other's list (and in the MeshCore phone app) at once, and choosing a person there opens a chat with them. Report whether People nearby fills on both networks and whether the age and check marks make sense.

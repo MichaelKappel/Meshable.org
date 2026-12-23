@@ -115,11 +115,12 @@ class Session final : public native_radio::RadioBoard {
         return true;
     }
     // SD profile setup is a list item, not a long press.
-    bool sd_setup()const{return storage_.present()&&storage_.book.menu()&&!storage_.book.active();}
+    // v0.1.236: the card holds the identity; the notebook is not offered here.
+    bool sd_setup()const{return false;}
     void line(unsigned n,const char* s){
         std::memcpy(rows_[n].data(),s,std::min<std::size_t>(40,std::strlen(s)));
     }
-    bool app_screen()const{return app_&&app_->active()&&!storage_.book.active();}
+    bool app_screen()const{return app_&&app_->active()&&!storage_.book.visible();}
     bool render(bool all=false){
         rows_={};roles_.fill(ui::Role::text);tone_=ui::mint;
         if(app_screen()){
@@ -142,7 +143,7 @@ class Session final : public native_radio::RadioBoard {
             }
             return paint(all);
         }
-        if(storage_.book.active()){
+        if(storage_.book.visible()){
             storage_.book.draw(storage_.rows,false);
             for(unsigned i=0;i<storage_.rows.size();++i)std::memcpy(rows_[i].data(),storage_.rows[i].data(),std::min(rows_[i].size(),storage_.rows[i].size()));
             roles_[0]=ui::Role::title;
@@ -286,6 +287,8 @@ class Session final : public native_radio::RadioBoard {
     }
 public:
     explicit Session(contacts::App* app=nullptr):app_(app){}
+    // v0.1.236: identities on the SD card; before start().
+    void attach_identity(contacts::IdentityStore* store){storage_.attach_identity(store);}
     void dark(){storage_.stop();if(lit_)gpio_set_level(pin(42),0);lit_=false;}
     bool start(){
         if(!output(42,0)||!output(9,1)||!output(39,1)||!output(12,1)||
@@ -379,11 +382,11 @@ public:
             if(app_screen())app_touch(gesture,now_ms);
             return render();
         }
-        if(app_&&dir==contacts::Key::back&&!storage_.book.active()){
+        if(app_&&dir==contacts::Key::back&&!storage_.book.visible()){
             app_->show();
             return render();
         }
-        if(storage_.book.active()){
+        if(storage_.book.visible()){
             if(click||(ok&&key)){
                 portable::Profile local{};
                 if(storage_.book.menu()){local.note=note_;local.draft=draft_;local.reading=reading_;}

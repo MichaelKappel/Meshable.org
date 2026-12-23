@@ -28,7 +28,7 @@ class DiscoveryTests(unittest.TestCase):
         status, _, data = self.request(path)
         self.assertEqual(status, '200 OK')
         guide = data.decode()
-        self.assertIn('<h1>Portable Profiles</h1>', guide)
+        self.assertIn('<h1>SD card identities</h1>', guide)
         self.assertNotIn('id="automatic-build-status"', guide)
         self.assertNotIn('<!-- ', guide.split('<article class="profiles">')[1].split('</article>')[0])
         self.assertEqual(guide.count('type="radio" name="sample"'), 3)
@@ -38,7 +38,7 @@ class DiscoveryTests(unittest.TestCase):
         for anchor in ('setup', 'eject', 'backup'):
             self.assertIn(f'href="#{anchor}"', guide)
             self.assertEqual(guide.count(f'id="{anchor}"'), 1)
-        for term in ('Physically remove', 'ERASE SD', 'MSHNOTE0.DAT', 'MSHNOTE1.DAT', 'unencrypted'):
+        for term in ('base identity', 'first-run setup', 'IDENT0.DAT', 'IDENT1.DAT', 'unencrypted', 'pair Bluetooth contacts again'):
             self.assertIn(term, guide)
         self.assertEqual(self.request(path, method='HEAD')[2], b'')
 

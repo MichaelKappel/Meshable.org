@@ -252,7 +252,7 @@ public:
         if (gate_.wake_from_rotation()) { activity_=true; return ActionResult::consumed; }
         if (draining_||!gate_.navigation_allowed()) return ActionResult::consumed;
         cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();activity_ = true;
-        if(book_&&book_->active())return ActionResult::consumed;
+        if(book_&&book_->visible())return ActionResult::consumed;
         if(bt_&&bt_->active()){bt_->input(forward?contacts::Key::down:contacts::Key::up,0,bt_time_);return ActionResult::consumed;}
         return move(forward) ? ActionResult::accepted : ActionResult::rejected;
     }
@@ -275,8 +275,8 @@ public:
         if (!was_awake && awake()) activity_ = true;
         if (draining_||!allowed) return ActionResult::consumed;
         cancel_settings_reload();cancel_workspace_reload();archive_request_.reset();activity_ = true;
-        if(book_&&book_->active()){
-            if(action==Action::back)book_->hide();
+        if(book_&&book_->visible()){
+            if(action==Action::back)book_->close();
             else if(action==Action::select)book_->input(id==60?0:13,id==60,book_time_);
             else if(action==Action::erase)book_->input(8,false,book_time_);
             else if(action==Action::character&&character){

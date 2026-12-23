@@ -8,16 +8,21 @@
 #include "idf_tdeck_plus.hpp"
 #include "idf_bluetooth.hpp"
 #include "idf_contact_store.hpp"
+#include "idf_worker.hpp"
 extern "C" void app_main(){
     ESP_LOGI("meshable","Offline runtime: %s","MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
     // Contacts: NVS-backed record, the NimBLE link and Meshtastic LoRa.
     static meshable::native_bt::IdfContactStore contacts_store;
+    // v0.1.236: an SD card carries a whole identity; without one the base
+    // identity in NVS is used. The card service feeds this store.
+    static meshable::contacts::IdentityStore identity_store(contacts_store);
     static meshable::native_bt::IdfBluetooth bluetooth;
-    static meshable::contacts::App contacts_app(bluetooth,contacts_store,meshable::contacts::Model::tdeck_plus,
+    static meshable::contacts::App contacts_app(bluetooth,identity_store,meshable::contacts::Model::tdeck_plus,
                                                 meshable::firmware_version,meshable::contacts::deck_keys);
     contacts_app.set_first_run_setup(true);
     if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");
     static meshable::deck::Session session(&contacts_app);
+    session.attach_identity(&identity_store);
     // Meshtastic LoRa on the SX1262 (experimental). The radio stays in reset
     // until the user has chosen a region; no NFC reader on this device.
     static meshable::native_radio::IdfSx1262 lora_radio(session, meshable::native_radio::tdeck_sx1262);
@@ -26,8 +31,14 @@ extern "C" void app_main(){
     // v0.1.232: MeshCore on the same radio; one network runs at a time.
     static meshable::mesh::CoreNode core_node(lora_radio);
     contacts_app.attach_meshcore(&core_node);
+    // v0.1.235: X25519 and Ed25519 on the second core, off the UI loop.
+    static meshable::native_worker::IdfWorker crypto_worker;  // started after the identity line
+    contacts_app.attach_worker(crypto_worker);
+    lora_node.attach_worker(crypto_worker);
+    core_node.attach_worker(crypto_worker);
     if(session.start()){
         ESP_LOGI("meshable","Meshable display ready: %s","T-Deck Plus");
+        (void)crypto_worker.start();  // jobs before this run inline
         while(session.step())vTaskDelay(pdMS_TO_TICKS(20)+1);
     }
     session.dark();
@@ -35,6 +46,7 @@ extern "C" void app_main(){
 }
 #else
 #include "native_probe.hpp"
+#include "idf_worker.hpp"
 #include "idf_clock.hpp"
 #include "idf_storage_dispatch.hpp"
 #include "idf_power.hpp"
@@ -115,15 +127,20 @@ extern "C" void app_main(){
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
     using namespace meshable::native_pager;
     // Actual stock runtime, not a synthetic probe. Large graph remains static.
-    // Portable SD notes; contacts and Bluetooth bonds in internal NVS.
+    // Identity on the SD card when one is in (v0.1.236), else in internal NVS;
+    // Bluetooth bonds stay in NVS.
     // Bluetooth LE only when the user turns it on; LoRa after region setup; audio off.
     // PMIC configured first.
     static StockPagerCommissioning stock;
     static meshable::native_bt::IdfContactStore contacts_store;
+    // v0.1.236: an SD card carries a whole identity; without one the base
+    // identity in NVS is used. The card service feeds this store.
+    static meshable::contacts::IdentityStore identity_store(contacts_store);
     static meshable::native_bt::IdfBluetooth bluetooth;
-    static meshable::contacts::App contacts_app(bluetooth,contacts_store,meshable::contacts::Model::pager,
+    static meshable::contacts::App contacts_app(bluetooth,identity_store,meshable::contacts::Model::pager,
                                                 meshable::firmware_version,meshable::contacts::pager_keys);
     static IdfPagerSession session(stock,&contacts_app);
+    session.board().attach_identity(&identity_store);
     // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay
     // unpowered until the contacts app needs them; LoRa transmits only once
     // the user has chosen a region and only when sending a message, an
@@ -136,6 +153,12 @@ extern "C" void app_main(){
     contacts_app.attach_lora(&lora_node);
     contacts_app.attach_meshcore(&core_node);
     contacts_app.attach_nfc(&nfc_reader);
+    // v0.1.235: X25519 and Ed25519 on the second core, off the UI loop (the
+    // Pager's input checks stop it after a 100 ms gap in the loop).
+    static meshable::native_worker::IdfWorker crypto_worker;  // started after the identity line
+    contacts_app.attach_worker(crypto_worker);
+    lora_node.attach_worker(crypto_worker);
+    core_node.attach_worker(crypto_worker);
     contacts_app.set_first_run_setup(true);
     // v0.1.218: Meshable messaging is the front door. The device shell (power,
     // diagnostics, SD notes, energy saver) is one item away as "Device tools";
@@ -144,6 +167,7 @@ extern "C" void app_main(){
     contacts_app.show();
     // Identify this offline application in both the image and USB boot log.
     ESP_LOGI("meshable","Pager offline runtime: %s","MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
+    (void)crypto_worker.start();  // jobs before this run inline
     if(!contacts_store.open())ESP_LOGI("meshable","Device storage unavailable: %s","contacts will not be kept");
     const auto report_fault=[](IdfPagerRuntime::Fault fault){
         using F=IdfPagerRuntime::Fault;

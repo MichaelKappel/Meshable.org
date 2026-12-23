@@ -123,7 +123,8 @@
     const stages = {
       started:"Checking the build environment", "source-inventory":"Checking source files",
       "sdk-pin":"Checking ESP-IDF", preflight:"Checking build tools",
-      first:"Compiling firmware (1 of 2)", second:"Compiling firmware (2 of 2)",
+      first:"Compiling "+(deck?"T-Deck Plus":"Pager")+" firmware (1 of 2)",
+      second:"Compiling "+(deck?"T-Deck Plus":"Pager")+" firmware again (2 of 2)",
       "repeat-comparison":"Comparing both builds", "offline-inspection":"Inspecting firmware",
       "public-summary":"Preparing build report", "private-candidate":"Packaging firmware",
       "final-consistency":"Verifying the finished package"
@@ -146,7 +147,7 @@
       if(state==="attention")help.open=true;
       byId("poll-note").hidden=state==="available";
       byId("build-next").textContent={
-        in_progress:"Keep this tab open. When the build finishes, review the installation checks before connecting USB.",
+        in_progress:"Keep this tab open. Each device has its own firmware, and the server compiles it twice to check both copies match. When it finishes, review the installation checks before connecting USB.",
         available:"Firmware is ready. Stop any active USB monitor before installing.",
         offline:"Trying to reconnect. The last confirmed build time is shown above when available.",
         attention:"Open the build diagnostics below to check the saved result.",
@@ -187,6 +188,7 @@
       if (!window.flashConsole?.busy && deck && data.state==="available" && !wasAvailable && !window.location.search.includes("ready="))
         window.location.replace("/install?device="+encodeURIComponent(label.dataset?.device||"deck")+"&ready=1");
       if (data.state==="available") {
+        void prepareOther();
         if(openInstaller) {
           openInstaller.hidden=false;
           // Re-enter through the server's consent page once per transition.
@@ -203,6 +205,22 @@
         recovery.hidden=false;
         if(byId("release-status"))byId("release-status").textContent="Firmware is no longer available. Checking for updates…";
       }
+    }
+    // v0.1.235: once this device's firmware is ready, ask once for the other
+    // device's build too, so switching devices does not start from zero.
+    // Same one-build request as below; the server still builds one at a time.
+    let otherRequested=false;
+    async function prepareOther() {
+      if(otherRequested || window.location?.pathname!=="/install")return;  // never from the home page
+      otherRequested=true;
+      const other=deck ? "" : "?device=deck";
+      try {
+        const r=await fetch("/api/v1/firmware-build"+other,{method:"GET",cache:"no-store",credentials:"same-origin",redirect:"error"});
+        const data=r.ok ? await r.json() : null;
+        if(!data || data.state!=="not_started")return;
+        await fetch("/api/v1/ensure-firmware"+other,{method:"POST",credentials:"same-origin",
+          cache:"no-store",redirect:"error",headers:{"Content-Type":"application/octet-stream","X-Meshable-Build":"current-v1"},body:"current"});
+      } catch (_) { /* optional; that device's own page builds it otherwise */ }
     }
     async function startBuild() {
       requested=true;

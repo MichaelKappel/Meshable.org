@@ -88,7 +88,7 @@ int main(){
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
     reset();stock=true;entry_test=true;
     app_main();
-    CHECK(identified&&entry_saw_light&&entry_reapplied&&pmic_first&&pixel_writes>0&&sdk_gpio_stub::levels[42]==0&&entry_logs==4);
+    CHECK(identified&&entry_saw_light&&entry_reapplied&&pmic_first&&pixel_writes>0&&sdk_gpio_stub::levels[42]==0&&entry_logs==5);  // v0.1.235: + the crypto worker line
     CHECK(sdk_i2c_alloc_stub::bus.devices[1].gauge.design==1500);
     std::cout<<"Actual stock app_main: charging policy, gauge capacity, display; PMIC reset re-applied; display fault stops\n";
 #else

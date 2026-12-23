@@ -66,6 +66,10 @@ protected:
 };
 
 enum class StoreRead : std::uint8_t { empty, ok, corrupt, error };
+// device: the base identity in internal storage. card: the identity on the
+// SD card. card_unreadable: a card is in but its identity could not be read,
+// so the base identity is used and the card is left untouched.
+enum class Identity : std::uint8_t { device, card, card_unreadable };
 
 class Store {
 public:
@@ -98,6 +102,15 @@ public:
         (void)size;
         return false;
     }
+    // Where the identity in use lives (v0.1.236). An SD card holds a whole
+    // identity: contacts, keys, both networks' settings and what they learned.
+    // Without a card the device's own (base) identity is used.
+    virtual Identity identity() const noexcept { return Identity::device; }
+    // True when another identity is waiting (a card went in or came out).
+    // The app then saves what it still holds, stops its radios, calls
+    // switch_identity() and starts again from load().
+    virtual bool identity_waiting() const noexcept { return false; }
+    virtual void switch_identity() noexcept {}
 
 protected:
     ~Store() = default;

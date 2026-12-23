@@ -1,5 +1,6 @@
 #pragma once
 #include "../../core/include/meshable/portable_profile.hpp"
+#include "../../core/include/meshable/contacts/identity_store.hpp"
 #include "driver/sdspi_host.h"
 #include "sdmmc_cmd.h"
 #include "driver/gpio.h"
@@ -11,6 +12,7 @@
 #include <atomic>
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace meshable::portable {
@@ -124,13 +126,36 @@ public:
         if(!card_||esp_vfs_fat_sdcard_unmount("/card",card_)!=ESP_OK)return false;
         card_=nullptr;return true;
     }
+    // v0.1.236: the identity file, two copies in /card/MESHABLE. Whole-file
+    // writes; the other copy stays the last good one.
+    static const char* identity_file(unsigned slot){return slot?"/card/MESHABLE/IDENT1.DAT":"/card/MESHABLE/IDENT0.DAT";}
+    Read read_identity(unsigned slot,std::uint8_t* out,std::size_t capacity,std::size_t& size){
+        size=0;
+        const int fd=::open(identity_file(slot),O_RDONLY);
+        if(fd<0)return errno==ENOENT||errno==ENOTDIR?Read::missing:Read::error;
+        const auto n=::read(fd,out,capacity);
+        unsigned char extra{};
+        const bool end=n>=0&&::read(fd,&extra,1)==0;
+        if(::close(fd)!=0||n<0)return Read::error;
+        if(!end)return Read::torn;  // larger than any file this firmware writes
+        size=static_cast<std::size_t>(n);
+        return Read::ok;
+    }
+    bool write_identity(unsigned slot,const std::uint8_t* data,std::size_t size){
+        if(::mkdir("/card/MESHABLE",0777)!=0&&errno!=EEXIST)return false;
+        const int fd=::open(identity_file(slot),O_WRONLY|O_CREAT|O_TRUNC,0600);
+        if(fd<0)return false;
+        const bool ok=::write(fd,data,size)==static_cast<ssize_t>(size)&&::fsync(fd)==0;
+        return ::close(fd)==0&&ok;
+    }
 };
 
 // Exactly one outstanding request. The UI owns the book and never waits on
 // FAT writes. Release/acquire of job_ transfers ownership of the snapshot.
 template<class Disk>
 class CardService {
-    enum class Job { uncertain, clear, idle, mount, format, write, check, saved, checked, inserted, detached, error, stop };
+    enum class Job { uncertain, clear, idle, mount, format, write, check, saved, checked, inserted, detached, error, stop,
+                     id_write, id_saved, id_error };
     Disk files_;
     Journal journal_{files_};
     Profile snapshot_{};
@@ -139,6 +164,42 @@ class CardService {
     int cs_{};
     Read loaded_{Read::missing};
     std::uint64_t checked_{};
+    // v0.1.236: the identity on the card. One buffer, owned by whoever holds
+    // job_ (the worker fills it on insertion and writes it on id_write).
+    using CardRead=contacts::IdentityStore::CardRead;
+    contacts::IdentityStore* identity_{};
+    std::array<std::uint8_t,contacts::identity_file::file_max> id_buf_{};
+    std::size_t id_len_{};
+    CardRead id_read_{CardRead::empty};
+    std::uint32_t id_serial_{},id_gen_{};
+    std::uint64_t id_retry_{};
+    CardRead read_identity(){
+        int best=-1;bool any=false;std::uint32_t best_gen=0;
+        for(unsigned slot=0;slot<2;++slot){
+            std::size_t n=0;
+            const auto r=files_.read_identity(slot,id_buf_.data(),id_buf_.size(),n);
+            if(r==Read::missing)continue;
+            any=true;
+            std::uint32_t g=0;const std::uint8_t* p=nullptr;std::size_t l=0;
+            if(r==Read::ok&&contacts::identity_file::check(id_buf_.data(),n,g,p,l)&&(best<0||g>best_gen)){
+                best=static_cast<int>(slot);best_gen=g;
+            }
+        }
+        id_len_=0;
+        if(best<0)return any?CardRead::unreadable:CardRead::empty;
+        std::size_t n=0;
+        if(files_.read_identity(static_cast<unsigned>(best),id_buf_.data(),id_buf_.size(),n)!=Read::ok)return CardRead::unreadable;
+        id_len_=n;
+        return CardRead::ok;
+    }
+    void identity_in(){
+        if(!identity_)return;
+        std::uint32_t g=0;const std::uint8_t* p=nullptr;std::size_t l=0;
+        auto r=id_read_;
+        if(r==CardRead::ok&&!contacts::identity_file::check(id_buf_.data(),id_len_,g,p,l))r=CardRead::unreadable;
+        identity_->card_in(r,p,l,g);
+    }
+    void identity_out(){if(identity_)identity_->card_out();}
     static void worker(void* ctx){
         auto& self=*static_cast<CardService*>(ctx);
         while(self.job_.load()!=Job::stop){
@@ -152,6 +213,7 @@ class CardService {
         if(result==Mount::absent)return Job::checked;
         if(result!=Mount::connected)return Job::uncertain;
         loaded_=journal_.load(snapshot_);
+        id_read_=identity_?read_identity():CardRead::empty;
         return Job::inserted;
     }
     Job detach(){
@@ -163,6 +225,8 @@ class CardService {
 public:
     Notebook book{};
     Notebook::Rows rows{};
+    // v0.1.236: the app's identity store; attach before start().
+    void attach_identity(contacts::IdentityStore* store){identity_=store;}
     bool start(int cs){
         if(started_||unavailable_)return false;
         cs_=cs;
@@ -180,7 +244,7 @@ public:
             present_=uncertain_=removing_=true;
             book.fail();
         }
-        if(found){present_=true;book.open(loaded_,snapshot_,journal_.recovered(),journal_.read_only());}
+        if(found){present_=true;book.open(loaded_,snapshot_,journal_.recovered(),journal_.read_only());identity_in();}
         return found;
     }
     void stop(){job_.store(Job::stop);}
@@ -205,6 +269,11 @@ public:
             done=ok?Job::saved:(files_.same()?Job::error:detach());
         }
         else if(j==Job::write)done=journal_.save(snapshot_)?Job::saved:(files_.same()?Job::error:detach());
+        else if(j==Job::id_write){
+            // Generation N goes to copy N % 2; never onto a replacement card.
+            const bool ok=files_.same()&&files_.write_identity(id_gen_&1u,id_buf_.data(),id_len_);
+            done=ok?Job::id_saved:(files_.same()?Job::id_error:detach());
+        }
         else if(j==Job::check){
             // One failed command is insufficient reason to discard dirty RAM.
             done=(files_.same()||files_.same())?Job::checked:detach();
@@ -219,27 +288,37 @@ public:
         bool redraw=book.expire(now);
         switch(state){
             case Job::stop:
+                identity_out();
                 if(!unavailable_){unavailable_=true;book.offline();rows={};return true;}
                 return false;
             case Job::uncertain:
+                identity_out();
                 boundary_=!uncertain_;uncertain_=present_=removing_=true;
                 retry_mount_=false;checked_=now;book.fail();rows={};
                 job_.store(Job::idle);return true;
             case Job::detached:
                 // Keep the local UI suspended through a rapid profile swap.
                 // Require a fresh empty probe before handing input back.
+                identity_out();
                 boundary_=true;removing_=true;retry_mount_=false;book.check_removal();rows={};checked_=now;
                 job_.store(Job::mount);return true;
             case Job::inserted:
-                boundary_=true;uncertain_=removing_=false;present_=true;book.open(loaded_,snapshot_,journal_.recovered(),journal_.read_only());checked_=now;redraw=true;break;
+                boundary_=true;uncertain_=removing_=false;present_=true;book.open(loaded_,snapshot_,journal_.recovered(),journal_.read_only());checked_=now;redraw=true;
+                identity_in();break;
             case Job::error:book.write_failed();redraw=true;break;
             case Job::saved:book.saved();redraw=true;break;
+            case Job::id_saved:if(identity_)identity_->written(id_serial_,id_gen_,true);break;
+            case Job::id_error:
+                // Tried again with the same copy after 2 s.
+                if(identity_)identity_->written(id_serial_,id_gen_,false);
+                id_retry_=now+2000;break;
             case Job::checked:
                 if(removing_){
                     // A transient filesystem error must not expose local RAM.
                     if(!retry_mount_){
                         retry_mount_=true;checked_=now;job_.store(Job::idle);return false;
                     }
+                    identity_out();
                     boundary_=true;uncertain_=removing_=false;present_=false;book={};rows={};checked_=now;redraw=true;
                 }
                 break;
@@ -250,7 +329,9 @@ public:
         if(removing_){
             if(now-checked_>=(retry_mount_?250u:1500u))next=Job::mount;
         }else if(present_&&book.snapshot(now,snapshot_))next=book.formatting()?Job::format:Job::write;
-        else if(present_&&book.leaving()){
+        else if(present_&&identity_&&now>=id_retry_&&
+                identity_->take_write(id_buf_.data(),id_buf_.size(),id_len_,id_serial_,id_gen_))next=Job::id_write;
+        else if(present_&&book.leaving()&&!(identity_&&identity_->dirty())){
             // No open file and no pending operation. Only read CID until
             // removal so the same card cannot immediately reopen itself.
             book.removed();rows={};redraw=true;

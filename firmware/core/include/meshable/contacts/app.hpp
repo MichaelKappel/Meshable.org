@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <new>
 
 namespace meshable::contacts {
 
@@ -50,7 +51,7 @@ public:
                                    notice_ms = 6000, tag_ms = 30000, duplicate_ms = 120000;
 
     App(Link& link, Store& store, Model model, Version firmware, KeyLabels keys) noexcept
-        : link_(link), store_(store), model_(model), firmware_(firmware), keys_(keys) {}
+        : link_(&link), store_(&store), model_(model), firmware_(firmware), keys_(keys) {}
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
@@ -74,6 +75,9 @@ public:
     // v0.1.232: a MeshCore node on the same radio. Only one of the two runs
     // at a time (see use_meshcore()).
     void attach_meshcore(mesh::CoreNode* node) noexcept { core_ = node; }
+    // v0.1.235: the worker for this app's slow key work (the Meshtastic
+    // public key, the MeshCore identity); the inline one by default.
+    void attach_worker(mesh::Worker& worker) noexcept { worker_ = &worker; }
     void attach_nfc(Nfc* nfc) noexcept { nfc_ = nfc; }
     // Device builds show a short first-run setup when the app first opens.
     void set_first_run_setup(bool on) noexcept { setup_enabled_ = on; }
@@ -195,7 +199,7 @@ public:
     std::uint32_t arrivals() const noexcept { return arrivals_; }
     // Changes whenever something needs the user's eyes: a new message or a
     // pairing code to compare. Hosts light a dark screen when it changes.
-    std::uint32_t attention() const noexcept { return arrivals_ + codes_; }
+    std::uint32_t attention() const noexcept { return arrivals_ + codes_ + wakes_; }
     const Saved& state() const noexcept { return saved_; }
     const Chat& chat() const noexcept { return chat_; }
     const Address& self_address() const noexcept { return self_; }
@@ -260,9 +264,15 @@ public:
     // Call on every loop, screen on or off.
     void service(std::uint64_t now) noexcept {
         now_ = now;
+        // v0.1.236: an SD card went in or came out; this rebuilds the app.
+        if (store_->identity_waiting() && change_identity()) return;
         if (!begun_) begin();
+        if (store_->identity() != where_) {  // a card that could not be read went in or out
+            where_ = store_->identity();
+            if (where_ == Identity::card_unreadable) note("Could not read the SD card identity.", View::list);
+        }
         Event e{};
-        for (unsigned i = 0; i < 8 && link_.poll(e); ++i) handle(e);
+        for (unsigned i = 0; i < 8 && link_->poll(e); ++i) handle(e);
         pairing_timers();
         if (in_flight_ && now_ - in_flight_since_ >= send_guard_ms) {
             bt_result(in_flight_, false, Failure::timeout);
@@ -359,8 +369,10 @@ private:
     // ---- lifecycle ---------------------------------------------------------
     void begin() noexcept {
         begun_ = true;
+        where_ = store_->identity();
         Saved loaded{};
-        switch (store_.load(loaded)) {
+        const auto read = store_->load(loaded);
+        switch (read) {
             case StoreRead::ok: saved_ = loaded; break;
             case StoreRead::empty: break;
             case StoreRead::corrupt: note("Saved contacts were damaged; not loaded.", View::list); break;
@@ -375,11 +387,80 @@ private:
         everyone_.card.name.assign("Everyone");
         everyone_.card.node = mesh::meshtastic::broadcast;
         if (active_ && setup_enabled_ && !saved_.setup_done) start_setup();
+        if (switched_) {
+            switched_ = false;
+            ++wakes_;  // lights a dark screen: the user sees who they are now
+            if (where_ == Identity::card)
+                note(read == StoreRead::empty ? "New SD card: starting a new identity." : "Now using the identity on this SD card.",
+                     View::list);
+            else
+                note(where_ == Identity::card_unreadable ? "Could not read the SD card identity."
+                                                         : "SD card out: using the base identity.",
+                     View::list);
+        }
+    }
+
+    // ---- identity change (v0.1.236) -------------------------------------------
+    // Waits while key work is out on the worker (well under a second), then
+    // saves what the radios learned, stops them and forgets what they hold,
+    // switches the store and rebuilds the app from the new identity. Returns
+    // true once switched.
+    bool change_identity() noexcept {
+        if (begun_) {
+            if (pub_job_.busy() || core_job_.busy() || (lora_ && lora_->working()) || (core_ && core_->working()))
+                return false;
+            if (lora_ && lora_->running() && lora_->pki() && peers_restored_ && lora_->key_epoch() != peers_epoch_)
+                save_peers();
+            if (core_ && core_restored_ && core_->epoch() != core_epoch_) save_core();
+            if (lora_) (void)lora_->forget_identity();
+            if (core_) (void)core_->forget_identity();
+            stop_tag();
+            power_off();
+        }
+        store_->switch_identity();
+        if (begun_) rebuild();
+        return true;
+    }
+    // A fresh app with the same device parts; begin() runs on the next
+    // service(). App has no const or reference members, so this object
+    // stays valid to use after the rebuild.
+    void rebuild() noexcept {
+        auto* link = link_;
+        auto* store = store_;
+        const auto model = model_;
+        const auto firmware = firmware_;
+        const auto keys = keys_;
+        const bool active = active_, setup = setup_enabled_;
+        const char* extra = extra_;
+        const char* extra2 = extra2_;
+        const auto rows = rows_;
+        auto* lora = lora_;
+        auto* core = core_;
+        auto* nfc = nfc_;
+        auto* worker = worker_;
+        const auto arrivals = arrivals_, codes = codes_, wakes = wakes_;
+        const auto now = now_;
+        this->~App();
+        new (this) App(*link, *store, model, firmware, keys);
+        active_ = active;
+        setup_enabled_ = setup;
+        extra_ = extra;
+        extra2_ = extra2;
+        rows_ = rows;
+        lora_ = lora;
+        core_ = core;
+        nfc_ = nfc;
+        worker_ = worker;
+        arrivals_ = arrivals;
+        codes_ = codes;
+        wakes_ = wakes;
+        now_ = now;
+        switched_ = true;
     }
 
     void power_on() noexcept {
         if (power_ == Power::on || power_ == Power::starting) return;
-        power_ = link_.start() ? Power::starting : Power::failed;
+        power_ = link_->start() ? Power::starting : Power::failed;
         if (power_ == Power::failed) note("Bluetooth could not start.", View::list);
     }
     void power_off() noexcept {
@@ -388,7 +469,7 @@ private:
             chat_.not_delivered(in_flight_, Failure::link_lost, now_);
             in_flight_ = 0;
         }
-        link_.stop();
+        link_->stop();
         power_ = Power::off;
     }
     void set_bluetooth(bool on) noexcept {
@@ -404,7 +485,7 @@ private:
 
     void persist() noexcept {
         if (!store_ok_) return;
-        if (!store_.save(saved_)) note("Could not save contacts.", View::list);
+        if (!store_->save(saved_)) note("Could not save contacts.", View::list);
     }
     // A short message shown on one screen for a few seconds.
     void note(const char* text) noexcept { note(text, view_); }
@@ -434,7 +515,7 @@ private:
         return c;
     }
     void publish() noexcept {
-        if (power_ == Power::on && saved_.has_identity) link_.publish(self_card());
+        if (power_ == Power::on && saved_.has_identity) link_->publish(self_card());
     }
     void trust() noexcept {
         if (power_ != Power::on) return;
@@ -442,7 +523,7 @@ private:
         std::size_t n = 0;
         for (std::size_t i = 0; i < saved_.book.size(); ++i)
             if (saved_.book.at(i)->paired()) peers[n++] = saved_.book.at(i)->address;
-        link_.trust(peers.data(), n);
+        link_->trust(peers.data(), n);
     }
 
     // First start: a random device ID from the running radio's RNG and a
@@ -450,7 +531,7 @@ private:
     void ensure_identity() noexcept {
         if (saved_.has_identity) return;
         DeviceId id{};
-        if (!link_.random(id.data(), id.size()) || is_zero(id)) {
+        if (!link_->random(id.data(), id.size()) || is_zero(id)) {
             note("Could not create a device ID.");
             return;
         }
@@ -503,7 +584,7 @@ private:
                     stage(Stage::code);
                     ++codes_;
                 } else {
-                    link_.confirm(e.peer, false);  // not ours to answer
+                    link_->confirm(e.peer, false);  // not ours to answer
                 }
                 break;
             case EventKind::paired: paired(e); break;
@@ -598,7 +679,7 @@ private:
         }
         if (!entry->id) {
             std::uint64_t id = 0;
-            if (!link_.random(reinterpret_cast<std::uint8_t*>(&id), sizeof id) || !id ||
+            if (!link_->random(reinterpret_cast<std::uint8_t*>(&id), sizeof id) || !id ||
                 !chat_.assign(token, id)) {
                 chat_.not_delivered(token, Failure::busy, now_);
                 return;
@@ -611,7 +692,7 @@ private:
             f.id = entry->id;
             f.text = entry->text;
             f.sender = saved_.settings;
-            if (link_.send(c->address, f, token)) {
+            if (link_->send(c->address, f, token)) {
                 in_flight_ = token;
                 in_flight_since_ = now_;
                 pend.bt = true;
@@ -750,7 +831,7 @@ private:
         }
     }
     void start_search() noexcept {
-        if (!saved_.has_identity || !link_.discover(true)) {
+        if (!saved_.has_identity || !link_->discover(true)) {
             fail_pairing(Failure::none);
             return;
         }
@@ -759,12 +840,12 @@ private:
         stage(Stage::searching);
     }
     void end_pairing() noexcept {
-        if (stage_ == Stage::code) link_.confirm(peer_, false);
-        if (stage_ != Stage::waiting_radio) link_.discover(false);
+        if (stage_ == Stage::code) link_->confirm(peer_, false);
+        if (stage_ != Stage::waiting_radio) link_->discover(false);
         stage(Stage::idle);
     }
     void fail_pairing(Failure why) noexcept {
-        link_.discover(false);
+        link_->discover(false);
         failure_ = why;
         stage(Stage::failed);
     }
@@ -772,7 +853,7 @@ private:
         peer_ = peer;
         if (const auto* c = candidate(peer)) peer_name_ = c->name;
         initiated_ = true;
-        if (link_.pair(peer))
+        if (link_->pair(peer))
             stage(Stage::connecting);
         else
             fail_pairing(Failure::busy);
@@ -791,7 +872,7 @@ private:
         switch (stage_) {
             case Stage::searching:
                 if (now_ - pair_started_ >= search_ms) {
-                    link_.discover(false);
+                    link_->discover(false);
                     stage(Stage::not_found);
                 } else if (found_size_ == 1 && single_since_) {
                     // Exactly one other device, alone for a moment: the lower
@@ -814,22 +895,22 @@ private:
 
     void paired(const Event& e) noexcept {
         if (stage_ == Stage::idle || stage_ == Stage::done) {
-            link_.forget(e.peer);  // not a pairing we asked for
+            link_->forget(e.peer);  // not a pairing we asked for
             return;
         }
         if (e.card.id == saved_.id || is_zero(e.card.id)) {
-            link_.forget(e.peer);
+            link_->forget(e.peer);
             fail_pairing(Failure::invalid);
             return;
         }
         const auto put = saved_.book.put(e.peer, e.card);
         if (put == ContactBook::Put::full || put == ContactBook::Put::invalid) {
-            link_.forget(e.peer);
+            link_->forget(e.peer);
             full_ = put == ContactBook::Put::full;
             fail_pairing(put == ContactBook::Put::invalid ? Failure::invalid : Failure::none);
             return;
         }
-        link_.discover(false);
+        link_->discover(false);
         persist();
         trust();
         peer_ = e.peer;
@@ -940,10 +1021,10 @@ private:
     void pairing_input(Key key, char c) noexcept {
         if (stage_ == Stage::code) {
             if (key == Key::select || (key == Key::character && c == 'y')) {
-                link_.confirm(peer_, true);
+                link_->confirm(peer_, true);
                 stage(Stage::accepted);
             } else if (key == Key::back || (key == Key::character && c == 'n')) {
-                link_.confirm(peer_, false);
+                link_->confirm(peer_, false);
                 fail_pairing(Failure::rejected);
             }
             return;
@@ -1049,7 +1130,7 @@ private:
                 chat_.erase(selected_);
                 persist();
                 trust();
-                if (power_ == Power::on && !address.empty()) link_.forget(address);
+                if (power_ == Power::on && !address.empty()) link_->forget(address);
             }
             view_ = View::list;
             cursor_ = 0;
@@ -1906,6 +1987,8 @@ private:
         }
         p.gap();
         if (const auto* n = notice()) warn_lines(p, n);
+        if (where_ == Identity::card) p.add(Role::muted, "Identity: on this SD card");
+        else if (where_ == Identity::card_unreadable) p.add(Role::warn, "SD card identity unreadable");
         p.add(Role::muted, "Choose the region where you are.");
         p.add(Role::muted, "Contacts see changes when you next");
         p.add(Role::muted, "message them.");
@@ -1994,14 +2077,14 @@ private:
         if (!key_load_tried_) {
             key_load_tried_ = true;
             mesh::x25519::Key k{};
-            if (store_.load_secret(k) && !mesh::x25519::is_zero(k)) {
+            if (store_->load_secret(k) && !mesh::x25519::is_zero(k)) {
                 mesh_key_ = mesh::x25519::private_key(k);
                 mesh_key_ready_ = true;
                 return;
             }
         }
         mesh::x25519::Key r{};
-        if (!link_.random(r.data(), r.size()) || mesh::x25519::is_zero(r)) {
+        if (!link_->random(r.data(), r.size()) || mesh::x25519::is_zero(r)) {
             if (power_ == Power::off && !key_radio_tried_) {
                 key_radio_tried_ = true;
                 key_radio_on_ = true;
@@ -2011,11 +2094,32 @@ private:
         }
         mesh_key_ = mesh::x25519::private_key(r);
         mesh_key_ready_ = true;
-        (void)store_.save_secret(mesh_key_);  // still used for this run if saving fails
+        (void)store_->save_secret(mesh_key_);  // still used for this run if saving fails
         if (key_radio_on_) {
             key_radio_on_ = false;
             if (!saved_.bluetooth) power_off();
         }
+    }
+    // The X25519 public key, made on the worker (v0.1.235). True when ready.
+    struct PubJob final : mesh::Job {
+        mesh::x25519::Key priv{}, pub{};
+        void run() noexcept override { pub = mesh::x25519::public_key(priv); }
+    };
+    bool ensure_mesh_pub() noexcept {
+        if (mesh_pub_ready_) return true;
+        if (pub_job_.done()) {
+            if (pub_job_.priv == mesh_key_) {
+                mesh_pub_ = pub_job_.pub;
+                mesh_pub_ready_ = true;
+            }
+            pub_job_.reset();
+            return mesh_pub_ready_;
+        }
+        if (pub_job_.idle()) {
+            pub_job_.priv = mesh_key_;
+            if (worker_->submit(pub_job_) && pub_job_.done()) return ensure_mesh_pub();  // the inline worker
+        }
+        return false;
     }
     // ---- learned Meshtastic keys across restarts (v0.1.223) ---------------------
     // Record "meshpeers": version 1 | count | count x (node LE32 | key 32).
@@ -2024,7 +2128,7 @@ private:
     void restore_peers() noexcept {
         std::uint8_t buf[peers_max];
         std::size_t n = sizeof buf;
-        if (store_.load_blob(peers_blob, buf, n) && n >= 2 && buf[0] == 1 && n == 2u + buf[1] * 36u &&
+        if (store_->load_blob(peers_blob, buf, n) && n >= 2 && buf[0] == 1 && n == 2u + buf[1] * 36u &&
             buf[1] <= mesh::Node::peers_capacity)
             for (std::size_t i = 0; i < buf[1]; ++i) {
                 const std::uint8_t* e = buf + 2 + i * 36;
@@ -2044,15 +2148,16 @@ private:
             mesh::meshtastic::put32(buf + 2 + i * 36, keys[i].node);
             std::memcpy(buf + 6 + i * 36, keys[i].key.data(), 32);
         }
-        (void)store_.save_blob(peers_blob, buf, 2 + count * 36);  // kept in RAM if this fails
+        (void)store_->save_blob(peers_blob, buf, 2 + count * 36);  // kept in RAM if this fails
         peers_epoch_ = lora_->key_epoch();
     }
     mesh::NodeConfig lora_config() const noexcept {
         mesh::NodeConfig cfg{};
         const auto* region = meshtastic::region(saved_.settings.meshtastic.region);
         cfg.licensed = region && region->licensed;
-        cfg.pki = mesh_key_ready_;
+        cfg.pki = mesh_key_ready_ && mesh_pub_ready_;
         cfg.private_key = mesh_key_;
+        cfg.public_key = mesh_pub_;
         cfg.settings = saved_.settings.meshtastic;
         cfg.channel = saved_.channel;
         cfg.node = node_number();
@@ -2094,7 +2199,12 @@ private:
             power_on();
         }
         const bool wanted = saved_.lora && saved_.settings.meshtastic.set() && saved_.has_identity && node_number();
-        if (wanted) ensure_mesh_key();
+        if (wanted) {
+            ensure_mesh_key();
+            // Start once the public key is back from the worker (about 0.2 s),
+            // so private messages work from the first packet.
+            if (mesh_key_ready_ && !mesh_pub_ready_ && !ensure_mesh_pub()) return;
+        }
         if (!wanted) {
             if (lora_->running()) lora_->stop();
             lora_failed_ = false;
@@ -2130,21 +2240,42 @@ private:
     // The MeshCore identity (Ed25519) is derived from the stored key secret
     // with its own label, so it needs no storage of its own and survives
     // updates; a key MeshCore refuses (first byte 00 or FF) moves on.
+    // The key pair takes about 0.4 s on the device, so it is made on the
+    // worker (v0.1.235); MeshCore starts once it is back.
+    struct CoreKeyJob final : mesh::Job {
+        mesh::x25519::Key secret{};
+        mesh::ed25519::PublicKey pub{};
+        mesh::ed25519::PrivateKey prv{};
+        bool ok{};
+        void run() noexcept override {
+            static constexpr char label[] = "meshable meshcore identity v1";
+            ok = false;
+            for (std::uint8_t counter = 0; counter < 32 && !ok; ++counter) {
+                mesh::Sha256 h;
+                h.update(reinterpret_cast<const std::uint8_t*>(label), sizeof label - 1);
+                h.update(secret.data(), secret.size());
+                h.update(&counter, 1);
+                mesh::ed25519::keypair(h.finish(), pub, prv);
+                ok = pub[0] != 0 && pub[0] != 0xff;
+            }
+        }
+    };
     void ensure_core_key() noexcept {
         if (core_key_ready_ || !mesh_key_ready_) return;
-        static constexpr char label[] = "meshable meshcore identity v1";
-        for (std::uint8_t counter = 0; counter < 32; ++counter) {
-            mesh::Sha256 h;
-            h.update(reinterpret_cast<const std::uint8_t*>(label), sizeof label - 1);
-            h.update(mesh_key_.data(), mesh_key_.size());
-            h.update(&counter, 1);
-            const auto seed = h.finish();
-            mesh::ed25519::keypair(seed, core_pub_, core_prv_);
-            if (core_pub_[0] != 0 && core_pub_[0] != 0xff) {
+        if (core_job_.done()) {
+            if (core_job_.ok && core_job_.secret == mesh_key_) {
+                core_pub_ = core_job_.pub;
+                core_prv_ = core_job_.prv;
                 core_key_ready_ = true;
-                publish();  // paired devices learn the key
-                return;
             }
+            core_job_.prv = {};  // the private key stays in one place
+            core_job_.reset();
+            if (core_key_ready_) publish();  // paired devices learn the key
+            return;
+        }
+        if (core_job_.idle()) {
+            core_job_.secret = mesh_key_;
+            if (worker_->submit(core_job_) && core_job_.done()) ensure_core_key();  // the inline worker
         }
     }
     mesh::CoreConfig core_config() const noexcept {
@@ -2161,12 +2292,12 @@ private:
     static constexpr const char* core_blob = "corepeers";
     void restore_core() noexcept {
         std::size_t n = core_buf_.size();
-        if (store_.load_blob(core_blob, core_buf_.data(), n)) (void)core_->restore(core_buf_.data(), n);
+        if (store_->load_blob(core_blob, core_buf_.data(), n)) (void)core_->restore(core_buf_.data(), n);
         core_epoch_ = core_->epoch();
     }
     void save_core() noexcept {
         const auto n = core_->save(core_buf_.data(), core_buf_.size());
-        if (n) (void)store_.save_blob(core_blob, core_buf_.data(), n);  // kept in RAM if this fails
+        if (n) (void)store_->save_blob(core_blob, core_buf_.data(), n);  // kept in RAM if this fails
         core_epoch_ = core_->epoch();
         core_saved_at_ = now_;
     }
@@ -2305,7 +2436,7 @@ private:
         chans_loaded_ = true;
         std::uint8_t b[4 + core_channels * (1 + name_max)];
         std::size_t n = sizeof b;
-        if (!store_.load_blob(chans_blob, b, n) || n < 4 || b[0] != 'M' || b[1] != 'C' || b[2] != 'H' || b[3] != 1)
+        if (!store_->load_blob(chans_blob, b, n) || n < 4 || b[0] != 'M' || b[1] != 'C' || b[2] != 'H' || b[3] != 1)
             return;
         std::size_t i = 4;
         for (std::size_t k = 0; k < core_channels && i < n; ++k) {
@@ -2328,7 +2459,7 @@ private:
             std::memcpy(b + i, c.card.name.chars.data(), len);
             i += len;
         }
-        (void)store_.save_blob(chans_blob, b, i);
+        (void)store_->save_blob(chans_blob, b, i);
     }
     // Joins (non-empty name with "#") or leaves (empty) the channel in `slot`.
     bool set_hashtag(std::size_t slot, std::string_view name) noexcept {
@@ -2845,7 +2976,7 @@ private:
         mesh::meshtastic::Channel c{};
         c.key_size = 16;
         c.key = {};
-        if (!link_.random(c.key.data(), 16)) {
+        if (!link_->random(c.key.data(), 16)) {
             note("Could not make a key.", View::network);
             return;
         }
@@ -3369,8 +3500,10 @@ private:
     }
 
     // ---- state -------------------------------------------------------------
-    Link& link_;
-    Store& store_;
+    // Pointers, not references (v0.1.236): an identity change rebuilds the
+    // app in place, which needs members without reference type.
+    Link* link_;
+    Store* store_;
     Model model_;
     Version firmware_;
     KeyLabels keys_;
@@ -3426,6 +3559,12 @@ private:
     mesh::x25519::Key mesh_key_{};
     bool mesh_key_ready_{}, key_load_tried_{}, key_radio_tried_{}, key_radio_on_{}, peers_restored_{};
     std::uint32_t peers_epoch_{};
+    // Slow key work on a worker (v0.1.235).
+    mesh::Worker* worker_{&mesh::inline_worker()};
+    PubJob pub_job_{};
+    mesh::x25519::Key mesh_pub_{};
+    bool mesh_pub_ready_{};
+    CoreKeyJob core_job_{};
     // MeshCore (v0.1.232); the private key is never shown or put in the record.
     mesh::CoreNode* core_{};
     mesh::CoreConfig core_applied_{};
@@ -3445,6 +3584,10 @@ private:
     std::size_t nearby_cursor_{};
     bool announced_{};
     std::uint64_t announced_at_{};
+    // SD-card identities (v0.1.236).
+    Identity where_{Identity::device};
+    bool switched_{};
+    std::uint32_t wakes_{};
 };
 
 }  // namespace meshable::contacts

@@ -19,12 +19,24 @@ Prefer microSD for persistent user data so an OS update or reflash can retain st
 | State category | Preferred destination | Current status / required guard |
 |---|---|---|
 | Brightness, volume, keyboard light, mute, Saver | SD preference journal | Host tested; physical SD integration pending |
-| Network profiles, channels, contacts, user settings | SD versioned records | Planned; validate native protocol schema, require explicit activation and regional settings |
+| Network profiles, channels, contacts, user settings | The identity file on the SD card (v0.1.236), or NVS with no card | Host tested; physical card test pending; a new card starts first-run setup, so region is chosen explicitly |
 | Conversation history, inbox archive, drafts | SD append/rotation or versioned snapshots | Host bounded MSW and separate offline MSA shelf; production encrypted archive/index/retention and physical validation planned; no automatic replay |
 | Pending outbox, delivery evidence | SD explicit recovery journal if implemented | Planned; never retransmit automatically after reflash; distinguish unknown outcome |
 | Maps, media, exports and opt-in diagnostic logs | SD scoped directories | Planned; bounded storage and free-space checks, no default sensitive logging |
-| Keys, identity credentials | Protected, reviewed storage (SD encrypted/exportable only with safe key handling, hardware-bound secrets may require internal flash) | Planned; no plaintext secrets on removable media; do not copy keys into repository |
+| Keys, identity credentials | On an identity SD card when one is in (owner decision 2026-12-22: unencrypted, portable); otherwise internal NVS | v0.1.236, host tested; an encrypted card option may follow; do not copy keys into repository |
 | Bootloader, partition metadata, mandatory calibration and recovery | Internal flash as required by hardware/SDK | Must remain separately owned and reviewed |
+
+## SD-card identities
+
+Owner direction (2026-12-22): "you can have multiple SD cards with multiple identities and just switch the cards out to switch but every identity is a full one with networks and contacts and different settings for MeshCore and Meshtastic." With no card the base identity is used. Implemented in v0.1.236:
+
+- [IdentityStore](../../../firmware/core/include/meshable/contacts/identity_store.hpp) is the app's store. With no card it passes every call to the NVS store. With a card it keeps the card's identity in RAM, so the app never waits on the card, and marks it changed for the card service.
+- The identity file is `/card/MESHABLE/IDENT0.DAT` and `IDENT1.DAT`: "MSID", version 1, generation, payload length, records, CRC-32. Generation N goes to copy N % 2; the newest valid copy is read. A failed write is retried on the same copy after 2 s, so the other copy stays the last good one. Records: `contacts` (record v2), `meshkey`, `meshpeers`, `corepeers`, `corechans`.
+- [Card service](../../../firmware/native-idf/main/idf_portable.hpp) reads both copies when a card goes in and writes on its own task; a write is checked against the card's CID first, so it never lands on another card.
+- A card with no `MESHABLE` files starts a new identity (first-run setup). A card with files but no valid copy is never written; the base identity is used and the app says "Could not read the SD card identity."
+- The [app](../../../firmware/core/include/meshable/contacts/app.hpp) switches when a card goes in or out: it waits for key work on the worker, saves what the radios learned, stops them and makes both nodes forget the old identity (`forget_identity`), switches the store and rebuilds itself. Airtime spent, the MeshCore clock and statistics stay with the device.
+- The SD notebook no longer takes over the screen when a card goes in; on the Pager it opens with P in Device tools, and it is not offered on the T-Deck.
+- Bluetooth bonds stay in device NVS: Bluetooth contacts on a card moved to another device need pairing again there.
 
 ## Physical acceptance
 

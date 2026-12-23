@@ -4,6 +4,7 @@
 // chat. Bluetooth is present but never turned on.
 #include "check.hpp"
 #include "meshable/contacts/app.hpp"
+#include "meshable/contacts/identity_store.hpp"
 #include <string>
 #include <vector>
 #include <map>
@@ -401,8 +402,9 @@ struct Device {
     mesh::Node node{radio};
     Tag tag;
     App app;
-    Device(std::uint32_t seed, Air& air)
-        : link(seed), app(link, store, Model::pager, Version{0, 1, 215}, pager_keys) {
+    // `other` replaces the device's own store (v0.1.236: an identity store).
+    Device(std::uint32_t seed, Air& air, Store* other = nullptr)
+        : link(seed), app(link, other ? *other : static_cast<Store&>(store), Model::pager, Version{0, 1, 215}, pager_keys) {
         radio.air = &air;
         air.radios.push_back(&radio);
         app.attach_lora(&node);
@@ -866,7 +868,9 @@ void relay_option() {
 // MeshCore key rides in the card and the people heard are saved.
 struct CoreDevice : Device {
     mesh::CoreNode core{radio};
-    CoreDevice(std::uint32_t seed, Air& air) : Device(seed, air) { app.attach_meshcore(&core); }
+    CoreDevice(std::uint32_t seed, Air& air, Store* other = nullptr) : Device(seed, air, other) {
+        app.attach_meshcore(&core);
+    }
 };
 void meshcore_end_to_end() {
     Air air;
@@ -1132,6 +1136,223 @@ void hashtag_channel_app() {
     CHECK(!has(b.screen(), "#test"));
 }
 
+// v0.1.235: everything slow on a worker that finishes only when drained,
+// as the device's background task does. MeshCore waits for its identity,
+// Meshtastic for its public key; messages still arrive and are delivered.
+struct DeferredWorker final : mesh::Worker {
+    std::vector<mesh::Job*> queue;
+    bool submit(mesh::Job& job) noexcept override {
+        if (!job.claim()) return false;
+        queue.push_back(&job);
+        return true;
+    }
+    void drain() {
+        for (auto* j : queue) {
+            j->run();
+            j->finish();
+        }
+        queue.clear();
+    }
+};
+struct SlowDevice : CoreDevice {
+    SlowDevice(std::uint32_t seed, Air& air, DeferredWorker& w) : CoreDevice(seed, air) {
+        app.attach_worker(w);
+        node.attach_worker(w);
+        core.attach_worker(w);
+    }
+};
+void slow_worker_app() {
+    Air air;
+    DeferredWorker w;
+    SlowDevice a(71, air, w), b(72, air, w);
+    std::uint64_t now = 1000;
+    setup(a, "Ann", 1, now);
+    setup(b, "Ben", 1, now);
+    tick({&a, &b}, now, 300);
+    CHECK(!a.node.running() && !w.queue.empty());  // the Meshtastic public key comes first
+    w.drain();
+    tick({&a, &b}, now, 300);
+    CHECK(a.node.running() && b.node.running());
+    // Switch both to MeshCore: nothing starts until the identity is made.
+    for (auto* d : {&a, &b}) {
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);
+        for (int i = 0; i < 3; ++i) d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);
+        REQUIRE(d->app.use_meshcore());
+    }
+    tick({&a, &b}, now, 300);
+    CHECK(!a.core.running() && !a.node.running());
+    CHECK(a.app.meshcore_key() == mesh::ed25519::PublicKey{});
+    for (int i = 0; i < 80; ++i) {  // 40 s, the worker finishing every half second
+        tick({&a, &b}, now, 500);
+        w.drain();
+    }
+    CHECK(a.core.running() && b.core.running());
+    CHECK(a.app.meshcore_key() != mesh::ed25519::PublicKey{});
+    REQUIRE(a.app.state().book.size() == 1 && b.app.state().book.size() == 1);
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    a.app.hide();
+    a.app.show();
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    a.app.input(Key::down, 0, now);   // Ben
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::contact);
+    a.app.input(Key::select, 0, now);  // Message
+    a.type("over the worker", now);
+    a.app.input(Key::select, 0, now);
+    for (int i = 0; i < 20; ++i) {
+        tick({&a, &b}, now, 500);
+        w.drain();
+    }
+    bool shown = false, delivered = false;
+    for (std::size_t i = 0; i < b.app.chat().size(); ++i)
+        shown = shown || std::string(b.app.chat().at(i)->text.chars.data()) == "over the worker";
+    for (std::size_t i = 0; i < a.app.chat().size(); ++i)
+        delivered = delivered || a.app.chat().at(i)->status == Status::delivered;
+    CHECK(shown && delivered);
+}
+
+// ---- SD-card identities (v0.1.236) ------------------------------------------
+// The card's identity is complete (name, ID, keys, settings, channels) and
+// comes back whole; without a card the base identity is used, untouched.
+struct CardParts {
+    MemStore base;
+    IdentityStore ids{base};
+};
+struct CardDevice : CardParts, CoreDevice {
+    CardDevice(std::uint32_t seed, Air& air) : CardParts(), CoreDevice(seed, air, &ids) {}
+};
+void to_meshcore(Device& d, std::uint64_t& now) {
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);  // My network
+    for (int i = 0; i < 3; ++i) d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);  // radio settings
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);  // MeshCore
+    d.app.input(Key::down, 0, now);
+    d.app.input(Key::select, 0, now);  // USA/Canada
+}
+void sd_identities() {
+    using CardRead = IdentityStore::CardRead;
+    Air air;
+    CardDevice a(81, air);
+    std::uint64_t now = 1000;
+    // No card: the base identity, on Meshtastic.
+    setup(a, "Base", 1, now);
+    tick({&a}, now, 300);
+    CHECK(a.node.running() && a.ids.identity() == Identity::device);
+    const auto base_id = a.app.state().id;
+    const auto base_key = a.node.public_key();
+    CHECK(!a.base.bytes.empty() && a.base.has_secret);
+    // A blank card goes in: a new identity, with first-run setup, radios off.
+    a.ids.card_in(CardRead::empty, nullptr, 0, 0);
+    tick({&a}, now, 100);
+    CHECK(a.ids.identity() == Identity::card && !a.node.running());
+    CHECK(a.app.view() == App::View::setup && has(a.screen(), "Welcome to Meshable"));
+    setup(a, "Card", 1, now);
+    const auto card_id = a.app.state().id;
+    CHECK(card_id != base_id);
+    // The card's identity uses MeshCore and joins #walk.
+    to_meshcore(a, now);
+    REQUIRE(a.app.use_meshcore());
+    a.app.input(Key::back, 0, now);
+    tick({&a}, now, 300);
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 5; ++i) a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);
+    REQUIRE(a.app.view() == App::View::channels);
+    a.type("walk", now);
+    a.app.input(Key::select, 0, now);
+    CHECK(has(a.screen(), "Joined #walk."));
+    tick({&a}, now, 300);
+    CHECK(a.core.running() && !a.node.running());
+    const auto card_core = a.app.meshcore_key();
+    CHECK(card_core != mesh::ed25519::PublicKey{});
+    // Nothing of the card identity reached the base store.
+    Saved base_saved{};
+    REQUIRE(decode(a.base.bytes.data(), a.base.bytes.size(), base_saved) == Load::ok);
+    CHECK(std::string(base_saved.name.chars.data()) == "Base" && !base_saved.meshcore && base_saved.id == base_id);
+    CHECK(a.base.blobs.find("corechans") == a.base.blobs.end());
+    // The card service copies the identity out: generation 1.
+    std::vector<std::uint8_t> file(identity_file::file_max);
+    std::size_t n = 0;
+    std::uint32_t serial = 0, gen = 0;
+    REQUIRE(a.ids.take_write(file.data(), file.size(), n, serial, gen));
+    CHECK(gen == 1 && !a.ids.dirty());
+    a.ids.written(serial, gen, true);
+    file.resize(n);
+    // The card comes out: back to the base identity and its settings.
+    a.ids.card_out();
+    tick({&a}, now, 300);
+    CHECK(a.ids.identity() == Identity::device);
+    CHECK(std::string(a.app.state().name.chars.data()) == "Base" && a.app.state().id == base_id);
+    CHECK(!a.app.use_meshcore() && a.node.running() && !a.core.running());
+    CHECK(a.node.public_key() == base_key);
+    CHECK(has(a.screen(), "SD card out: using the base identity."));
+    CHECK(a.app.hashtag_count() == 0);
+    // The card goes back in: the card identity returns whole.
+    std::uint32_t g = 0;
+    const std::uint8_t* payload = nullptr;
+    std::size_t len = 0;
+    REQUIRE(identity_file::check(file.data(), file.size(), g, payload, len) && g == 1);
+    a.ids.card_in(CardRead::ok, payload, len, g);
+    tick({&a}, now, 300);
+    CHECK(a.ids.identity() == Identity::card && a.app.state().id == card_id);
+    CHECK(std::string(a.app.state().name.chars.data()) == "Card");
+    CHECK(a.app.use_meshcore() && a.core.running() && !a.node.running());
+    CHECK(a.app.meshcore_key() == card_core && a.app.hashtag_count() == 1);
+    CHECK(has(a.screen(), "Now using the identity on this SD card."));
+    for (int i = 0; i < 40; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 3; ++i) a.app.input(Key::down, 0, now);  // after Everyone and #walk
+    a.app.input(Key::select, 0, now);  // My network
+    for (int i = 0; i < 8; ++i) a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 2; ++i) a.app.input(Key::down, 0, now);  // join, make, radio
+    a.app.input(Key::select, 0, now);  // radio settings
+    CHECK(a.app.view() == App::View::settings && has(a.screen(), "Identity: on this SD card"));
+    a.app.input(Key::back, 0, now);
+    a.app.input(Key::back, 0, now);
+    // A damaged file: one flipped byte fails the check.
+    auto bad = file;
+    bad[identity_file::header + 2] ^= 1;
+    CHECK(!identity_file::check(bad.data(), bad.size(), g, payload, len));
+    // A card that cannot be read: the base identity, and the card is left alone.
+    a.ids.card_out();
+    tick({&a}, now, 300);
+    a.ids.card_in(CardRead::unreadable, nullptr, 0, 0);
+    tick({&a}, now, 100);
+    CHECK(a.ids.identity() == Identity::card_unreadable && a.app.state().id == base_id && !a.ids.dirty());
+    CHECK(has(a.screen(), "Could not read the SD card identity."));
+    std::vector<std::uint8_t> out(identity_file::file_max);
+    std::size_t n2 = 0;
+    CHECK(!a.ids.take_write(out.data(), out.size(), n2, serial, gen));
+    // The switch waits while key work is out on the worker, then goes ahead.
+    Air air2;
+    DeferredWorker w;
+    CardDevice b(83, air2);
+    b.app.attach_worker(w);
+    b.node.attach_worker(w);
+    b.core.attach_worker(w);
+    setup(b, "Slow", 1, now);
+    tick({&b}, now, 300);
+    REQUIRE(!w.queue.empty());  // the Meshtastic public key
+    b.ids.card_in(CardRead::empty, nullptr, 0, 0);
+    tick({&b}, now, 300);
+    CHECK(b.ids.identity() == Identity::device && b.ids.identity_waiting());
+    w.drain();
+    tick({&b}, now, 100);
+    CHECK(b.ids.identity() == Identity::card && b.app.view() == App::View::setup && !b.node.running());
+}
+
 int main() {
     codec();
     links_and_tags();
@@ -1145,5 +1366,7 @@ int main() {
     meshcore_end_to_end();
     nearby_and_announce();
     hashtag_channel_app();
+    slow_worker_app();
+    sd_identities();
     return meshable_test::summary("contacts_join");
 }

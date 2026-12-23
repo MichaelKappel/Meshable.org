@@ -7,12 +7,16 @@
 #include <iostream>
 #include <string>
 #include <optional>
+#include <vector>
 using namespace meshable::portable;
 struct Card {
     std::optional<Record> slots[2];
     unsigned writes{},formats{};
     int fail_write{},short_slot=-1;
     bool corrupt{};int partial=-1;
+    // v0.1.236: the identity files (MESHABLE/IDENT0.DAT and IDENT1.DAT).
+    std::optional<std::vector<std::uint8_t>> ident[2];
+    unsigned ident_writes{};int fail_ident{};
 };
 struct Slot:Media{
     inline static Card* inserted{};
@@ -42,12 +46,25 @@ struct Slot:Media{
         if(held->corrupt)(*held->slots[n])[55]^=1;
         return true;
     }
+    Read read_identity(unsigned n,std::uint8_t* out,std::size_t capacity,std::size_t& size){
+        size=0;
+        if(!same())return Read::error;
+        if(!held->ident[n])return Read::missing;
+        const auto& v=*held->ident[n];
+        if(v.size()>capacity)return Read::torn;
+        std::copy(v.begin(),v.end(),out);size=v.size();return Read::ok;
+    }
+    bool write_identity(unsigned n,const std::uint8_t* data,std::size_t size){
+        if(!same())return false;
+        if(held->fail_ident){--held->fail_ident;held->ident[n]=std::vector<std::uint8_t>(data,data+size/2);return false;}
+        held->ident[n]=std::vector<std::uint8_t>(data,data+size);++held->ident_writes;return true;
+    }
 };
 struct Device {
     CardService<Slot> service;
     Notebook& book=service.book;
     std::uint64_t time{};
-    Device(int pin){service.start(pin);}
+    explicit Device(int pin,meshable::contacts::IdentityStore* ids=nullptr){service.attach_identity(ids);service.start(pin);}
     void advance(unsigned ms){
         time+=ms;
         for(int i=0;i<5;++i){service.poll(time);service.run_one();}
@@ -55,6 +72,87 @@ struct Device {
     void type(const std::string& s,const Profile* p=nullptr){for(unsigned char c:s)book.input(c,false,time,p);}
     std::string row(unsigned i){book.draw(service.rows,false);return service.rows[i].data();}
 };
+// v0.1.236: the identity on the card, written by the card service.
+namespace mc=meshable::contacts;
+struct NullStore final:mc::Store{
+    mc::StoreRead load(mc::Saved&)noexcept override{return mc::StoreRead::empty;}
+    bool save(const mc::Saved&)noexcept override{return true;}
+};
+static std::uint32_t gen_of(const std::optional<std::vector<std::uint8_t>>& f){
+    std::uint32_t g=0;const std::uint8_t* p=nullptr;std::size_t l=0;
+    return f&&mc::identity_file::check(f->data(),f->size(),g,p,l)?g:0;
+}
+static void identity_on_card(){
+    NullStore base;
+    Card carol,dave;
+    Slot::inserted=&carol;
+    mc::IdentityStore ids(base);
+    Device dev(21,&ids);
+    // A blank card: a new identity there once the app switches.
+    assert(ids.identity_waiting());ids.switch_identity();
+    assert(ids.identity()==mc::Identity::card&&!dev.book.visible());
+    const std::uint8_t one[3]={1,2,3},two[2]={4,5};
+    assert(ids.save_blob("corechans",one,3));
+    dev.advance(1);
+    assert(carol.ident_writes==1&&gen_of(carol.ident[1])==1&&!carol.ident[0]);
+    assert(ids.save_blob("corechans",one,3));dev.advance(1);
+    assert(carol.ident_writes==1);  // unchanged: nothing written
+    assert(ids.save_blob("corechans",two,2));dev.advance(1);
+    assert(carol.ident_writes==2&&gen_of(carol.ident[0])==2&&gen_of(carol.ident[1])==1);
+    // A failed write leaves a torn copy; it is tried again on the same copy.
+    carol.fail_ident=1;
+    assert(ids.save_blob("meshpeers",one,3));dev.advance(1);
+    assert(carol.ident_writes==2&&gen_of(carol.ident[1])==0&&gen_of(carol.ident[0])==2);
+    dev.advance(1000);assert(carol.ident_writes==2);
+    dev.advance(1100);
+    assert(carol.ident_writes==3&&gen_of(carol.ident[1])==3);
+    // After a restart the newest copy is read, whole.
+    {
+        mc::IdentityStore again(base);Device boot(39,&again);
+        again.switch_identity();
+        std::uint8_t b[8];std::size_t n=sizeof b;
+        assert(again.load_blob("corechans",b,n)&&n==2&&b[0]==4);
+        n=sizeof b;assert(again.load_blob("meshpeers",b,n)&&n==3);
+    }
+    // A torn newest copy: the other one is used.
+    (*carol.ident[1])[20]^=1;
+    {
+        mc::IdentityStore again(base);Device boot(39,&again);
+        again.switch_identity();
+        std::uint8_t b[8];std::size_t n=sizeof b;
+        assert(again.identity()==mc::Identity::card&&again.load_blob("corechans",b,n)&&n==2);
+        n=sizeof b;assert(!again.load_blob("meshpeers",b,n));
+        // The next write goes to the torn copy's place (generation 3).
+        assert(again.save_blob("meshpeers",two,2));boot.advance(1);
+        assert(gen_of(carol.ident[1])==3&&gen_of(carol.ident[0])==2);
+    }
+    // Neither copy valid: the card is not used and never written.
+    (*carol.ident[0])[20]^=1;(*carol.ident[1])[20]^=1;
+    {
+        const auto writes=carol.ident_writes;
+        mc::IdentityStore again(base);Device boot(39,&again);
+        assert(!again.identity_waiting()&&again.identity()==mc::Identity::card_unreadable);
+        (void)again.save_blob("corechans",one,3);boot.advance(3000);  // to the base store
+        assert(carol.ident_writes==writes);
+    }
+    (*carol.ident[0])[20]^=1;(*carol.ident[1])[20]^=1;
+    // Removal: the base identity is waiting.
+    Slot::inserted=nullptr;dev.advance(500);dev.advance(250);dev.advance(2000);
+    assert(ids.identity_waiting()&&!dev.service.present());
+    ids.switch_identity();assert(ids.identity()==mc::Identity::device);
+    // A queued write never lands on another card.
+    Slot::inserted=&carol;dev.advance(2100);
+    assert(dev.service.present()&&ids.identity_waiting());ids.switch_identity();
+    std::uint8_t b[8];std::size_t n=sizeof b;
+    assert(ids.load_blob("meshpeers",b,n)&&n==2);
+    assert(ids.save_blob("corechans",one,3));
+    dev.service.poll(dev.time+1);  // the write is handed to the worker
+    Slot::inserted=&dave;
+    dev.service.run_one();dev.advance(3000);
+    assert(!dave.ident[0]&&!dave.ident[1]&&!dave.ident_writes);
+    Slot::inserted=nullptr;
+}
+
 int main(){
     sdk_task_stub::accept_worker=true;
     Card alice,bob;
@@ -287,6 +385,8 @@ int main(){
         Device restored(turn%2?21:39);
         assert(restored.row(3)==text+"!_");
     }
+    identity_on_card();
+    std::cout<<"Identity on the card: two copies, retry on the same copy, torn and unreadable copies, swap safety passed\n";
     std::cout<<"Worker allocation failure and 1000 cross-device save/eject/reopen cycles passed\n";
     std::cout<<"705 interrupted write boundaries, mount identity, timeout, read-only fallback and replacement passed\n";
     std::cout<<"Transient mount failure, capacity, ejecting dirty edits and external file change passed\n";

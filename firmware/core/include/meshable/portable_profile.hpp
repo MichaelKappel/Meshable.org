@@ -179,10 +179,17 @@ class Notebook {
     bool active_{},creating_{},dirty_{},saving_{},leaving_{},failed_{},ejected_{};
     std::uint64_t due_{},deadline_{};
     bool offline_{},recovered_{},unsaved_{},checking_{},read_only_{},replace_{};
+    // v0.1.236: the card holds the identity and Meshable keeps running with
+    // it in. The notebook is drawn and takes input only once the user opens
+    // it (show(), the Pager's P in Device tools); a card going in or out never
+    // takes over the screen. Every reset below closes it.
+    bool shown_{};
     std::uint64_t review_start_{};
 public:
     using Rows=std::array<std::array<char,41>,13>;
     bool active()const{return active_;}
+    // What hosts draw and route input to.
+    bool visible()const{return active_&&shown_;}
     bool leaving()const{return leaving_;}
     bool saving()const{return saving_;}
     bool failed()const{return failed_;}
@@ -202,7 +209,13 @@ public:
     void offline(){fail();offline_=true;}
     void check_removal(){fail();checking_=true;}
     void removed(){*this=Notebook{};ejected_=active_=true;}
-    void show(){active_=true;}
+    void show(){active_=shown_=true;}
+    // Back from the notebook: closes it without ejecting.
+    void close(){
+        replace_=false;
+        if(creating_){cancel_setup();active_=false;}
+        shown_=false;
+    }
     bool menu()const{return creating_&&stage_==Stage::menu;}
     bool formatting()const{return format_;}
     bool expire(std::uint64_t now){
@@ -218,7 +231,7 @@ public:
     // Only a positively empty card permits returning to RAM while inserted.
     void hide(){
         if(replace_){replace_=false;return;}
-        if(creating_){cancel_setup();active_=false;}
+        if(creating_){cancel_setup();active_=shown_=false;}
         else if(available()&&!format_){leaving_=true;due_=0;}
     }
     void input(unsigned key,bool click,std::uint64_t now,const Profile* source=nullptr){
@@ -367,8 +380,8 @@ public:
         if(recovered_&&!dirty_&&!saving_&&!leaving_)line(11,"Recovered copy - check recent changes");
         else line(11,leaving_?"Ejecting - leave card inserted":saving_||dirty_?"Saving - leave card inserted":"SD saved");
         if(!leaving_)line(12,data_.reading||!data_.draft[0]?
-            (pager?"Click: switch  Enter: eject  ALT: eject":"Click: switch view   Enter: eject"):
-            (pager?"Click: switch  Enter: save   ALT: eject":"Click: switch view   Enter: save"));
+            (pager?"Click: switch  Enter: eject  ALT: close":"Click: switch view   Enter: eject"):
+            (pager?"Click: switch  Enter: save   ALT: close":"Click: switch view   Enter: save"));
     }
 };
 }
