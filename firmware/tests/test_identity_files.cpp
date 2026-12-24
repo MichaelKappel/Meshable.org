@@ -1,0 +1,407 @@
+// SD card identities on real files (v0.1.243). The card service and SdFiles
+// from idf_portable.hpp run as on the device, with "/card" mapped to a
+// directory per card and every file call able to fail. A card's identity
+// (contacts, keys, settings) has to survive anything that can happen to it:
+//  - a failure at every single file call of a save, and power lost after any
+//    number of bytes: the card then holds the old or the new identity;
+//  - momentary read errors at insertion never bring back the older copy;
+//  - damaged files: no crash, and a card that cannot be read is not written;
+//  - removal, swaps and a second card, with the real task on its own thread.
+#include "check.hpp"
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+namespace card {
+std::string root;                 // the inserted card's directory
+std::atomic<int> calls{0};        // file calls so far
+std::atomic<int> fail_at{-1};     // this call fails
+std::atomic<int> read_errors{0};  // the next reads fail with EIO
+std::atomic<long> power{-1};      // bytes that still reach the card; then all fails
+bool fails() {
+    return calls++ == fail_at || power == 0;
+}
+std::string path(const char* p) {
+    return root + (std::strncmp(p, "/card", 5) == 0 ? p + 5 : p);
+}
+}  // namespace card
+int card_open(const char* p, int flags, int mode = 0) {
+    if (card::fails()) return errno = EIO, -1;
+    return ::open(card::path(p).c_str(), flags, mode);
+}
+int card_mkdir(const char* p, unsigned mode) {
+    if (card::fails()) return errno = EIO, -1;
+    return ::mkdir(card::path(p).c_str(), mode);
+}
+ssize_t card_read(int fd, void* out, std::size_t n) {
+    if (card::read_errors > 0) return --card::read_errors, errno = EIO, -1;
+    if (card::fails()) return errno = EIO, -1;
+    return ::read(fd, out, n);
+}
+ssize_t card_write(int fd, const void* d, std::size_t n) {
+    if (card::fails()) return errno = EIO, -1;
+    if (card::power > 0) {
+        const auto part = std::min<long>(card::power, static_cast<long>(n));
+        card::power -= part;
+        return ::write(fd, d, static_cast<std::size_t>(part));
+    }
+    return ::write(fd, d, n);
+}
+int card_fsync(int) {
+    if (card::fails()) return errno = EIO, -1;
+    return 0;
+}
+int card_close(int fd) {
+    const bool bad = card::fails();
+    const int rc = ::close(fd);
+    return bad ? (errno = EIO, -1) : rc;
+}
+// The driver's POSIX calls go through the card above (members with the same
+// names are renamed alike, which changes nothing).
+#define open card_open
+#define mkdir card_mkdir
+#define read card_read
+#define write card_write
+#define fsync card_fsync
+#define close card_close
+#include "../native-idf/main/idf_portable.hpp"
+#undef open
+#undef mkdir
+#undef read
+#undef write
+#undef fsync
+#undef close
+
+namespace fs = std::filesystem;
+namespace mc = meshable::contacts;
+using mc::Identity;
+using Bytes = std::vector<std::uint8_t>;
+
+namespace {
+sdmmc_card_t sdk;
+fs::path base;
+
+struct BaseStore final : mc::Store {
+    bool touched{};
+    mc::StoreRead load(mc::Saved&) noexcept override { return mc::StoreRead::empty; }
+    bool save(const mc::Saved&) noexcept override { return touched = true; }
+};
+
+void insert(const std::string& name, std::uint8_t serial) {
+    card::root = (base / name).string();
+    fs::create_directories(card::root);
+    sdk_sd_stub::wire_cid[12] = serial;
+    sdk.cid.serial = 0x05060700 | serial;
+    portable_stub::card = &sdk;
+}
+void remove_card() {
+    portable_stub::card = nullptr;
+    sdk_sd_stub::cid_result = ESP_ERR_TIMEOUT;
+}
+Bytes file(unsigned slot) {
+    std::ifstream in(fs::path(card::root) / "MESHABLE" / (slot ? "IDENT1.DAT" : "IDENT0.DAT"),
+                     std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+void put_file(unsigned slot, const Bytes& b) {
+    const auto dir = fs::path(card::root) / "MESHABLE";
+    fs::create_directories(dir);
+    std::ofstream out(dir / (slot ? "IDENT1.DAT" : "IDENT0.DAT"), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+}
+// The device: stepped by hand, or with the real task on its own thread.
+struct Device {
+    BaseStore nvs;
+    mc::IdentityStore ids{nvs};
+    meshable::portable::Service service;
+    std::uint64_t now{};
+    bool threaded;
+    explicit Device(bool thread = false) : threaded(thread) {
+        sdk_task_stub::spawn = thread;
+        service.attach_identity(&ids);
+        service.start(21);
+        settle();
+    }
+    ~Device() {
+        if (!threaded) return;
+        service.stop();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    void settle() {
+        if (ids.identity_waiting()) ids.switch_identity();
+    }
+    void run(unsigned ms) {
+        for (unsigned t = 0; t < ms; t += 50) {
+            now += 50;
+            service.poll(now);
+            if (threaded)
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            else
+                service.run_one();
+            settle();
+        }
+    }
+    bool save(std::uint8_t value) {
+        std::array<std::uint8_t, 32> key;
+        key.fill(value);
+        return ids.save_secret(key);
+    }
+    int secret() {  // -1: none
+        std::array<std::uint8_t, 32> key{};
+        if (!ids.load_secret(key)) return -1;
+        for (const auto b : key)
+            if (b != key[0]) return -2;  // a mixture: must never happen
+        return key[0];
+    }
+};
+void healthy() {
+    card::fail_at = -1;
+    card::power = -1;
+    card::read_errors = 0;
+    sdk_sd_stub::cid_result = ESP_OK;
+}
+// What a freshly started device reads from the inserted card.
+int reread(Identity* where = nullptr) {
+    healthy();
+    Device d;
+    if (where) *where = d.ids.identity();
+    return d.secret();
+}
+
+void life_of_a_card(bool threaded) {
+    healthy();
+    insert(threaded ? "thread-a" : "a", 8);
+    const auto a = card::root;
+    Device d(threaded);
+    CHECK(d.ids.identity() == Identity::card && d.secret() == -1);
+    CHECK(file(0).empty() && file(1).empty());  // nothing is written until something changes
+    CHECK(d.save(1));
+    d.run(1500);
+    CHECK(!file(1).empty() && file(0).empty());
+    CHECK(d.save(2));
+    d.run(1500);
+    const auto first = file(1), second = file(0);
+    CHECK(!second.empty() && first != second);
+    CHECK(d.save(2));  // unchanged: no write
+    d.run(1500);
+    CHECK(file(0) == second && file(1) == first);
+    remove_card();
+    d.run(6000);
+    CHECK(d.ids.identity() == Identity::device && !d.nvs.touched);
+    healthy();
+    insert(threaded ? "thread-b" : "b", 9);  // another card: another identity
+    d.run(6000);
+    CHECK(d.ids.identity() == Identity::card && d.secret() == -1);
+    CHECK(d.save(7));
+    d.run(1500);
+    remove_card();
+    d.run(6000);
+    healthy();
+    insert(threaded ? "thread-a" : "a", 8);
+    CHECK(card::root == a);
+    d.run(6000);
+    CHECK(d.ids.identity() == Identity::card && d.secret() == 2);
+}
+
+void every_call_can_fail() {
+    healthy();
+    insert("calls", 10);
+    {
+        Device d;
+        CHECK(d.save(1));
+        d.run(1000);
+        CHECK(d.save(2));
+        d.run(1000);
+    }
+    const Bytes a = file(0), b = file(1);
+    // How many file calls one save makes.
+    card::calls = 0;
+    {
+        Device d;
+        const int before = card::calls;
+        CHECK(d.save(3));
+        d.run(100);
+        CHECK(card::calls - before >= 4 && card::calls - before < 12);
+    }
+    for (int k = 0; k < 12; ++k) {
+        put_file(0, a), put_file(1, b);
+        healthy();
+        Device d;
+        CHECK(d.secret() == 2 && d.save(3));
+        card::calls = 0;
+        card::fail_at = k;
+        d.run(100);
+        const auto now = reread();
+        CHECK(now == 2 || now == 3);  // old or new, whole
+        // The same device keeps trying and gets it saved.
+        d.run(4000);
+        CHECK(reread() == 3);
+    }
+    // Power lost after n bytes, at every length of the file.
+    const auto size = a.size() + 16;
+    unsigned olds = 0, news = 0;
+    for (std::size_t n = 1; n <= size; ++n) {
+        put_file(0, a), put_file(1, b);
+        healthy();
+        {
+            Device d;
+            CHECK(d.save(3));
+            card::power = static_cast<long>(n);
+            d.run(100);
+        }
+        const auto now = reread();
+        olds += now == 2;
+        news += now == 3;
+    }
+    CHECK(olds + news == size && olds > 20 && news > 0);
+}
+
+void read_errors_are_retried() {
+    healthy();
+    insert("reads", 11);
+    {
+        Device d;
+        CHECK(d.save(1));
+        d.run(1000);
+        CHECK(d.save(2));  // the newer copy, in IDENT0
+        d.run(1000);
+    }
+    for (int errors = 1; errors <= 2; ++errors) {
+        healthy();
+        // The profile files are read first; fail the first identity reads.
+        Device probe;
+        CHECK(probe.secret() == 2);
+        meshable::portable::SdFiles files;
+        CHECK(files.mount(21) == meshable::portable::Mount::connected);
+        card::read_errors = errors;
+        Device d;
+        CHECK(d.ids.identity() == Identity::card && d.secret() == 2);
+        CHECK(card::read_errors == 0);
+    }
+    // Every read fails: the identity is unreadable and the card stays as it is.
+    const Bytes a = file(0), b = file(1);
+    healthy();
+    card::read_errors = 1000;
+    Device d;
+    CHECK(d.ids.identity() == Identity::card_unreadable);
+    (void)d.save(9);  // goes to the device's own identity, not the card
+    card::read_errors = 0;
+    d.run(3000);
+    CHECK(file(0) == a && file(1) == b && !d.nvs.touched);
+}
+
+void damaged_files() {
+    healthy();
+    insert("damage", 12);
+    {
+        Device d;
+        CHECK(d.save(1));
+        d.run(1000);
+        CHECK(d.save(2));
+        d.run(1000);
+    }
+    const Bytes a = file(0), b = file(1);
+    std::uint64_t s = 0x9e3779b97f4a7c15ull;
+    auto rnd = [&s](std::size_t n) {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        return static_cast<std::size_t>(s % n);
+    };
+    auto damage = [&](Bytes v) {
+        switch (rnd(4)) {
+            case 0:
+                v[rnd(v.size())] ^= static_cast<std::uint8_t>(1u << rnd(8));
+                break;
+            case 1:
+                v.resize(rnd(v.size()));
+                break;
+            case 2:
+                v.insert(v.end(), 1 + rnd(9000), 0x55);
+                break;
+            default:
+                std::fill(v.begin() + static_cast<std::ptrdiff_t>(rnd(v.size())), v.end(),
+                          std::uint8_t{0xff});
+                break;
+        }
+        return v;
+    };
+    unsigned both = 0;
+    for (int i = 0; i < 400; ++i) {
+        const Bytes da = damage(a), db = damage(b);
+        // The newer copy damaged: the older one is used.
+        put_file(0, da), put_file(1, b);
+        Identity where{};
+        auto got = reread(&where);
+        CHECK(where == Identity::card && got == (da == a ? 2 : 1));
+        // Both damaged: unreadable, and nothing on the card changes.
+        put_file(1, db);
+        if (da == a || db == b) continue;
+        ++both;
+        healthy();
+        Device d;
+        CHECK(d.ids.identity() == Identity::card_unreadable);
+        (void)d.save(5);
+        d.run(1000);
+        CHECK(file(0) == da && file(1) == db);
+    }
+    CHECK(both > 300);
+}
+
+void swapped_during_a_save() {
+    healthy();
+    insert("mine", 13);
+    Device d;
+    CHECK(d.save(1));
+    d.run(1000);
+    CHECK(d.save(2));
+    d.service.poll(d.now += 50);  // the save is handed to the task
+    const Bytes before = file(1);
+    insert("theirs", 14);  // and the card is swapped before it runs
+    d.run(200);
+    CHECK(file(0).empty() && file(1).empty());
+    d.run(6000);
+    CHECK(d.ids.identity() == Identity::card && d.secret() == -1);
+    insert("mine", 13);
+    CHECK(file(1) == before && reread() == 1);
+    // A file where the folder should be: saving fails, nothing else breaks.
+    insert("blocked", 15);
+    std::ofstream(fs::path(card::root) / "MESHABLE") << "x";
+    Device e;
+    CHECK(e.save(4));
+    e.run(5000);
+    CHECK(e.ids.dirty() && e.secret() == 4);
+}
+}  // namespace
+
+int main() {
+    char name[] = "/tmp/meshable-cards-XXXXXX";
+    const char* made = mkdtemp(name);
+    CHECK(made != nullptr);
+    if (!made) return meshable_test::summary("identity_files");
+    base = made;
+    sdk_task_stub::accept_worker = true;
+    life_of_a_card(false);
+    every_call_can_fail();
+    read_errors_are_retried();
+    damaged_files();
+    swapped_during_a_save();
+    life_of_a_card(true);
+    fs::remove_all(base);
+    return meshable_test::summary("identity_files");
+}
