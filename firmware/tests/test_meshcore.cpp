@@ -865,6 +865,342 @@ void kept_until_secret() {
 
 }  // namespace
 
+// v0.1.244: from the mutation survivors of the node (tools/mutate.py).
+struct RefusingWorker final : Worker {
+    int refuse = 0;
+    bool submit(Job& job) noexcept override {
+        if (refuse > 0) return --refuse, false;
+        return Worker::submit(job);
+    }
+};
+Keys nth_keys(unsigned n) {
+    ed25519::Seed seed{};
+    seed[0] = static_cast<std::uint8_t>(n);
+    seed[1] = static_cast<std::uint8_t>(n >> 8);
+    seed[2] = 0x5a;
+    Keys k{};
+    ed25519::keypair(seed, k.pub, k.prv);
+    return k;
+}
+void hear(CoreNode& node, SimRadio& r, std::uint64_t& now, const mc::Packet& p) {
+    LoRaRadio::Frame f{};
+    const auto v = frame(p);
+    std::memcpy(f.data.data(), v.data(), v.size());
+    f.size = v.size();
+    r.inbox.push_back(f);
+    node.service(now += 50);
+}
+void node_details() {
+    const auto ka = keys_from(a_seed);
+    std::uint64_t now = 1000;
+    Air air;
+    SimRadio r;
+    r.air = &air;
+    CoreNode a(r);
+    REQUIRE(a.start(core_config(ka, "Alice", golden_ts), now));
+    auto meet = [&](const Keys& k, const char* name, std::uint32_t ts) {
+        mc::Packet p{};
+        mc::make_advert(p, k.pub, k.prv, ts, mc::advert_chat, name);
+        hear(a, r, now, p);
+    };
+    // Two people whose keys start with the same byte: the hash in a packet
+    // means either, and the checksum decides, whoever was heard first.
+    unsigned first = 1, second = 0;
+    const auto k1 = nth_keys(first);
+    for (second = first + 1; nth_keys(second).pub[0] != k1.pub[0];)
+        ++second;
+    const auto k2 = nth_keys(second);
+    meet(k1, "One", 10);
+    meet(k2, "Two", 10);
+    REQUIRE(a.find(k1.pub) && a.find(k2.pub));
+    auto write = [&](const Keys& from, const char* text, std::uint8_t attempt, std::uint32_t ts) {
+        x25519::Key k{};
+        mc::Secret secret{};
+        ed25519::key_exchange(from.prv, ka.pub, k);
+        std::memcpy(secret.data(), k.data(), 32);
+        std::uint8_t body[5 + mc::max_text + 2];
+        std::uint32_t ack = 0;
+        const auto n = mc::text_body(body, ts, attempt, text, from.pub, ack);
+        mc::Packet p{};
+        mc::make_datagram(p, mc::type_txt, ka.pub[0], from.pub[0], secret, body, n);
+        hear(a, r, now, p);
+        return std::pair(secret, ack);
+    };
+    CoreNode::Event e{};
+    while (a.poll(e)) {
+    }
+    write(k1, "from one", 0, 100);
+    CHECK(a.poll(e) && e.kind == CoreNode::EventKind::text && e.from == k1.pub &&
+          e.name.view() == "One");
+    // The acknowledgement repeats the sender's extended attempt number (from
+    // the fourth try on), so repeaters do not take it for the earlier one.
+    for (const std::uint8_t attempt : {std::uint8_t{4}, std::uint8_t{9}, std::uint8_t{1}}) {
+        for (int i = 0; i < 100; ++i)
+            a.service(now += 50);  // earlier replies go out first
+        r.sent.clear();
+        const auto [secret, ack] = write(k2, "from two", attempt, 200u + attempt);
+        CHECK(a.poll(e) && e.kind == CoreNode::EventKind::text && e.from == k2.pub);
+        for (int i = 0; i < 100 && r.sent.empty(); ++i)
+            a.service(now += 50);
+        REQUIRE(r.sent.size() == 1);
+        mc::Packet p{};
+        std::uint8_t plain[mc::max_payload];
+        REQUIRE(mc::parse(r.sent[0].data(), r.sent[0].size(), p) && p.type() == mc::type_path);
+        const auto n = mc::mac_then_decrypt(secret, plain, sizeof plain, p.payload.data() + 2,
+                                            p.payload_len - 2);
+        REQUIRE(n == 16);  // no path, type 3, the ACK, the attempt, one random byte
+        CHECK(plain[0] == 0 && (plain[1] & 15) == mc::type_ack);
+        CHECK(meshtastic::get32(plain + 2) == ack && plain[6] == (attempt > 3 ? attempt : 0));
+    }
+    // An advert that finds the worker's queue full is checked a moment later.
+    RefusingWorker w;
+    a.attach_worker(w);
+    w.refuse = 3;
+    const auto k3 = nth_keys(first + 1 == second ? first + 2 : first + 1);
+    meet(k3, "Three", 5);
+    for (int i = 0; i < 4; ++i)
+        a.service(now += 50);
+    CHECK(a.find(k3.pub) && a.find(k3.pub)->name.view() == "Three");
+    // The same or an older advert changes nothing; a newer one renames.
+    while (a.poll(e)) {
+    }
+    meet(k3, "Old", 5);
+    meet(k3, "Older", 4);
+    CHECK(!a.poll(e) && a.find(k3.pub)->name.view() == "Three");
+    meet(k3, "Three", 6);
+    CHECK(a.poll(e) && e.kind == CoreNode::EventKind::peer && !e.is_new);
+    meet(k3, "Drei", 7);
+    CHECK(a.poll(e) && e.is_new && a.find(k3.pub)->name.view() == "Drei");
+
+    // Saved people: every room and every truncation.
+    std::vector<std::uint8_t> buf(CoreNode::saved_max);
+    const auto n = a.save(buf.data(), buf.size());
+    CHECK(n == 9 + 3 * 39 + 3 + 3 + 4);
+    for (std::size_t cap = 0; cap <= n; ++cap) {
+        std::vector<std::uint8_t> room(cap);
+        CHECK(a.save(room.data(), cap) == (cap == n ? n : 0));
+        const std::vector<std::uint8_t> part(buf.begin(),
+                                             buf.begin() + static_cast<std::ptrdiff_t>(cap));
+        CoreNode other(r);
+        CHECK(other.restore(part.data(), cap) == (cap == n));
+        CHECK((other.find(k3.pub) != nullptr) == (cap == n));
+    }
+    for (std::size_t i = 0; i < 4; ++i) {
+        auto bad = buf;
+        ++bad[i];
+        CHECK(!CoreNode(r).restore(bad.data(), n));
+    }
+    CHECK(!CoreNode(r).restore(nullptr, 9));
+    {
+        CoreNode later(r);  // time goes on from what was saved, never back
+        REQUIRE(later.restore(buf.data(), n));
+        CHECK(later.find(k3.pub)->last_advert == 7);
+        const auto saved = meshtastic::get32(buf.data() + 4);
+        CHECK(later.clock_now() > saved - 1 && later.clock_now() <= saved + 1);
+    }
+
+    // The list full: whoever was heard longest ago makes room.
+    a.attach_worker(inline_worker());
+    unsigned n_keys = 1000;
+    while (std::count_if(a.peers().begin(), a.peers().end(),
+                         [](const auto& p) { return p.used(); }) < 32)
+        meet(nth_keys(n_keys++), "Filler", 1);
+    write(k1, "still here", 0, 300);
+    meet(nth_keys(n_keys++), "New", 1);
+    CHECK(a.find(k1.pub) && !a.find(k3.pub) + !a.find(k2.pub) == 1);
+}
+// A message whose secret is still being made does not hold up the others.
+void waiting_message_lets_others_pass() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Sim s(false);
+    DeferredWorker w;
+    REQUIRE(s.a.start(core_config(ka, "Alice", golden_ts), s.now));
+    s.run(30000);  // its own advert is out
+    s.a.attach_worker(w);
+    REQUIRE(s.a.add_peer(kb.pub, "Bob"));
+    s.ra.sent.clear();
+    REQUIRE(s.a.send_text(kb.pub, "waits", 1) && s.a.send_channel("goes", 2));
+    s.run(3000);
+    CHECK(s.ra.sent.size() == 1 && Sim::find(s.ea, CoreNode::EventKind::delivered, 2) &&
+          !Sim::find(s.ea, CoreNode::EventKind::delivered, 1));
+}
+
+std::size_t count_type(const SimRadio& r, std::uint8_t type) {
+    std::size_t n = 0;
+    for (const auto& f : r.sent) {
+        mc::Packet p{};
+        n += mc::parse(f.data(), f.size(), p) && p.type() == type;
+    }
+    return n;
+}
+void clock_and_first_try() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed), kc = nth_keys(77);
+    Sim s(true);
+    // Bob has no clock: he takes Alice's from her advert, to the second.
+    REQUIRE(s.a.start(core_config(ka, "Alice", golden_ts), s.now));
+    REQUIRE(s.b.start(core_config(kb, "Bob"), s.now));
+    s.run(32000);
+    const auto* bob = s.a.find(kb.pub);
+    REQUIRE(bob && s.b.find(ka.pub));
+    const auto drift =
+        static_cast<std::int64_t>(s.b.clock_now()) - static_cast<std::int64_t>(s.a.clock_now());
+    CHECK(drift >= -2 && drift <= 2);
+    // One minute ahead is left alone, more is followed, never back.
+    auto advert_at = [&](std::uint32_t ts) {
+        mc::Packet p{};
+        mc::make_advert(p, kc.pub, kc.prv, ts, mc::advert_chat, "Clock");
+        const auto before = s.b.clock_now();
+        hear(s.b, s.rb, s.now, p);
+        return static_cast<std::int64_t>(s.b.clock_now()) - before;
+    };
+    CHECK(advert_at(s.b.clock_now() + 60) <= 1);
+    const auto jump = advert_at(s.b.clock_now() + 500);
+    CHECK(jump >= 499 && jump <= 501);
+    CHECK(advert_at(s.b.clock_now() + 100) >= 99 && advert_at(5) <= 1);
+    // Delivered on the first try, although a repeater is in between: the
+    // acknowledgement inside the path return is read (retries hid this).
+    s.ra.sent.clear();
+    REQUIRE(s.a.send_text(kb.pub, "once", 1));
+    s.run(4000);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 1) &&
+          count_type(s.ra, mc::type_txt) == 1);
+    CHECK(bob->route_known() && bob->out_len == 1);
+    REQUIRE(s.a.send_text(kb.pub, "again", 2));
+    s.run(4000);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 2) &&
+          count_type(s.ra, mc::type_txt) == 2);
+    // Messages in the same second still get different, rising times.
+    s.eb.clear();
+    for (std::uint32_t i = 0; i < 4; ++i)
+        REQUIRE(s.a.send_channel("tick", 10 + i));
+    s.run(6000);
+    std::uint32_t last = 0;
+    unsigned ticks = 0;
+    for (const auto& e : s.eb)
+        if (e.kind == CoreNode::EventKind::channel) {
+            CHECK(e.timestamp != last);
+            last = e.timestamp;
+            ++ticks;
+        }
+    CHECK(ticks == 4);
+    // Another key: secrets are made anew, so people already known still get through.
+    REQUIRE(s.a.start(core_config(kc, "Carol", 0), s.now));
+    s.run(32000);
+    CHECK(s.a.clock_now() >= golden_ts);
+    REQUIRE(s.a.send_text(kb.pub, "new key", 3));
+    s.eb.clear();
+    s.run(6000);
+    const auto* got = Sim::find(s.eb, CoreNode::EventKind::text);
+    CHECK(got && got->from == kc.pub && Sim::find(s.ea, CoreNode::EventKind::delivered, 3));
+}
+void unanswered_and_unread() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Air air;
+    SimRadio r;
+    r.air = &air;
+    CoreNode a(r);
+    std::uint64_t now = 1000;
+    REQUIRE(a.start(core_config(ka, "Alice", golden_ts), now));
+    // Its own advert: once after the start, then every twelve hours.
+    for (int i = 0; i < 13 * 360; ++i)
+        a.service(now += 10000);
+    CHECK(count_type(r, mc::type_advert) == 2);
+    // A secret that never comes: the message fails after 20 seconds, once.
+    DeferredWorker w;
+    a.attach_worker(w);
+    REQUIRE(a.add_peer(kb.pub, "Bob") && a.send_text(kb.pub, "x", 1));
+    CHECK(a.working() == false);
+    unsigned failed = 0;
+    const auto start = now;
+    std::uint64_t when = 0;
+    CoreNode::Event e{};
+    for (int i = 0; i < 600; ++i) {
+        a.service(now += 100);
+        while (a.poll(e))
+            if (e.kind == CoreNode::EventKind::failed && e.token == 1) ++failed, when = now;
+    }
+    CHECK(failed == 1 && when - start >= 20000 && when - start <= 20500);
+    CHECK(a.working() && !a.forget_identity());  // the worker still has the job
+    w.drain();
+    a.service(now += 100);
+    CHECK(!a.working() && a.forget_identity() && !a.find(kb.pub));
+    // Nobody reads the events: the newest are kept, in order.
+    a.attach_worker(inline_worker());
+    REQUIRE(a.start(core_config(ka, "Alice", golden_ts), now));
+    for (std::uint32_t i = 1; i <= 15; ++i) {
+        REQUIRE(a.send_channel("x", i));
+        for (int k = 0; k < 20; ++k)
+            a.service(now += 100);
+    }
+    std::vector<std::uint32_t> tokens;
+    while (a.poll(e))
+        tokens.push_back(e.token);
+    std::vector<std::uint32_t> want;
+    for (std::uint32_t i = 16 - CoreNode::events_capacity; i <= 15; ++i)
+        want.push_back(i);
+    CHECK(tokens == want);
+}
+
+// v0.1.244: the hourly transmit limit (EU 868: 10 %). MeshCore remembered only
+// its last 64 packets, which together never reach 360 seconds there, so the
+// limit never took effect.
+void hourly_limit() {
+    // The counter against an exact list: never less than the last hour, never
+    // more than the last 61 minutes.
+    AirtimeHour hour;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> sent;
+    std::uint64_t t = 5000, seed = 12345;
+    for (int i = 0; i < 4000; ++i) {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        t += (seed >> 40) % (i % 500 == 0 ? 5000000 : 30000);
+        const auto us = (seed >> 20) % 2000000;
+        hour.add(t, us);
+        sent.emplace_back(t, us);
+        const auto at = t + (seed >> 50) * 100;
+        std::uint64_t least = 0, most = 0;
+        for (const auto& [when, cost] : sent) {
+            if (at - when < 3600000) least += cost;
+            if (at - when < 3660000) most += cost;
+        }
+        const auto used = hour.used(at);
+        CHECK(used >= least && used <= most);
+    }
+    AirtimeHour limit;
+    limit.add(1000, 359000000);
+    CHECK(limit.allows(1000, 1000000, 100) && !limit.allows(1000, 1000001, 100) &&
+          limit.allows(1000, 1000001, 1000) && !limit.allows(1000 + 3599999, 1000001, 100) &&
+          limit.allows(1000 + 3660000, 1000001, 100));
+
+    // A node that keeps talking: refused at 360 seconds, and again once the
+    // hour moved on, never above it in any hour.
+    Sim s(false);
+    auto cfg = core_config(keys_from(a_seed), "Alice", golden_ts);
+    cfg.settings = {869618, 62500, 8, 8};
+    REQUIRE(s.a.start(cfg, s.now));
+    const std::string text(s.a.channel_room(), 'x');
+    std::vector<std::uint64_t> at;
+    std::size_t refused = 0, count = 0;
+    for (std::uint32_t i = 1; i <= 1500; ++i) {
+        CHECK(s.a.send_channel(text.c_str(), i));
+        s.run(5000);
+        for (; count < s.ra.sent.size(); ++count)
+            at.push_back(s.now);
+        for (const auto& e : s.ea)
+            if (e.kind == CoreNode::EventKind::failed && e.failure == CoreNode::Failure::busy)
+                ++refused;
+        s.ea.clear();
+    }
+    CHECK(refused > 100);
+    std::uint64_t worst = 0;
+    for (std::size_t i = 0; i < at.size(); ++i) {
+        std::uint64_t us = 0;
+        for (std::size_t k = i; k < at.size() && at[k] - at[i] < 3590000; ++k)
+            us += meshtastic::airtime_us(s.ra.p, s.ra.sent[k].size());
+        worst = std::max(worst, us);
+    }
+    CHECK(worst > 350000000 && worst <= 360000000);
+}
+
 // v0.1.238: the ring both nodes use to drop what they already handled.
 void recent_ring() {
     Recent<std::uint32_t, 3> r;
@@ -896,5 +1232,10 @@ int main() {
     slow_worker(50);
     kept_until_secret();
     recent_ring();
+    node_details();
+    waiting_message_lets_others_pass();
+    clock_and_first_try();
+    unanswered_and_unread();
+    hourly_limit();
     return meshable_test::summary("meshcore_core");
 }

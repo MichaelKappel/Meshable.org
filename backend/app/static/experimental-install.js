@@ -54,6 +54,32 @@
     if (!response.ok) throw Error('Firmware unavailable. Refresh this page.');
     return response;
   }
+  // Starts the new firmware (v0.1.244). esptool-js 0.7.1's own hard reset only
+  // releases the reset line without ever asserting it, so the device stayed in
+  // the loader (espressif/esptool-js#279). As Espressif's esptool does it:
+  // clear a forced download boot, then pulse reset over USB. That reset does
+  // not read the BOOT button again, so when the device was put into download
+  // mode by hand, the watchdog restarts the whole chip instead.
+  const RTC=0x60008000, STRAP=0x60004038, WDT_KEY=0x50D83AA1;
+  async function restart(loader, port) {
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    let fired=false;
+    try {
+      await loader.writeReg(RTC+0x12C,0,1);
+      if(!(await loader.readReg(STRAP) & 8)) {
+        await loader.writeReg(RTC+0xB0,WDT_KEY);
+        await loader.writeReg(RTC+0x9C,2000);
+        fired=true;  // from here on USB may vanish at any moment: that is the restart
+        await loader.writeReg(RTC+0x98,0xD0000102);
+        await loader.writeReg(RTC+0xB0,0);
+        await wait(500);
+        return;
+      }
+    } catch { if(fired)return; /* otherwise the reset line still works */ }
+    await port.setSignals({dataTerminalReady:false,requestToSend:true});
+    await wait(200);
+    await port.setSignals({dataTerminalReady:false,requestToSend:false}).catch(()=>{});
+  }
   async function flash(tool,parts,files,attempt) {
     if (!ready() || attempt!==generation) return;
     if (!ui.lock()) return ui.line('USB','Stop monitoring before installing.','warn');
@@ -129,9 +155,9 @@
       verified=true;writing=false;
       id('after-install').open=true;
       showOutcome(target);
-      status.textContent='Installed and verified. The device restarts now: look at its screen, then tell us below whether Meshable started.';
+      status.textContent='Installed and verified. The device restarts now: look at its screen, then tell us below whether Meshable started. If the screen stays dark, tap RST once.';
       try {
-        await ui.restartAndWatch(port, async()=>{await loader.after('hard_reset');await transport.disconnect();transport=null;});
+        await ui.restartAndWatch(port, async()=>{await restart(loader,port);await Promise.race([transport.disconnect().catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);transport=null;});
       } catch(e) {
         // The write is already verified; a lost boot log is not a failed install.
         ui.line('USB','Boot log unavailable ('+String(e.message||'USB closed').slice(0,120)+'). Check the device screen.','warn');
@@ -146,7 +172,9 @@
       status.textContent=message;
     } finally {
       writing=false;
-      if(transport)await transport.disconnect().catch(()=>{});
+      // Closing waits for the USB streams; a pulled cable must not leave this
+      // page locked.
+      if(transport)await Promise.race([transport.disconnect().catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);
       ui.unlock();
       checks.forEach(c=>{c.disabled=false;c.checked=false;});
       container.replaceChildren();
@@ -186,7 +214,7 @@
         ui.line('CHECK',labels[i]+' · '+p.bytes.toLocaleString()+' bytes · SHA-256 matched.','ok');
       }
       status.textContent='Loading USB tools…';
-      const tool=await Promise.race([import('https://unpkg.com/esptool-js@0.7.1/bundle.js'),
+      const tool=await Promise.race([import('/static/esptool-js-0-7-1.js'),
         new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Timeout')),{once:true}))]);
       if(attempt!==generation||!ready()||signal.aborted)return;
       if(!tool.ESPLoader||!tool.Transport)throw Error('USB tool unavailable.');

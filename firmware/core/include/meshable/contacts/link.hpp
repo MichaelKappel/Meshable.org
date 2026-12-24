@@ -27,6 +27,7 @@ enum class Failure : std::uint8_t {
     security,  // encryption or bond failed: pair again
     busy,      // the link is doing something else; try again shortly
     invalid,   // malformed data from the other side
+    too_long,  // more than the network running now carries in one message
 };
 
 struct Event {

@@ -18,6 +18,7 @@ class OverlayReviewTests(unittest.TestCase):
         self.git('init', '-q')
         self.git('config', 'user.name', 'Synthetic tester')
         self.git('config', 'user.email', 'tester@example.invalid')
+        self.git('config', 'commit.gpgsign', 'false')  # the developer's own settings do not apply
         self.put('Meshable/CMakeLists.txt', b'project(Meshable VERSION 0.1.1 LANGUAGES CXX)\n')
         self.put('Meshable-Web/app/interfaces/http.py', b'SOURCE_VERSION = "0.1.0"\n')
         self.put('LICENSE', b'license\n')

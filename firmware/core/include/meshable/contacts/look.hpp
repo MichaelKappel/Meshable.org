@@ -123,6 +123,7 @@ protected:
                 return "Bluetooth was busy";
             case Failure::invalid:
                 return "the other device sent bad data";
+            case Failure::too_long:  // messages only
             case Failure::none:
                 break;
         }

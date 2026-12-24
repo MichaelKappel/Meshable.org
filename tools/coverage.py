@@ -6,13 +6,16 @@
 
 Header-only code is compiled into many tests; a line counts as covered when any
 test ran it. Only project sources under firmware/ are reported (tests and stubs
-excluded). The report is a map for writing tests, not a gate: no threshold fails.
+excluded). Files with code that no test compiles have no line counts; they are
+listed separately, because the total cannot include them. The report is a map
+for writing tests, not a gate: no threshold fails.
 """
 
 import argparse
 import gzip
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -55,6 +58,20 @@ def collect(build):
     return lines
 
 
+def uncompiled(lines):
+    """Sources with function bodies that no host test compiled: [(source lines, path)]."""
+    found = []
+    for folder in REPORTED:
+        for path in sorted((ROOT / folder).rglob("*")):
+            rel = path.relative_to(ROOT).as_posix()
+            if path.suffix not in (".hpp", ".cpp", ".h") or rel in lines:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if re.search(r"\)\s*(const\s*)?(noexcept\s*)?(override\s*)?\{", text):
+                found.append((text.count("\n"), rel))
+    return sorted(found, reverse=True)
+
+
 def report(lines, under=None, top=None):
     rows = []
     for rel, seen in lines.items():
@@ -70,6 +87,8 @@ def report(lines, under=None, top=None):
         shown = shown[:top]
     for pct, hit, total, rel in shown:
         print(f"{pct:6.1f}%  {hit:5}/{total:<5}  {rel}")
+    for count, rel in uncompiled(lines):
+        print(f"   none  {count:5} source lines  {rel}  (no host test compiles it)")
     print(f"Total: {100.0 * all_hit / max(all_total, 1):.1f}% of {all_total} lines in {len(rows)} files.")
     return rows
 

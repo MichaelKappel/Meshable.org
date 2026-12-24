@@ -31,6 +31,7 @@ struct Tag {
     bool present{true};
     bool ignore_writes{};  // ACKs but keeps the old data (verify must catch it)
     bool nak_writes{};
+    int keep_page{-1};    // this page ACKs but keeps its old data
     int leave_after{-1};  // walks away after this many frames
     int frames{};
     int level{};  // cascade level reached by select
@@ -81,7 +82,8 @@ struct Tag {
                 out = {0x00};
                 return true;
             }
-            if (!ignore_writes) std::memcpy(pages.data() + f[1] * 4u, f.data() + 2, 4);
+            if (!ignore_writes && f[1] != keep_page)
+                std::memcpy(pages.data() + f[1] * 4u, f.data() + 2, 4);
             out = {0x0A};
             return true;
         }
@@ -318,6 +320,44 @@ int main() {
         const auto ons = r.board.power_ons;
         CHECK(!r.nfc.start_write(nullptr, 4) && !r.nfc.start_write(img.data(), 0));
         CHECK(!r.nfc.start_write(img.data(), 6) && r.board.power_ons == ons);
+    }
+    {
+        // v0.1.244: any length up to the largest, onto a tag that holds other
+        // data: only the pages written are compared, what follows stays.
+        for (const std::size_t n : {4u, 12u, 16u, 20u, 32u, 880u, 888u}) {
+            Tag used(888);
+            for (std::size_t i = 16; i < used.pages.size(); ++i)
+                used.pages[i] = 0x55;
+            std::vector<std::uint8_t> area(n);
+            for (std::size_t i = 0; i < n; ++i)
+                area[i] = static_cast<std::uint8_t>(i * 3 + 1);
+            Rig r(used);
+            CHECK(r.nfc.start_write(area.data(), n));
+            CHECK(r.run(out, sizeof out, size) == Result::written);
+            CHECK(std::equal(area.begin(), area.end(), r.tag.pages.begin() + 16));
+            CHECK(r.tag.pages[16 + n] == 0x55);
+            // The last page did not take: seen, whatever the length.
+            Rig worn(used);
+            CHECK(worn.nfc.start_write(area.data(), n));
+            worn.tag.keep_page = static_cast<int>(4 + n / 4 - 1);
+            CHECK(worn.run(out, sizeof out, size) == Result::failed);
+        }
+        std::vector<std::uint8_t> over(892);
+        Rig r(Tag(888));
+        CHECK(!r.nfc.start_write(over.data(), over.size()));
+        // Reading stops with the block that completes the message.
+        for (const std::size_t length : {1u, 13u, 14u, 29u, 30u, 254u, 255u, 300u}) {
+            const std::size_t used = (length < 255 ? 2 : 4) + length + 1;
+            std::vector<std::uint8_t> ndef(length, 0xd1), image(800);
+            const auto n = contacts::type2_image(ndef.data(), length, image.data(), image.size());
+            Tag t(888);
+            t.put_data(image.data(), n);
+            Rig q(t);
+            CHECK(q.nfc.start_read() && q.run(out, sizeof out, size) == Result::read);
+            CHECK(size == (used + 15) / 16 * 16);
+            CHECK(
+                std::equal(image.begin(), image.begin() + static_cast<std::ptrdiff_t>(used), out));
+        }
     }
     {
         // Tag problems: read-only (capability container write access 0xF, as

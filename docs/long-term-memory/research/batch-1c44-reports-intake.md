@@ -186,7 +186,7 @@ Not checked by the receiver: MeshCore (A03, A04), keyboard hardware (A07), ESP32
 
 | Finding | Report summary (truncated, report wording) | Report disposition | Receiver disposition | Owner |
 |---|---|---|---|---|
-| A09-F001 | Pin and self-host esptool-js >= 0.7.1, pass exclusively Uint8Array payloads to writeFlash (preventing #266 UTF-8 corruption), and independently veri | recommended | recorded: report claim, not independently verified by the receiver; not adopted | operations, risk-register |
+| A09-F001 | Pin and self-host esptool-js >= 0.7.1, pass exclusively Uint8Array payloads to writeFlash (preventing #266 UTF-8 corruption), and independently veri | recommended | adopted in v0.1.244: esptool-js 0.7.1 is served by the site, pinned by SHA-256; images are passed as Uint8Array and read back by MD5 | operations, risk-register |
 | A09-F002 | Call detectFlashSize() explicitly (handling undefined), enforce 4 KiB alignment and strict non-overlap with nvs, pass flashSize/Mode/Freq: "keep" with | recommended | recorded: report claim, not independently verified by the receiver; not adopted | operations, risk-register |
 | A09-F003 | Both T-LoRa Pager and T-Deck Plus use ESP32-S3 native USB-Serial/JTAG (303a:1001); auto-reset fails during sleep/bootloop, post-flash USB disconnect i | verified fact | recorded: report claim, not independently verified by the receiver; not adopted | operations, risk-register |
 | A09-F004 | Query GET_SECURITY_INFO (0x14) before any erase/write and hard-block flashing if Flash Encryption (popcount(SPI_BOOT_CRYPT_CNT) % 2 === 1), Secu | recommended | recorded: report claim, not independently verified by the receiver; not adopted | operations, risk-register |

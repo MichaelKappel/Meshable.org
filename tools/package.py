@@ -17,7 +17,7 @@ WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 're
 WEB_SUFFIXES = {'.py', '.css', '.html', '.js'}
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
 SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-device-tools', 'deck-contacts', 'deck-chat'))
-BRAND_ASSETS = frozenset(('app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
+BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
 SECRET_PATTERN = re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|(?:password|api[_-]?key|secret|token)\s*=\s*[\"\'][^\"\'\n]{8,}[\"\']', re.I)
 

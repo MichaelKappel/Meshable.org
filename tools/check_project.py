@@ -20,6 +20,8 @@ def run(args, cwd=ROOT, **kwargs):
 
 # Linux CI baseline: additions welcome, removals require explicit reviewed changes.
 REQUIRED_LINUX_TESTS = frozenset("""
+identity_store_contract
+codec_limits
 messaging_contract
 ui_foundation
 ui_gallery_smoke

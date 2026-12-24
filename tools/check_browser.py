@@ -14,12 +14,23 @@ import runpy
 application = runpy.run_path(str(Path(__file__).resolve().parents[1] / "backend/passenger_wsgi.py"))["application"]
 from playwright.sync_api import sync_playwright
 
+
+def until(page, script, arg=None, seconds=15):
+    """Polls the page. Playwright's own wait re-evaluates its text inside the
+    page, which our content policy blocks unless the first look succeeds."""
+    for _ in range(seconds * 20):
+        if page.evaluate(script, arg):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError('Not reached: ' + script)
+
+
 with make_server('127.0.0.1', 0, application) as server:
     worker = Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
         with sync_playwright() as p:
-            executable = os.environ.get('CHROMIUM_PATH') or shutil.which('chromium')
+            executable = os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('google-chrome')
             browser = p.chromium.launch(**({'executable_path': executable} if executable else {}))
             try:
                 for width in (1200, 390):
@@ -42,17 +53,17 @@ with make_server('127.0.0.1', 0, application) as server:
                     page.locator('#pair-archives').set_input_files([selected('renamed (2).zip',b'second'),selected('renamed (1).zip',b'first')])
                     page.locator('#pair-manifest').set_input_files(selected('Combined-File-Manifest.tsv',b'fixture manifest'))
                     page.click('#pair-verify')
-                    page.wait_for_function('document.getElementById("pair-result").textContent.includes("both distinct ZIPs")')
+                    until(page, 'document.getElementById("pair-result").textContent.includes("both distinct ZIPs")')
                     assert 'update-preflight 0.1.192' in page.locator('#pair-result').inner_text()
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     page.click('#pair-clear')
                     assert 'Not verified' in page.locator('#pair-result').inner_text()
                     manifest = Path(__file__).resolve().parents[1] / 'backend/DEPLOYMENT-ID.txt'
                     page.locator('#expected-file').set_input_files(str(manifest))
-                    page.wait_for_function('document.getElementById("expected-identity").value.length > 0')
+                    until(page, 'document.getElementById("expected-identity").value.length > 0')
                     page.click('#use-running-identity')
                     page.click('#compare-identities')
-                    page.wait_for_function('document.getElementById("identity-result").textContent.includes("agree")')
+                    until(page, 'document.getElementById("identity-result").textContent.includes("agree")')
                     page.click('#clear-identities')
                     assert page.locator('#expected-identity').input_value() == ''
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
@@ -78,26 +89,29 @@ with make_server('127.0.0.1', 0, application) as server:
                     page.locator('details summary').first.click()
                     assert page.locator('details pre').first.is_visible()
                     page.goto(f'http://127.0.0.1:{server.server_port}/install')
-                    assert page.locator('#prep-progress').evaluate('(el) => el.value') == 0
-                    assert page.locator('#variant').is_disabled()
-                    page.select_option('#device', 'lilygo-tlora-pager-lr1121')
-                    page.wait_for_function('document.getElementById("release-status").textContent.includes("No published Meshable firmware")')
+                    # No release on this server: the practice checks count up and stay locked.
+                    # (The real installer runs end to end in tools/check_installer.py.)
+                    count = lambda: page.locator('#prep-progress').evaluate('(el) => el.value')
+                    assert count() == 1  # this page is already for one device
+                    page.locator('#release-status').get_by_text('No published Meshable firmware').wait_for(state='attached')
                     assert page.locator('#firmware-version').is_disabled()
                     assert page.locator('input[type=file]').count() == 0
-                    page.locator('details summary').click()
+                    for box in page.locator('details').all():
+                        box.evaluate('(el) => { el.open = true; }')
                     for item in ('variant', 'backup', 'recovery', 'cable'):
-                        page.check('#'+item)
-                    assert page.locator('#prep-progress').evaluate('(el) => el.value') == 5
+                        page.check('#' + item)
+                    assert count() == 5
+                    page.check('#risk')
+                    assert count() == 6
                     assert page.get_by_role('button', name='Connect & install').is_disabled()
                     assert 'Installation remains locked' in page.locator('#prep-status').inner_text()
-                    page.select_option('#device', 'other')
-                    assert page.locator('#variant').is_disabled() and not page.locator('#variant').is_checked()
-                    assert page.locator('#prep-progress').evaluate('(el) => el.value') == 3
+                    page.uncheck('#variant')
+                    assert count() == 1 and not page.locator('#backup').is_checked()
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     page.get_by_role('link', name='Advanced: verify a local firmware file (optional)').click()
                     page.locator('#firmware-file').set_input_files({'name':'fixture.bin','mimeType':'application/octet-stream','buffer':b'abc'})
                     expected = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
-                    page.wait_for_function('(hash) => document.getElementById("computed-sha256").textContent === hash', arg=expected, timeout=5000)
+                    until(page, '(hash) => document.getElementById("computed-sha256").textContent === hash', expected)
                     page.fill('#expected-sha256', expected)
                     assert 'Checksum matches' in page.locator('#file-status').inner_text()
                     assert page.locator('button').count() == 0
@@ -144,3 +158,8 @@ with make_server('127.0.0.1', 0, application) as server:
     finally:
         server.shutdown()
         worker.join()
+
+# The installer end to end: real page, real esptool-js, simulated ESP32-S3.
+import check_installer
+with sync_playwright() as p:
+    print(f'{check_installer.run(p)} installer scenarios passed.')

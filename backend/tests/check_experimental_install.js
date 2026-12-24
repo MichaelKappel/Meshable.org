@@ -23,6 +23,7 @@ async function run(board,mode){
   el('keep-data').checked=['keep','layout'].includes(mode);
   const container=el('experimental-connect');
   container.dataset={board,manifest:base+'manifest.json',version};
+  const registers=[];
   let reads=0,fetches=0,resolve;
   class Transport {async disconnect(){calls.push('disconnect');}}
   class ESPLoader {
@@ -36,9 +37,17 @@ async function run(board,mode){
       if(mode==='lost')throw Error('USB lost');
     }
     async flashMd5sum(offset,size){calls.push('verify');assert.equal(size,4);return mode==='mismatch'?'0':hash('md5');}
-    async after(mode){calls.push(mode);}
+    // The restart (v0.1.244). GPIO_STRAP bit 3 is clear when BOOT was held.
+    async readReg(address){assert.equal(address,0x60004038);
+      if(mode==='stubborn')throw Error('no answer');
+      return ['recovery','vanish'].includes(mode)?0x20:0x28;}
+    async writeReg(address,value,mask){
+      registers.push([address-0x60008000,value,mask]);
+      if(mode==='vanish'&&address===0x60008098)throw Error('The device has been lost.');}
+    async after(){assert.fail('esptool-js 0.7.1 never asserts reset (espressif/esptool-js#279)');}
   }
   const port={async open(){calls.push('open');},async close(){calls.push('close');},
+    async setSignals(s){assert.equal(s.dataTerminalReady,false);calls.push(s.requestToSend?'reset':'release');},
     readable:{getReader(){return {releaseLock(){},async read(){
       const chunks=['MAC: aa:bb:cc:dd:ee:ff\nMeshable display rea','dy: Pager\nPager stopped: BQ27220 not ready\n'];
       return reads<2?{value:Buffer.from(chunks[reads++])}:{done:true};
@@ -87,7 +96,7 @@ async function run(board,mode){
   if(['chip','changed','cancel'].includes(mode)){assert.ok(!calls.includes('erase'));return;}
   if(mode==='keep'){
     // Same partition layout: no erase, the three images are rewritten and verified.
-    assert.deepEqual(calls,['port','read','confirm','write','verify','verify','verify','hard_reset','disconnect','open','close']);
+    assert.deepEqual(calls,['port','read','confirm','write','verify','verify','verify','reset','release','disconnect','open','close']);
     assert.match(questions[0],/keep contacts/);assert.match(el('flash-log').innerText,/Same layout/);
     assert.equal(container.children.length,0);return;
   }
@@ -97,8 +106,15 @@ async function run(board,mode){
   }
   assert.ok(calls.indexOf('confirm')<calls.indexOf('erase'));
   assert.match(el('flash-log').innerText,/75%/);
-  if(['lost','mismatch'].includes(mode)){assert.ok(!calls.includes('hard_reset'));return;}
-  assert.deepEqual(calls,['port','confirm','erase','write','verify','verify','verify','hard_reset','disconnect','open','close']);
+  if(['lost','mismatch'].includes(mode)){assert.ok(!calls.includes('reset')&&!registers.length);return;}
+  if(['recovery','vanish'].includes(mode)){
+    // Put into download mode by hand: only the watchdog restarts the whole chip.
+    assert.deepEqual(registers,[[0x12C,0,1],[0xB0,0x50D83AA1,undefined],[0x9C,2000,undefined],
+      [0x98,0xD0000102,undefined],...(mode==='vanish'?[]:[[0xB0,0,undefined]])]);
+    assert.ok(!calls.includes('reset'));assert.match(el('flash-log').innerText,/Meshable display ready/);return;
+  }
+  assert.deepEqual(registers,[[0x12C,0,1]]);  // and the reset line even when the chip stops answering
+  assert.deepEqual(calls,['port','confirm','erase','write','verify','verify','verify','reset','release','disconnect','open','close']);
   assert.match(el('flash-log').innerText,/Meshable display ready/);
   assert.match(el('flash-phase').textContent,/fault/);
   // The outcome prompt links pre-filled GitHub reports for this device and version.
@@ -162,7 +178,7 @@ async function reconnect(){
   assert.ok(!/device has been lost/i.test(el2('flash-log').innerText));
 }
 (async()=>{
-  for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','keep','layout'])await run(board,mode);
+  for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','recovery','vanish','stubborn','keep','layout'])await run(board,mode);
   await reconnect();
-  console.log('26 console and flash scenarios (fresh install and keep-data update) plus restart reconnection passed with USB doubles.');
+  console.log('32 console and flash scenarios (fresh install and keep-data update) plus restart reconnection passed with USB doubles.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

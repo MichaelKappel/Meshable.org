@@ -41,6 +41,7 @@
 // poll(); nothing blocks. The first message to a new node costs one X25519
 // computation (a few tens of milliseconds on an ESP32-S3); the result is
 // kept.
+#include "airtime.hpp"
 #include "meshtastic.hpp"
 #include "recent.hpp"
 #include "worker.hpp"
@@ -134,7 +135,7 @@ public:
     };
 
     static constexpr std::uint64_t ack_timeout_ms = 20000, info_interval_ms = 3ull * 3600 * 1000,
-                                   first_info_ms = 15000, window_ms = 3600ull * 1000;
+                                   first_info_ms = 15000;
     // How long a direct message waits for the receiver's key, how often one
     // node is asked for it, and how often one node gets our node info.
     static constexpr std::uint64_t key_wait_ms = 15000, key_request_gap_ms = 5 * 60 * 1000,
@@ -357,7 +358,7 @@ public:
     }
 
     // Test visibility: airtime used in the current hour, microseconds.
-    std::uint64_t airtime_used_us() const noexcept { return window_used(now_); }
+    std::uint64_t airtime_used_us() const noexcept { return airtime_.used(now_); }
 
 private:
     // One queued transmission. Own packets keep their Data and are encrypted
@@ -385,9 +386,6 @@ private:
         }
     };
     // Airtime per minute for the last hour (60 buckets).
-    struct Spend {
-        std::uint64_t minute{}, us{};
-    };
     enum class Shared : std::uint8_t { unknown, ready, bad, busy };
     // A pair key made on the worker (v0.1.235).
     struct PkiJob final : Job {
@@ -548,6 +546,7 @@ private:
             for (std::size_t i = queued_; i > 0; --i)
                 queue_[i] = queue_[i - 1];
             at = 0;
+            if (transmitting_) ++sending_;
         }
         ++queued_;
         Outgoing& o = queue_[at];
@@ -655,24 +654,14 @@ private:
         }
     }
 
+    // The packet on the air is known by its place in the queue, so both this
+    // and a priority insert move `sending_` along (v0.1.244: they did not, and
+    // the next packet in line was taken for the one just sent and lost).
     void drop(std::size_t i) noexcept {
         for (std::size_t j = i + 1; j < queued_; ++j)
             queue_[j - 1] = queue_[j];
         --queued_;
-    }
-
-    std::uint64_t window_used(std::uint64_t now) const noexcept {
-        const std::uint64_t minute = now / 60000;
-        std::uint64_t used = 0;
-        for (const auto& s : spend_)
-            if (s.us && minute - s.minute < spend_.size()) used += s.us;
-        return used;
-    }
-    void spend(std::uint64_t now, std::uint64_t us) noexcept {
-        const std::uint64_t minute = now / 60000;
-        auto& s = spend_[minute % spend_.size()];
-        if (s.minute != minute || !s.us) s = Spend{minute, 0};
-        s.us += us;
+        if (transmitting_ && sending_ > i) --sending_;
     }
 
     void transmit_next() noexcept {
@@ -693,9 +682,9 @@ private:
                 return;
             }
             const auto cost = meshtastic::airtime_us(params_, q.size);
-            const auto allowed = window_ms * 1000u * params_.duty_permille / 1000u;
-            if (params_.duty_permille < 1000 &&
-                window_used(now_) + cost > (q.relay ? allowed / 2 : allowed)) {
+            // Relaying for others may use half of the hour's allowance.
+            const std::uint32_t duty = params_.duty_permille;
+            if (duty < 1000 && !airtime_.allows(now_, cost, q.relay ? duty / 2 : duty)) {
                 if (q.token) emit_failed(q.token, q.id, Failure::busy);
                 if (q.relay) ++stats_.relays_skipped;
                 drop(i);
@@ -709,7 +698,7 @@ private:
                 q.not_before = now_ + 500 + jitter(500);
                 return;
             }
-            spend(now_, cost);
+            airtime_.add(now_, cost);
             transmitting_ = true;
             sending_ = i;
             return;
@@ -979,7 +968,7 @@ private:
     std::size_t sending_{};
     std::array<Outgoing, queue_capacity> queue_{};
     std::size_t queued_{};
-    std::array<Spend, 60> spend_{};
+    AirtimeHour airtime_{};
     Recent<Seen, 64> seen_{};
     std::array<Peer, peers_capacity> peers_{};
     std::uint32_t use_clock_{}, key_epoch_{}, slot_ms_{1};

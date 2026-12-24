@@ -223,13 +223,22 @@ class CardService {
     CardRead id_read_{CardRead::empty};
     std::uint32_t id_serial_{}, id_gen_{};
     std::uint64_t id_retry_{};
+    // A read error is not damage: giving up on the newer copy after one bad
+    // read would bring back the older identity, and the next save would
+    // replace the newer one. Tried three times (v0.1.243).
+    Read read_copy(unsigned slot, std::size_t& n) {
+        auto r = Read::error;
+        for (int i = 0; i < 3 && r == Read::error; ++i)
+            r = files_.read_identity(slot, id_buf_.data(), id_buf_.size(), n);
+        return r;
+    }
     CardRead read_identity() {
         int best = -1;
         bool any = false;
         std::uint32_t best_gen = 0;
         for (unsigned slot = 0; slot < 2; ++slot) {
             std::size_t n = 0;
-            const auto r = files_.read_identity(slot, id_buf_.data(), id_buf_.size(), n);
+            const auto r = read_copy(slot, n);
             if (r == Read::missing) continue;
             any = true;
             std::uint32_t g = 0;
@@ -244,9 +253,7 @@ class CardService {
         id_len_ = 0;
         if (best < 0) return any ? CardRead::unreadable : CardRead::empty;
         std::size_t n = 0;
-        if (files_.read_identity(static_cast<unsigned>(best), id_buf_.data(), id_buf_.size(), n) !=
-            Read::ok)
-            return CardRead::unreadable;
+        if (read_copy(static_cast<unsigned>(best), n) != Read::ok) return CardRead::unreadable;
         id_len_ = n;
         return CardRead::ok;
     }

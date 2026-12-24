@@ -1,3 +1,5 @@
+import hashlib
+import re
 import unittest
 import test_http
 from app.interfaces.http import SOURCE_VERSION as VERSION  # one source: CMakeLists.txt
@@ -96,6 +98,27 @@ class InstallerTests(unittest.TestCase):
         for forbidden in (b'requestPort(', b'getPorts(', b'localStorage', b'sessionStorage', b'sendBeacon'):
             self.assertNotIn(forbidden, body)
         self.assertEqual(self.portal.request('/static/other.js')[0], '404 Not Found')
+
+    def test_usb_tool_is_our_own_unmodified_copy(self):
+        """v0.1.244: the tool that writes a device comes from this website only,
+        byte for byte the reviewed npm release, with its licences beside it."""
+        name = '/static/esptool-js-0-7-1.js'
+        status, headers, tool = self.portal.request(name)
+        self.assertEqual((status, headers['Content-Type']), ('200 OK', 'application/javascript; charset=utf-8'))
+        self.assertEqual(hashlib.sha256(tool).hexdigest(),
+                         'd6a4b0b7c9b747a7370cfa976164a962f56332d5faa7c3b45cdb95a2a8b1d456')
+        status, headers, licences = self.portal.request('/static/esptool-js-licenses.txt')
+        self.assertEqual((status, headers['Content-Type']), ('200 OK', 'text/plain; charset=utf-8'))
+        for text in (b'Apache License', b'Vitaly Puzrin', b'Jean-loup Gailly', b'atob-lite'):
+            self.assertIn(text, licences)
+        script = self.portal.request('/static/experimental-install.js')[2].decode()
+        self.assertEqual(re.findall(r"\bimport\('([^']+)'\)", script), [name])
+        # No page may run a script from another site, whatever a template says.
+        for path in ('/install', '/recovery', '/join', '/'):
+            _, headers, body = self.portal.request(path)
+            policy = dict(part.strip().split(' ', 1) for part in headers['Content-Security-Policy'].split(';'))
+            self.assertEqual(policy.get('script-src', policy['default-src']), "'self'", path)
+            self.assertEqual(re.findall(rb'<script[^>]+src="(?!/static/)[^"]*"', body), [], path)
 
     def test_recovery_and_releases(self):
         self.assertIn(b'Protect your device', self.portal.request('/recovery')[2])

@@ -67,6 +67,18 @@ does not copy or modify its source. The NimBLE NOTICE file states:
 Anyone redistributing a firmware image must keep this notice and provide the
 Apache License 2.0 text (https://www.apache.org/licenses/LICENSE-2.0).
 
+## esptool-js 0.7.1 (USB install tool, served by the website)
+
+From 0.1.244 the website serves its own copy of the USB install tool instead of
+loading it from a third-party CDN: `backend/app/static/esptool-js-0-7-1.js` is
+the unmodified `bundle.js` of the npm package esptool-js 0.7.1
+(https://github.com/espressif/esptool-js), Espressif Systems (Shanghai) CO LTD,
+Apache License 2.0. It contains pako 2.1.0 (MIT and Zlib) and atob-lite 2.0.0
+(MIT). SHA-256
+`d6a4b0b7c9b747a7370cfa976164a962f56332d5faa7c3b45cdb95a2a8b1d456`, pinned by
+`backend/tests/test_installer.py`. The full licence texts are in
+`backend/app/static/esptool-js-licenses.txt`, served beside it.
+
 ## Spleen 12x24 and 8x16 bitmap fonts (glyph data compiled into firmware images)
 
 From 0.1.218 the images also contain the printable ASCII glyphs of Spleen 8x16

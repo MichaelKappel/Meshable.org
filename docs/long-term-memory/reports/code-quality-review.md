@@ -305,3 +305,92 @@ Coverage after this round: 93.1% of 20,494 lines (from 91.6%). Still below 80%: 
 Lesson for the fuzz and simulation tests: ASan does not see an overrun that stays inside one object (an array member followed by other members). Check the sizes a driver or decoder returns against what its input declared, not only that the sanitizer is quiet.
 
 Still open: the screens of `frame.hpp` random input cannot reach; `contacts/app.hpp` remains large (state-bound sections: setup, join tags, MeshCore, channels); `shell.hpp` and `controller.hpp` (about 1,500 lines each); H7 fixture path; M2 names; M1 memory compaction.
+
+## 12. Follow-up in 0.1.243 (owner, 2026-12-23: "Quality, Quality, Quality")
+
+Correction first: the coverage totals in sections 10 and 11 were too high. `tools/coverage.py` left out files no test compiles, and one of them was `idf_bluetooth.cpp` (992 lines, all of Bluetooth). With it, v0.1.242 was at about 90%, not 93.1%. The tool now names such files next to the total.
+
+### Bluetooth adapter: nine faults fixed
+
+Found by reading the file, by scripted tests and by random event orders. The v0.1.242 adapter fails the new test in all 40 random seeds.
+
+| Fault | Effect | Fix |
+| --- | --- | --- |
+| A message timed out after 20 s on a connection the contact had opened; NimBLE keeps waiting for 30 s, and the late answer was taken for the next message. | The next message shown as Delivered although it was never sent. | The timed-out link is closed; late answers are ignored; a message sent meanwhile is told "busy". |
+| A device with a bond left from an earlier, failed or removed pairing could finish pairing while pairing mode was on without a code being shown. | A contact added without comparing codes. | Pairing needs a code accepted on that connection; choosing a device deletes any old bond first. |
+| A pairing that was given up (rejected later, bad card, time limit) kept its bond. | Leftover bonds (see above) and used-up bond places. | The bond is dropped however the pairing ends, except a contact's. |
+| Anyone could connect and do nothing. | Three idle connections blocked Bluetooth until they left. | Closed after 45 s unless secured (contacts) or paired. |
+| A connection that opened just as the time limit cancelled it ran on without a limit. | A message or pairing that could hang. | Closed at once, reported as timed out. |
+| A contact pairing again on a link carrying our message shared one "done" flag with it. | The message got no result; after an earlier message the pairing was refused. | The message ends with "busy" and the pairing starts afresh. |
+| Giving up twice on a link slow to close. | Two results for one message. | Reported once. |
+| Services and characteristics found on an earlier use of a link were kept. | Stale handles could be used. | Cleared for each use. |
+| If NimBLE failed to stop, the next start initialised it a second time. | Two hosts over the same memory (read from the code, not seen happening). | Bluetooth stays off until a restart, and the log says so. |
+
+`test_idf_bluetooth`: 658 checks including 40 seeds of 20,000 random events (connections, codes, answers, refusals, damaged data, time, closings). Before hand-off 6,000 seeds (120 million events) ran clean, and it is clean under ASan, UBSan and library assertions.
+
+### SD card identities
+
+`test_identity_files` (1,368 checks) runs the real card service and `SdFiles` on real files: a failure at every file call of a save, power lost after every possible number of bytes, 400 rounds of damaged copies, a swap during a save, two cards, and the task on its own thread. After any of these the card holds the old or the new identity, whole. One weakness fixed: a momentary read error on the newer copy at insertion silently brought back the older identity, and the next save replaced the newer one. Each copy is now read up to three times before it is given up.
+
+### Every Pager screen
+
+`test_pager_monkey` drives the real Pager shell with saved work, an archive and storage that answers, fails and changes. 200,000 steps reach all 19 screens and all 13 reviews (section 9 reached 14 and 7) and draw each in both looks; 4.5 million steps ran clean under the sanitizers. No fault found.
+
+### Static analysis and stricter checks
+
+clang-tidy 18 (clang-analyzer, bugprone, performance) over all 87 test programs and the firmware they include: no analyzer finding. 31 places read an optional without a visible check; they rely on screen state and are now exercised by the test above with library assertions on. The rest were style or false alarms, and were left. Every copy of untrusted or variable-length data in the contacts, mesh and driver code was read for overruns like the one in section 11: none found. `_GLIBCXX_ASSERTIONS` (empty optionals, array and string bounds) is now part of the ubsan and asan profiles; the whole suite passes with it. An attempt to detect overruns inside one object automatically (checked `memcpy` with `__builtin_dynamic_object_size`) did not catch the v0.1.241 NFC fault and was dropped.
+
+### State
+
+Coverage 95.2% of 21,227 lines, with no file left out: Bluetooth 96%, Pager `frame.hpp` 93% (from 69%), `idf_portable.hpp` 90% (from 80%). Below 80%: `idf_pager_session.hpp` (77%) and `main.cpp` (78%).
+
+Still open: `contacts/app.hpp` remains large (state-bound sections: setup, join tags, MeshCore, channels); `shell.hpp` and `controller.hpp` (about 1,500 lines each); H7 fixture path; M2 names; M1 memory compaction. Removing a contact while Bluetooth is off leaves its bond stored; it can no longer be used to pair, but it takes one of 16 bond places. It is not purged automatically because identities on SD cards share the bond store.
+
+## 13. Follow-up in 0.1.244 (owner, 2026-12-23: enterprise quality and automated test deep dive)
+
+Coverage says a line ran. `tools/mutate.py` asks the next question: if the line were wrong, would a test notice? It plants one small bug at a time (a flipped comparison, an off-by-one, `&&` for `||`, a wrong return) in a copy of a file, rebuilds the named tests and lists the bugs nobody caught. Reading that list found the faults below.
+
+### Firmware faults fixed
+
+| Fault | Effect | Fix and proof |
+| --- | --- | --- |
+| Meshtastic: the packet on the air was known by its place in the send queue, but giving up on an unanswered message, or putting an acknowledgement in front, moved the queue without it. | The next message was taken for the one just sent: shown as sent but never transmitted, or transmitted twice; an acknowledgement could be lost, so the sender saw "not delivered". | `sending_` moves with the queue (`Node::drop`, priority insert). `queue_moves_while_sending` fails 4 checks on 0.1.243. |
+| MeshCore: a channel message shares 160 bytes with "name: " and was cut to fit. | The end of a long message was missing at every receiver, and it was shown as sent. | Nothing is cut; the composer stops at `App::text_limit` and says "Longest message here: N characters." |
+| MeshCore: a private message of 161-200 characters was refused by the radio side as "busy". | "Retrying" for hours, never sent. | The same limit; a message written while another network ran fails at once with "too long for MeshCore". `meshcore_message_length` fails 7 checks on 0.1.243. |
+| MeshCore: transmit time was remembered for the last 64 packets only. | The 10 % hourly limit (EU 868) never took effect. The preset offered on the device is the US one, which has no such limit, so this needed settings copied from a paired contact. | `mesh/airtime.hpp` counts per minute for both networks and never less than what was sent. Meshtastic's own count could be up to a minute short; also fixed. |
+| MeshCore: an advert was dropped if the crypto worker's queue was full. | A person missing until their next advert, up to 12 hours later. The queue holds more jobs than exist today, so it is not known to have happened. | It keeps its place and is checked a moment later. |
+
+### Web installer
+
+esptool-js 0.7.1 ends an install with a reset that only releases the reset line and never asserts it ([espressif/esptool-js#279](https://github.com/espressif/esptool-js/issues/279)), so after a website install the ESP32-S3 stayed in the loader, dark, until RST or a replug. The page now restarts the device itself, as Espressif's Python esptool does: it clears a forced download boot and pulses reset, or lets the watchdog restart the chip when BOOT had been held. It also no longer stays locked if the cable is pulled during the last step. The USB tool is served by the site instead of a third-party CDN (finding A09-F001), unmodified, pinned by SHA-256 in a test, with its licences; the installer page may run scripts from the site only.
+
+`tools/check_installer.py` runs the shipped page in Chromium against a simulated ESP32-S3 (`tools/sim_esp32s3.js`: USB, loader protocol, flash, reset and watchdog) and compares all 16 MB of flash afterwards. Twelve scenarios: fresh install, update keeping data, changed layout, manual download mode, wrong chip, a flipped bit, a pulled cable, refusals. It passes with the real Pager images. With the old reset the simulated device never restarts.
+
+### Checks GitHub runs
+
+Two GitHub jobs would have failed on 0.1.243 because the hand-off checks did not include them: Clang (four errors, all in test code) and the browser check (it still expected the old install page). Both are fixed and now part of the hand-off procedure.
+
+### Tests
+
+- `codec_limits` (4,526 checks): every writer (MeshCore, Meshtastic, join links, NFC, cards, messages, the saved record) at every buffer size, every reader at every truncation, in buffers of exactly that size.
+- `identity_store_contract` (18,516): the SD identity format byte by byte, all limits, and 3,000 random changes against a model.
+- `test_meshcore` 388 to 6,391 checks, `test_meshtastic` 503 to 552, NFC driver 1,544.
+
+Planted bugs caught, before and after (random samples of 60-100; some survivors make no difference, such as `<=` for `<` where the values cannot be equal):
+
+| File | Before | After |
+| --- | --- | --- |
+| `contacts/identity_store.hpp` | 62% | 91% |
+| `mesh/meshcore.hpp` | 69% | 91% (all 290) |
+| `contacts/card.hpp` | 69% | 92% |
+| `contacts/book.hpp` | 46% | 73% |
+| `mesh/meshcore_node.hpp` | 44% | 71% |
+| `mesh/meshtastic.hpp` | 83% | 83% |
+| `mesh/node.hpp` | 71% | 73% |
+| `idf_st25r3916.hpp` | 71% | 77% |
+| `contacts/join.hpp` | 77% | 72% (another sample) |
+| `idf_bluetooth.cpp` | 83% | not repeated |
+
+Coverage 95.4% of 21,241 lines. The Python tests for the host tools were also run as an ordinary user, where the 65 that root skips take part: 323 passed (one fixture depended on the developer's own git settings; fixed). They need the usual umask 022; with 002 the host tools refuse group-writable folders, as they should. A wait in the browser check that the page's content policy could block on a slow machine is replaced.
+
+Still open: survivors in `node.hpp`, `meshcore_node.hpp`, `join.hpp` and `book.hpp`; the two networks count transmit time separately, so switching within an hour starts a second count; and the items left open in section 12.

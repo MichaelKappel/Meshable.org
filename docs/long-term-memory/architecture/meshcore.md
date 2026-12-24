@@ -36,6 +36,15 @@ THIRD_PARTY_NOTICES.md).
   so MeshCore never transmits where Meshtastic could not. The US preset
   gives the US band: 30 dBm ceiling, capped to 22 dBm by the radio, 100 %
   duty.
+- The hourly duty limit is counted by `mesh/airtime.hpp` (`AirtimeHour`, per
+  minute, shared with Meshtastic since v0.1.244). Before that MeshCore
+  remembered only its last 64 packets, which together stayed below 360
+  seconds, so the 10 % limit never took effect. Each network still counts
+  its own transmissions; switching networks within an hour starts a second
+  count.
+- Text is limited to 160 bytes; a channel message shares them with
+  "name: " (`CoreNode::channel_room`). The composer stops there and nothing
+  is cut (v0.1.244).
 - Only the official USA/Canada (Recommended) preset is offered (910.525 MHz,
   62.5 kHz, SF7, CR5). Other settings can be copied from a paired contact.
   EU/UK Narrow (869.618 MHz, 62.5 kHz, SF8) was left out: sources disagree

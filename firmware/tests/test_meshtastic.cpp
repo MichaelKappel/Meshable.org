@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <algorithm>
@@ -16,7 +17,11 @@ using namespace meshable::mesh;
 namespace mtc = meshable::contacts::meshtastic;
 
 namespace {
-
+// Where `text` occurs in a frame, or its end.
+template <typename Frame>
+auto find_text(const Frame& f, std::string_view text) {
+    return std::search(f.begin(), f.end(), text.begin(), text.end());
+}
 std::vector<std::uint8_t> hex(const char* s) {
     std::vector<std::uint8_t> out;
     auto v = [](char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; };
@@ -211,6 +216,7 @@ struct SimRadio final : LoRaRadio {
     Air* air{};
     meshtastic::LoRaParams p{};
     bool configured{}, sending{}, busy{}, refuse{};
+    bool hold{};  // the transmission is still going on
     std::vector<Frame> inbox;
     std::vector<std::vector<std::uint8_t>> sent;
     int done{};
@@ -222,7 +228,7 @@ struct SimRadio final : LoRaRadio {
     bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
     bool channel_busy() noexcept override { return busy; }
     Event poll(Frame& out) noexcept override {
-        if (done) {
+        if (done && !hold) {
             --done;
             return Event::tx_done;
         }
@@ -378,8 +384,8 @@ void run_all(std::vector<Node*> nodes, std::uint64_t& now, std::uint64_t ms) {
 std::size_t sent_id(const SimRadio& r, std::uint32_t id) {
     std::size_t n = 0;
     for (const auto& f : r.sent)
-        if (f.size() >= 12 &&
-            (f[8] | f[9] << 8 | f[10] << 16 | static_cast<std::uint32_t>(f[11]) << 24) == id)
+        if (f.size() >= 12 && (std::uint32_t{f[8]} | std::uint32_t{f[9]} << 8 |
+                               std::uint32_t{f[10]} << 16 | std::uint32_t{f[11]} << 24) == id)
             ++n;
     return n;
 }
@@ -723,7 +729,7 @@ void pki_nodes() {
     std::size_t pki_frames = 0;
     for (const auto& f : ra.sent) {
         pki_frames += f[13] == 0 ? 1 : 0;
-        CHECK(std::search(f.begin(), f.end(), "secret", "secret" + 6) == f.end());
+        CHECK(find_text(f, "secret") == f.end());
     }
     CHECK(pki_frames == 1);
     // Later messages go private at once, no waiting.
@@ -864,6 +870,174 @@ void pki_slow_worker() {
     while (a.poll(e))
         if (e.kind == Node::EventKind::delivered && e.token == 7) delivered = true;
     CHECK(got && delivered);
+}
+
+// v0.1.244: the queue may move while a packet is on the air. Each packet must
+// still be sent exactly once and reported for itself.
+void queue_moves_while_sending() {
+    auto texts = [](const SimRadio& r) {
+        std::vector<std::string> out;
+        const meshtastic::Channel def{};
+        for (const auto& f : r.sent) {
+            meshtastic::Parsed p;
+            if (meshtastic::parse(f.data(), f.size(), def, mtc::long_fast, p) &&
+                p.data.portnum == meshtastic::port_text)
+                out.emplace_back(reinterpret_cast<const char*>(p.data.payload),
+                                 p.data.payload_size);
+        }
+        return out;
+    };
+    {
+        // An unanswered private message gives up while the next one is sent.
+        Air air;
+        SimRadio r;
+        r.air = &air;
+        air.radios.push_back(&r);
+        Node a(r);
+        std::uint64_t now = 1000;
+        CHECK(a.start(config(0x1000a, "A"), now));
+        auto step = [&](std::uint64_t ms) {
+            for (std::uint64_t t = 0; t < ms; t += 50)
+                a.service(now += 50);
+        };
+        CHECK(a.send_text(0x2000b, "nobody home", 1, 1));
+        step(1500);
+        CHECK(texts(r).size() == 1);
+        step(Node::ack_timeout_ms - 2500);
+        CHECK(a.send_text(meshtastic::broadcast, "first", 2, 2));
+        r.hold = true;
+        while (texts(r).size() < 2)
+            step(50);
+        CHECK(a.send_text(meshtastic::broadcast, "second", 3, 3));
+        step(3000);  // the private message's time is up now
+        r.hold = false;
+        step(3000);
+        CHECK((texts(r) == std::vector<std::string>{"nobody home", "first", "second"}));
+        bool failed = false;
+        unsigned delivered = 0;
+        for (Node::Event e{}; a.poll(e);) {
+            failed = failed || (e.kind == Node::EventKind::failed && e.token == 1);
+            if (e.kind == Node::EventKind::delivered) delivered = delivered * 10 + e.token;
+        }
+        CHECK(failed && delivered == 23);
+    }
+    {
+        // A kept private message is read while our own message is on the air:
+        // its acknowledgement goes in front, and both are sent.
+        Air air;
+        SimRadio ra, rb;
+        ra.air = rb.air = &air;
+        air.radios.push_back(&ra);
+        air.radios.push_back(&rb);
+        Node a(ra), b(rb);
+        DeferredWorker w;
+        b.attach_worker(w);
+        std::uint64_t now = 1000;
+        CHECK(a.start(config_pki(0x1000a, "Alice", a_priv), now) &&
+              b.start(config_pki(0x2000b, "Bob", b_priv), now));
+        CHECK(a.send_text(0x2000b, "secret", 0x6161, 7));
+        for (int i = 0; i < 400 && !b.stats().pki_kept; ++i)
+            run(a, b, now, 50);
+        REQUIRE(b.stats().pki_kept == 1);
+        CHECK(b.send_text(meshtastic::broadcast, "meanwhile", 0x99, 9));
+        rb.hold = true;
+        while (texts(rb).empty())
+            run(a, b, now, 50);
+        w.drain();
+        run(a, b, now, 1000);  // read; the acknowledgement is queued
+        CHECK(b.stats().pki_received == 1);
+        rb.hold = false;
+        run(a, b, now, 3000);
+        CHECK(texts(rb).size() == 1);  // sent once
+        bool a_done = false, b_done = false;
+        for (Node::Event e{}; a.poll(e);)
+            a_done = a_done || (e.kind == Node::EventKind::delivered && e.token == 7);
+        for (Node::Event e{}; b.poll(e);)
+            b_done = b_done || (e.kind == Node::EventKind::delivered && e.token == 9);
+        CHECK(a_done && b_done && a.stats().pki_sent == 1);
+    }
+}
+
+// v0.1.244: from the mutation survivors of the node (tools/mutate.py).
+void node_details() {
+    Air air;
+    SimRadio ra, rb;
+    ra.air = rb.air = &air;
+    air.radios.push_back(&ra);
+    air.radios.push_back(&rb);
+    Node a(ra), b(rb);
+    std::uint64_t now = 1000;
+    // Another private key: another public key, also when the app does not give it.
+    auto cfg = config_pki(0x1000a, "Alice", a_priv);
+    CHECK(a.start(cfg, now) && a.public_key() == key32(a_pub));
+    cfg.private_key = key32(b_priv);
+    CHECK(a.start(cfg, now) && a.public_key() == key32(b_pub));
+    cfg.pki = false;
+    CHECK(a.start(cfg, now) && a.public_key() == x25519::Key{});
+    cfg.pki = true;
+    CHECK(a.start(cfg, now) && a.public_key() == key32(b_pub));
+
+    // Refused: nothing, no id, no token, a token already waiting, too long.
+    CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x2000b, "B"), now));
+    const auto everyone = meshtastic::broadcast;
+    CHECK(!a.send_text(everyone, nullptr, 1, 1) && !a.send_text(everyone, "", 1, 1) &&
+          !a.send_text(everyone, "x", 0, 1) && !a.send_text(everyone, "x", 1, 0) &&
+          !a.send_text(0, "x", 1, 1));
+    CHECK(a.send_text(everyone, "x", 1, 1) && !a.send_text(everyone, "y", 2, 1));
+    const std::string longest(meshtastic::max_payload - 5, 'l');  // port, tag and length of two
+    CHECK(!a.send_text(everyone, (longest + "l").c_str(), 3, 3) &&
+          a.send_text(everyone, longest.c_str(), 3, 3));
+    run(a, b, now, 5000);
+    // Several private messages arrive while ours wait: the acknowledgements
+    // go first, in their own order, and ours keep theirs.
+    ra.sent.clear();
+    ra.busy = true;
+    for (std::uint32_t i = 0; i < 3; ++i)
+        CHECK(a.send_text(everyone, (std::string("own ") + char('1' + i)).c_str(), 10 + i, 10 + i));
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        CHECK(b.send_text(0x1000a, "to you", 20 + i, 20 + i));
+        run(a, b, now, 1500);
+    }
+    ra.busy = false;
+    run(a, b, now, 15000);
+    std::vector<std::string> order;
+    for (const auto& f : ra.sent) {
+        meshtastic::Parsed p;
+        if (!meshtastic::parse(f.data(), f.size(), {}, mtc::long_fast, p)) continue;
+        if (p.data.portnum == meshtastic::port_text)
+            order.emplace_back(reinterpret_cast<const char*>(p.data.payload), p.data.payload_size);
+        else if (p.data.portnum == meshtastic::port_routing)
+            order.push_back("ack " + std::to_string(p.data.request_id));
+    }
+    CHECK(order.size() == 5 && std::count(order.begin(), order.end(), "ack 20") == 1 &&
+          std::count(order.begin(), order.end(), "ack 21") == 1);
+    order.erase(std::remove_if(order.begin(), order.end(),
+                               [](const std::string& o) { return o[0] == 'a'; }),
+                order.end());
+    std::sort(order.begin(), order.end());
+    CHECK((order == std::vector<std::string>{"own 1", "own 2", "own 3"}));
+
+    // Nobody reads the events for a while: results are kept, arrival notices
+    // make room, and the order stays.
+    Node::Event e{};
+    while (a.poll(e)) {
+    }
+    std::vector<std::uint32_t> want;
+    for (std::uint32_t i = 0; i < 9; ++i) {
+        CHECK(a.send_text(everyone, "mine", 100 + i, 100 + i));
+        want.push_back(100 + i);
+        run(a, b, now, 1500);
+        CHECK(b.send_text(everyone, "theirs", 200 + i, 200 + i));
+        run(a, b, now, 1500);
+        while (b.poll(e)) {
+        }
+    }
+    std::vector<std::uint32_t> got;
+    unsigned events = 0;
+    for (; a.poll(e); ++events)
+        if (e.kind == Node::EventKind::delivered) got.push_back(e.token);
+    CHECK(events <= Node::events_capacity && got.size() >= 6);
+    CHECK(std::equal(got.begin(), got.end(), want.begin()));
 }
 
 void pki_retry_after_nak() {
@@ -1034,8 +1208,7 @@ void licensed_mode() {
     // The text is readable on air (no key): it appears in the frame.
     bool visible = false;
     for (const auto& fr : ra.sent)
-        visible = visible ||
-                  std::search(fr.begin(), fr.end(), "plain text", "plain text" + 10) != fr.end();
+        visible = visible || find_text(fr, "plain text") != fr.end();
     CHECK(visible);
 }
 
@@ -1272,6 +1445,8 @@ int main() {
     pki_nodes();
     pki_slow_worker();
     pki_retry_after_nak();
+    queue_moves_while_sending();
+    node_details();
     pki_no_legacy();
     stock_relay_rules();
     licensed_mode();

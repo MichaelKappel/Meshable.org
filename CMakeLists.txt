@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.242 LANGUAGES CXX)
+project(Meshable VERSION 0.1.244 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -16,6 +16,11 @@ endif()
 if(NOT MESHABLE_TEST_PROFILE STREQUAL "release")
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
     message(FATAL_ERROR "Instrumented profiles require Linux GCC or Clang")
+  endif()
+  # v0.1.243: library assertions too (empty optionals, array and string_view
+  # bounds), which neither sanitizer sees inside one object.
+  if(MESHABLE_TEST_PROFILE MATCHES "^(ubsan|asan)$")
+    add_compile_definitions(_GLIBCXX_ASSERTIONS)
   endif()
   if(MESHABLE_TEST_PROFILE STREQUAL "ubsan")
     add_compile_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
@@ -37,6 +42,12 @@ if(MSVC)
   add_compile_options(/W4 /WX)
 else()
   add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+endif()
+# GCC's UBSan adds null checks before calls, and with optimization this warning
+# then reports the null branch it added itself ("null destination pointer").
+# The release and asan profiles still enforce it on the same code.
+if(MESHABLE_TEST_PROFILE STREQUAL "ubsan" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-Wno-format-truncation)
 endif()
 add_library(dualmesh_core firmware/core/src/messaging.cpp firmware/core/src/inbox.cpp firmware/core/src/wire_frame.cpp)
 target_include_directories(dualmesh_core PUBLIC firmware/core/include)
@@ -284,6 +295,11 @@ if(BUILD_TESTING AND UNIX)
     SOURCES firmware/tests/test_app_monkey.cpp
     INCLUDES firmware/core/include firmware/tests
     DEFINITIONS MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
+  # v0.1.243: random input through every screen and review of the Pager shell.
+  meshable_add_test(pager_monkey test_pager_monkey
+    SOURCES firmware/tests/test_pager_monkey.cpp
+    INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core Threads::Threads)
   # v0.1.241: deterministic mutation fuzzing of every decoder of untrusted bytes.
   meshable_add_test(decoder_fuzz test_decoder_fuzz
     SOURCES firmware/tests/test_decoder_fuzz.cpp
@@ -298,6 +314,11 @@ if(BUILD_TESTING AND UNIX)
   meshable_add_test(bq25896_decode test_bq25896
     SOURCES firmware/tests/test_bq25896.cpp
     INCLUDES firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests)
+  # v0.1.243: the real NimBLE adapter against a NimBLE stand-in.
+  meshable_add_test(idf_bluetooth_link test_idf_bluetooth
+    SOURCES firmware/tests/test_idf_bluetooth.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include
+    LIBS Threads::Threads)
   meshable_add_test(idf_worker_threads test_idf_worker
     SOURCES firmware/tests/test_idf_worker.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include
@@ -313,6 +334,19 @@ if(BUILD_TESTING AND UNIX)
     SOURCES firmware/tests/test_portable_profile.cpp
     INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
     LIBS dualmesh_core)
+  meshable_add_test(identity_store_contract test_identity_store
+    SOURCES firmware/tests/test_identity_store.cpp
+    INCLUDES firmware/core/include firmware/tests)
+  meshable_add_test(codec_limits test_codec_limits
+    SOURCES firmware/tests/test_codec_limits.cpp
+    INCLUDES firmware/core/include firmware/tests)
+  # v0.1.243: SD card identities on real files, with failures and power cuts.
+  if(UNIX)
+    meshable_add_test(identity_files_faults test_identity_files
+      SOURCES firmware/tests/test_identity_files.cpp
+      INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
+      LIBS dualmesh_core Threads::Threads)
+  endif()
   meshable_add_test(tdeck_plus_stub_contract test_tdeck_plus
     SOURCES firmware/tests/test_tdeck_plus.cpp
     INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121

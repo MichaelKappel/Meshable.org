@@ -57,7 +57,8 @@ struct FakeBq27220 {
                 mac_address = static_cast<std::uint16_t>((mac_address & 0xff00U) | tx[1]);
                 return true;
             case 0x3f:
-                mac_address = static_cast<std::uint16_t>((mac_address & 0x00ffU) | (tx[1] << 8U));
+                mac_address =
+                    static_cast<std::uint16_t>((mac_address & 0x00ffU) | (unsigned{tx[1]} << 8U));
                 return true;
             case 0x60:
                 mac_sum = tx[1];

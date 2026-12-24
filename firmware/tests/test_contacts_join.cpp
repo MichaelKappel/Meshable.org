@@ -1071,6 +1071,111 @@ void meshcore_end_to_end() {
     CHECK(has(a.screen(), "Help relay messages"));
 }
 
+// v0.1.244: MeshCore carries 160 bytes. A longer private message was refused
+// by the radio side and retried for hours as "retrying"; a longer channel
+// message lost its end and was shown as sent. The composer now stops at what
+// the network carries, and a message written before the switch says why.
+void meshcore_message_length() {
+    Air air;
+    CoreDevice a(61, air), b(62, air);
+    std::uint64_t now = 1000;
+    setup(a, "Alice", 1, now);
+    setup(b, "Bob", 1, now);
+    auto network = [&](CoreDevice& d, int row) {  // My network > My radio settings > row
+        d.app.hide();
+        d.app.show();
+        for (int i = 0; i < 4; ++i)
+            d.app.input(Key::back, 0, now);
+        for (int i = 0; i < 9; ++i)
+            d.app.input(Key::up, 0, now);
+        const int people = static_cast<int>(d.app.state().book.size());
+        for (int i = 0; i < 2 + people; ++i)
+            d.app.input(Key::down, 0, now);
+        d.app.input(Key::select, 0, now);
+        REQUIRE(d.app.view() == App::View::network);
+        for (int i = 0; i < 6 && d.app.view() != App::View::settings; ++i) {
+            const bool on = has(d.screen(), "MeshCore: 910") || d.core.running();
+            for (int k = 0; k < (on ? 2 : 3); ++k)
+                d.app.input(Key::down, 0, now);
+            d.app.input(Key::select, 0, now);
+        }
+        REQUIRE(d.app.view() == App::View::settings);
+        for (int i = 0; i < row; ++i)
+            d.app.input(Key::down, 0, now);
+        d.app.input(Key::select, 0, now);
+    };
+    for (auto* d : {&a, &b}) {
+        network(*d, 2);
+        REQUIRE(d->app.view() == App::View::pick);
+        d->app.input(Key::down, 0, now);
+        d->app.input(Key::select, 0, now);
+    }
+    tick({&a, &b}, now, 33000);
+    REQUIRE(a.core.running() && a.app.state().book.size() == 1);
+    auto open = [&](int row) {  // 0 Public, 1 Bob
+        a.app.hide();
+        a.app.show();
+        for (int i = 0; i < 4; ++i)
+            a.app.input(Key::back, 0, now);
+        for (int i = 0; i < 9; ++i)
+            a.app.input(Key::up, 0, now);
+        for (int i = 0; i < row; ++i)
+            a.app.input(Key::down, 0, now);
+        a.app.input(Key::select, 0, now);
+        if (row) a.app.input(Key::select, 0, now);
+        REQUIRE(a.app.view() == App::View::chat);
+    };
+    auto received = [&](const std::string& text) {
+        for (std::size_t i = 0; i < b.app.chat().size(); ++i)
+            if (std::string(b.app.chat().at(i)->text.chars.data()) == text) return true;
+        return false;
+    };
+    // The Public channel: "Alice: " and the text share the 160 bytes.
+    open(0);
+    a.type(std::string(153, 'x').c_str(), now);
+    CHECK(a.app.draft().size() == 153 && !has(a.screen(), "Longest message"));
+    a.type("yz", now);
+    CHECK(a.app.draft().size() == 153 && has(a.screen(), "Longest message here: 153"));
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 4000);
+    CHECK(received("Alice: " + std::string(153, 'x')));  // nothing cut
+    // A private message: all 160.
+    open(1);
+    a.type((std::string(159, 'p') + "q").c_str(), now);
+    CHECK(a.app.draft().size() == 160);
+    a.type("r", now);
+    CHECK(a.app.draft().size() == 160 && has(a.screen(), "Longest message here: 160"));
+    a.app.input(Key::select, 0, now);
+    tick({&a, &b}, now, 9000);
+    CHECK(received(std::string(159, 'p') + "q"));
+    // Off MeshCore the limit is 200 again. What was written there and cannot
+    // go over MeshCore fails at once, with the reason.
+    network(a, 3);
+    CHECK(!a.app.use_meshcore());
+    tick({&a, &b}, now, 300);
+    open(1);
+    a.type(std::string(201, 'w').c_str(), now);
+    CHECK(a.app.draft().size() == 200 && has(a.screen(), "Longest message here: 200"));
+    a.app.input(Key::select, 0, now);
+    a.type(std::string(170, 'v').c_str(), now);  // and one still being written
+    network(a, 3);
+    CHECK(a.app.use_meshcore());
+    tick({&a, &b}, now, 40000);
+    const Entry* last = nullptr;
+    for (std::size_t i = 0; i < a.app.chat().size(); ++i)
+        if (a.app.chat().at(i)->direction == Direction::outgoing) last = a.app.chat().at(i);
+    REQUIRE(last && last->text.size() == 200);
+    CHECK(last->status == Status::failed && last->failure == Failure::too_long);
+    open(1);
+    CHECK(has(a.screen(), "Not sent: too long for MeshCore."));
+    REQUIRE(a.app.draft().size() == 170);
+    {
+        const auto count = a.app.chat().size();
+        a.app.input(Key::select, 0, now);
+        CHECK(a.app.chat().size() == count && has(a.screen(), "Longest message here: 160"));
+    }
+}
+
 // v0.1.233: People nearby (My network) lists everyone the running network
 // has heard; choosing one opens a chat-ready contact. Its first row
 // announces this device now, at most once a minute.
@@ -1450,6 +1555,7 @@ int main() {
     relay_option();
     mesh_key();
     meshcore_end_to_end();
+    meshcore_message_length();
     nearby_and_announce();
     hashtag_channel_app();
     slow_worker_app();

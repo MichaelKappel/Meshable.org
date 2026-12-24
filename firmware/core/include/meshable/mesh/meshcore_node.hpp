@@ -35,6 +35,7 @@
 // the band that contains the whole MeshCore channel (already reviewed
 // values); a channel outside every unlicensed band is refused, so this
 // node never transmits anywhere the Meshtastic node could not.
+#include "airtime.hpp"
 #include "meshcore.hpp"
 #include "node.hpp"
 #include "recent.hpp"
@@ -127,8 +128,7 @@ public:
     // Public plus up to four hashtag channels (v0.1.234).
     static constexpr std::size_t channels_capacity = 5;
     static constexpr std::uint64_t first_advert_ms = 20000,
-                                   advert_interval_ms = 12ull * 3600 * 1000,
-                                   window_ms = 3600ull * 1000, ack_delay_ms = 200,
+                                   advert_interval_ms = 12ull * 3600 * 1000, ack_delay_ms = 200,
                                    path_delay_ms = 500;
     static constexpr std::uint8_t secret_unknown = 0, secret_busy = 1, secret_ready = 2,
                                   secret_bad = 3;
@@ -211,7 +211,7 @@ public:
     const meshtastic::LoRaParams& params() const noexcept { return params_; }
     const CoreConfig& config() const noexcept { return cfg_; }
     const Stats& stats() const noexcept { return stats_; }
-    std::uint64_t airtime_used_us() const noexcept { return window_used(now_); }
+    std::uint64_t airtime_used_us() const noexcept { return airtime_.used(now_); }
 
     // ---- people ---------------------------------------------------------------
     const Peer* find(const ed25519::PublicKey& key) const noexcept {
@@ -357,6 +357,8 @@ public:
     bool send_channel(const char* text, std::uint32_t token) noexcept {
         return send_channel(0, text, token);
     }
+    // The longest channel text: MeshCore sends "name: text" in 160 bytes.
+    std::size_t channel_room() const noexcept { return meshcore::max_text - 2 - cfg_.name.size(); }
     // The same on channel `slot` (0 Public, 1.. hashtag channels).
     bool send_channel(std::size_t slot, const char* text, std::uint32_t token) noexcept {
         if (!running_ || !text || !*text || !token || slot >= channels_capacity ||
@@ -367,7 +369,7 @@ public:
         q.kind = Kind::channel;
         q.channel = static_cast<std::uint8_t>(slot);
         q.token = token;
-        if (n > q.text.size()) return false;
+        if (n > channel_room()) return false;  // never cut (v0.1.244)
         std::memcpy(q.text.data(), text, n);
         q.text_len = n;
         q.timestamp = unique_time();
@@ -644,20 +646,22 @@ private:
         }
         if (running_ && verify_job_.idle()) {
             while (adverts_waiting_size_) {
-                const auto packet = adverts_waiting_[0];
-                for (std::size_t i = 1; i < adverts_waiting_size_; ++i)
-                    adverts_waiting_[i - 1] = adverts_waiting_[i];
-                --adverts_waiting_size_;
+                const auto& packet = adverts_waiting_[0];
                 // Still newer than what we know? (Another advert may have come first.)
                 ed25519::PublicKey key{};
                 std::memcpy(key.data(), packet.payload.data(), 32);
                 const auto ts = meshtastic::get32(packet.payload.data() + 32);
-                if (const auto* known = find(key);
-                    known && known->last_advert && ts <= known->last_advert)
-                    continue;
-                verify_job_.packet = packet;
-                if (worker_->submit(verify_job_)) any = true;
-                break;
+                const auto* known = find(key);
+                const bool stale = known && known->last_advert && ts <= known->last_advert;
+                if (!stale) {
+                    verify_job_.packet = packet;
+                    if (!worker_->submit(verify_job_)) break;  // full: it keeps its place
+                    any = true;
+                }
+                for (std::size_t i = 1; i < adverts_waiting_size_; ++i)
+                    adverts_waiting_[i - 1] = adverts_waiting_[i];
+                --adverts_waiting_size_;
+                if (!stale) break;
             }
         }
         if (running_ && sign_job_.idle())
@@ -778,17 +782,6 @@ private:
         return true;
     }
 
-    std::uint64_t window_used(std::uint64_t now) const noexcept {
-        std::uint64_t sum = 0;
-        for (const auto& s : spends_)
-            if (s.us && now < s.at + window_ms) sum += s.us;
-        return sum;
-    }
-    void spend(std::uint64_t now, std::uint64_t us) noexcept {
-        spends_[spend_next_] = Spend{now, us};
-        spend_next_ = (spend_next_ + 1) % spends_.size();
-    }
-
     void transmit_next() noexcept {
         for (std::size_t i = 0; i < queued_; ++i) {
             auto& q = queue_[i];
@@ -810,8 +803,7 @@ private:
                 return;
             }
             const auto cost = meshtastic::airtime_us(params_, q.size);
-            const auto allowed = window_ms * 1000u * params_.duty_permille / 1000u;
-            if (params_.duty_permille < 1000 && window_used(now_) + cost > allowed) {
+            if (!airtime_.allows(now_, cost, params_.duty_permille)) {
                 if (q.token) emit_failed(q.token, Failure::busy);
                 drop(i);
                 return;
@@ -824,7 +816,7 @@ private:
                 q.not_before = now_ + 500 + jitter(500);
                 return;
             }
-            spend(now_, cost);
+            airtime_.add(now_, cost);
             transmitting_ = true;
             sending_ = i;
             return;
@@ -1162,10 +1154,6 @@ private:
         events_[events_size_++] = e;
     }
 
-    struct Spend {
-        std::uint64_t at{}, us{};
-    };
-
     LoRaRadio& radio_;
     CoreConfig cfg_{};
     meshtastic::LoRaParams params_{};
@@ -1190,8 +1178,7 @@ private:
     std::size_t adverts_waiting_size_{};
     Recent<meshcore::Hash, 64> seen_{};
     Recent<std::uint32_t, 16> recent_{};  // texts already shown, by recent_key()
-    std::array<Spend, 64> spends_{};
-    std::size_t spend_next_{};
+    AirtimeHour airtime_{};
     Stats stats_{};
 };
 

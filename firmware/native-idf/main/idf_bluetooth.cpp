@@ -101,6 +101,10 @@ struct Conn {
     Step step{Step::idle};
     Address peer{};
     bool ours{}, code_pending{}, done{}, timed_out{}, sending{};
+    bool compared{};        // our user accepted the six-digit code on this connection
+    bool paired{};          // cards exchanged: the bond belongs to a contact now
+    bool secured{};         // encrypted and authenticated
+    std::uint32_t since{};  // ticks when it opened, or when its code appeared
     std::uint16_t mtu{23}, start{}, end{}, card_handle{}, hello_handle{}, inbox_handle{};
     std::uint32_t token{};
     std::uint16_t size{}, card_size{};
@@ -127,11 +131,14 @@ std::array<Seen, 8> seen{};
 std::size_t seen_count{};
 Event scratch{};
 ble_npl_event command_event{};
-ble_npl_callout guard{};
+ble_npl_callout guard{}, sweep{};
 bool npl_ready{};
 
 constexpr std::uint32_t pair_guard_ms = 40000, send_guard_ms = 20000;
 constexpr std::int32_t connect_ms = 8000;
+// How long someone who connected to us may take to get to a useful state
+// (longer than NimBLE's 30 s pairing limit), and how often that is checked.
+constexpr std::uint32_t inbound_ms = 45000, sweep_ms = 5000;
 
 // Service table, filled at start (no C designated initializers in C++17).
 ble_gatt_chr_def characteristics[4]{};
@@ -159,6 +166,13 @@ Conn* find(std::uint16_t handle) noexcept {
     for (auto& c : conns)
         if (c.kind != Kind::free && c.handle == handle) return &c;
     return nullptr;
+}
+// The connection a client callback belongs to, unless its work already ended
+// (finished, given up, timed out or handed over to a new pairing): late
+// answers must not act on it.
+Conn* active(std::uint16_t handle) noexcept {
+    Conn* c = find(handle);
+    return c && c == outgoing && !c->done && !c->timed_out ? c : nullptr;
 }
 Conn* find(const Address& a) noexcept {
     for (auto& c : conns)
@@ -201,6 +215,16 @@ void arm(std::uint32_t ms) noexcept {
 }
 void disarm() noexcept {
     if (npl_ready) ble_npl_callout_stop(&guard);
+}
+
+// Runs the sweep while anyone is connected to us without being secured.
+void watch_inbound() noexcept {
+    if (!npl_ready || ble_npl_callout_is_active(&sweep)) return;
+    for (const auto& c : conns)
+        if (c.kind != Kind::free && !c.ours && !(c.kind == Kind::incoming && c.secured)) {
+            ble_npl_callout_reset(&sweep, ble_npl_time_ms_to_ticks32(sweep_ms));
+            return;
+        }
 }
 
 int gap_event(ble_gap_event* event, void* arg);
@@ -262,11 +286,13 @@ void closed(Conn& c, bool was_open) noexcept {
     if (c.sending && !c.done) send_result(c.token, false, why);
     if ((c.kind == Kind::pair_out || c.kind == Kind::pair_in) && !c.done) {
         pair_failed(c.peer, c.code_pending ? Failure::link_lost : why);
-        // A bond may exist without a completed card exchange; drop it.
-        if (was_open) {
-            const auto a = to(c.peer);
-            ble_store_util_delete_peer(&a);
-        }
+    }
+    // A bond may exist without a completed card exchange; drop it, however the
+    // pairing ended (v0.1.243: also after abort()). A contact keeps theirs.
+    if ((c.kind == Kind::pair_out || c.kind == Kind::pair_in) && !c.paired && was_open &&
+        !is_trusted(c.peer)) {
+        const auto a = to(c.peer);
+        ble_store_util_delete_peer(&a);
     }
     release(c);
 }
@@ -313,8 +339,12 @@ Failure att_failure(std::uint16_t status) noexcept {
 
 // ---- GATT client chain: MTU -> service -> characteristics -> read/write ------
 int on_written(std::uint16_t handle, const ble_gatt_error* error, ble_gatt_attr*, void*) {
+    // Not active(): a write that got through just after the time limit on our
+    // own connection still counts; `done` means its result was reported.
     Conn* c = find(handle);
-    if (!c) return 0;
+    if (!c || c != outgoing || c->done ||
+        (c->step != Step::write_hello && c->step != Step::write_inbox))
+        return 0;
     if (error->status != 0) {
         abort(*c, att_failure(error->status));
         return 0;
@@ -329,6 +359,7 @@ int on_written(std::uint16_t handle, const ble_gatt_error* error, ble_gatt_attr*
             return 0;
         }
         scratch.card = *card;
+        c->paired = true;
         emit(scratch);
         ESP_LOGI(tag, "paired (we connected)");
     } else {
@@ -355,7 +386,7 @@ void write(Conn& c, const std::uint8_t* data, std::uint16_t size) noexcept {
 }
 
 int on_card(std::uint16_t handle, const ble_gatt_error* error, ble_gatt_attr* attr, void*) {
-    Conn* c = find(handle);
+    Conn* c = active(handle);
     if (!c) return 0;
     if (error->status == 0 && attr) {
         const auto len = OS_MBUF_PKTLEN(attr->om);
@@ -382,7 +413,7 @@ int on_card(std::uint16_t handle, const ble_gatt_error* error, ble_gatt_attr* at
 }
 
 int on_chr(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt_chr* chr, void*) {
-    Conn* c = find(handle);
+    Conn* c = active(handle);
     if (!c) return 0;
     if (error->status == 0 && chr) {
         if (ble_uuid_cmp(&chr->uuid.u, &card_uuid.u) == 0)
@@ -417,7 +448,7 @@ int on_chr(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt_chr
 }
 
 int on_service(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt_svc* svc, void*) {
-    Conn* c = find(handle);
+    Conn* c = active(handle);
     if (!c) return 0;
     if (error->status == 0 && svc) {
         c->start = svc->start_handle;
@@ -435,7 +466,7 @@ int on_service(std::uint16_t handle, const ble_gatt_error* error, const ble_gatt
 }
 
 int on_mtu(std::uint16_t handle, const ble_gatt_error* error, std::uint16_t mtu, void*) {
-    Conn* c = find(handle);
+    Conn* c = active(handle);
     if (!c) return 0;
     if (error->status == 0) c->mtu = mtu;
     c->step = Step::service;
@@ -445,6 +476,7 @@ int on_mtu(std::uint16_t handle, const ble_gatt_error* error, std::uint16_t mtu,
 }
 
 void begin_client(Conn& c) noexcept {
+    c.start = c.end = c.card_handle = c.hello_handle = c.inbox_handle = 0;
     c.step = Step::mtu;
     if (ble_gattc_exchange_mtu(c.handle, on_mtu, nullptr) != 0) {
         // MTU already exchanged on a reused connection: go straight on.
@@ -472,7 +504,8 @@ int access(std::uint16_t handle, std::uint16_t, ble_gatt_access_ctxt* ctxt, void
     if (ble_hs_mbuf_to_flat(ctxt->om, buffer, sizeof buffer, &len) != 0)
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (which == 1) {  // hello: the pairing device's card
-        if (c->kind != Kind::pair_in || c->done) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+        if (c->kind != Kind::pair_in || c->done || !c->compared)
+            return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
         const auto card = decode_card(buffer, len);
         if (!card) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
         if (!room()) return BLE_ATT_ERR_INSUFFICIENT_RES;
@@ -481,7 +514,7 @@ int access(std::uint16_t handle, std::uint16_t, ble_gatt_access_ctxt* ctxt, void
         scratch.peer = c->peer;
         scratch.card = *card;
         emit(scratch);
-        c->done = true;
+        c->done = c->paired = true;
         ESP_LOGI(tag, "paired (they connected)");
         return 0;
     }
@@ -560,6 +593,10 @@ int gap_event(ble_gap_event* event, void*) {
                 c->handle = event->connect.conn_handle;
                 c->peer = peer;
                 c->step = Step::securing;
+                if (c->timed_out) {  // opened just as the time limit cancelled it
+                    abort(*c, Failure::timeout);
+                    return 0;
+                }
                 if (ble_gap_security_initiate(c->handle) != 0) abort(*c, Failure::security);
             } else {
                 // Contacts always connect as contacts, even while we pair with
@@ -573,6 +610,8 @@ int gap_event(ble_gap_event* event, void*) {
                 }
                 c->handle = event->connect.conn_handle;
                 c->peer = peer;
+                c->since = ble_npl_time_get();
+                watch_inbound();
             }
             advertise();
             return 0;
@@ -599,6 +638,13 @@ int gap_event(ble_gap_event* event, void*) {
                 abort(*c, Failure::rejected);
                 return 0;
             }
+            // Pairing always compares a code on this connection. A bond left
+            // over from before is not enough to become a contact.
+            if ((c->kind == Kind::pair_out || c->kind == Kind::pair_in) && !c->compared) {
+                abort(*c, Failure::security);
+                return 0;
+            }
+            c->secured = true;
             if (c == outgoing && c->step == Step::securing) begin_client(*c);
             return 0;
         }
@@ -612,8 +658,20 @@ int gap_event(ble_gap_event* event, void*) {
                 reject_io(event->passkey.conn_handle, event->passkey.params.action);
                 return 0;
             }
-            if (c->kind == Kind::incoming) c->kind = Kind::pair_in;
+            if (c->kind == Kind::incoming) {
+                // A contact pairs again on a connection that may be carrying
+                // our message: that one ends here, and `done` starts afresh
+                // for the pairing.
+                if (c->sending && !c->done) send_result(c->token, false, Failure::busy);
+                if (c == outgoing) {
+                    outgoing = nullptr;
+                    disarm();
+                }
+                c->sending = c->done = false;
+                c->kind = Kind::pair_in;
+            }
             c->code_pending = true;
+            c->since = ble_npl_time_get();
             scratch = Event{};
             scratch.kind = EventKind::code;
             scratch.peer = c->peer;
@@ -669,6 +727,8 @@ void connect(Kind kind, const Address& peer) noexcept {
     if (ble_gap_disc_active()) ble_gap_disc_cancel();
     if (ble_gap_adv_active()) ble_gap_adv_stop();
     const auto addr = to(peer);
+    // Pair from scratch: an old bond would skip the code comparison.
+    if (kind == Kind::pair_out) ble_store_util_delete_peer(&addr);
     const int rc = ble_gap_connect(own_type, &addr, connect_ms, nullptr, gap_event, nullptr);
     if (rc != 0) {
         ESP_LOGW(tag, "connect failed: %d", rc);
@@ -715,6 +775,7 @@ void run(const Command& cmd) noexcept {
             ble_sm_io io{};
             io.action = BLE_SM_IOACT_NUMCMP;
             io.numcmp_accept = cmd.flag ? 1 : 0;
+            c->compared = cmd.flag;
             ble_sm_inject_io(c->handle, &io);
             if (!cmd.flag) abort(*c, Failure::rejected);
             break;
@@ -725,7 +786,7 @@ void run(const Command& cmd) noexcept {
                 break;
             }
             // Already connected and secured (they are talking to us): reuse the link.
-            if (Conn* c = find(cmd.peer); c && c->kind == Kind::incoming) {
+            if (Conn* c = find(cmd.peer); c && c->kind == Kind::incoming && !c->timed_out) {
                 if (ble_gap_conn_find(c->handle, &desc_scratch) == 0 &&
                     desc_scratch.sec_state.authenticated) {
                     c->sending = true;
@@ -768,11 +829,29 @@ void on_guard(ble_npl_event*) {
     } else if (c->ours) {
         ble_gap_terminate(c->handle, BLE_ERR_REM_USER_CONN_TERM);
     } else {
-        send_result(c->token, false, Failure::timeout);
+        // A link they opened. Close it too: a late answer to this message
+        // would otherwise be taken for the answer to the next one. (`done`:
+        // already given up, but the connection is slow to close.)
+        if (!c->done) send_result(c->token, false, Failure::timeout);
         c->done = true;
         c->sending = false;
         outgoing = nullptr;
+        ble_gap_terminate(c->handle, BLE_ERR_REM_USER_CONN_TERM);
     }
+}
+
+// Someone who connected to us and never secures the link or never finishes
+// pairing would hold one of the three connections for ever.
+void on_sweep(ble_npl_event*) {
+    const auto now = ble_npl_time_get();
+    for (auto& c : conns) {
+        if (c.kind == Kind::free || c.ours || (c.kind == Kind::incoming && c.secured)) continue;
+        if (now - c.since >= ble_npl_time_ms_to_ticks32(inbound_ms)) {
+            ESP_LOGW(tag, "closing an idle connection");
+            abort(c, Failure::timeout);
+        }
+    }
+    watch_inbound();
 }
 
 void on_sync() {
@@ -883,6 +962,7 @@ bool IdfBluetooth::start() noexcept {
     ble_store_config_init();
     ble_npl_event_init(&command_event, on_command, nullptr);
     ble_npl_callout_init(&guard, nimble_port_get_dflt_eventq(), on_guard, nullptr);
+    ble_npl_callout_init(&sweep, nimble_port_get_dflt_eventq(), on_sweep, nullptr);
     npl_ready = true;
     xQueueReset(commands);
     state = State::starting;
@@ -894,14 +974,17 @@ void IdfBluetooth::stop() noexcept {
     const auto s = state.load();
     if (s == State::off || s == State::stopping) return;
     state = State::stopping;
-    if (nimble_port_stop() == 0) {
-        ble_npl_callout_deinit(&guard);
-        ble_npl_event_deinit(&command_event);
-        npl_ready = false;
-        nimble_port_deinit();
-    } else {
-        ESP_LOGW(tag, "nimble_port_stop failed");
+    if (nimble_port_stop() != 0) {
+        // The host still runs; starting a second one would corrupt it. Stay in
+        // `stopping`, so start() reports failure until the device restarts.
+        ESP_LOGW(tag, "nimble_port_stop failed; restart the device to use Bluetooth again");
+        return;
     }
+    ble_npl_callout_deinit(&guard);
+    ble_npl_callout_deinit(&sweep);
+    ble_npl_event_deinit(&command_event);
+    npl_ready = false;
+    nimble_port_deinit();
     for (auto& c : conns)
         c = Conn{};
     outgoing = nullptr;

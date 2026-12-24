@@ -751,6 +751,20 @@ private:
         if (mc_running()) return c.card.has_meshcore_key();
         return mt_running() && c.card.node && c.card.node != mesh::meshtastic::broadcast;
     }
+    // The longest message for this contact on the network running now
+    // (v0.1.244): MeshCore carries 160 bytes, a channel's sender name included.
+    std::size_t text_limit(const Contact& c) const noexcept {
+        if (!mc_running()) return text_max;
+        if (is_channel(c.card.id)) return core_->channel_room();
+        return c.card.has_meshcore_key() && c.via != Via::bluetooth ? mesh::meshcore::max_text
+                                                                    : text_max;
+    }
+    void note_limit(std::size_t limit) noexcept {
+        char text[48];
+        fit(text, sizeof text, "Longest message here: %u characters.",
+            static_cast<unsigned>(limit));
+        note_copy(text, view_);
+    }
     // A 2.4 GHz region on a radio that cannot use it (SX1262) is refused at
     // the picker rather than ending in LORA ERROR.
     bool region_usable(std::uint8_t code) const noexcept {
@@ -830,9 +844,12 @@ private:
                 pend.bt = true;
             }
         }
-        if (route.lora && send_lora(*c, *entry)) pend.lora = true;
+        // Written while another network ran: say so instead of trying forever.
+        const bool fits = entry->text.size() <= text_limit(*c);
+        if (route.lora && fits && send_lora(*c, *entry)) pend.lora = true;
         if (!pend.bt && !pend.lora) {
-            chat_.not_delivered(token, Failure::busy, now_);
+            chat_.not_delivered(token, route.lora && !fits ? Failure::too_long : Failure::busy,
+                                now_);
             return;
         }
         remember(pend);
@@ -1294,10 +1311,12 @@ private:
 
     // ---- chat --------------------------------------------------------------
     void chat_input(Key key, char c) noexcept {
-        if (!current()) {
+        const auto* to = current();
+        if (!to) {
             view_ = View::list;
             return;
         }
+        const auto limit = text_limit(*to);
         switch (key) {
             case Key::back:
                 view_ = is_channel(selected_) ? View::list : View::contact;
@@ -1315,8 +1334,9 @@ private:
             }
             case Key::character: {
                 const auto n = draft_.size();
-                if (c >= 32 && c <= 126 && n < text_max && !(n == 0 && c == ' '))
-                    draft_.chars[n] = c;
+                if (c < 32 || c > 126 || (n == 0 && c == ' ')) return;
+                if (n >= limit) return note_limit(limit);
+                draft_.chars[n] = c;
                 return;
             }
             case Key::select:
@@ -1327,6 +1347,7 @@ private:
             if (const auto* failed = last_failed()) chat_.retry(failed->token, now_);
             return;
         }
+        if (draft_.size() > limit) return note_limit(limit);  // the network changed
         if (!chat_.queue(selected_, draft_, 0, now_)) {
             note("Too many unsent messages.");
             return;
@@ -1973,7 +1994,9 @@ private:
                 latest_out->failure == Failure::out_of_range ? "out of range" : "retrying");
             p.add_footer(Role::warn, text);
         } else if (latest_out && latest_out->status == Status::failed) {
-            p.add_footer(Role::warn, latest_out->failure == Failure::security ||
+            p.add_footer(Role::warn, latest_out->failure == Failure::too_long
+                                         ? "Not sent: too long for MeshCore."
+                                     : latest_out->failure == Failure::security ||
                                              latest_out->failure == Failure::rejected
                                          ? "Not sent: pair with them again."
                                          : "Not sent. Send empty to retry.");

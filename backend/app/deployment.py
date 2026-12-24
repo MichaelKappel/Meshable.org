@@ -9,7 +9,7 @@ FIXED = ('.htaccess', 'DEPLOY.md', 'START-HERE.md', 'passenger_wsgi.py', 'requir
 SUFFIXES = frozenset(('.py', '.html', '.css', '.js'))
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
 SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-device-tools', 'deck-contacts', 'deck-chat'))
-BRAND_ASSETS = frozenset(('app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
+BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
 MANIFEST = 'DEPLOYMENT-ID.txt'
 # Root launcher digest participates in the backend manifest via this module.
@@ -60,6 +60,8 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/static/installer.js',
     'app/static/flash-console.js',
     'app/static/experimental-install.js',
+    'app/static/esptool-js-0-7-1.js',
+    'app/static/esptool-js-licenses.txt',
     'app/static/learn.js',
     'app/static/manual.js',
     'app/static/owner-access.js',

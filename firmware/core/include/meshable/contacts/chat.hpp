@@ -117,7 +117,7 @@ public:
         if (!e || e->status == Status::delivered || e->status == Status::failed) return false;
         e->failure = why;
         if (why == Failure::rejected || why == Failure::security || why == Failure::invalid ||
-            now - e->created >= give_up_ms) {
+            why == Failure::too_long || now - e->created >= give_up_ms) {
             e->status = Status::failed;
             return true;
         }

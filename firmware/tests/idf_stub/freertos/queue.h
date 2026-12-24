@@ -51,3 +51,22 @@ inline BaseType_t xQueueReceive(QueueHandle_t q, void* out, TickType_t wait) {
     q->items.pop_front();
     return pdTRUE;
 }
+// Static queues (v0.1.243, Bluetooth): the same model, always real.
+struct StaticQueue_t {};
+inline QueueHandle_t xQueueCreateStatic(UBaseType_t depth, UBaseType_t size, std::uint8_t*,
+                                        StaticQueue_t*) {
+    auto* q = new sdk_queue_stub::Queue;
+    q->depth = depth;
+    q->size = size;
+    sdk_queue_stub::made->push_back(q);
+    return q;
+}
+inline BaseType_t xQueueReset(QueueHandle_t q) {
+    std::lock_guard<std::mutex> hold(q->lock);
+    q->items.clear();
+    return pdPASS;
+}
+inline UBaseType_t uxQueueSpacesAvailable(QueueHandle_t q) {
+    std::lock_guard<std::mutex> hold(q->lock);
+    return static_cast<UBaseType_t>(q->depth - q->items.size());
+}

@@ -47,9 +47,11 @@ inline bool accept_worker{};
 inline bool spawn{};
 inline BaseType_t last_core{-1};
 }  // namespace sdk_task_stub
-inline BaseType_t xTaskCreate(void (*)(void*), const char*, unsigned, void*, unsigned,
+inline BaseType_t xTaskCreate(void (*fn)(void*), const char*, unsigned, void* arg, unsigned,
                               TaskHandle_t*) {
-    return sdk_task_stub::accept_worker ? pdPASS : pdFAIL;
+    if (!sdk_task_stub::accept_worker) return pdFAIL;
+    if (sdk_task_stub::spawn) std::thread(fn, arg).detach();
+    return pdPASS;
 }
 inline void vTaskDelete(TaskHandle_t) {}
 inline BaseType_t xTaskCreatePinnedToCore(void (*fn)(void*), const char*, unsigned, void* arg,
