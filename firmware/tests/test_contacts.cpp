@@ -359,25 +359,34 @@ void chat_delivery() {
     const auto token = chat.queue(p, text("hi"), 11, 1000);
     REQUIRE(token);
     CHECK(chat.due(1000) && chat.due(1000)->token == *token);
-    chat.attempt(*token);
+    chat.attempt(*token, 1000);
+    // On its way: not sent again, and shown as on its way, until its result is
+    // in or was lost.
+    CHECK(!chat.due(1000) && !chat.due(1000 + Chat::flight_ms - 1) &&
+          chat.at(0)->status == Status::sending && chat.due(1000 + Chat::flight_ms));
     CHECK(chat.not_delivered(*token, Failure::out_of_range, 2000));
     CHECK(chat.at(0)->status == Status::waiting);
     CHECK(!chat.due(2000));
     CHECK(!chat.due(11999));
     CHECK(chat.due(12000));  // first retry after 10 s
-    chat.attempt(*token);
+    chat.attempt(*token, 12000);
     chat.not_delivered(*token, Failure::out_of_range, 12000);
     CHECK(!chat.due(31999) && chat.due(32000));  // then 20 s
     chat.reachable(p, 15000);
     CHECK(chat.due(15000));  // heard from them: retry now
-    chat.attempt(*token);
-    CHECK(chat.delivered(*token));
-    CHECK(!chat.delivered(*token));  // idempotent
+    chat.attempt(*token, 15000);
+    CHECK(chat.delivered(*token, false) && !chat.at(0)->proven);
+    CHECK(!chat.delivered(*token, false));  // idempotent
     CHECK(chat.at(0)->status == Status::delivered && !chat.due(99999999));
+    // A receipt that proves itself counts even after one that does not; one
+    // without proof takes nothing back, and a late failure changes nothing.
+    CHECK(chat.delivered(*token, true) && chat.at(0)->proven);
+    CHECK(!chat.delivered(*token, false) && chat.at(0)->proven);
+    CHECK(!chat.not_delivered(*token, Failure::out_of_range, 16000) && chat.at(0)->proven);
 
     // Busy retries quickly; rejection and broken bonds stop at once.
     const auto t2 = chat.queue(p, text("two"), 12, 0);
-    chat.attempt(*t2);
+    chat.attempt(*t2, 0);
     chat.not_delivered(*t2, Failure::busy, 100);
     CHECK(!chat.due(2099) && chat.due(2100));
     chat.not_delivered(*t2, Failure::security, 3000);
@@ -385,10 +394,10 @@ void chat_delivery() {
     CHECK(!chat.not_delivered(*t2, Failure::out_of_range, 4000));
     CHECK(chat.retry(*t2, 5000) && chat.due(5000));
     // Gives up after the retry window.
-    chat.attempt(*t2);
+    chat.attempt(*t2, 5000);
     chat.not_delivered(*t2, Failure::out_of_range, 5000 + Chat::give_up_ms);
     CHECK(chat.at(1)->status == Status::failed);
-    CHECK(!chat.delivered(0) && !chat.not_delivered(999, Failure::busy, 0));
+    CHECK(!chat.delivered(0, true) && !chat.sent(0) && !chat.not_delivered(999, Failure::busy, 0));
 
     // A message written before a random source exists gets its id once.
     const auto t3 = chat.queue(p, text("offline"), 0, 0);
@@ -423,10 +432,11 @@ void chat_receive_and_capacity() {
     g.id = 5000;
     g.text = text("in");
     CHECK(log.receive(b, g, 0) == Chat::Arrival::full);
-    CHECK(log.delivered(1));
+    CHECK(log.sent(1) && !log.sent(1));  // to a channel: finished once it is on the air
+    CHECK(!log.not_delivered(1, Failure::busy, 0) && log.at(0)->status == Status::sent);
     CHECK(log.queue(a, text("fits"), 1000, 0));
     CHECK(log.size() == Chat::capacity);
-    CHECK(log.at(0)->id == 2);  // the delivered first entry made room
+    CHECK(log.at(0)->id == 2);  // the finished first entry made room
     log.erase(a);
     CHECK(log.size() == 0);
 
@@ -451,6 +461,53 @@ void chat_receive_and_capacity() {
     CHECK(ring.receive(a, first, 0) == Chat::Arrival::added);
 }
 
+// Details nothing checked until planted bugs survived there (v0.1.247).
+void chat_details() {
+    const auto a = peer(1), b = peer(2);
+    Chat chat;
+    CHECK(!chat.at(0) && !chat.retry(1, 0) && !chat.assign(1, 5));
+    // Hearing from one contact speeds up only what waits for that contact.
+    const auto ta = chat.queue(a, text("to a"), 1, 0), tb = chat.queue(b, text("to b"), 2, 0);
+    REQUIRE(ta && tb);
+    for (const auto t : {*ta, *tb}) {
+        chat.attempt(t, 0);
+        chat.not_delivered(t, Failure::out_of_range, 0);
+    }
+    chat.reachable(b, 100);
+    REQUIRE(chat.due(100));
+    CHECK(chat.due(100)->peer == b && !Chat::is_due(*chat.at(0), 100) && !chat.at(2));
+    // Later tries come after 10, 20, 40 and then always 60 seconds.
+    std::uint64_t now = 10000;
+    for (const std::uint64_t pause : {20000u, 40000u, 60000u, 60000u}) {
+        chat.attempt(*ta, now);
+        chat.not_delivered(*ta, Failure::out_of_range, now);
+        CHECK(!Chat::is_due(*chat.at(0), now + pause - 1) &&
+              Chat::is_due(*chat.at(0), now + pause));
+        now += pause;
+    }
+    // Only a message given up can be sent again by hand.
+    CHECK(!chat.retry(*ta, now) && chat.delivered(*tb, false) && !chat.retry(*tb, now));
+    // Making room in the middle keeps the order of the rest.
+    Chat log;
+    for (unsigned i = 0; i < Chat::capacity; ++i)
+        CHECK(log.queue(i % 2 ? a : b, text("x"), i + 1, 0));
+    CHECK(log.delivered(6, true) && log.queue(a, text("new"), 1000, 0));
+    for (std::size_t i = 0; i + 1 < Chat::capacity; ++i)
+        CHECK(log.at(i)->id == i + 1 + (i >= 5));
+    CHECK(log.at(Chat::capacity - 1)->id == 1000);
+    // Forgetting a contact forgets what they sent, and nobody else's.
+    Chat two;
+    Frame f{};
+    f.id = 7;
+    f.text = text("hello");
+    CHECK(two.receive(a, f, 0) == Chat::Arrival::added &&
+          two.receive(b, f, 0) == Chat::Arrival::added);
+    two.erase(a);
+    CHECK(two.size() == 1 && two.at(0)->peer == b);
+    CHECK(two.receive(b, f, 0) == Chat::Arrival::duplicate &&
+          two.receive(a, f, 0) == Chat::Arrival::added);
+}
+
 }  // namespace
 
 int main() {
@@ -464,5 +521,6 @@ int main() {
     saved_record();
     chat_delivery();
     chat_receive_and_capacity();
+    chat_details();
     return meshable_test::summary("contacts_contract");
 }

@@ -362,7 +362,7 @@ Coverage says a line ran. `tools/mutate.py` asks the next question: if the line 
 
 ### Web installer
 
-esptool-js 0.7.1 ends an install with a reset that only releases the reset line and never asserts it ([espressif/esptool-js#279](https://github.com/espressif/esptool-js/issues/279)), so after a website install the ESP32-S3 stayed in the loader, dark, until RST or a replug. The page now restarts the device itself, as Espressif's Python esptool does: it clears a forced download boot and pulses reset, or lets the watchdog restart the chip when BOOT had been held. It also no longer stays locked if the cable is pulled during the last step. The USB tool is served by the site instead of a third-party CDN (finding A09-F001), unmodified, pinned by SHA-256 in a test, with its licences; the installer page may run scripts from the site only.
+esptool-js 0.7.1 ends an install with a reset that only releases the reset line and never asserts it ([espressif/esptool-js#279](https://github.com/espressif/esptool-js/issues/279)), so the page does not restart the ESP32-S3; on the simulated chip it stays in the loader. (Corrected in section 14: the owner's log of a 0.1.243 install shows the device starting about four seconds after the page finished. Whether the page or the RST button did that is not known.) The page now restarts the device itself, as Espressif's Python esptool does: it clears a forced download boot and pulses reset, or lets the watchdog restart the chip when BOOT had been held. It also no longer stays locked if the cable is pulled during the last step. The USB tool is served by the site instead of a third-party CDN (finding A09-F001), unmodified, pinned by SHA-256 in a test, with its licences; the installer page may run scripts from the site only.
 
 `tools/check_installer.py` runs the shipped page in Chromium against a simulated ESP32-S3 (`tools/sim_esp32s3.js`: USB, loader protocol, flash, reset and watchdog) and compares all 16 MB of flash afterwards. Twelve scenarios: fresh install, update keeping data, changed layout, manual download mode, wrong chip, a flipped bit, a pulled cable, refusals. It passes with the real Pager images. With the old reset the simulated device never restarts.
 
@@ -394,3 +394,39 @@ Planted bugs caught, before and after (random samples of 60-100; some survivors 
 Coverage 95.4% of 21,241 lines. The Python tests for the host tools were also run as an ordinary user, where the 65 that root skips take part: 323 passed (one fixture depended on the developer's own git settings; fixed). They need the usual umask 022; with 002 the host tools refuse group-writable folders, as they should. A wait in the browser check that the page's content policy could block on a slow machine is replaced.
 
 Still open: survivors in `node.hpp`, `meshcore_node.hpp`, `join.hpp` and `book.hpp`; the two networks count transmit time separately, so switching within an hour starts a second count; and the items left open in section 12.
+
+## 14. Follow-up in 0.1.245 (owner, 2026-12-23: restarts with a half-drawn screen, dark keyboard)
+
+The owner sent an install log (0.1.243, LR1121 Pager on Meshtastic) and a photo: "Seemed to have a problem, also keyboard should illuminate and it is not ... The issue in the image seemed to go away after a disconnected reboot."
+
+### What the evidence says
+
+| Seen | Meaning |
+| --- | --- |
+| "display ready" at 4.7 s, USB gone 4.5 s later; next start gone again after "LoRa radio: LR1121" at 4.3 s | The device restarted twice by itself. The page then stopped reconnecting, so later starts were not recorded. |
+| No crash text, though the page was reading and crashes are printed over USB | Not a program crash, most likely. |
+| Photo: painted down to about row 96, below it random display memory; light on; battery 8%, charging | The display itself had lost power. The firmware lights the screen only after a full picture, so the chip had been reset and its light pin was floating. |
+
+Best explanation: the supply dropped when the screen light and the LoRa radio start added up on a nearly empty battery. This is an inference. Nothing in 0.1.243 recorded why a device started; now it does.
+
+### Fixed or added
+
+| What | How | Proof |
+| --- | --- | --- |
+| The start reason is known | `restart.hpp`: `RestartTrail` in memory that survives a restart keeps the stage, the seconds and the number of unexpected restarts in a row. Log line "Start reason: ...", and a note on the first screen when power dropped or the program failed. | `test_startup`; in the emulator a device that faults after every radio start reports 1, 2, 3 in a row |
+| Screen first, then radio | `contacts/startup.hpp`: LoRa waits until the first screen is lit, plus 300 ms. After the third unexpected restart in a row it stays off ("LORA PAUSED"; My network, "Try LoRa again"). | `test_startup`; emulator: fourth start stays up |
+| No stale picture | The light pins are driven low before the app starts (`MESHABLE_LIGHTS_OFF_EARLY`). | Linked in both images; not seen on hardware |
+| Start 1.7 s shorter | `CONFIG_SPIRAM_MEMTEST=n` | Estimated from the owner's log timestamps |
+| Keyboard light | Pager: LEDs on GPIO 46, 1 kHz PWM at the vendor's level 127. T-Deck Plus: command `{0x01, duty}` to the keyboard. On while the screen is on, off with Energy Saver; ALT+B, Device tools Settings, or the row in the T-Deck list. The setting existed since the first shell but nothing drove the LEDs. | `test_idf_pager_runtime`, `test_tdeck_contacts` |
+| Device settings are kept | Brightness, volume, keyboard light, mute and Energy Saver in NVS "devsettings", outside every identity, saved 1.5 s after the last change. They were offered but forgotten at every restart. | `test_startup`, `test_idf_contact_store` |
+
+### Found on the way
+
+- **Restart loop on MeshCore with saved people** (0.1.235 to 0.1.244; shown with the Pager's call chain, and the T-Deck Plus had the same code and stack size). Reading the saved people needed 6.2 KB of stack in one function and about 8.7 KB of the main task's 8 KB along the call chain. The emulator shows "stack overflow in task main" at every start. It does not match the owner's log, which is Meshtastic. The list is now read in place, and the main task has 12 KB. The existing stack check looked at single functions; `tools/stack_depth.py` adds up call chains (portable code of the main task: 5.8 KB; the same check finds 7.7 KB in 0.1.244 and fails).
+- **A tap on the title or the hint row moved the highlight one row down** on the T-Deck Plus, except when it was already on the last row, which is where the old test looked. With the two-tap rule that could make the next tap choose a neighbour.
+- **The website gave up after two disconnections** and called one after "display ready" normal. It now follows up to six, names an unexpected one, shows the reason, and gives advice once. "Monitor USB" follows restarts too.
+- **Seven website script checks were never run** by `check_project.py`, among them the one for the installer's console. All passed; the list is now the folder.
+
+### State
+
+Host coverage 95.7% of 21,544 lines; 101 host tests, 328 tool tests, 240 website tests and 14 installer scenarios. Not run on hardware. Still open: whether power really was the cause (the next log says), the items of sections 12 and 13.

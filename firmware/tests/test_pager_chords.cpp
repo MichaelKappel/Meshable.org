@@ -3,9 +3,11 @@
 // key (Confirm, Discard, Dismiss, Save draft, Resume draft, View network,
 // Energy Saver, Screen off) are ALT held with a second key. ALT tapped alone
 // is still Back, performed when it is released. Events come in as the
-// keyboard's raw bytes, through the real native map.
+// keyboard's raw bytes, through the real native map. While text is typed, the
+// same keys give symbols and capitals (v0.1.246).
 #include "../native-idf/main/pager_panel_startup.hpp"
 #include "check.hpp"
+#include "contacts_sim.hpp"
 #include <string>
 
 using namespace meshable;
@@ -36,8 +38,10 @@ static_assert(map[key_of('s')].chord == Action::save_draft &&
               map[key_of('r')].chord == Action::resume_draft);
 static_assert(map[key_of('n')].chord == Action::view_network &&
               map[key_of('e')].chord == Action::toggle_saver);
+static_assert(map[key_of('b')].chord == Action::toggle_keyboard_light);  // v0.1.245
 static_assert(map[space].chord == Action::screen_off && map[space].character == ' ');
-static_assert(!map[key_of('q')].chorded && !map[caps].chorded && !map[caps].modifier);
+static_assert(!map[key_of('q')].chorded && !map[caps].chorded && !map[caps].modifier &&
+              map[caps].capital);
 
 struct NoRadio final : dualmesh::IProtocol {
     explicit NoRadio(dualmesh::Network n) : n_(n) {}
@@ -198,6 +202,233 @@ void maps_without_a_modifier_keep_back_on_press() {
     CHECK(shell.status().screen == Screen::home);
     keys.keyboard(up(0));
 }
+// A paired Pager with the conversation open, typed on through raw key bytes.
+struct Desk {
+    sim::Air air;
+    sim::Device pager{air, 0x10, contacts::Model::pager};
+    sim::Device other{air, 0x20, contacts::Model::tdeck_plus, contacts::deck_keys};
+    Bench b;
+    std::uint64_t now{100000};
+    Desk() {
+        using K = contacts::Key;
+        for (auto* d : {&pager, &other}) {
+            d->app.show();
+            d->tick();
+            d->key(K::character, 'p');
+        }
+        for (int i = 0; i < 6; ++i) {
+            pager.tick();
+            other.tick();
+        }
+        pager.tick(contacts::App::settle_ms);
+        other.tick();
+        pager.tick();
+        pager.key(K::select);
+        other.tick();
+        other.key(K::character, 'y');
+        for (int i = 0; i < 4; ++i) {
+            pager.tick();
+            other.tick();
+        }
+        pager.key(K::select);
+        pager.key(K::select);
+        CHECK(pager.app.view() == contacts::App::View::chat);
+        b.controls.bind_bluetooth(&pager.app, pager.now);
+        at(0);
+    }
+    void at(std::uint64_t ms) { b.keys.time(now += ms); }
+    // Keys one after the other, 60 ms down and 60 ms up each.
+    void tap(unsigned index) {
+        at(60);
+        b.keys.keyboard(down(index));
+        at(60);
+        b.keys.keyboard(up(index));
+    }
+    void type(const char* letters) {
+        for (; *letters; ++letters)
+            tap(*letters == ' ' ? space : key_of(*letters));
+    }
+    void press(unsigned index) { b.keys.keyboard(down(index)); }
+    void release(unsigned index) { b.keys.keyboard(up(index)); }
+    std::string draft() {
+        const std::string text(pager.app.draft().view());
+        while (!pager.app.draft().empty())
+            pager.key(contacts::Key::erase);
+        return text;
+    }
+    bool shows(const char* text) const { return pager.shows(text); }
+};
+constexpr char letters[] = "qwertyuiopasdfghjklzxcvbnm";
+constexpr char printed[] = "1234567890*/+-=:'\"@_$;?!,.";
+
+void symbols_with_alt() {
+    Desk d;
+    CHECK(d.shows("ALT+key: 1 ? !  CAPS: Aa"));
+    d.press(alt);
+    d.type(letters);
+    d.release(alt);
+    // Every symbol once, none of the chords, and letting go of ALT is not Back.
+    CHECK(d.pager.app.view() == contacts::App::View::chat && d.b.controls.awake());
+    CHECK(!d.shows("CAPS: Aa") && d.draft() == printed);
+    // The chords come back where nothing is typed, and Space keeps its own.
+    d.type("at ");
+    d.press(alt);
+    d.type("euiuu");
+    d.release(alt);
+    d.type(" ok");
+    CHECK(d.draft() == "at 37877 ok");
+    d.press(alt);
+    d.press(space);
+    CHECK(!d.b.controls.awake());
+    d.release(space);
+    d.release(alt);
+    d.tap(key_of('q'));  // wakes, types nothing
+    CHECK(d.b.controls.awake() && d.draft().empty());
+    const auto saver = d.b.controls.energy().mode;
+    d.tap(alt);  // Back: the contact
+    CHECK(d.pager.app.view() == contacts::App::View::contact);
+    d.press(alt);
+    d.tap(key_of('e'));
+    d.release(alt);
+    CHECK(d.b.controls.energy().mode != saver);
+}
+
+void symbols_with_space() {
+    Desk d;
+    // As in LilyGO's own firmware: the space bar held, then the key.
+    d.type("room");
+    d.tap(space);
+    d.press(space);
+    d.at(190);  // the first key comes 60 ms later: exactly long enough
+    d.type("qwer");
+    d.release(space);
+    d.type("a");
+    CHECK(d.draft() == "room 1234a");
+    // Fast typing overlaps keys: still a space and a letter, in that order.
+    d.type("on");
+    d.press(space);
+    d.at(120);
+    d.press(key_of('m'));
+    d.at(30);
+    d.release(space);
+    d.at(40);
+    d.release(key_of('m'));
+    d.type("y");
+    CHECK(d.draft() == "on my");
+    // Held on its own it is one space; held over a key without a symbol too.
+    d.type("a");
+    d.press(space);
+    d.at(900);
+    d.release(space);
+    d.type("b");
+    d.press(space);
+    d.at(900);
+    d.tap(enter);
+    CHECK(d.pager.app.draft().empty());  // sent
+    d.release(space);
+    CHECK(d.pager.app.draft().empty());
+    CHECK(std::string(d.pager.app.chat().at(0)->text.view()) == "a b ");
+    // Where nothing is typed the bar is an ordinary key; a held bar that
+    // outlives the chat types nothing elsewhere.
+    d.type("x");
+    d.press(space);
+    d.at(20);
+    d.b.keys.encoder_button(false);
+    d.pager.key(contacts::Key::back);
+    d.release(space);
+    CHECK(d.pager.app.view() == contacts::App::View::contact && d.pager.app.draft().view() == "x");
+}
+
+void capitals() {
+    Desk d;
+    d.tap(caps);  // the next letter only
+    CHECK(d.shows("> ^"));
+    d.type("hello");
+    CHECK(d.shows("> Hello_") && d.draft() == "Hello");
+    d.tap(caps);
+    d.tap(caps);  // until it is tapped again
+    CHECK(d.shows("> ^^"));
+    d.type("sos az");
+    d.tap(caps);
+    d.type("then");
+    CHECK(d.draft() == "SOS AZthen");
+    d.press(caps);  // held like Shift; letting go of it is no tap
+    d.type("no");
+    d.release(caps);
+    d.type("rth");
+    CHECK(d.draft() == "NOrth");
+    // Symbols have no capital, and do not use up the one asked for.
+    d.tap(caps);
+    d.press(alt);
+    d.type("v");
+    d.release(alt);
+    d.type("a");
+    CHECK(d.draft() == "?A");
+    // Leaving the text drops it, and CAPS keeps its meaning elsewhere.
+    d.tap(caps);
+    d.tap(alt);
+    CHECK(d.pager.app.view() == contacts::App::View::contact);
+    d.tap(enter);
+    CHECK(d.pager.app.view() == contacts::App::View::chat);
+    d.type("a");
+    CHECK(d.draft() == "a");
+    // A lost event forgets a held key, as with ALT.
+    d.press(caps);
+    d.b.keys.invalidate();
+    CHECK(d.b.keys.recover(true));
+    d.type("a");
+    CHECK(d.draft() == "a");
+    Bench shell;
+    shell.tap(caps);
+    CHECK(shell.controls.overlay() != pager_app::Overlay::none);  // Controls
+}
+
+// The other places that take text: a name, a channel, and an SD note.
+void typed_names_and_notes() {
+    sim::Air air;
+    sim::Device fresh{air, 0x30, contacts::Model::pager};
+    fresh.app.set_first_run_setup(true);
+    fresh.app.show();
+    fresh.tick();
+    Bench b;
+    b.controls.bind_bluetooth(&fresh.app, fresh.now);
+    CHECK(!fresh.app.typing());
+    b.tap(enter);
+    CHECK(fresh.app.typing());
+    b.tap(caps);
+    b.tap(key_of('s'));
+    b.tap(key_of('a'));
+    b.tap(key_of('m'));
+    b.keys.keyboard(down(alt));
+    b.tap(key_of('w'));
+    b.keys.keyboard(up(alt));
+    CHECK(fresh.shows("> Sam2_"));
+    b.tap(enter);
+    CHECK(!fresh.app.typing() && std::string(fresh.app.state().name.chars.data()) == "Sam2");
+
+    portable::Notebook book;
+    portable::Profile p{};
+    p.name[0] = 'a';
+    book.open(portable::Read::ok, p);
+    CHECK(!book.typing());
+    book.show();
+    CHECK(book.typing());
+    Bench n;
+    n.controls.bind_notebook(&book, 1000);
+    n.tap(caps);
+    n.tap(key_of('g'));
+    n.keys.keyboard(down(alt));
+    n.tap(key_of('t'));
+    n.keys.keyboard(up(alt));
+    n.tap(space);
+    n.tap(key_of('x'));
+    portable::Notebook::Rows rows{};
+    book.draw(rows, true);
+    bool written = false;
+    for (const auto& row : rows)
+        written |= std::string(row.data()).find("G5 x") != std::string::npos;
+    CHECK(written);
+}
 }  // namespace
 
 int main() {
@@ -207,5 +438,9 @@ int main() {
     energy_and_screen_off();
     wheel_turn_cancels_tap_and_fault_clears();
     maps_without_a_modifier_keep_back_on_press();
+    symbols_with_alt();
+    symbols_with_space();
+    capitals();
+    typed_names_and_notes();
     return meshable_test::summary("pager_chords");
 }

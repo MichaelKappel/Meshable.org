@@ -13,7 +13,10 @@
 #include "esp_log.h"
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
+#include "idf_speaker.hpp"
 #include "idf_sx1262.hpp"
+#include "app/device_sounds.hpp"
+#include "app/settings_keeper.hpp"
 #include <atomic>
 #include <optional>
 
@@ -81,6 +84,18 @@ class Session final : public native_radio::RadioBoard {
     bool draining_{}, reading_{}, down_{}, lit_{}, keyboard_ok_{}, saved_{}, trackball_ok_{};
     contacts::App* app_{};
     std::uint32_t attention_{};
+    // Keyboard light (v0.1.245): the keyboard's own processor drives it, on
+    // command 0x01 with a level (T-Deck Keyboard_ESP32C3.ino, 2024-12-25 or
+    // later; older keyboard firmware ignores it and only knows its ALT+B).
+    static constexpr std::uint8_t key_light_level = 127;
+    pager_app::SettingsPort* settings_port_{};
+    pager_app::DeviceSettings settings_{};
+    pager_app::SettingsKeeper keeper_{};
+    bool keys_lit_{};
+    std::int64_t keys_retry_{};
+    native_sound::IdfDeckSpeaker speaker_{};
+    sound::Player player_{speaker_};
+    sound::Vibration motor_{};  // this device has none
     std::array<std::uint32_t, 4> roll_{};
     std::int64_t last_roll_{};
     unsigned stable_{};
@@ -133,9 +148,6 @@ class Session final : public native_radio::RadioBoard {
                 return false;
         return true;
     }
-    // SD profile setup is a list item, not a long press.
-    // v0.1.236: the card holds the identity; the notebook is not offered here.
-    bool sd_setup() const { return false; }
     void line(unsigned n, const char* s) {
         std::memcpy(rows_[n].data(), s, std::min<std::size_t>(40, std::strlen(s)));
     }
@@ -207,7 +219,6 @@ class Session final : public native_radio::RadioBoard {
                                 : " Enter saves one note in RAM");
         line(13, reading_ ? " Typing resumes your draft" : " Click trackball to view saved note");
         line(14, storage_.unavailable() ? " SD unavailable - RAM only"
-                 : sd_setup()           ? " SD card: Left, then Set up SD card"
                                         : " Restart clears the draft and note");
         for (unsigned n = 12; n < 15; ++n)
             roles_[n] = ui::Role::hint;
@@ -288,10 +299,10 @@ class Session final : public native_radio::RadioBoard {
     // One poll: a report with a finger (count 1..5, read even without the
     // ready bit, as SensorLib), a report of no finger (ready bit, count 0),
     // or nothing new (status 0).
-    std::optional<contacts::Touch> read_touch() {
+    // True when the panel has something new to say.
+    bool read_touch(contacts::Touch& t) {
         std::uint8_t st{};
-        if (!gt911_read(touch::status, &st, 1) || st == 0) return std::nullopt;
-        contacts::Touch t{};
+        if (!gt911_read(touch::status, &st, 1) || st == 0) return false;
         const unsigned points = st & 0x0f;
         std::uint8_t p[8]{};
         if (points >= 1 && points <= 5 && gt911_read(touch::point1, p, sizeof p)) {
@@ -302,8 +313,7 @@ class Session final : public native_radio::RadioBoard {
             touch_seen_us_ = esp_timer_get_time();
         }
         (void)gt911_clear();
-        if (!t.pressed && !(st & 0x80)) return std::nullopt;
-        return t;
+        return t.pressed || (st & 0x80);
     }
     // The bottom row: the last touch (recent), or that no panel was found.
     bool touch_line(bool recent) {
@@ -356,6 +366,15 @@ class Session final : public native_radio::RadioBoard {
                 return false;
         return true;
     }
+    void light_keys(std::int64_t now) {
+        const bool want = lit_ && settings_.value().keyboard_light;
+        if (want == keys_lit_ || !keys_ || now < keys_retry_) return;
+        const std::uint8_t command[2] = {0x01, want ? key_light_level : std::uint8_t{}};
+        if (i2c_master_transmit(keys_, command, 2, 20) == ESP_OK)
+            keys_lit_ = want;
+        else
+            keys_retry_ = now + 2000000;  // the keyboard may still be starting
+    }
     // Keys and trackball for the Bluetooth contacts app.
     void app_input(bool click, bool ok, std::uint8_t key, std::optional<contacts::Key> dir,
                    std::uint64_t now_ms) {
@@ -371,17 +390,25 @@ class Session final : public native_radio::RadioBoard {
                 app_->input(K::character, static_cast<char>(key), now_ms);
         }
         (void)app_->take_extra();  // leaving the app shows the notes
-        if (app_->take_extra2() && sd_setup()) storage_.book.show();
+        if (app_->take_key_light()) {
+            auto state = settings_.value();
+            state.keyboard_light = !state.keyboard_light;
+            (void)settings_.replace(state);
+        }
     }
 
 public:
     explicit Session(contacts::App* app = nullptr) : app_(app) {}
     // v0.1.236: identities on the SD card; before start().
     void attach_identity(contacts::IdentityStore* store) { storage_.attach_identity(store); }
+    void attach_settings(pager_app::SettingsPort* port) { settings_port_ = port; }
+    bool visible() const { return lit_; }
     void dark() {
         storage_.stop();
         if (lit_) gpio_set_level(pin(42), 0);
         lit_ = false;
+        light_keys(keys_retry_);
+        player_.shut(static_cast<std::uint64_t>(esp_timer_get_time()) / 1000);
     }
     bool start() {
         if (!output(42, 0) || !output(9, 1) || !output(39, 1) || !output(12, 1) || !output(11, 0) ||
@@ -475,16 +502,21 @@ public:
         const auto now = esp_timer_get_time();
         if (now < last_input_) return false;
         const auto now_ms = static_cast<std::uint64_t>(now) / 1000;
+        if (settings_port_) keeper_.service(settings_, *settings_port_, now_ms);
+        light_keys(now);
         const auto dir = trackball_ok_ ? roll(now) : std::nullopt;
         look_for_touch(now);
-        const auto sample = touch_ok_ ? read_touch() : std::nullopt;
-        const auto gesture = gestures_.feed(sample, now_ms);
-        const bool touched = sample && sample->pressed;
+        contacts::Touch finger{};
+        const bool report = touch_ok_ && read_touch(finger);
+        const auto gesture =
+            gestures_.feed(report ? std::optional<contacts::Touch>{finger} : std::nullopt, now_ms);
+        const bool touched = report && finger.pressed;
         // Bluetooth runs every loop, screen on or off. A new message lights
         // the screen; any change on the visible app screen repaints it.
         bool message = false;
         if (app_) {
-            app_->set_extra2(sd_setup() ? "Set up SD card" : nullptr);
+            app_->set_key_light(settings_.value().keyboard_light ? contacts::App::KeyLight::on
+                                                                 : contacts::App::KeyLight::off);
             app_->service(now_ms);
             if (app_->attention() != attention_) {
                 attention_ = app_->attention();
@@ -492,6 +524,7 @@ public:
             }
             if (app_screen()) changed = true;
         }
+        pager_app::service_sounds(player_, motor_, settings_, app_, now_ms);
         if (storage_.poll(now_ms)) changed = true;
         if (storage_.boundary()) draining_ = true;
         if (draining_) {

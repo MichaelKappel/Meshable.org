@@ -54,11 +54,11 @@ class UiResearchTests(unittest.TestCase):
             style = root / '.uai' / 'style.uai'
             text = style.read_text(encoding='utf-8')
             # A changed status in the owning record disagrees with the registry.
-            style.write_text(text.replace('- **U01-TYPE** (proposal)', '- **U01-TYPE** (accepted-direction)'), encoding='utf-8')
+            style.write_text(text.replace('- **U03-MENU** (proposal)', '- **U03-MENU** (accepted-direction)'), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'disagrees with registry'):
                 verify_ui_research(root, heading_slugs)
             # A route moved outside its section is rejected.
-            line = next(l for l in text.splitlines() if l.startswith('- **U01-TYPE** '))
+            line = next(l for l in text.splitlines() if l.startswith('- **U03-MENU** '))
             moved = text.replace(line + '\n', '').replace(OWNER_HEADING + '\n', line + '\n' + OWNER_HEADING + '\n')
             style.write_text(moved, encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'outside its section'):

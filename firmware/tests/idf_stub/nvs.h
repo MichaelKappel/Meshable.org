@@ -33,13 +33,14 @@ struct Default {
     bool pending_set{};
 };
 inline Default contacts{};
-inline Default meshkey{};    // v0.1.222: the Meshtastic private key beside the record
-inline Default meshpeers{};  // v0.1.223: learned Meshtastic keys
-inline Default corepeers{};  // v0.1.232: MeshCore peers
-inline Default corechans{};  // v0.1.234: MeshCore hashtag channels
+inline Default meshkey{};      // v0.1.222: the Meshtastic private key beside the record
+inline Default meshpeers{};    // v0.1.223: learned Meshtastic keys
+inline Default corepeers{};    // v0.1.232: MeshCore peers
+inline Default corechans{};    // v0.1.234: MeshCore hashtag channels
+inline Default devsettings{};  // v0.1.245: brightness, keyboard light, ...
 // Every key of the "meshable" namespace, for commit and erase.
-inline std::array<Default*, 5> all() {
-    return {&contacts, &meshkey, &meshpeers, &corepeers, &corechans};
+inline std::array<Default*, 6> all() {
+    return {&contacts, &meshkey, &meshpeers, &corepeers, &corechans, &devsettings};
 }
 inline Default* blob(const char* key) {
     if (!std::strcmp(key, "contacts")) return &contacts;
@@ -47,6 +48,7 @@ inline Default* blob(const char* key) {
     if (!std::strcmp(key, "meshpeers")) return &meshpeers;
     if (!std::strcmp(key, "corepeers")) return &corepeers;
     if (!std::strcmp(key, "corechans")) return &corechans;
+    if (!std::strcmp(key, "devsettings")) return &devsettings;
     return nullptr;
 }
 }  // namespace sdk_nvs_stub

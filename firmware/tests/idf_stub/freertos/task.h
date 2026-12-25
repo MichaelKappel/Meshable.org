@@ -40,6 +40,9 @@ inline BaseType_t xTaskNotifyWait(std::uint32_t clear_entry, std::uint32_t clear
 }
 
 inline void vTaskDelay(TickType_t) {}
+inline unsigned uxTaskGetStackHighWaterMark(TaskHandle_t) {
+    return 4096;
+}
 namespace sdk_task_stub {
 inline bool accept_worker{};
 // v0.1.242, the worker test: accepted tasks really run, each on its own

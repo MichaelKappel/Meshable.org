@@ -6,16 +6,6 @@ Shared knowledge: see [architecture](architecture.uai), [constraints](constraint
 
 Requesting human is product/deployment authority; identity and repository ownership not independently verified. Agent is local implementer/reviewer, not release approver. Hardware owner/operator must authorize physical flashing and prove recovery. Hosting operator controls cPanel, DNS and MySQL. No additional named reviewers known.
 
-Protocol owner must ensure plaintext diagnostic parsing cannot publish or dispatch; crypto, true identity/receipt correlation and target owner remain separate open tasks. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Protocol owner must keep synthetic public test identity distinct from production trust, native credentials and RF; verify provider and actual upstream interoperability before promotion. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Protocol and storage owners jointly preserve shared mounted ownership, explicit public fixture scope and pre-publication commit; no native promotion without independent gates. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Storage and protocol owners maintain distinction between authenticated public fixture envelope and future production key custody and real typed authenticated ingress. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Protocol and runtime owners maintain group unverified provenance, public fixture scope, exact payload replay and scheduler ownership separate from production radio policy. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
 Native scheduler owner must provide distinct stable task handles, exclusive notification slot zero, bounded coordinator/executor service and external quiescence/join before graph replacement. No ISR or competing journal clients; verify actual SDK notification usage and target resource/timing. [Native storage dispatch](../docs/long-term-memory/reports/native-storage-dispatch-proof.md#implemented-contract).
 
 External prepared media owner must provide a pure bounded non-I/O continuous publication epoch for the exact mount namespace, with every transient custody loss latched and zero on uncertainty/reset/overflow; no reused epoch. Logical fault inhibition must not invoke physical cleanup or block the coordinator. Both tasks and media graph remain alive through collection/join; all mutable owner access is serialized and edge production synchronized. [Executor media publication](../docs/long-term-memory/reports/executor-media-publication-proof.md#implemented-contract).

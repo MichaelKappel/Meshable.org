@@ -407,19 +407,22 @@ void deck_screens() {
     Air air;
     Device d(air, 0x20, Model::tdeck_plus, contacts::deck_keys);
     d.app.set_extra("Notes (RAM only)");
-    d.app.set_extra2("Set up SD card");
+    using KeyLight = contacts::App::KeyLight;
+    d.app.set_key_light(KeyLight::on);
     d.app.show();
     d.tick();
     auto s = screen(d);
-    CHECK(s.count == 13 && shows(s, "  Notes (RAM only)") && shows(s, "  Set up SD card"));
-    shot("deck_home", ui::deck, s, 0x973b5c5d);
-    // The second extra item reports once and hands control back to the host.
-    CHECK(d.choose("Set up SD card"));
-    CHECK(!d.app.active() && d.app.take_extra2() && !d.app.take_extra2() && !d.app.take_extra());
-    // Hidden when the host clears it; the list stays consistent.
-    d.app.set_extra2(nullptr);
-    d.app.show();
-    CHECK(!d.shows("Set up SD card") && d.shows("Notes (RAM only)"));
+    CHECK(s.count == 13 && shows(s, "  Notes (RAM only)") && shows(s, "  Turn keyboard light off"));
+    shot("deck_home", ui::deck, s, 0x146645a2);
+    // The keyboard light row reports once and the app stays where it is.
+    CHECK(d.choose("Turn keyboard light off"));
+    CHECK(d.app.active() && d.app.take_key_light() && !d.app.take_key_light() &&
+          !d.app.take_extra());
+    d.app.set_key_light(KeyLight::off);
+    CHECK(d.shows("Turn keyboard light on"));
+    // Hidden on a device without one; the list stays consistent.
+    d.app.set_key_light(KeyLight::absent);
+    CHECK(!d.shows("keyboard light") && d.shows("Notes (RAM only)"));
 }
 }  // namespace
 

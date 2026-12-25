@@ -618,6 +618,72 @@ void extra_item_and_screens_stay_clean() {
     CHECK(b.shows("a message long enough"));
 }
 
+// v0.1.246: what the app wants to be heard, once each and the most important
+// first, and the Sound row that the host fills in.
+void chimes_and_the_sound_row() {
+    using meshable::sound::Chime;
+    const auto take = [](Device& d) {
+        std::vector<Chime> all;
+        while (const auto c = d.app.take_chime())
+            all.push_back(*c);
+        return all;
+    };
+    using Chimes = std::vector<Chime>;
+    Air air;
+    Device a(air, 0x10, Model::pager), b(air, 0x20, Model::tdeck_plus, deck_keys);
+    a.app.show();
+    a.tick();
+    CHECK(!a.shows("Sound") && take(a).empty());  // a host without a speaker
+    pair_both(a, b);
+    CHECK((take(a) == Chimes{Chime::pairing, Chime::paired} &&
+           take(b) == Chimes{Chime::pairing, Chime::paired} && take(a).empty()));
+    a.key(Key::select);
+    a.key(Key::select);
+    for (const char* text : {"one", "two"}) {
+        a.type(text);
+        a.key(Key::select);
+        a.tick();
+        b.tick();
+    }
+    // Two messages at once are one chime, and nothing sounds at the sender.
+    CHECK(b.app.arrivals() == 2 && (take(b) == Chimes{Chime::message}) && take(a).empty());
+    // The row: its value, one wish per choice, and the app stays open.
+    b.key(Key::back);
+    b.app.set_extra("Notes (RAM only)");
+    b.app.set_key_light(App::KeyLight::on);
+    b.app.set_sound(App::Sound::ready, 60);
+    CHECK(b.shows("Sound") && b.shows("60%") && !b.app.take_sound());
+    CHECK(b.choose("Sound") && b.app.active());
+    CHECK(b.shows("Click: change"));
+    CHECK(b.app.take_sound() && !b.app.take_sound() && !b.app.take_key_light());
+    CHECK(b.choose("Turn keyboard light off") && b.app.take_key_light() && !b.app.take_sound());
+    CHECK(b.choose("My radio settings") && b.app.view() == App::View::settings);
+    b.key(Key::back);
+    CHECK(b.shows("Click: open"));
+    b.app.set_sound(App::Sound::ready, 0);
+    CHECK(b.shows("off") && !b.shows("0%"));
+    b.app.set_sound(App::Sound::failed, 60);
+    CHECK(b.shows("not working") && !b.shows("60%"));
+    b.app.set_sound(App::Sound::ready, 250);
+    CHECK(b.shows("100%"));
+    // Vibration, where there is a motor, sits between the two.
+    b.app.set_vibration(App::Toggle::on);
+    CHECK(b.choose("Vibration") && b.app.take_vibration() && !b.app.take_vibration() &&
+          !b.app.take_sound() && !b.app.take_key_light());
+    b.app.set_vibration(App::Toggle::off);
+    CHECK(b.shows("Click: change") && b.choose("Sound") && b.app.take_sound());
+    CHECK(b.choose("Turn keyboard light off") && b.app.take_key_light() && !b.app.take_vibration());
+    b.app.set_key_light(App::KeyLight::absent);
+    CHECK(b.choose("Vibration") && b.app.take_vibration());
+    b.app.set_vibration(App::Toggle::absent);
+    CHECK(!b.shows("Vibration"));
+    b.app.set_key_light(App::KeyLight::on);
+    // Without the light the last row is the sound, and choosing works.
+    b.app.set_key_light(App::KeyLight::absent);
+    CHECK(b.choose("Sound") && b.app.take_sound());
+    CHECK(b.choose("Notes (RAM only)") && b.app.take_extra() && !b.app.take_sound());
+}
+
 }  // namespace
 
 int main() {
@@ -636,5 +702,6 @@ int main() {
     storage_problems_are_reported();
     contacts_full_blocks_pairing();
     extra_item_and_screens_stay_clean();
+    chimes_and_the_sound_row();
     return meshable_test::summary("contacts_app");
 }

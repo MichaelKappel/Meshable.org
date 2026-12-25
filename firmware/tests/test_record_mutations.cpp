@@ -97,7 +97,7 @@ int main() {
             PreferencesState out{};
             const bool expected = field == 4   ? (value >= 25 && value <= 100 && value % 25 == 0)
                                   : field == 5 ? (value <= 100 && value % 20 == 0)
-                                               : value < 8;
+                                               : value < 16;  // v0.1.246: four flags
             require(decode_settings(b, out) == expected);
         }
     for (unsigned p = 0; p < workspace_size - 4; ++p) {

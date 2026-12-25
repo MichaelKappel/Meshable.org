@@ -83,12 +83,26 @@
     busy = picker.disabled = monitor.disabled = false;
     if(latestBuild)renderBuild(latestBuild);
   }
+  // What the device showed since "Monitor USB" or the last install (v0.1.245).
+  let watch={ready:false,unasked:0,advised:false};
+  function advise() {
+    if (watch.advised) return;
+    watch.advised=true;
+    line('HELP','The device restarted by itself. The usual cause is power: charge the battery for a while and plug the cable straight into the computer, not a hub. If it goes on, copy this log and report it.','warn');
+  }
   function deviceLine(text) {
-    const failure = /Pager stopped|startup failed|terminal fault|display or startup fault|brownout|panic|Guru Meditation/i.test(text);
+    // The firmware says why it started; only some reasons need attention.
+    const reason = text.match(/Start reason: (.+)/)?.[1];
+    const unasked = /brownout|program fault|watchdog/i.test(reason || '');
+    const failure = !reason && /Pager stopped|startup failed|terminal fault|display or startup fault|brownout|panic|Guru Meditation/i.test(text);
     const ready = /Meshable display ready:/.test(text);
-    line('DEVICE',text,failure?'error':ready?'ok':/warn/i.test(text)?'warn':'');
+    line('DEVICE',text,failure?'error':ready?'ok':unasked||/warn/i.test(text)?'warn':'');
+    if (unasked) { watch.unasked++; advise(); }
     if (failure) stage(-1,'Device reported a fault · see log',0);
-    else if (ready) stage(stopWatch ? 6 : -1,'Meshable reported display ready',100);
+    else if (ready) {
+      watch.ready=true;
+      stage(stopWatch ? 6 : -1,watch.unasked?'Running again after a restart · see log':'Meshable reported display ready',100);
+    }
     else if (/waiting for download/i.test(text)) stage(-1,'Download mode · release BOOT and tap RST',0);
   }
   // After a reset the ESP32-S3's own USB port disappears and returns as a new
@@ -108,8 +122,8 @@
     }
     return null;
   }
-  async function listen(port, afterWrite=false, reconnects=0) {
-    stopping = false; stopWatch = afterWrite;
+  // Reads one connection to its end; true when the device went away.
+  async function read(port, afterWrite, again) {
     let opened=false, pending='', received=false, lost=false;
     const decoder = new TextDecoder();
     const onDisconnect = e => { if (e.target === port) { lost = true; reader?.cancel().catch(()=>{}); } };
@@ -120,8 +134,10 @@
       reader = port.readable.getReader();
       monitor.disabled=false;
       monitor.textContent='Stop monitor';
-      stage(afterWrite?5:-1,afterWrite?'Installed · listening for the boot log':'USB monitor · listening',0);
-      line('USB',afterWrite?'Listening for the boot log at 115200 baud.':'Listening at 115200 baud. If quiet, release the keys and tap RST once.');
+      if (!again) {
+        stage(afterWrite?5:-1,afterWrite?'Installed · listening for the boot log':'USB monitor · listening',0);
+        line('USB',afterWrite?'Listening for the boot log at 115200 baud.':'Listening at 115200 baud. If quiet, release the keys and tap RST once.');
+      }
       while (!stopping) {
         let chunk;
         try { chunk = await reader.read(); } catch { lost = true; break; }
@@ -134,21 +150,47 @@
       }
       if (pending) deviceLine(pending);
     } catch (e) {
-      if (!afterWrite) throw e;
+      if (!afterWrite && !again) throw e;
       lost = true;
     } finally {
       navigator.serial?.removeEventListener?.('disconnect', onDisconnect);
       reader?.releaseLock(); reader=null;
       if (opened) await port.close().catch(()=>{});
     }
-    if (afterWrite && lost && !stopping && reconnects < 2) {
-      line('USB','USB disconnected while the device restarted. This is normal. Reconnecting…');
+    return lost && !stopping;
+  }
+  // Follows the device over restarts: each one takes its USB port away for a
+  // moment, and the line that says why comes after it returns.
+  const reconnectLimit = 6;
+  async function listen(port, afterWrite=false) {
+    stopping = false; stopWatch = afterWrite;
+    watch={ready:false,unasked:0,advised:false};
+    let closing = 'Port closed. Choose Monitor USB to reconnect.', drops = 0;
+    if (afterWrite) closing = 'Boot log closed.';
+    for (let again = 0; await read(port, afterWrite, again); again++) {
+      if (watch.ready) {
+        // Once is what RST or a pulled cable looks like.
+        if (++drops > 1) advise();
+        watch.ready=false;
+        stage(-1,'Device disconnected after it had started',0);
+        line('USB','USB disconnected after Meshable had started: it restarted, lost power or was unplugged. Reconnecting to read why…','warn');
+      } else if (afterWrite && !again) line('USB','USB disconnected while the device restarted. This is normal. Reconnecting…');
+      else line('USB','USB disconnected. Reconnecting…',again?'warn':'');
+      if (again === reconnectLimit) {
+        advise();
+        closing = `Stopped after ${reconnectLimit + 1} disconnections in a row.`;
+        stage(-1,'Device keeps disconnecting · see log',0);
+        break;
+      }
       const next = await waitForPort(port, 15000);
-      if (next) { line('USB','USB reconnected.'); return listen(next, true, reconnects + 1); }
-      line('USB','USB did not reconnect by itself. Look at the device screen, or choose Monitor USB.','warn');
-    } else {
-      line('USB',stopping?'Monitor stopped.':afterWrite?'Boot log closed.':'Port closed. Choose Monitor USB to reconnect.',stopping?'':'warn');
+      if (!next) {
+        closing = stopping ? '' : 'USB did not reconnect by itself. Look at the device screen, or choose Monitor USB.';
+        break;
+      }
+      line('USB','USB reconnected.');
+      port = next;
     }
+    line('USB',stopping?'Monitor stopped.':closing,stopping?'':'warn');
     if (id('flash-phase').textContent.includes('listening'))
       stage(-1,afterWrite?'Installed and verified · check the device screen':'Monitor closed',0);
   }
@@ -161,7 +203,9 @@
     await listen(next, true);
   }
   monitor.onclick = async () => {
-    if (reader) { stopping=true; monitor.disabled=true; await reader.cancel().catch(()=>{}); return; }
+    if (reader || (busy && !monitor.disabled)) {  // reading, or waiting for the port to return
+      stopping=true; monitor.disabled=true; await reader?.cancel().catch(()=>{}); return;
+    }
     if (!navigator.serial || !window.isSecureContext) return line('USB','Use desktop Chrome or Edge over HTTPS.','warn');
     if (!lock()) return;
     stage(-1,'Choose a USB port to monitor',0);

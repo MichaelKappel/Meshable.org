@@ -40,6 +40,7 @@ Package profile: project/developer + project handoff; durable docs folder; File 
 ## Conditional / non-startup destinations
 - [Human readme](readme.human); [root guidance](../AGENTS.md).
 - [Durable index](../docs/long-term-memory/index.md): retrieve only relevant bodies after hot records.
+- [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211): what each round did; evidence only.
 - [Archives](archives/): historical only, including [changelog](archives/changelog.uai).
 - [Content](../agent-file-handoff/Content/) and [Improvement](../agent-file-handoff/Improvement/): scan live before work.
 - Exports: not selected; no .uai/exports or llms files required by this local workflow. Generate only on request, never edit as authority.

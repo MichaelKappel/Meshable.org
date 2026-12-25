@@ -98,22 +98,20 @@ public:
     }
 };
 
-class DiagnosticPcm final : public meshable::pager_audio::PcmPort {
+class DiagnosticSpeaker final : public meshable::sound::Speaker {
 public:
     unsigned requests{};
     std::size_t samples{};
-    bool begin() noexcept override {
+    Step open() noexcept override {
         ++requests;
-        return true;
+        return Step::done;
     }
-    meshable::pager_audio::Io offer(const std::int16_t*, std::size_t count,
-                                    std::size_t& consumed) noexcept override {
+    std::optional<std::size_t> write(const std::int16_t*, std::size_t count) noexcept override {
         samples += count;
-        consumed = count;
-        return meshable::pager_audio::Io::ready;
+        return count;
     }
-    meshable::pager_audio::Io drain() noexcept override { return meshable::pager_audio::Io::ready; }
-    bool abort() noexcept override { return true; }
+    Step close() noexcept override { return Step::done; }
+    std::size_t buffered() const noexcept override { return 256; }
 };
 class DiagnosticPanel final : public meshable::pager_display::PanelPort {
 public:
@@ -187,8 +185,9 @@ bool core_self_test() {
         service.pump(out) && shell.open(Screen::power) && shell.poll(0) == Poll::sampling &&
         shell.poll(0) == Poll::sampled && shell.battery(0).gauge_state == State::failed &&
         !shell.battery(0).battery && !ports.attached();
-    static DiagnosticPcm pcm;
-    static meshable::pager_audio::PcmAlert tone(pcm);
+    static DiagnosticSpeaker speaker;
+    static meshable::sound::Player sounds(speaker);
+    static ChimeTone tone(sounds);
     static AlertQueue alert(tone);
     static Runtime runtime(shell, controls, service, inbox, alert);
     controls.key(2, true, Action::toggle_saver);
@@ -209,7 +208,7 @@ bool core_self_test() {
         if (!presenter.service(frame)) return false;
     if (!panel.shown || panel.writes != meshable::pager_display::Presenter::full_refresh_writes)
         return false;
-    static PresentationLoop loop(runtime, shell, controls, presenter, tone, frame);
+    static PresentationLoop loop(runtime, shell, controls, presenter, sounds, frame);
     // A detached slot owner: no mounted filesystem or storage I/O.
     class DetachedSlots final : public meshable::pager_storage::SlotIo {
         meshable::pager_storage::SlotState read(
@@ -233,12 +232,13 @@ bool core_self_test() {
         controls.energy().messaging && controls.energy().message_sound && saver_visible &&
         frame.blank && queued.error == Error::none && tick.processed &&
         tick.outcome.id == queued.id && tick.protocol == ServiceState::received &&
-        tick.receive_error == Error::none && pcm.requests == 1 && result.panel_ok && !panel.shown &&
-        alert.active() && inbox.pop(incoming) && incoming.text.view() == "alert";
+        tick.receive_error == Error::none && speaker.requests == 1 && result.panel_ok &&
+        !panel.shown && alert.active() && inbox.pop(incoming) && incoming.text.view() == "alert";
     for (unsigned i = 0; i < 27; ++i)
         loop.tick(1001 + i);
     const bool audio_ok =
-        pcm.samples == meshable::pager_audio::PcmAlert::sample_count && !alert.active();
+        !alert.active() &&
+        speaker.samples == meshable::sound::length(meshable::sound::Chime::message) + 256;
     static meshable::pager_storage::WorkspaceRecord record;
     static Workspace decoded;
     const bool workspace_ok = meshable::pager_storage::encode_workspace(workspace, 1, record) &&
@@ -266,8 +266,8 @@ void loop() {
     if (now - last_heartbeat >= heartbeat_ms) {
         last_heartbeat = now;
         Serial.println(core_ok
-                           ? "MESHABLE BRINGUP 0.1.240 | INTEGRATION SELF-TEST PASS | RF DISABLED"
-                           : "MESHABLE BRINGUP 0.1.240 | INTEGRATION SELF-TEST FAIL | RF DISABLED");
+                           ? "MESHABLE BRINGUP 0.1.247 | INTEGRATION SELF-TEST PASS | RF DISABLED"
+                           : "MESHABLE BRINGUP 0.1.247 | INTEGRATION SELF-TEST FAIL | RF DISABLED");
     }
     delay(1);  // Yield to the embedded runtime; no serial input is consumed.
 }

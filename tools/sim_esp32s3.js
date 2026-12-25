@@ -60,6 +60,7 @@
   chip.powerOn = held => { chip.bootButton = held; strapDownload = held; forced = false;
     chip.mode = held ? 'download' : 'app'; stub = false; port = new Port(); ports = [port]; };
   chip.unplug = vanish;
+  chip.restart = log => { chip.bootLog = log; enter('app', 'self'); };  // by itself
   chip.replug = held => chip.powerOn(!!held);
 
   const slip = body => {

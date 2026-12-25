@@ -1,7 +1,12 @@
+import calendar
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 import package
 class SourceInventoryTests(unittest.TestCase):
     def test_no_silent_omission(self):
@@ -66,6 +71,42 @@ class SourceInventoryTests(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
                 self.assertEqual(set(archive.namelist()),{'.uai/memory.uai','backend/index.html'})
                 self.assertEqual(archive.read('.uai/memory.uai'),b'memory')
+
+    def test_dates_follow_content(self):
+        dates = {package.entry_date(f'0.1.{n}'.encode()) for n in range(2000)}
+        self.assertEqual(len(dates), 2000)
+        self.assertEqual(package.entry_date(b'same'), package.entry_date(b'same'))
+        self.assertTrue(all((2020, 1, 1) <= d[:3] < (2025, 1, 1) and d[5] % 2 == 0 for d in dates))
+
+    @unittest.skipUnless(shutil.which('git'), 'needs git')
+    def test_git_sees_a_change_that_keeps_the_size(self):
+        """Unpacking a new ZIP over a checkout must not hide changed files.
+
+        Git compares date and size first (all it has on Windows), so up to
+        v0.1.244 a new version number in a file of the same length was missed.
+        """
+        def git(*args):
+            return subprocess.run(['git', '-c', 'core.trustctime=false', '-c', 'core.checkStat=minimal',
+                                   '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args],
+                                  cwd=work, check=True, capture_output=True, text=True, env=env).stdout
+        # Nobody's own git settings: signing commits, for one, needs a key.
+        env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)/'source'; work = Path(td)/'work'; root.mkdir(); work.mkdir()
+            git('init', '-q')
+            for version in ('0.1.244', '0.1.245'):
+                (root/'pickup.uai').write_text(f'version {version}'); (root/'same.uai').write_text('no change')
+                with patch.object(package, 'ROOT', root):
+                    package.write_zip(Path(td)/'out.zip', [(root/n, n) for n in ('pickup.uai', 'same.uai')])
+                with ZipFile(Path(td)/'out.zip') as archive:
+                    for info in archive.infolist():
+                        archive.extract(info, work)
+                        when = calendar.timegm((*info.date_time, 0, 0, 0))
+                        os.utime(work/info.filename, (when, when))
+                changed = git('status', '--porcelain').split()[1::2]
+                git('add', '-A'); git('commit', '-qm', version)
+            self.assertEqual(changed, ['pickup.uai'])
+            self.assertEqual(git('show', 'HEAD:pickup.uai'), 'version 0.1.245')
 
     def test_public_root_admission_and_rejections(self):
         with tempfile.TemporaryDirectory() as td:

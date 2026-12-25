@@ -129,13 +129,17 @@ public:
             relays_skipped{};
         std::uint32_t pki_sent{}, pki_received{}, key_requests{}, key_mismatches{}, key_naks{},
             legacy_refused{}, pki_kept{};
-        std::uint32_t acks_proven{}, ack_proofs_bad{};
+        std::uint32_t acks_proven{}, ack_proofs_bad{}, acks_repeated{};
         std::int16_t last_rssi{};
         std::int8_t last_snr{};
     };
 
     static constexpr std::uint64_t ack_timeout_ms = 20000, info_interval_ms = 3ull * 3600 * 1000,
                                    first_info_ms = 15000;
+    // A message heard once more is confirmed again after this long: at once when
+    // its sender repeats it (stock waits at least 4.5 s, less our time on the
+    // air), later when it comes through others, who all pass on the first one.
+    static constexpr std::uint64_t receipt_gap_ms = 2000, relayed_receipt_gap_ms = 8000;
     // How long a direct message waits for the receiver's key, how often one
     // node is asked for it, and how often one node gets our node info.
     static constexpr std::uint64_t key_wait_ms = 15000, key_request_gap_ms = 5 * 60 * 1000,
@@ -177,6 +181,7 @@ public:
             cfg_.relay = false;
             cfg_.channel.key = {};
             cfg_.channel.key_size = 0;
+            cfg_.channel.aead = false;
         }
         cfg_.user.has_public_key = cfg_.pki;
         if (cfg_.pki) {
@@ -228,6 +233,7 @@ public:
         queued_ = 0;
         sending_ = 0;
         seen_.clear();
+        receipts_ = {};
         peers_ = {};
         ++key_epoch_;
         events_ = {};
@@ -760,6 +766,7 @@ private:
         }
         if (seen(h.from, h.id)) {
             cancel_relay(h.from, h.id);
+            if (h.to == cfg_.node && h.want_ack()) acknowledge_again(h);
             return;
         }
         // A private message for us first (channel hash 0), then the channel.
@@ -807,7 +814,11 @@ private:
             e.snr_db = f.snr_db;
             e.pki = p.pki;
             push(e);
-            if (to_me && h.want_ack()) acknowledge(h, p.pki);
+            if (to_me && h.want_ack()) {
+                receipts_[next_receipt_] = Receipt{h.from, h.id, now_, p.pki};
+                next_receipt_ = (next_receipt_ + 1) % receipts_.size();
+                acknowledge(h, p.pki, false);
+            }
         } else if (d.portnum == meshtastic::port_nodeinfo) {
             if (const auto u = meshtastic::decode_user(d.payload, d.payload_size)) {
                 if (u->has_public_key) learn_key(h.from, u->public_key);
@@ -821,12 +832,16 @@ private:
             const auto reason = meshtastic::decode_routing_error(d.payload, d.payload_size);
             for (std::size_t i = 0; i < queued_; ++i) {
                 auto& q = queue_[i];
-                if (q.id != d.request_id || !q.want_ack) continue;
+                // Only the receiver can say what became of a message to them
+                // (v0.1.247: anyone's answer with the right number counted).
+                if (q.id != d.request_id || !q.want_ack || q.to != h.from) continue;
                 if (reason && *reason == 0) {
                     // An ACK proof, when present, must match: a wrong one is
                     // someone with the channel key pretending; keep waiting.
                     Event done{EventKind::delivered, h.from, q.to, q.token, q.id};
-                    if (q.pki) {
+                    if (p.pki) {  // sealed with our pair key: proof enough
+                        done.proven = true;
+                    } else if (q.pki) {
                         std::uint8_t rest[24];
                         std::size_t rest_size = sizeof rest;
                         const auto proof =
@@ -868,9 +883,24 @@ private:
         }
     }
 
+    // They sent a message again that we have: our receipt was lost, or was on a
+    // channel they are not on. Stock repeats the receipt too (NextHopRouter);
+    // until v0.1.247 we did not, and the message was never confirmed. For a
+    // private message the repeat is sealed with the pair key, which they can
+    // read on any channel. The first message passed on by relays does not count.
+    void acknowledge_again(const meshtastic::Header& h) noexcept {
+        const auto gap = h.direct() ? receipt_gap_ms : relayed_receipt_gap_ms;
+        for (auto& r : receipts_)
+            if (r.from == h.from && r.id == h.id && now_ - r.at >= gap) {
+                r.at = now_;
+                ++stats_.acks_repeated;
+                acknowledge(h, r.pki, r.pki);
+                return;
+            }
+    }
     // An ACK for a private message carries the proof made with our pair key
     // (firmware 2.8.1+), so nobody else with the channel key can fake it.
-    void acknowledge(const meshtastic::Header& h, bool pki) noexcept {
+    void acknowledge(const meshtastic::Header& h, bool pki, bool sealed) noexcept {
         const auto* k = pki ? shared_key(h.from) : nullptr;
         if (!k) {
             refuse(h, 0);
@@ -881,7 +911,7 @@ private:
         const auto proof = meshtastic::ack_proof(*k, cfg_.node, h.from, h.id, plain, pn);
         std::uint8_t routing[16];
         const auto n = meshtastic::encode_routing_with_proof(0, proof, routing, sizeof routing);
-        send_routing(h, routing, n);
+        send_routing(h, routing, n, sealed);
     }
     // A routing reply to `h`: 0 acknowledges, anything else is a NAK.
     void refuse(const meshtastic::Header& h, std::uint32_t reason) noexcept {
@@ -889,14 +919,14 @@ private:
         const auto n = meshtastic::encode_routing_error(reason, routing, sizeof routing);
         send_routing(h, routing, n);
     }
-    void send_routing(const meshtastic::Header& h, const std::uint8_t* routing,
-                      std::size_t n) noexcept {
+    void send_routing(const meshtastic::Header& h, const std::uint8_t* routing, std::size_t n,
+                      bool sealed = false) noexcept {
         meshtastic::Data d{};
         d.portnum = meshtastic::port_routing;
         d.payload = routing;
         d.payload_size = n;
         d.request_id = h.id;
-        (void)enqueue(h.from, d, fresh_id(), 0, false, true);
+        (void)enqueue(h.from, d, fresh_id(), 0, false, true, sealed);
     }
 
     // A node asked for our node info: reply to it (request_id set, as
@@ -970,6 +1000,14 @@ private:
     std::size_t queued_{};
     AirtimeHour airtime_{};
     Recent<Seen, 64> seen_{};
+    // Messages to us that we confirmed, to confirm them again when repeated.
+    struct Receipt {
+        std::uint32_t from{}, id{};
+        std::uint64_t at{};
+        bool pki{};
+    };
+    std::array<Receipt, 8> receipts_{};
+    std::size_t next_receipt_{};
     std::array<Peer, peers_capacity> peers_{};
     std::uint32_t use_clock_{}, key_epoch_{}, slot_ms_{1};
     std::array<Event, events_capacity> events_{};

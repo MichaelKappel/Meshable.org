@@ -381,7 +381,8 @@ void join_payloads() {
     };
     CHECK(decode(radio) && !decode({}));
     CHECK(!decode(with({9})) && !decode(with({9, 2, 1})) && decode(with({9, 2, 1, 1})));
-    CHECK(decode(with({7, 0, 7, 0, 0, 0, 0, 0})));  // unknown tags may repeat
+    CHECK(decode(with({8, 0, 8, 0, 0, 0, 0, 0})));  // unknown tags may repeat
+    CHECK(!decode(with({7, 0})));                   // tamper protection is version 2 only
     CHECK(!decode(with({2, 1, 'a', 2, 1, 'b'})));   // known ones may not
     CHECK(!decode(with({6, 0, 6, 0})) && decode(with({6, 0})) && !decode(with({6, 1, 0})));
     CHECK(!decode({2, 1, 'a'}) && !decode({3, 1, 1}) && !decode({6, 0}));  // no network
@@ -661,7 +662,7 @@ void contact_book_and_record() {
         CHECK(!edited(at, body[at] + 1u) && !edited(at, body[at] - 1u));
     CHECK(!edited(3, 0) && !edited(3, 1) && !edited(3, 3) && !edited(24, name_max + 1));
     CHECK(!edited(4, body[4] & ~1u));  // an identity, but the flag says none
-    CHECK(!edited(4, body[4] | 64) && !edited(25, 0x1f) && !edited(25, 0x7f));
+    CHECK(!edited(4, body[4] | 128) && !edited(25, 0x1f) && !edited(25, 0x7f));
     const std::size_t channel = 25 + name_max + 14, key = channel + 1 + 11;
     CHECK(!edited(channel, 12) && !edited(channel + 1, 0x1f) && !edited(key, 2) &&
           !edited(key, 15) && !edited(key, 33));

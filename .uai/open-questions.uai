@@ -4,100 +4,34 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Current authority: [current progress](progress.uai#current-root-milestone) and [current priority](next-actions.uai#current-maintenance-priority) supersede any historical dependency on initial SDK acquisition, first repeat compilation or initial inspection recovery. Historical test evidence remains historical; no repeat solely for a prior plan.
+Answers go into the owning record; then the question leaves this list.
 
-G0: owner-recorded real ESP-IDF 5.5.6 repeat build and candidate inspection complete; independent artifact review and separate Arduino evidence remain open. G1 exact physical SKU/PCB, charger preboot, rails, schematic, region, recovery and physical layout unverified. See [current progress](progress.uai#current-root-milestone).
+## Open now
 
-Need exact board CE wiring, pre-host boot state, current limit across reset/watchdog, thermal/voltage protection and recovery proof. [Remaining gate](../docs/long-term-memory/architecture/charger-bootstrap.md#remaining-physical-safety-gate).
+For the owner (asked in [next actions](next-actions.uai#owner-tests-most-useful-first)):
 
-G6 physical lease arbitration still required even with host contract; actual adapter cleanup and board-level recovery unverified. [radio lifecycle contract](../docs/long-term-memory/architecture/radio-lifecycle.md#contract-and-failure-paths).
+- Why did the Pager restart on 2026-12-23? A voltage drop is likely, not proven; the next boot log says. Was RST pressed during that log?
+- Does LoRa carry a message between two devices, and with stock Meshtastic and MeshCore nodes? Do acknowledgements reach the LR1121 Pager (upstream #1376)?
+- Do the symbols printed on the Pager's keys match what ALT types? How loud should 60% be, and is the motor strong enough? Is 35 cm the usual reading distance?
+- Is the battery cell rated for 4.288 V charging, as the vendor sets? Until its datasheet says so, 4.208 V stays.
+- Decisions made by the agent and waiting for a word from the owner: the charge policy (v211); LoRa off after three restarts in a row (v245); sound, vibration and key choices (v246); private network and mark choices (v0.1.247) ([decisions](decisions.uai#current-owner-approved-build-direction)).
+- May the older fixture code leave the Pager image (16% of the partition is free in v0.1.247)?
 
-Need SDK-backed build of expanded diagnostic; verify exact Wire locking/timeout recovery, actual matrix/encoder mapping, pinned LVGL/vendor bundle compatibility, physical panel binding and measured RAM/stack budgets. [Next integration gates](../docs/long-term-memory/architecture/pager-integration.md#next-integration-gates).
+For the agent:
 
-Verify actual display/keyboard shortcut, audio codec/amp lifecycle, radio IRQ/timers and power-saving rail dependency matrix; measure per-network receive/ACK/audio under screen off and Saver. No physical pin assumptions. [Physical energy acceptance ENG-01–06](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance)
-
-Need actual panel flush API/DMA completion and time budget, ES8311/I2S slot and amplifier ownership, actual keyboard 4×10 vs 6×10 mapping/modifiers, overflow detection and physical all-released recovery, exact vendor commit/SDK compatibility and real adapter IRQ/timer service. [Vendor evidence and conflicts](../docs/long-term-memory/architecture/pager-io-integration.md#vendor-evidence-and-unresolved-conflicts); [Next physical integration](../docs/long-term-memory/architecture/pager-io-integration.md#physical-acceptance-and-next-integration).
-
-SD: verified mount/rail/card identity, bounded SPI arbitration, physical power-cut/reflash behavior, safe migration and key storage policy, worker scheduling and autosave cadence unresolved. [Physical acceptance](../docs/long-term-memory/architecture/sd-first-state.md#physical-acceptance).
-
-Physical filesystem classification, card identity/lease, FAT32 format API, verified safe maintenance and remount, workspace privacy/migration and capacity remain open. [Physical SD owner](../docs/long-term-memory/architecture/sd-workspace.md#physical-sd-owner-and-acceptance); [Initialization policy](../docs/long-term-memory/architecture/sd-workspace.md#owner-directed-sd-initialization)
-
-Native SDK candidate, PSRAM and source-level expander mapping selected; verify actual SDK build, physical polarity and schematic, vault format and dependency pins, selected GPLv3-only project-owned software scope, dependency rights/provenance and RF compliance and detailed claims. [Native decisions](../docs/long-term-memory/research/native-migration-decisions.md#decision-dispositions). [Integrated specification and disposition matrix](../docs/long-term-memory/research/integrated-engineering.md#claim-and-disposition-matrix)
+- Report A10 on transmit rules needs a regulatory review before any power, region or EU/UK Narrow change. Regional claims for Japan, Korea, Australia, Brazil, China and the Philippines are unverified.
+- What does processor sleep cost in missed packets and Bluetooth links, and is it worth it? Needs measurements on a device.
+- Does a keep-data update survive a change of the ESP-IDF storage format? ([risk](risk-register.uai#visual-language-and-first-start-v01218))
+- Can two devices with cards swapped quickly, or pulled during a write, always read one good copy? Tested on real files, not on a card.
+- An encrypted store for keys and history (vault) is designed and not built; what would it protect, given that cards are portable by the owner's choice? [Native decisions](../docs/long-term-memory/research/native-migration-decisions.md#decision-dispositions).
 
 ## Hardware research-backed guidance
 - **H10-S004** (requires independent verification): Japan/Korea LBT, Australia exclusion, Brazil split band, China and Philippines exceptions need local evidence Requirement: Leave each national rule disabled pending primary regulator and equipment review [Original section](../docs/long-term-memory/research/raw-hardware/LoRa%20Regional%20Frequency%20Plans.md#navigating-asia-pacific-latin-america-and-country-level-exceptions).
 - **H10-S018** (requires independent verification): Reference 61 is an unknown URL; many vendor and community references remain unchecked Requirement: Retain original; track unavailable and outdated evidence; independently verify technical and legal claims [Original section](../docs/long-term-memory/research/raw-hardware/LoRa%20Regional%20Frequency%20Plans.md#works-cited).
 
-Native exact-frame reservation/submit transaction, clock provenance, completion/abort and reboot-continuity evidence remain open. Confirm GitHub privacy and full remote tree before authorized upload. [Current airtime-window proof](../docs/long-term-memory/reports/airtime-window-proof.md#implemented-contract).
-
-Validate target memory/latency for full snapshots and both final scans; actual mounted owner, exclusive serialized worker, physical durability and production encrypted vault remain open. [Current proof](../docs/long-term-memory/reports/two-slot-continuity-proof.md#implemented-contract).
-
-Bind native monotonic time across sleep and bounded deadline scheduling; verify wake latency and audio path. Decide whether authenticated durable user alarms, multiple timers and RTC support are required and design explicit restore semantics before persisting. [Countdown runtime proof](../docs/long-term-memory/reports/countdown-runtime-proof.md#implemented-contract).
-
-Real owner must distinguish provably harmless contention from uncertain media continuity before considering any less conservative save policy. Target toolchain, authenticated storage, actual RF and physical acceptance remain open. [Storage mutation proof](../docs/long-term-memory/reports/storage-mutation-proof.md#implemented-contract)
-
-Native audio owner must distinguish partial start, verified no lease, completion, and authorized recovery. [Audio release proof](../docs/long-term-memory/reports/audio-release-proof.md#implemented-contract).
-
-Verify actual ESP-IDF clock build, physical time provenance, light sleep accuracy, reboot discontinuity, shared RF clock fault handling and measured wake scheduling. [Native clock proof](../docs/long-term-memory/reports/native-clock-proof.md#implemented-contract)
-
-Resolve physical I2C owner/handle and rail continuity across staged reads, measured completion clock and bus scheduling/latency before live use. [Bounded power sampling proof](../docs/long-term-memory/reports/bounded-power-poll-proof.md#implemented-contract)
-
-Actual native compile, true completion timing and shared physical owner still unresolved. [Power completion proof](../docs/long-term-memory/reports/power-completion-proof.md#implemented-contract)
-
-Verify actual mechanical phase at detent, orientation, sampling/ISR timing, button debounce and lost-edge handling before physical input integration. [Rotary quadrature proof](../docs/long-term-memory/reports/rotary-quadrature-proof.md#implemented-contract)
-
-Measure actual rotary button bounce, polarity, capture gap and safe wake ownership; verify on target only after authorization. [Rotary pushbutton debounce proof](../docs/long-term-memory/reports/button-debounce-proof.md#implemented-contract)
-
 ## Returned research strategies
 
 - **N03-Q04** (N03-S019, lines 152–156; reviewed direction / candidate, not target proof): LR1121 switch DIO, TCXO voltage/startup, module SKU, internal firmware, PA rating and upstream ACK issue unresolved. No physical adapter or RF action approved. Acceptance: Revision-matched schematic/vendor table and separate authorized RX/bench plan; no guessed DIO or power. [Original section](../docs/research-reports/MeshCore%2C%20Meshtastic%2C%20Radio%20Policy.md#flagship-hardware-analysis-lilygo-t-lora-pager-lr1121-unresolved-conditions).
-
-Physical BOOT/Control Center gesture and keymap, actual RF transition timing/ownership, audio fault telemetry and native codec interoperability remain open. [Network controls milestone](../docs/long-term-memory/reports/network-controls-proof.md#implemented-contract).
-
-Actual target mounted FAT ownership and SD CID/rail continuity, async serialized worker, encrypted vault and power-loss measurements remain open; Linux workflow provides test evidence only. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
-
-
-Obtain immutable upstream source IDs/rights and independently generated goldens; resolve payload codecs/crypto, exact text wire budget, replay and timer behavior, verified physical ownership and non-bypassable dispatch. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Resolve immutable protocol commits, cryptographic providers and actual upstream-generated vectors for both protocols; authenticated receipt correlation, native timers, replay handling, exact encrypted wire budget and single owner dispatch remain pending. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Resolve exact production provider provenance, immutable upstream golden captures, independent crypto oracle, real key enrollment/vault and authenticated typed provenance, production persistent nonce/replay/receipt correlation, native timers and emission ownership. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Production authenticated anti-rollback and nonce custody, audited provider provenance, actual upstream captures, encrypted key enrollment/vault, native protocol timers and correlated delivery remain open. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Resolve actual production vault format/entropy/VMK recovery and passphrase rotation, physical FAT owner and latency, provider provenance and upstream protocol fixtures; this host prototype does not settle any production gate. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Production MeshCore direct text/adverts/ACK/route semantics, typed provenance and reply addressing, persistent replay, real provider provenance, native timer/correlation and physical dispatcher remain open. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
-Native identity/provenance, provider pinning, physical SD owner, authenticated archives and compatible migration remain open. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Need actual authorized device-free SDK host, verified full toolchain/source provenance and independent clean repeat, map/size limits, real board ownership, clean crypto provider, production key custody and native engine. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
-
-Target task binding/atomic ABI, FAT owner and SD latency, explicit baseline revalidation without discarding RAM, schema migration and old-reader downgrade safety remain open. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-Physical task priority/timing, native atomic implementation, physical detection/mount/revalidation, authenticated vault and safe migration remain unresolved. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-Physical continuous media proof, recovery from actual uncertain commits, production anti-rollback, authenticated vault, migration, retention/indexing and native scheduling remain unresolved. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-Production archive must settle encrypted record/index formats, key hierarchy and deletion/rotation, real FAT deadlines, capacity/wear and canonical peer identities. Host shelf has no timestamp, global ID, production privacy, automatic retention or independent sender trust. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-Production archive must resolve authenticated durable index, scalable retention, unique message identity, real task handoff and measured RAM/stack/FAT latency. Host 35320-byte frozen browser object excludes staging; not a target allocation plan. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-Host direct capture frame reduced, browser remains 35320 bytes and nested codec temporaries/peak stack and native task ABI unknown. Real encrypted index/rotation, target allocation and measured physical latency remain unresolved. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-Seal host frame still 51680 bytes plus nested calls; no target stack/physical bus budget. Real encrypted scalable archive and rotation, provider, native task ABI/FAT and protocols unresolved. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-Actual upstream outgoing capture, real trusted peer/ACK proof, production persistent nonce custody, replay/receipt identity, target compiler/board/native owner and physical admission remain open. Shared synthetic profile uses identical rule fields by design, not a real regulatory policy. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Production nonce/key generation binding, safe rollback-resistant high-water custody, trusted storage/provider and asynchronous native scheduling remain open. New public outbound ledger only demonstrates retained-state restart behavior. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Actual SDK/provider, signed peer enrollment, real physical dispatcher and durable/regulatory timing remain open. Host synchronous callbacks do not demonstrate native driver completion, concurrency, production authentication or rollback protection. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-Resolve actual target compile, FatFs registration and teardown behavior, board continuity interlock, latency, task ABI and physical power-cut tests under separate authority. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Actual native FatFs mutation timing and callback behavior, target ABI and continuous physical interlock remain unresolved. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-G0 unchanged: actual SDK/provider access and real repeat builds remain required; optional preflight and repeat recovery only remove manual workflow steps. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
 
 ## December source/physical uncertainties
 ## Returned research unresolved choices

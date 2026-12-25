@@ -8,16 +8,6 @@ Shared knowledge: see [startup-packet](startup-packet.uai). Retrieve scoped evid
 
 R01–R08 and H01–H10 exact originals preserved; two earlier reports preserved. New corpus: 44 inline figure payloads, 285 heading spans, 32 focused routes in 10 owners. [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes). All remaining semantic/primary-source/figure review is pending. No old R/H route promotions; no physical or release authority.
 
-No new intake artifacts; task-relevant tagged schema sources verified for factual field layout only; original research unchanged. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Both intake buckets placeholder-only; inspected tagged legacy PKI sources and installed provider/API/license, no upstream import, no external binary bundled. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Both intake buckets placeholder-only; relevant protocol/storage research reviewed, no external dependency import, new route or user state. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Both buckets placeholder-only; task-specific storage research and installed-provider API documentation reviewed; no new imported dependencies or research originals. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Both intake buckets placeholder-only. Task-relevant N03 spans and tagged group source inspected; no new imported research or dependencies. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
 ## December intake outcome
 
 [December native research intake](../docs/long-term-memory/research/native-research-intake.md#exact-original-inventory); [focused reconciliation](../docs/long-term-memory/research/native-research-reconciliation.md#critical-findings); [checked presentation and keyboard proof](../docs/long-term-memory/reports/checked-presentation-keyboard-proof.md#implemented-contract).
@@ -33,3 +23,7 @@ Both expected workstreams received, complete supplied text inspected; local Cont
 ## December 19 UI/UX research intake
 
 UAIX ingest-report-results, action integrate-accepted. Three attached reports received and read in full (bodies; works-cited lists scanned only); local Content/Improvement placeholder-only. Exact originals retained once in `docs/long-term-memory/research/raw-ui/` as U01–U03 with byte counts, SHA-256, 79 heading spans and 33 figures; one secret-pattern collision inside U01 PNG data excepted by digest. 31 routes integrated into style, constraints, architecture, stack, test-plan and open-questions; owner direction in decisions; proposal in next-actions. No report instructions executed; no code, dependency, schema, publication, deployment or UAIX upload. Version unchanged at 0.1.213 (memory-only). [Intake](../docs/long-term-memory/research/ui-research-intake.md#exact-original-inventory).
+
+## December 24 memory maintenance
+
+2026-12-24: both intake buckets hold only `.gitkeep`. The owner supplied the UAIX text "Reinforce and Clean for Pre-Handoff" (contract 1.4.0) as the guide for this round; it was followed within the owner's request, and it is not project memory, so no copy is kept. The pages it links to could not be opened from the workspace and were not compared. No new research, no changed route or disposition.

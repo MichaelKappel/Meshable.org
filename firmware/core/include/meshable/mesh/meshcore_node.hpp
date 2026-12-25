@@ -40,6 +40,7 @@
 #include "node.hpp"
 #include "recent.hpp"
 #include "worker.hpp"
+#include "../reset.hpp"
 
 namespace meshable::mesh {
 
@@ -289,39 +290,14 @@ public:
         return i;
     }
     // Restores what save() wrote; false (and nothing changed) if malformed.
+    // Read twice, first only to check it: a second list of people is 6 KB,
+    // which overflowed the device's main task stack and restarted a MeshCore
+    // device that had saved people, over and over (fixed in v0.1.245).
     bool restore(const std::uint8_t* in, std::size_t n) noexcept {
-        if (!in || n < 9 || in[0] != 'M' || in[1] != 'C' || in[2] != 'P' || in[3] != 1)
-            return false;
-        std::array<Peer, peers_capacity> list{};
+        if (!read_saved(in, n, nullptr)) return false;
+        reset(peers_);
+        (void)read_saved(in, n, peers_.data());
         const std::uint32_t clock = meshtastic::get32(in + 4);
-        const std::uint8_t count = in[8];
-        if (count > peers_capacity) return false;
-        std::size_t i = 9;
-        for (std::uint8_t k = 0; k < count; ++k) {
-            if (i + 38 > n) return false;
-            auto& p = list[k];
-            std::memcpy(p.key.data(), in + i, 32);
-            i += 32;
-            p.type = in[i++];
-            p.last_advert = meshtastic::get32(in + i);
-            i += 4;
-            p.out_len = in[i++];
-            if (p.out_len != meshcore::path_unknown) {
-                if (!meshcore::valid_path_len(p.out_len)) return false;
-                const auto pb = meshcore::path_bytes(p.out_len);
-                if (i + pb > n) return false;
-                std::memcpy(p.out.data(), in + i, pb);
-                i += pb;
-            }
-            if (i >= n) return false;
-            const std::size_t nl = in[i++];
-            if (nl > 31 || i + nl > n) return false;
-            meshtastic::assign_lossy(p.name, in + i, nl);
-            i += nl;
-            if (!p.used()) return false;
-        }
-        if (i != n) return false;
-        peers_ = list;
         if (clock > last_time_) last_time_ = clock;
         if (clock_base_ <= last_time_) clock_base_ = last_time_ + 1;
         forget_secrets();
@@ -458,6 +434,39 @@ public:
     }
 
 private:
+    // Reads a saved list into `list`, or only checks it when `list` is null.
+    static bool read_saved(const std::uint8_t* in, std::size_t n, Peer* list) noexcept {
+        if (!in || n < 9 || in[0] != 'M' || in[1] != 'C' || in[2] != 'P' || in[3] != 1)
+            return false;
+        const std::uint8_t count = in[8];
+        if (count > peers_capacity) return false;
+        std::size_t i = 9;
+        for (std::uint8_t k = 0; k < count; ++k) {
+            if (i + 38 > n) return false;
+            Peer p{};
+            std::memcpy(p.key.data(), in + i, 32);
+            i += 32;
+            p.type = in[i++];
+            p.last_advert = meshtastic::get32(in + i);
+            i += 4;
+            p.out_len = in[i++];
+            if (p.out_len != meshcore::path_unknown) {
+                if (!meshcore::valid_path_len(p.out_len)) return false;
+                const auto pb = meshcore::path_bytes(p.out_len);
+                if (i + pb > n) return false;
+                std::memcpy(p.out.data(), in + i, pb);
+                i += pb;
+            }
+            if (i >= n) return false;
+            const std::size_t nl = in[i++];
+            if (nl > 31 || i + nl > n) return false;
+            meshtastic::assign_lossy(p.name, in + i, nl);
+            i += nl;
+            if (!p.used()) return false;
+            if (list) list[k] = p;
+        }
+        return i == n;
+    }
     enum class Kind : std::uint8_t { text, channel, advert, raw };
     struct Outgoing {
         Kind kind{};

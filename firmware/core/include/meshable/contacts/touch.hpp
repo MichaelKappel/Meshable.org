@@ -95,12 +95,29 @@ inline int focus_row(const ui::Screen& s) noexcept {
     return -1;
 }
 
+// Tells two drawn screens apart: did a step move anything, or was the cursor
+// already at the end of its list?
+inline std::uint32_t fingerprint(const ui::Screen& s) noexcept {
+    std::uint32_t h = 2166136261u;
+    for (std::size_t i = 0; i < s.count && i < s.rows.size(); ++i) {
+        h = (h ^ static_cast<std::uint32_t>(s.rows[i].role)) * 16777619u;
+        for (const char c : s.rows[i].text) {
+            if (!c) break;
+            h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
+        }
+        h = (h ^ 0xFFu) * 16777619u;
+    }
+    return h;
+}
+
 // A tap on screen row `row` (v0.1.237, owner 2026-12-22: "highlight choices
 // on the first click and do action on the second click of the same
 // element"): a tap on the highlighted row opens it; a tap on another row only
 // moves the highlight there (up/down steps), so the user sees what a second
 // tap will choose. A row the cursor cannot reach (title, hint, text) changes
-// nothing: the steps taken are undone.
+// nothing: the steps taken are undone. A step that did nothing at the end of
+// the list is not one of them (v0.1.245: a tap on the title used to leave the
+// highlight one row lower).
 template <class AppT>
 TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_ms) {
     app.draw(screen);
@@ -114,13 +131,17 @@ TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_
     const Key step = target > f ? Key::down : Key::up;
     const Key undo = step == Key::down ? Key::up : Key::down;
     unsigned taken = 0;
+    std::uint32_t before = fingerprint(screen);
     for (unsigned guard = 0; guard < ui::Screen::max_rows * 2; ++guard) {
         app.input(step, 0, now_ms);
-        ++taken;
         app.draw(screen);
+        const std::uint32_t after = fingerprint(screen);
+        if (after == before) break;
+        before = after;
+        ++taken;
         const int g = focus_row(screen);
         if (g == target) return TapResult::moved;
-        // Stuck at the end of a list, scrolled, or stepped past the row.
+        // Scrolled, or stepped past the row.
         if (g < 0 || g == f || (step == Key::down ? g > target : g < target)) break;
         f = g;
     }

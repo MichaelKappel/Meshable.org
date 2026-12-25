@@ -15,12 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(args, cwd=ROOT, **kwargs):
     print('+', ' '.join(str(x) for x in args), flush=True)
-    return subprocess.run([str(x) for x in args], cwd=cwd, check=True, timeout=600, **kwargs)
+    return subprocess.run([str(x) for x in args], cwd=cwd, check=True, timeout=1800, **kwargs)  # the asan build alone takes 9 minutes on two cores
 
 
 # Linux CI baseline: additions welcome, removals require explicit reviewed changes.
 REQUIRED_LINUX_TESTS = frozenset("""
 identity_store_contract
+startup_contract
 codec_limits
 messaging_contract
 ui_foundation
@@ -28,6 +29,8 @@ ui_gallery_smoke
 ui_screens_published
 pager_tools_pages
 pager_chords
+sound_contract
+invitation_contract
 pki_crypto
 meshtastic_core
 contacts_join_lora
@@ -314,7 +317,7 @@ def check_simulator(executable):
             raise ValueError('SD-surrogate alternate slot failed')
         (Path(state)/'meshable-prefs-b.bin').write_bytes(b'torn record')
         out = run(args, input='settings\nframe\nquit\n', capture_output=True, text=True).stdout
-        if 'Recovered older SD record' not in out or 'ENERGY SAVER ON' not in out:
+        if 'Recovered an older copy; save again' not in out or 'ENERGY SAVER ON' not in out:
             raise ValueError('SD-surrogate interrupted save recovery failed')
         print('SD-surrogate separate-process save/restore and recovery passed.')
     # Same owner and real journal files: pause logical worker phases without
@@ -407,9 +410,9 @@ def check_simulator(executable):
             raise ValueError('Post-recheck restart failed')
         before={p.name:p.read_bytes() for p in root.glob('meshable-*.bin')}
         # Actual handheld menu routes (appended option, original indices remain).
-        for screen in ('settings','workspace'):
+        for screen,row in (('settings','Recheck saved settings'),('workspace','Recheck saved baseline (keep RAM)')):
             out=run(args,input=screen+'\n'+'next\n'*6+'select\nframe\nquit\n',capture_output=True,text=True).stdout
-            if 'Recheck saved baseline (keep RAM)' not in out or 'Baseline matched; RAM kept; save separately' not in out:
+            if row not in out or 'Baseline matched; RAM kept; save separately' not in out:
                 raise ValueError('Baseline menu selection failed: '+screen)
         if before!={p.name:p.read_bytes() for p in root.glob('meshable-*.bin')}:
             raise ValueError('Menu recheck modified disk')
@@ -432,7 +435,7 @@ def check_simulator(executable):
                     proc.stdin.write('storage-hold\nsettings\nreload\nframe\n');proc.stdin.flush()
                     deadline=time.monotonic()+10
                     while proc.poll() is None and time.monotonic()<deadline:
-                        if 'Reload requested; awaiting SD' in log.read_text():break
+                        if 'Reload requested' in log.read_text():break
                         time.sleep(.01)
                     else:raise ValueError('Recheck conflict readiness failed')
                     path.write_bytes(changed)
@@ -936,8 +939,9 @@ def main():
                 run([sys.executable, ROOT/'tools/coverage_report.py', build, '--simulator'])
         run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], ROOT/'backend')
         run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tools', '-p', 'test_*.py', '-v'])
-        for script in ('check_installer.js', 'check_file.js', 'check_flash_plan.js', 'check_manual.js', 'check_support.js', 'check_learn.js', 'check_deployment_check.js', 'check_join.js'):
-            run(['node', ROOT/'backend/tests'/script])
+        # All of them: until v0.1.245 seven were not in the list and never ran.
+        for script in sorted((ROOT/'backend/tests').glob('check_*.js')):
+            run(['node', script])
         run([sys.executable, ROOT/'tools/verify_handoff.py'])
         if args.browser:
             run([sys.executable, ROOT/'tools/check_browser.py'])

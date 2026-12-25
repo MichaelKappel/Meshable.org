@@ -2,6 +2,7 @@
 #include "idf_charger_inhibit.hpp"
 #include "bus/pager_pins.hpp"
 #include <array>
+#include <utility>
 
 namespace meshable::native_pager {
 // Authority belongs to the board's independent pre-host electrical safety
@@ -25,6 +26,8 @@ public:
 
 struct I2cHandles {
     i2c_master_dev_handle_t charger{}, gauge{}, keyboard{}, expander{};
+    // Sound chip and vibration motor; the Pager works without them.
+    i2c_master_dev_handle_t codec{}, motor{};
     bool complete() const noexcept {
         return charger && gauge && keyboard && charger != gauge && charger != keyboard &&
                gauge != keyboard && expander && expander != charger && expander != gauge &&
@@ -66,6 +69,12 @@ public:
             !add(0x34, handles_.keyboard) || !add(0x20, handles_.expander) ||
             !handles_.complete() || !current())
             return fail();
+        for (const auto& [address, handle] :
+             {std::pair{0x18, &handles_.codec}, std::pair{0x5a, &handles_.motor}})
+            if (!add(static_cast<std::uint16_t>(address), *handle)) {
+                if (!current()) return fail();
+                *handle = nullptr;
+            }
         state_ = State::ready;
         return true;
     }
@@ -96,8 +105,9 @@ public:
         if (!current()) return fail();
         // Remove only our own handles, in reverse allocation order. No calls
         // on uncertainty, no automatic retry or SDK reset.
-        for (auto* h :
-             {&handles_.expander, &handles_.keyboard, &handles_.gauge, &handles_.charger}) {
+        for (auto* h : {&handles_.motor, &handles_.codec, &handles_.expander, &handles_.keyboard,
+                        &handles_.gauge, &handles_.charger}) {
+            if ((h == &handles_.motor || h == &handles_.codec) && !*h) continue;
             if (!current() || i2c_master_bus_rm_device(*h) != ESP_OK) return fail();
             *h = nullptr;
             if (!current()) return fail();
@@ -115,7 +125,7 @@ private:
     }
     bool defined(i2c_master_dev_handle_t h) const noexcept {
         return h == handles_.charger || h == handles_.gauge || h == handles_.keyboard ||
-               h == handles_.expander;
+               h == handles_.expander || h == handles_.codec || h == handles_.motor;
     }
     bool add(std::uint16_t address, i2c_master_dev_handle_t& result) noexcept {
         i2c_device_config_t config{};

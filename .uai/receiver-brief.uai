@@ -2,52 +2,21 @@
 record: dualmesh.receiver-brief
 review_state: inspected; human review pending
 
-Current owner direction: follow [Established root deployment and firmware path](operations.uai#established-root-deployment-and-firmware-path); use one root deployment ZIP and deliver real firmware through the live site. Earlier retained milestones are evidence, not the active task.
-
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [operations](operations.uai), [risk-register](risk-register.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Source and diagnostic 0.1.221; portal 0.1.221. Before changing any screen read the [visual language record](../docs/long-term-memory/architecture/visual-language.md#elements) and render it with `meshable_ui_gallery OUT_DIR` (CTest `ui_gallery_smoke`). Read the [device variant reports](../docs/long-term-memory/research/variant-reports-intake.md#claim-dispositions) before changing radio pins, TCXO or RF-switch settings (report V01 has the LR1121 switch table wrong). Read the [Meshtastic LoRa and join design](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract) before changing the radio, NFC, setup, network screens or join links. Read the [UI foundation](../docs/long-term-memory/architecture/ui-foundation.md#what-exists-now) before changing any screen, font, colour or layout. Read the [Bluetooth contacts design](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract) before changing contacts, pairing, radio settings or the Bluetooth adapter. Read the [code quality review](../docs/long-term-memory/reports/code-quality-review.md#3-findings) before changing power, input or runtime fault handling. Follow [startup](startup-packet.uai), live intake and [memory hygiene](memory-maintenance.uai). Inspect current source and [progress](progress.uai), [architecture](architecture.uai), [constraints](constraints.uai) and task-relevant [durable evidence](long-term-memory.uai). G0 original receipt and candidate acceptance and G1 board-specific safety/recovery open; earlier receipts cannot validate changed sources; exact v186 receipt pair may only establish historical compilation. No physical mount, formatting, flashing, publishing or deployment authority.
+Source and diagnostic 0.1.247; portal 0.1.247. Read before you change:
 
-All retained research corpora preserved; [research routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry) and owning records guide task-specific review. Semantic review incomplete. All eight independent reports received; focused review routed, full adjudication pending. [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes). [Next actions](next-actions.uai).
+| Part | Record |
+| --- | --- |
+| Any screen, font, colour or text | [visual language](../docs/long-term-memory/architecture/visual-language.md#elements), [UI foundation](../docs/long-term-memory/architecture/ui-foundation.md#what-exists-now), [style](style.uai). Look at it: `meshable_ui_gallery OUT_DIR` |
+| Touch | [two-step pattern](../docs/long-term-memory/architecture/ui-foundation.md#touch-pattern-owner-direction-2026-12-22), the owner's rule for every touch screen |
+| Contacts, pairing, Bluetooth | [Bluetooth contacts](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract) |
+| Meshtastic, LoRa drivers, setup, NFC, join links | [LoRa and join](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract) |
+| MeshCore, crypto worker | [MeshCore](../docs/long-term-memory/architecture/meshcore.md#files) |
+| Radio pins, TCXO, RF switch | [variant reports](../docs/long-term-memory/research/variant-reports-intake.md#claim-dispositions); report V01 has the LR1121 switch table wrong |
+| SD cards and identities | [SD identities](../docs/long-term-memory/architecture/sd-first-state.md#sd-card-identities) |
+| Start-up, restarts, stack, keyboard light, settings | [native runtime](../docs/long-term-memory/architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245) |
+| Charging, power, input, fault handling | [code quality review](../docs/long-term-memory/reports/code-quality-review.md#3-findings), [charge policy](decisions.uai#current-owner-approved-build-direction) |
+| Website, installer, host build | [operations](operations.uai#established-root-deployment-and-firmware-path), [deployment guide](../backend/DEPLOY.md) |
 
-Retained workspace lifecycle milestone expands host-side workflows; retain exact request token, revision safety and no replay. [Workspace lifecycle milestone](../docs/long-term-memory/reports/workspace-lifecycle-proof.md#implemented-contract)
-
-Retained host VFS directory lifecycle uses cooperative exclusion and preserves RAM on loss; physical mount not implemented. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
-
-Retained host capability: offline public profile vault and A/B integration; retrieve proof and exact evidence before extending. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Retained source adds public group receive and exact-frame scheduled loopback; retain unverified group label and no RF. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
-Retained native repeat-build design; current actual host progress is governed by progress and next actions, not old SDK prerequisites. No hardware action. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
-
-Shared ticketed storage task handoff and schema guard checkpoint; real native task and physical media still blocked, no production credential support. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-Actual threaded host storage execution now supported in opt-in mode; no real native task, physical I/O or production readiness. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-Retained checkpoint adds same-baseline recheck and tentative settings read adoption; older source history retained. Recheck does not replace live state or save, and media loss remains sticky. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-Retained connected archive milestone: explicit history-only export, full bounded shelf scan, typed read-only retrieval and exact backup after reviewed live clear. No production trust or private messages; prior recovery/worker contracts retained. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-Connected milestone: reuse validated shelf in shared owned snapshot/index, UI capability menu, exact request publication, scoped read-only navigation and lifecycle closure; no disk schema changes or production encryption. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-Connected milestone: stream validated archive rows into unpublished destination, existing ticketed executor, navigation token, pending UI and actual host task lifecycle. No new schema, production encryption or physical proof. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-Retained connected milestone: review history-only export, exact revision/ticket, concurrent worker, streamed exact postwrite catalog comparison, visible historical result and independent live RAM/restart. Host only. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-Retained protocol milestone: public direct MT encode, exact ticket admission, accepted request correlation, shared retained synthetic charge across network transitions; no application TX or delivery change. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Retained host milestone: explicit mounted outgoing ID ledger, strict increasing high-water, exact pre-schedule commit, auto-next and restart without restored work; no production nonce or delivery claim. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Retained host checkpoint: exact local sink outcomes, retained cross-network modeled charge, uncertainty latch, and direct verified bound ingress without raw routing injection. Prior outgoing/incoming IDs retained. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-Retained storage candidate: its remaining dependency is a verified continuous physical board/SD interlock; the pinned same-host SDK compile is now established. Candidate path has no boot or private-data authority. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Retained native candidate narrows FAT writes to one explicit record replacement; no hardware or private-data authority. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Retained earlier build-tooling milestone; see current progress for fresh results. Genuine SDK/provider still absent; not a firmware release or product feature. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
-
-Historical/retained evidence: [Reviewed read-match cleanup](../docs/long-term-memory/reports/inbox-read-cleanup-proof.md#implemented-contract).
-
-Retained predecessor milestone (historical): [External sealed workspace checkpoint](../docs/long-term-memory/reports/anchored-workspace-proof.md#implemented-contract). An explicitly selected external CheckpointOwner binds the latest generation and SHA-256 of both authenticated ciphertext slots outside the removable media. Empty generation zero is explicitly provisioned by that owner; unknown, older, unexpectedly newer or resealed pairs cannot establish a journal baseline. Existing SdWorkspace and StorageWorker perform the checked VFS save; full pair readback and successful media release precede exact compare-and-advance and independent checkpoint readback. Failed/uncertain advancement retires the journal without rollback, replay, or plaintext fallback. Existing unanchored mode remains a separate research fixture. Synthetic in-memory witness only, not a durable trusted store; external serialization and exclusive custody through publication assumed. Native provider candidate adds SHA-256 and the public full-record digest vector. Actual installed host Mbed TLS 3.6 (patch 5) one-shot HKDF and SHA256 pass public vectors via documented C APIs, not actual C++ provider, GCM or target execution. Actual unprivileged native workshop acquisition blocked before SDK code by DNS; no genuine target build. Production durable key/checkpoint owner, recovery, physical media, G0/G1 and actual protocols remain open.
-
-The root deployment must make eligible completed firmware builds automatically flashable from /install. A separately staged publication workflow is not acceptable.
+Then the [architecture](architecture.uai), [constraints](constraints.uai) and [risks](risk-register.uai) for that part, and the research sections routed to it ([routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry)). Rules that hold everywhere: received bytes are untrusted, nothing slow runs in the screen loop, no replay of sent or uncertain messages, no automatic bridge, no formatting without a typed confirmation, and a claim about hardware needs an owner result.

@@ -22,6 +22,7 @@ public:
     // Test controls.
     Address address{};
     bool fail_start = false, refuse_commands = false, in_range = true;
+    bool seeded = true;  // random numbers without the radio, as since v0.1.247
     std::uint64_t random_state = 0x9e3779b97f4a7c15ull;
     // Observable state.
     bool on = false, pairing = false, published = false;
@@ -65,7 +66,7 @@ public:
         return true;
     }
     bool random(std::uint8_t* out, std::size_t size) noexcept override {
-        if (!on) return false;
+        if (!on && !seeded) return false;
         for (std::size_t i = 0; i < size; ++i) {
             random_state ^= random_state << 13;
             random_state ^= random_state >> 7;
@@ -264,23 +265,13 @@ public:
     }
 };
 
-// One simulated device: link, store and app.
-struct Device {
-    FakeLink link;
-    MemoryStore store;
-    App app;
-    std::uint64_t now = 1000;
-    Device(Air& air, std::uint8_t last, Model model, KeyLabels keys = pager_keys)
-        : link(air, last), app(link, store, model, Version{0, 1, 213}, keys) {
-        air.links.push_back(&link);
-    }
-    void tick(std::uint64_t ms = 10) {
-        now += ms;
-        app.service(now);
-    }
+// What a person does with a device: press keys, type, read the screen and
+// choose the row that says something. D has the_app(), now and tick().
+template <class D>
+struct Hands {
     void key(Key k, char c = 0) {
-        app.input(k, c, now);
-        app.service(now);
+        self().the_app().input(k, c, self().now);
+        self().the_app().service(self().now);
     }
     void type(const char* text) {
         for (; *text; ++text)
@@ -288,7 +279,7 @@ struct Device {
     }
     App::Rows screen() const {
         App::Rows rows{};
-        app.draw(rows);
+        self().the_app().draw(rows);
         return rows;
     }
     bool shows(const char* needle) const {
@@ -297,14 +288,17 @@ struct Device {
         return false;
     }
     // A row that reads `text` and also carries `icon` (state shown by icon,
-    // such as a delivered message's check marks).
-    bool shows_with(const char* text, char icon) const {
+    // such as a delivered message's check marks) and, if given, `ink`.
+    bool shows_with(const char* text, char icon, char ink = 0) const {
         meshable::ui::Screen s{};
-        app.draw(s);
+        self().the_app().draw(s);
         for (std::size_t r = 0; r < s.count; ++r) {
             char plain[meshable::ui::line_bytes + 1];
-            meshable::ui::plain(s.rows[r].text.data(), plain, sizeof plain);
-            if (std::strstr(plain, text) && std::strchr(s.rows[r].text.data(), icon)) return true;
+            const char* row = s.rows[r].text.data();
+            meshable::ui::plain(row, plain, sizeof plain);
+            if (std::strstr(plain, text) && std::strchr(row, icon) &&
+                (!ink || std::strchr(row, ink)))
+                return true;
         }
         return false;
     }
@@ -322,6 +316,28 @@ struct Device {
             key(Key::down);
         }
         return false;
+    }
+
+private:
+    D& self() { return static_cast<D&>(*this); }
+    const D& self() const { return static_cast<const D&>(*this); }
+};
+
+// One simulated device: link, store and app.
+struct Device : Hands<Device> {
+    FakeLink link;
+    MemoryStore store;
+    App app;
+    std::uint64_t now = 1000;
+    Device(Air& air, std::uint8_t last, Model model, KeyLabels keys = pager_keys)
+        : link(air, last), app(link, store, model, Version{0, 1, 213}, keys) {
+        air.links.push_back(&link);
+    }
+    App& the_app() { return app; }
+    const App& the_app() const { return app; }
+    void tick(std::uint64_t ms = 10) {
+        now += ms;
+        app.service(now);
     }
 };
 

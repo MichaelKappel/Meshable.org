@@ -84,8 +84,10 @@
   // Decodes a join payload. Returns null for anything malformed.
   function decode(bytes) {
     if (!bytes || bytes.length < 4 || bytes.length > 128) return null;
-    if (bytes[0] !== 77 || bytes[1] !== 74 || bytes[2] !== 1 || (bytes[3] & ~1)) return null;
-    const j = {region: 0, preset: 0, slot: 0, channel: '', key: null, keyState: 'public', contact: null, meshcore: null};
+    // Version 2 is version 1 plus tag 7, tamper protection (firmware v0.1.247).
+    if (bytes[0] !== 77 || bytes[1] !== 74 || (bytes[2] !== 1 && bytes[2] !== 2) || (bytes[3] & ~1)) return null;
+    const j = {region: 0, preset: 0, slot: 0, channel: '', key: null, keyState: 'public', aead: bytes[2] === 2,
+      contact: null, meshcore: null};
     const seen = new Set();
     let at = 4;
     while (at < bytes.length) {
@@ -93,7 +95,7 @@
       const tag = bytes[at], len = bytes[at + 1];
       at += 2;
       if (at + len > bytes.length) return null;
-      if (tag >= 1 && tag <= 6) { if (seen.has(tag)) return null; seen.add(tag); }
+      if (tag >= 1 && tag <= 7) { if (seen.has(tag)) return null; seen.add(tag); }
       const v = bytes.slice(at, at + len);
       if (tag === 1) {
         if (len !== 4) return null;
@@ -118,10 +120,13 @@
       } else if (tag === 6) {
         if (len !== 0) return null;
         j.keyState = 'withheld';
+      } else if (tag === 7) {
+        if (len !== 0) return null;
       }
       at += len;
     }
     if (seen.has(3) && seen.has(6)) return null;
+    if (seen.has(7) !== j.aead || (j.aead && j.keyState !== 'included')) return null;
     if (((bytes[3] & 1) !== 0) !== !!j.contact) return null;
     if (!j.region && !j.contact) return null;
     if (j.region) {
@@ -137,10 +142,12 @@
     if (!r || !PROFILES[r.profile].includes(n.preset)) return null;
     const name = n.channel || '';
     if (name.length > 11 || !printable(name)) return null;
-    const out = [77, 74, 1, 0, 1, 4, n.region, n.preset, n.slot & 255, n.slot >> 8];
+    const withKey = n.keyState !== 'withheld' && n.key && n.key.length > 1;
+    if (n.aead && !withKey) return null;
+    const out = [77, 74, n.aead ? 2 : 1, 0, 1, 4, n.region, n.preset, n.slot & 255, n.slot >> 8];
     if (name) out.push(2, name.length, ...Array.from(name, c => c.charCodeAt(0)));
     if (n.keyState === 'withheld') out.push(6, 0);
-    else if (n.key && n.key.length > 1) out.push(3, n.key.length, ...n.key);
+    else if (withKey) out.push(3, n.key.length, ...n.key, ...(n.aead ? [7, 0] : []));
     else out.push(3, 1, 1);
     return Uint8Array.from(out);
   }
@@ -158,7 +165,7 @@
   const mhz = khz => (khz / 1000).toFixed(3).replace(/\.?0+$/, '');
   const channelName = j => j.channel || CHANNEL_NAMES[j.preset] || 'LongFast';
 
-  // Meshtastic app channel link: ChannelSet { settings[0] { psk, name },
+  // Meshtastic app channel link: ChannelSet { settings[0] { psk, name, use_aead },
   // lora_config { use_preset, modem_preset, region, hop_limit, tx_enabled,
   // channel_num } } as base64url protobuf. Only when the key is known.
   function meshtasticUrl(j) {
@@ -170,6 +177,7 @@
     const settings = [];
     settings.push(0x12, psk.length, ...psk);
     if (j.channel) settings.push(0x1a, j.channel.length, ...Array.from(j.channel, c => c.charCodeAt(0)));
+    if (j.aead) settings.push(0x40, 1);  // ChannelSettings.use_aead, field 8
     const lora = [];
     const loraVarint = (n, v) => { lora.push(n * 8); let x = v; do { lora.push((x & 127) | (x > 127 ? 128 : 0)); x = Math.floor(x / 128); } while (x); };
     loraVarint(1, 1);
@@ -218,6 +226,7 @@
       const legal = el('join-legal');
       if (legal) legal.hidden = false;
     }
+    if (j.aead) item(facts, 'Tamper protection', 'on. Needs Meshtastic 2.8.1 or newer, or Meshable v0.1.247 or newer');
     if (j.keyState === 'withheld') item(facts, 'Key', 'not included: ask the person who gave you this to pair in person');
     if (j.contact) {
       item(facts, 'Contact', j.contact.name + ' (' + MODELS[j.contact.model] + ')');
@@ -231,7 +240,7 @@
 
   function setupMaker() {
     const regionSel = el('make-region'), presetSel = el('make-preset'), privacy = el('make-private');
-    const includeKey = el('make-include-key'), name = el('make-name'), out = el('make-link'), status = el('make-status');
+    const includeKey = el('make-include-key'), sealed = el('make-protected'), name = el('make-name'), out = el('make-link'), status = el('make-status');
     const build = el('make-build'), write = el('make-write'), copy = el('make-copy');
     if (!regionSel || !presetSel || !build) return;
     for (const r of REGIONS) {
@@ -256,9 +265,15 @@
     regionSel.addEventListener('change', fillPresets);
     let key = null, current = '';
     const invalidate = () => { current = ''; if (out) out.value = ''; if (write) write.disabled = true; if (copy) copy.disabled = true; };
-    for (const n of [regionSel, presetSel, privacy, includeKey, name]) if (n) n.addEventListener('change', invalidate);
-    if (privacy) privacy.addEventListener('change', () => { key = null; if (includeKey) includeKey.disabled = !privacy.checked; });
-    if (includeKey) includeKey.disabled = !(privacy && privacy.checked);
+    for (const n of [regionSel, presetSel, privacy, includeKey, sealed, name]) if (n) n.addEventListener('change', invalidate);
+    // The key can only go on a private network's tag, and protection only along with the key.
+    const allowed = () => {
+      if (includeKey) includeKey.disabled = !(privacy && privacy.checked);
+      if (sealed) sealed.disabled = !(privacy && privacy.checked && includeKey && includeKey.checked);
+    };
+    if (privacy) privacy.addEventListener('change', () => { key = null; allowed(); });
+    if (includeKey) includeKey.addEventListener('change', allowed);
+    allowed();
     build.addEventListener('click', () => {
       const priv = privacy && privacy.checked;
       if (priv && !key) {
@@ -267,7 +282,8 @@
       }
       const channel = (name && name.value || '').trim();
       const bytes = encodeNetwork({region: Number(regionSel.value), preset: Number(presetSel.value), slot: 0, channel,
-        key: priv ? key : null, keyState: priv ? (includeKey && includeKey.checked ? 'included' : 'withheld') : 'public'});
+        key: priv ? key : null, keyState: priv ? (includeKey && includeKey.checked ? 'included' : 'withheld') : 'public',
+        aead: Boolean(priv && includeKey && includeKey.checked && sealed && sealed.checked)});
       if (!bytes) { text(status, 'Use up to 11 plain letters, digits or spaces for the network name.'); return; }
       current = url(bytes);
       if (out) out.value = current;

@@ -1,6 +1,6 @@
 #include "../boards/lilygo/tlora-pager-lr1121/app/presentation.hpp"
 #include "../boards/lilygo/tlora-pager-lr1121/display/gated_panel.hpp"
-#include "../boards/lilygo/tlora-pager-lr1121/audio/pcm_alert.hpp"
+#include "../boards/lilygo/tlora-pager-lr1121/app/chime_tone.hpp"
 #include "../boards/lilygo/tlora-pager-lr1121/input/key_events.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -92,46 +92,29 @@ public:
         return v;
     }
 };
-class Audio final : public pager_audio::PcmPort {
+class Audio final : public sound::Speaker {
 public:
-    std::array<std::int16_t, 3200> data{};
-    std::size_t samples{}, limit{128};
-    unsigned starts{}, aborts{}, drains{};
-    bool busy{}, bad{}, abort_fail{}, drain_busy{}, begin_fail{}, unknown_offer{}, unknown_drain{};
-    bool begin() noexcept override {
+    std::vector<std::int16_t> data{};
+    std::size_t limit{128};
+    unsigned starts{}, stops{};
+    bool busy{};
+    // A whole message chime and the silence that lets its last note be heard.
+    static constexpr std::size_t whole = sound::length(sound::Chime::message) + 256;
+    Step open() noexcept override {
         ++starts;
-        samples = 0;
-        return !begin_fail;
+        data.clear();
+        return Step::done;
     }
-    pager_audio::Io offer(const std::int16_t* p, std::size_t n,
-                          std::size_t& used) noexcept override {
-        if (unknown_offer) {
-            used = 1;
-            return static_cast<pager_audio::Io>(99);
-        }
-        if (busy) {
-            used = 0;
-            return pager_audio::Io::busy;
-        }
-        if (bad) {
-            used = n + 1;
-            return pager_audio::Io::ready;
-        }
-        used = std::min(n, limit);
-        if (samples + used > data.size()) return pager_audio::Io::failed;
-        std::copy_n(p, used, data.begin() + samples);
-        samples += used;
-        return pager_audio::Io::ready;
+    std::optional<std::size_t> write(const std::int16_t* p, std::size_t n) noexcept override {
+        const auto used = busy ? 0 : std::min(n, limit);
+        data.insert(data.end(), p, p + used);
+        return used;
     }
-    pager_audio::Io drain() noexcept override {
-        ++drains;
-        if (unknown_drain) return static_cast<pager_audio::Io>(99);
-        return drain_busy ? pager_audio::Io::busy : pager_audio::Io::ready;
+    Step close() noexcept override {
+        ++stops;
+        return Step::done;
     }
-    bool abort() noexcept override {
-        ++aborts;
-        return !abort_fail;
-    }
+    std::size_t buffered() const noexcept override { return 256; }
 };
 int main(int argc, char** argv) {
     static Panel panel;
@@ -529,10 +512,11 @@ int main(int argc, char** argv) {
     Shell shell(messages, inbox, monitor);
     Controller controls(shell);
     Audio audio;
-    pager_audio::PcmAlert tone(audio);
+    sound::Player sounds(audio);
+    ChimeTone tone(sounds);
     AlertQueue alert(tone);
     Runtime runtime(shell, controls, messages, inbox, alert);
-    PresentationLoop loop(runtime, shell, controls, presenter, tone, frame);
+    PresentationLoop loop(runtime, shell, controls, presenter, sounds, frame);
     for (auto n : {Network::meshtastic, Network::meshcore}) {
         auto& adapter = n == Network::meshtastic ? mt : mc;
         auto& other = n == Network::meshtastic ? mc : mt;
@@ -548,14 +532,14 @@ int main(int argc, char** argv) {
         CHECK(result.runtime.protocol == ServiceState::received &&
               result.runtime.receive_error == Error::none && result.runtime.processed &&
               other.calls == count && alert.active() && !panel.shown);
-        audio.limit = 37;
+        audio.limit = 97;
         audio.busy = true;
         loop.tick(n == Network::meshtastic ? 1000 : 2000);
-        CHECK(audio.samples == 0);
+        CHECK(audio.data.empty());
         audio.busy = false;
-        for (unsigned i = 0; i < 100; ++i)
+        for (unsigned i = 0; i < 200; ++i)
             loop.tick(n == Network::meshtastic ? 1000 : 2000);
-        CHECK(audio.samples == 3200 && !alert.active());
+        CHECK(audio.data.size() == Audio::whole && !alert.active());
         CHECK(*std::min_element(audio.data.begin(), audio.data.end()) < 0 &&
               *std::max_element(audio.data.begin(), audio.data.end()) > 0);
         CHECK(audio.data.front() == 0);
@@ -591,7 +575,7 @@ int main(int argc, char** argv) {
                       step.runtime.receive_error == Error::none && audio.starts == starts + 1);
                 for (unsigned i = 0; i < 100; ++i)
                     loop.tick(2500);
-                CHECK(inactive.calls == inactive_calls && audio.samples == 3200 &&
+                CHECK(inactive.calls == inactive_calls && audio.data.size() == Audio::whole &&
                       !alert.active() && controls.awake() == screen);
                 CHECK(panel.writes == writes_before && !presenter.fault());
                 panel_gate.radio_pending(false);
@@ -608,7 +592,7 @@ int main(int argc, char** argv) {
           inbox.rejected() == 1 && audio.starts == starts + 1);
     for (unsigned i = 0; i < 100; ++i)
         loop.tick(2500);
-    CHECK(audio.samples == 3200 && !alert.active());
+    CHECK(audio.data.size() == Audio::whole && !alert.active());
     IncomingMessage removed{};
     while (inbox.pop(removed)) {
     }
@@ -646,23 +630,23 @@ int main(int argc, char** argv) {
     CHECK(loop.tick(2500).runtime.receive_error == Error::none);
     for (unsigned i = 0; i < 100; ++i)
         loop.tick(2500);
-    CHECK(audio.starts == muted_starts + 1 && audio.samples == 3200 && !alert.active() &&
-          inbox.pop(removed));
+    CHECK(audio.starts == muted_starts + 1 && audio.data.size() == Audio::whole &&
+          !alert.active() && inbox.pop(removed));
     // Mute cancels an in-progress PCM lease, discards queued alerts, and
     // never replays suppressed messages after unmute. RX still retained.
     mc.next = ServiceState::received;
     CHECK(loop.tick(2500).runtime.receive_alert_accepted && alert.active());
     loop.tick(2500);
-    CHECK(audio.samples > 0);
+    CHECK(!audio.data.empty());
     mc.next = ServiceState::received;
     CHECK(loop.tick(2500).runtime.receive_alert_accepted && alert.pending() == 1);
-    auto before_abort = audio.aborts;
+    auto before_stop = audio.stops;
     auto before_start = audio.starts;
     auto before_failure = runtime.alert_failures();
     prefs.mute = true;
     CHECK(controls.settings().replace(prefs));
     mc.next = ServiceState::received;
-    CHECK(loop.tick(2500).runtime.receive_alert_suppressed && audio.aborts == before_abort + 1 &&
+    CHECK(loop.tick(2500).runtime.receive_alert_suppressed && audio.stops == before_stop + 1 &&
           !alert.active() && !alert.pending());
     CHECK(runtime.suppressed_alerts() == 3 && runtime.alert_failures() == before_failure);
     prefs.mute = false;
@@ -678,36 +662,6 @@ int main(int argc, char** argv) {
     prefs.volume = 80;
     CHECK(controls.settings().replace(prefs));
     while (inbox.pop(removed)) {
-    }
-    {
-        Audio a;
-        pager_audio::PcmAlert t(a);
-        AlertQueue q(t);
-        CHECK(q.request(Network::meshcore));
-        q.service();
-        CHECK(q.active());
-        CHECK(q.request(Network::meshtastic));
-        a.abort_fail = true;
-        q.set_muted(true);
-        q.set_muted(false);
-        q.service();
-        CHECK(q.blocked() && q.failures() == 1 && t.fault() && a.aborts == 1 &&
-              !q.request(Network::meshcore));
-        q.service();
-        CHECK(a.aborts == 1);
-    }
-    {
-        Audio a;
-        pager_audio::PcmAlert t(a);
-        CHECK(t.start(Network::meshcore));
-        for (unsigned i = 0; i < 25; ++i)
-            CHECK(t.poll() == ToneState::playing);
-        CHECK(a.samples == 3200);
-        a.drain_busy = true;
-        CHECK(t.poll() == ToneState::playing);
-        t.mute(true);
-        t.mute(false);
-        CHECK(t.poll() == ToneState::finished && a.aborts == 1 && a.drains == 1 && !t.fault());
     }
     CHECK(shell.open(Screen::diagnostics));
     if (!controls.awake()) {
@@ -729,13 +683,14 @@ int main(int argc, char** argv) {
         Shell sh(m, i, mon);
         Controller ctl(sh);
         Audio au;
-        pager_audio::PcmAlert pcm(au);
-        AlertQueue al(pcm);
+        sound::Player pl(au);
+        ChimeTone to(pl);
+        AlertQueue al(to);
         Runtime rt(sh, ctl, m, i, al);
         static Panel sink;
         pager_display::Presenter present(sink);
         Frame f{};
-        PresentationLoop checked(rt, sh, ctl, present, pcm, f);
+        PresentationLoop checked(rt, sh, ctl, present, pl, f);
         CHECK(m.activate(Network::meshcore) == Error::none);
         b.next = ServiceState::received;
         pager_monitor::Millis time = 100;
@@ -773,7 +728,7 @@ int main(int argc, char** argv) {
           inbox.pending() == 1);
     for (unsigned i = 0; i < 100; ++i)
         loop.tick(3000);
-    CHECK(audio.samples == 3200 && !alert.active());
+    CHECK(audio.data.size() == Audio::whole && !alert.active());
     mc.next = ServiceState::received;
     mc.malformed = true;
     mc.stop_fails = true;
@@ -787,78 +742,6 @@ int main(int argc, char** argv) {
     CHECK(mc.calls == calls);
     mc.stop_fails = false;
     CHECK(messages.shutdown() == Error::none);
-    CHECK(!tone.volume(101) && tone.volume(0));
-    CHECK(tone.start(Network::meshcore));
-    for (unsigned i = 0; i < 100; ++i) {
-        if (tone.poll() != ToneState::playing) break;
-    }
-    CHECK(audio.samples == 3200 &&
-          std::all_of(audio.data.begin(), audio.data.end(), [](auto x) { return x == 0; }));
-    CHECK(tone.volume(60));
-    CHECK(tone.start(Network::meshcore));
-    audio.busy = true;
-    for (unsigned i = 0; i < 255; ++i)
-        CHECK(tone.poll() == ToneState::playing);
-    CHECK(tone.poll() == ToneState::failed && audio.aborts == before_abort + 2);
-    audio.busy = false;
-    CHECK(tone.start(Network::meshcore));
-    audio.bad = true;
-    audio.abort_fail = true;
-    CHECK(tone.poll() == ToneState::uncertain && tone.fault() && !tone.start(Network::meshcore));
-    // Poll failures with unconfirmed release quarantine the whole queue, not just PCM.
-    for (bool drain : {false, true}) {
-        Audio a;
-        pager_audio::PcmAlert t(a);
-        AlertQueue q(t);
-        CHECK(q.request_timer());
-        q.service();
-        CHECK(q.active());
-        CHECK(q.request(Network::meshcore));
-        if (drain) {
-            for (unsigned i = 0; i < 25; ++i)
-                q.service();
-            a.unknown_drain = true;
-        } else
-            a.unknown_offer = true;
-        a.abort_fail = true;
-        q.service();
-        CHECK(q.blocked() && !q.active() && !q.pending() && q.failures() == 1 && t.fault() &&
-              a.aborts == 1);
-        q.set_muted(true);
-        q.set_muted(false);
-        CHECK(!q.request_timer() && !q.request(Network::meshtastic));
-        for (unsigned i = 0; i < 20; ++i) {
-            q.service();
-        }
-        CHECK(a.starts == 1 && a.aborts == 1 && q.failures() == 1);
-    }
-    // An unknown offer with confirmed abort is a definite failure, not success;
-    // the next independent alert may still start.
-    {
-        Audio a;
-        pager_audio::PcmAlert t(a);
-        AlertQueue q(t);
-        CHECK(q.request_timer());
-        q.service();
-        CHECK(q.request(Network::meshcore));
-        a.unknown_offer = true;
-        q.service();
-        CHECK(!q.blocked() && !q.active() && q.pending() == 1 && q.failures() == 1 &&
-              a.aborts == 1);
-        a.unknown_offer = false;
-        q.service();
-        CHECK(q.active() && a.starts == 2);
-    }
-    // Direct mute cancellation with unknown release must propagate uncertainty.
-    {
-        Audio a;
-        pager_audio::PcmAlert t(a);
-        CHECK(t.start_timer());
-        t.mute(true);
-        a.abort_fail = true;
-        CHECK(t.poll() == ToneState::uncertain && t.poll() == ToneState::uncertain &&
-              a.aborts == 1);
-    }
     // Unknown TonePort result cannot be treated as a successful release.
     {
         struct UnknownTone final : TonePort {
@@ -879,19 +762,30 @@ int main(int argc, char** argv) {
         q.service();
         CHECK(t.starts == 1);
     }
-    // Countdown tone is a distinct generated PCM waveform, not RF or a fake network.
+    // The countdown has a chime of its own, not the one of a message.
     {
         Audio a;
-        pager_audio::PcmAlert t(a);
+        sound::Player pl(a);
+        ChimeTone t(pl);
+        const auto play = [&] {
+            for (unsigned i = 0; i < 200 && t.poll() == ToneState::playing; ++i)
+                pl.step(i);
+            return t.poll() == ToneState::finished;
+        };
+        CHECK(t.start_timer() && play());
+        const auto countdown = a.data;
+        CHECK(countdown.size() == sound::length(sound::Chime::timer) + 256);
+        CHECK(t.start(Network::meshcore) && play());
+        CHECK(a.data.size() == Audio::whole && a.data != countdown && a.stops == 2);
+        // Without a speaker nothing starts; a failure is one, not a success.
+        sound::Player none;
+        ChimeTone silent(none);
+        CHECK(!silent.start_timer() && !t.start(static_cast<Network>(9)));
+        a.busy = true;
         CHECK(t.start_timer());
-        for (unsigned i = 0; i < 25; ++i)
-            CHECK(t.poll() == ToneState::playing);
-        CHECK(t.poll() == ToneState::finished && a.samples == 3200 && a.drains == 1);
-        const auto timer_pcm = a.data;
-        CHECK(t.start(Network::meshcore));
-        for (unsigned i = 0; i < 25; ++i)
-            CHECK(t.poll() == ToneState::playing);
-        CHECK(t.poll() == ToneState::finished && a.data != timer_pcm);
+        for (unsigned i = 0; i < 300; ++i)
+            pl.step(i * 10);
+        CHECK(t.poll() == ToneState::failed && pl.failures() == 1);
     }
     // Live RAM byte budgets, not an encoded packet size or RF admission claim.
     {

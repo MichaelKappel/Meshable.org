@@ -135,7 +135,7 @@ struct Bench {
     }
 };
 
-bool sound(const Frame& f) {
+bool frame_sound(const Frame& f) {
     for (const auto& row : f.lines) {
         bool end = false;
         for (const char c : row) {
@@ -240,7 +240,7 @@ int main() {
         Frame first{}, second{};
         render_frame(first, b->shell, b->controls, at, failures, failures, quiet, health, life);
         render_frame(second, b->shell, b->controls, at, failures, failures, quiet, health, life);
-        unsound += !sound(first);
+        unsound += !frame_sound(first);
         changed += !same(first, second);
         ui::Page page;
         if (legible_shell(first, b->shell, b->controls, page)) {

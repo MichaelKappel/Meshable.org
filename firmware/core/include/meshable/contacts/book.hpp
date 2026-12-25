@@ -3,6 +3,7 @@
 // integrity-checked record they are saved in.
 #include "card.hpp"
 #include "../mesh/meshtastic.hpp"
+#include "../reset.hpp"
 
 namespace meshable::contacts {
 
@@ -162,6 +163,8 @@ struct Saved {
     // v0.1.221, flag 16 of record v2: rebroadcast what others send. Off keeps
     // the record byte-identical to earlier versions (they reject flag 16).
     bool relay{};
+    // Its tamper protection is flag 64 (v0.1.247), like the others only written
+    // when on.
     mesh::meshtastic::Channel channel{};
     // v0.1.232, flag 32: the LoRa radio runs MeshCore instead of Meshtastic.
     // Off keeps the record byte-identical to earlier versions.
@@ -195,6 +198,7 @@ inline bool get_settings_fixed(Reader& r, RadioSettings& s) noexcept {
 inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacity) noexcept {
     if (s.has_identity && (is_zero(s.id) || s.name.empty())) return 0;
     if (!valid(s.settings) || !s.channel.valid()) return 0;
+    if (s.channel.aead && s.channel.public_key()) return 0;
     Writer w(out, capacity);
     w.u8('M');
     w.u8('B');
@@ -202,7 +206,7 @@ inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacit
     w.u8(2);
     w.u8(static_cast<std::uint8_t>((s.has_identity ? 1 : 0) | (s.bluetooth ? 2 : 0) |
                                    (s.setup_done ? 4 : 0) | (s.lora ? 8 : 0) | (s.relay ? 16 : 0) |
-                                   (s.meshcore ? 32 : 0)));
+                                   (s.meshcore ? 32 : 0) | (s.channel.aead ? 64 : 0)));
     w.u8(static_cast<std::uint8_t>(s.book.size()));
     w.u16(0);
     w.bytes(s.id.data(), s.id.size());
@@ -233,8 +237,9 @@ inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacit
 
 enum class Load : std::uint8_t { ok, corrupt };
 
-inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexcept {
-    out = Saved{};
+namespace detail {
+// Fills `s`, which starts empty; on corrupt data it is left half filled.
+inline Load read_saved(const std::uint8_t* data, std::size_t size, Saved& s) noexcept {
     if (!data || size < 12 || size > saved_max) return Load::corrupt;
     std::uint32_t stored = 0;
     for (unsigned i = 0; i < 4; ++i)
@@ -243,9 +248,8 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
     Reader r(data, size - 4);
     std::uint8_t m{}, b{}, k{}, version{}, flags{}, count{}, len{};
     std::uint16_t reserved{};
-    Saved s{};
     if (!r.u8(m) || !r.u8(b) || !r.u8(k) || m != 'M' || b != 'B' || k != 'K' || !r.u8(version) ||
-        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 63u)) ||
+        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 127u)) ||
         !r.u8(count) || count > ContactBook::capacity || !r.u16(reserved) || reserved ||
         !r.bytes(s.id.data(), s.id.size()) || !r.u8(len) || len > name_max)
         return Load::corrupt;
@@ -260,7 +264,7 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
     std::memcpy(s.name.chars.data(), name, len);
     if (s.has_identity != (len > 0 && !is_zero(s.id))) return Load::corrupt;
     if (!s.has_identity && !is_zero(s.id)) return Load::corrupt;
-    if (!detail::get_settings_fixed(r, s.settings) || !valid(s.settings)) return Load::corrupt;
+    if (!get_settings_fixed(r, s.settings) || !valid(s.settings)) return Load::corrupt;
     if (version >= 2) {
         std::uint8_t cn{}, kn{};
         if (!r.u8(cn) || cn > mesh::meshtastic::channel_name_max) return Load::corrupt;
@@ -271,6 +275,8 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
         s.channel.key = {};
         s.channel.key_size = kn;
         if (kn && !r.bytes(s.channel.key.data(), kn)) return Load::corrupt;
+        s.channel.aead = flags & 64;
+        if (s.channel.aead && s.channel.public_key()) return Load::corrupt;
     }
     for (unsigned i = 0; i < count; ++i) {
         Address a{};
@@ -288,9 +294,16 @@ inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexc
         s.book.at(s.book.size() - 1)->heard = heard;
         s.book.at(s.book.size() - 1)->via = static_cast<Via>(via);
     }
-    if (r.remaining()) return Load::corrupt;
-    out = s;
-    return Load::ok;
+    return r.remaining() ? Load::corrupt : Load::ok;
+}
+}  // namespace detail
+
+// Reads a saved record into `out`, which is empty again if it is not valid.
+inline Load decode(const std::uint8_t* data, std::size_t size, Saved& out) noexcept {
+    reset(out);
+    const auto result = detail::read_saved(data, size, out);
+    if (result != Load::ok) reset(out);
+    return result;
 }
 
 }  // namespace meshable::contacts

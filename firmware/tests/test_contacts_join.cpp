@@ -85,6 +85,71 @@ void codec() {
     CHECK(decode_join(bad.data(), bad.size()));
 }
 
+// Tamper protection (v0.1.247) travels as version 2, which older devices
+// refuse: skipping it would put them on a channel they cannot hear.
+void protected_codec() {
+    auto j = sample_join();
+    std::uint8_t plain[join_payload_max], buf[join_payload_max];
+    const auto pn = encode(j, plain, sizeof plain);
+    j.channel.aead = true;
+    const auto n = encode(j, buf, sizeof buf);
+    REQUIRE(pn > 0 && n == pn + 2);
+    CHECK(plain[2] == 1 && buf[2] == 2);
+    auto back = decode_join(buf, n);
+    REQUIRE(back);
+    CHECK(back->channel.aead && back->channel == j.channel && back->key == Join::Key::included);
+    back = decode_join(plain, pn);
+    CHECK(back && !back->channel.aead && back->channel != j.channel);
+    // AES-256 keys too, and only the three lengths a key can have.
+    auto big = j;
+    big.channel.key_size = 32;
+    for (std::size_t i = 16; i < 32; ++i)
+        big.channel.key[i] = static_cast<std::uint8_t>(i);
+    std::uint8_t wide[join_payload_max];
+    const auto wn = encode(big, wide, sizeof wide);
+    back = decode_join(wide, wn);
+    CHECK(wn == n + 16 && back && back->channel == big.channel);
+    for (const std::uint8_t len : {std::uint8_t{0}, std::uint8_t{15}, std::uint8_t{31}}) {
+        std::vector<std::uint8_t> odd{'M', 'J', 1, 0, 1, 4, 1, 0, 0, 0, 3, len};
+        odd.insert(odd.end(), len, 0x55);
+        CHECK(!decode_join(odd.data(), odd.size()));
+    }
+    // Only together with the key itself: not withheld, not for a public channel.
+    auto wrong = j;
+    wrong.key = Join::Key::withheld;
+    CHECK(!encode(wrong, buf, sizeof buf));
+    wrong = j;
+    wrong.key = Join::Key::public_key;
+    wrong.channel.key_size = 1;
+    CHECK(!encode(wrong, buf, sizeof buf));
+    // Version and TLV 7 belong together, both ways.
+    (void)encode(j, buf, sizeof buf);
+    std::vector<std::uint8_t> v(buf, buf + n);
+    v[2] = 1;
+    CHECK(!decode_join(v.data(), v.size()));
+    v.assign(plain, plain + pn);
+    v[2] = 2;
+    CHECK(!decode_join(v.data(), v.size()));
+    v[2] = 3;
+    CHECK(!decode_join(v.data(), v.size()));
+    v.assign(buf, buf + n);
+    v.insert(v.end(), {7, 0});
+    CHECK(!decode_join(v.data(), v.size()));  // twice
+    // Protected but the key withheld or public: made by hand only.
+    const std::uint8_t withheld[] = {'M', 'J', 2, 0, 1, 4, 1, 0, 0, 0, 6, 0, 7, 0};
+    const std::uint8_t open[] = {'M', 'J', 2, 0, 1, 4, 1, 0, 0, 0, 3, 1, 1, 7, 0};
+    CHECK(!decode_join(withheld, sizeof withheld) && !decode_join(open, sizeof open));
+    // The same link as the website's test (backend/tests/check_join.js).
+    Join shared{};
+    shared.meshtastic = {1, meshtastic::long_fast, 0};
+    shared.channel = j.channel;
+    shared.key = Join::Key::included;
+    char url[128];
+    const auto u = join_url(shared, url, sizeof url);
+    CHECK(std::string(url, u) ==
+          "https://meshable.org/join#TUoCAAEEAQAAAAIGRmFtaWx5AxCgoaKjpKWmp6ipqqusra6vBwA");
+}
+
 void links_and_tags() {
     const auto j = sample_join();
     char url[256];
@@ -128,6 +193,11 @@ void links_and_tags() {
     const auto tl = join_url(typical, tu, sizeof tu);
     const auto tm = ndef_uri(std::string_view(tu, tl), tn, sizeof tn);
     CHECK(type2_image(tn, tm, ta, sizeof ta) <= 144);
+    // The largest private 16-byte key tag for a short name, tamper protected.
+    typical.channel.aead = true;
+    const auto pl = join_url(typical, tu, sizeof tu);
+    const auto pm = ndef_uri(std::string_view(tu, pl), tn, sizeof tn);
+    CHECK(pl > tl && type2_image(tn, pm, ta, sizeof ta) <= 144);
     const std::uint8_t* msg = nullptr;
     std::size_t len = 0;
     CHECK(type2_ndef(area, t, msg, len) && len == m);
@@ -204,9 +274,26 @@ void record_v2() {
     Saved core_back{};
     CHECK(decode(core_on.data(), cm, core_back) == Load::ok && core_back.meshcore &&
           core_back.relay);
+    // v0.1.247: flag 64 is the channel's tamper protection, only with a private
+    // key; off leaves the bytes as before.
+    CHECK((buf[4] & 64) == 0 && !back.channel.aead);
+    Saved sealed = s;
+    sealed.channel.aead = true;
+    std::vector<std::uint8_t> sealed_on(saved_max);
+    const auto sm = encode(sealed, sealed_on.data(), sealed_on.size());
+    REQUIRE(sm == n);
+    CHECK(sealed_on[4] == (buf[4] | 64) &&
+          std::equal(sealed_on.begin() + 5, sealed_on.begin() + static_cast<std::ptrdiff_t>(n) - 4,
+                     buf.begin() + 5));
+    Saved sealed_back{};
+    CHECK(decode(sealed_on.data(), sm, sealed_back) == Load::ok && sealed_back.channel.aead &&
+          sealed_back.channel == sealed.channel);
+    sealed.channel = Channel{};
+    sealed.channel.aead = true;
+    CHECK(!encode(sealed, sealed_on.data(), sealed_on.size()));
     // Unknown flags are still refused.
     std::vector<std::uint8_t> bad(on.begin(), on.begin() + static_cast<std::ptrdiff_t>(m));
-    bad[4] |= 64;
+    bad[4] |= 128;
     const auto bad_crc = crc32(bad.data(), bad.size() - 4);
     for (unsigned i = 0; i < 4; ++i)
         bad[bad.size() - 4 + i] = static_cast<std::uint8_t>(bad_crc >> (8 * i));
@@ -480,6 +567,15 @@ void setup(Device& d, const char* name, std::size_t region_down, std::uint64_t& 
     CHECK(d.app.state().setup_done && d.app.state().name.chars.data() == std::string(name));
 }
 
+// The chimes the app has asked for since the last call (v0.1.246).
+std::vector<sound::Chime> chimes(App& app) {
+    std::vector<sound::Chime> all;
+    while (const auto c = app.take_chime())
+        all.push_back(*c);
+    return all;
+}
+using Chimes = std::vector<sound::Chime>;
+
 void end_to_end() {
     Air air;
     Device a(11, air), b(22, air);
@@ -526,6 +622,7 @@ void end_to_end() {
     b.tag.present = true;
     tick({&a, &b}, now, 100);
     CHECK(b.app.tag_stage() == App::TagStage::offer);
+    CHECK((chimes(b.app) == Chimes{sound::Chime::paired}));  // the tag was read
     screen = b.screen();
     CHECK(has(screen, "From Alice") && has(screen, "Network: LongFast") &&
           has(screen, "Public channel"));
@@ -549,6 +646,7 @@ void end_to_end() {
     const auto* bob = a.app.state().book.at(0);
     CHECK(bob->card.node == b.app.node_number());
     CHECK(a.app.unread() == 1);
+    CHECK((chimes(a.app) == Chimes{sound::Chime::message}));
     bool delivered = false;
     for (std::size_t i = 0; i < b.app.chat().size(); ++i)
         if (b.app.chat().at(i)->status == Status::delivered) delivered = true;
@@ -597,6 +695,8 @@ void end_to_end() {
             channel_line = true;
     }
     CHECK(channel_line);
+    // A channel is announced softly, a message to you is not.
+    CHECK((chimes(b.app) == Chimes{sound::Chime::channel}) && chimes(a.app).empty());
 
     // Alice starts a private network and makes a tag with the key.
     a.app.input(Key::back, 0, now);
@@ -608,12 +708,23 @@ void end_to_end() {
     a.app.input(Key::down, 0, now);
     a.app.input(Key::down, 0, now);  // Start a private network
     a.app.input(Key::select, 0, now);
-    CHECK(has(a.screen(), "Start a private network?"));
+    CHECK(has(a.screen(), "Start a private network?") &&
+          has(a.screen(), "> Yes, for all Meshtastic devices"));
     a.app.input(Key::character, 'y', now);
-    CHECK(!a.app.state().channel.public_key() &&
+    CHECK(!a.app.state().channel.public_key() && !a.app.state().channel.aead &&
           a.app.state().channel.name.chars.data() == std::string("Alice"));
     tick({&a, &b}, now, 200);
-    CHECK(a.radio.p.frequency_hz != 906875000u || a.radio.p.slot != 20);  // the name moves the slot
+    // v0.1.247: it stays on the public channel's frequency instead of moving to
+    // where its name says, so that people still there can be reached.
+    CHECK(a.radio.p.frequency_hz == 906875000u && a.radio.p.slot == 20 &&
+          a.app.state().settings.meshtastic.slot == 20);
+    CHECK(a.app.match(*a.app.state().book.at(0), Network::meshtastic) == Match::same ||
+          a.app.match(*a.app.state().book.at(0), Network::meshtastic) == Match::heard);
+    CHECK(a.app.view() == App::View::list && a.app.cursor() == 1);  // on Bob, to invite him
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
+    a.app.input(Key::select, 0, now);  // My network
+    CHECK(a.app.view() == App::View::network);
     a.app.input(Key::up, 0, now);
     a.app.input(Key::up, 0, now);
     a.app.input(Key::down, 0, now);  // Make a tag
@@ -1015,6 +1126,7 @@ void meshcore_end_to_end() {
     a.app.input(Key::select, 0, now);
     tick({&a, &b}, now, 6000);
     CHECK(b.app.unread() == 1);
+    CHECK((chimes(b.app) == Chimes{sound::Chime::message}));
     bool shown = false;
     for (std::size_t i = 0; i < b.app.chat().size(); ++i)
         shown = shown || std::string(b.app.chat().at(i)->text.chars.data()) == "hi Bob";
@@ -1039,6 +1151,7 @@ void meshcore_end_to_end() {
         channel_line = channel_line ||
                        std::string(b.app.chat().at(i)->text.chars.data()) == "Alice: hello all";
     CHECK(channel_line);
+    CHECK((chimes(b.app) == Chimes{sound::Chime::channel}));
     // Saved: the choice in the record, the people heard and the clock in "corepeers".
     tick({&a, &b}, now, 31000);
     Saved loaded{};
@@ -1546,6 +1659,7 @@ void sd_identities() {
 
 int main() {
     codec();
+    protected_codec();
     links_and_tags();
     record_v2();
     end_to_end();

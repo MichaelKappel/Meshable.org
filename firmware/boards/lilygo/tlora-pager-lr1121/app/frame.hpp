@@ -586,11 +586,11 @@ inline bool render_settings(FrameInputs& in) noexcept {
     frame.put(5, line, controls.focus_index() == 2);
     std::snprintf(line, sizeof(line), "%c Explicit mute: %s", mark(3), prefs.mute ? "ON" : "OFF");
     frame.put(6, line, controls.focus_index() == 3);
-    std::snprintf(line, sizeof(line), "%c Save settings to SD", mark(4));
+    std::snprintf(line, sizeof(line), "%c Save settings now", mark(4));
     frame.put(7, line, controls.focus_index() == 4);
-    std::snprintf(line, sizeof(line), "%c Reload settings from SD", mark(5));
+    std::snprintf(line, sizeof(line), "%c Reload saved settings", mark(5));
     frame.put(8, line, controls.focus_index() == 5);
-    std::snprintf(line, sizeof(line), "%c Recheck saved baseline (keep RAM)", mark(6));
+    std::snprintf(line, sizeof(line), "%c Recheck saved settings", mark(6));
     frame.put(9, line, controls.focus_index() == 6);
     const char* state = "Not saved";
     switch (controls.settings().status()) {
@@ -601,13 +601,13 @@ inline bool render_settings(FrameInputs& in) noexcept {
             state = "Unsaved changes";
             break;
         case SettingsStatus::load_requested:
-            state = "Reload requested; awaiting SD";
+            state = "Reload requested";
             break;
         case SettingsStatus::reload_canceled:
             state = "Reload canceled; live values retained";
             break;
         case SettingsStatus::recovered:
-            state = "Recovered older SD record; repair required";
+            state = "Recovered an older copy; save again";
             break;
         case SettingsStatus::save_requested:
             state = "Save requested; awaiting storage";
@@ -622,7 +622,7 @@ inline bool render_settings(FrameInputs& in) noexcept {
             state = "Unsupported settings schema; writes locked";
             break;
         case SettingsStatus::missing:
-            state = "No saved SD settings";
+            state = "No saved settings yet";
             break;
         case SettingsStatus::invalid:
             state = "Invalid stored settings";
@@ -643,7 +643,7 @@ inline bool render_settings(FrameInputs& in) noexcept {
               controls.storage_retired() ? "Storage session retired; inspect and restart" : state);
     frame.put(11, controls.storage_retired() ? "Live settings remain in RAM"
                   : controls.settings().changes_pending()
-                      ? "RAM changes; explicit SD save required"
+                      ? "Not saved yet"
                       : "Back: return | Saver independent of mute");
     return false;
 }

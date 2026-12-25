@@ -34,6 +34,8 @@ def render(page, chapters, version, build, package_match):
         content = source.split('<!-- MAIN_START -->', 1)[-1] if '<!-- MAIN_START -->' in source else source.split('<main class="wrap" id="main" tabindex="-1">', 1)[1]
         content = content.split('</main>', 1)[0].replace('<!-- MAIN_END -->', '')
         content = re.sub(r'<script\b[^>]*>.*?</script>', '', content, flags=re.S | re.I)
+        # Pictures and sounds need the website; their captions and words stay.
+        content = re.sub(r'<img\b[^>]*>|<button [^>]*data-chime[^>]*>.*?</button>|<label class="sound-volume">.*?</label>', '', content, flags=re.S)
         # All canonical IDs are literal, double-quoted; prefix them to avoid collisions.
         content = re.sub(r'(?<=\s)id="([^"]+)"', lambda m: f'id="{prefix}--{m[1]}"', content)
         def link(match):

@@ -1,0 +1,42 @@
+#pragma once
+// Start-up of either device (v0.1.245): why it started goes to the boot log
+// and, when it matters, to the first screen; the LoRa radio waits for that
+// screen; after a minute the log says how much of the main task's stack is left.
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "idf_device_settings.hpp"
+#include "idf_restart.hpp"
+#include "meshable/contacts/startup.hpp"
+
+namespace meshable::native_restart {
+
+// Survives a restart, not a power cut; RestartTrail checks what it finds.
+RTC_NOINIT_ATTR static RestartTrail trail;
+
+class Boot {
+public:
+    explicit Boot(contacts::App& app) noexcept : startup_(trail, app) {}
+    void begin() noexcept {
+        const auto report = startup_.begin(cause());
+        char text[160];
+        RestartTrail::describe(report, text, sizeof text);
+        ESP_LOGI("meshable", "Start reason: %s", text);
+    }
+    void step(bool visible) noexcept {
+        const auto now = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+        startup_.step(visible, now);
+        if (!stack_logged_ && now >= 60000) {
+            stack_logged_ = true;
+            ESP_LOGI("meshable", "Main task stack: %u bytes never used",
+                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+        }
+    }
+
+private:
+    contacts::Startup startup_;
+    bool stack_logged_{};
+};
+
+}  // namespace meshable::native_restart

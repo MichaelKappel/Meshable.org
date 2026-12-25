@@ -7,14 +7,18 @@
 //
 // Everything after '#' stays in the browser: web servers never receive it.
 //
-// Payload v1: 'M' 'J' version flags | TLVs. Unknown TLVs are skipped; a
-// repeated or wrongly sized known TLV rejects the payload.
+// Payload: 'M' 'J' version flags | TLVs. Unknown TLVs are skipped; a repeated
+// or wrongly sized known TLV rejects the payload.
 //   1 Meshtastic settings (4): region, preset, slot u16
 //   2 channel name (0-11 printable)
 //   3 channel key (1 = public default-key index, 16 or 32 = private key)
 //   4 contact: id[16], model, Meshtastic node u32, name length, name
 //   5 MeshCore settings (10)
 //   6 private key withheld (0 bytes): the network has a key not on this tag
+//   7 tamper protection (0 bytes): an AES-CCM channel, with TLV 3 only
+// Version 2 (v0.1.247) is version 1 plus TLV 7 and only written with it. An
+// older device refuses such a link; it would skip an unknown TLV and join a
+// network on which it then hears nothing.
 #include "card.hpp"
 #include "../mesh/meshtastic.hpp"
 #include <string_view>
@@ -45,11 +49,13 @@ inline std::size_t encode(const Join& j, std::uint8_t* out, std::size_t capacity
     if (!meshtastic::valid(j.meshtastic) || !meshcore::valid(j.meshcore) || !j.channel.valid())
         return 0;
     if (j.key == Join::Key::included && j.channel.public_key()) return 0;
+    const bool sealed = j.has_network() && j.channel.aead;
+    if (sealed && j.key != Join::Key::included) return 0;
     if (j.has_contact && (is_zero(j.id) || j.name.empty())) return 0;
     Writer w(out, capacity);
     w.u8('M');
     w.u8('J');
-    w.u8(1);
+    w.u8(sealed ? 2 : 1);
     w.u8(j.has_contact ? 1 : 0);
     if (j.has_network()) {
         w.u8(1);
@@ -69,6 +75,10 @@ inline std::size_t encode(const Join& j, std::uint8_t* out, std::size_t capacity
             w.u8(3);
             w.u8(j.channel.key_size);
             w.bytes(j.channel.key.data(), j.channel.key_size);
+            if (sealed) {
+                w.u8(7);
+                w.u8(0);
+            }
         } else {
             w.u8(3);
             w.u8(1);
@@ -99,15 +109,15 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
     if (!data || size < 4 || size > join_payload_max) return std::nullopt;
     Reader r(data, size);
     std::uint8_t m{}, j{}, version{}, flags{};
-    if (!r.u8(m) || !r.u8(j) || m != 'M' || j != 'J' || !r.u8(version) || version != 1 ||
-        !r.u8(flags) || (flags & ~1u))
+    if (!r.u8(m) || !r.u8(j) || m != 'M' || j != 'J' || !r.u8(version) ||
+        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~1u))
         return std::nullopt;
     Join out{};
     unsigned seen = 0;
     while (r.remaining()) {
         std::uint8_t tag{}, len{};
         if (!r.u8(tag) || !r.u8(len) || len > r.remaining()) return std::nullopt;
-        if (tag >= 1 && tag <= 6) {
+        if (tag >= 1 && tag <= 7) {
             if (seen & (1u << tag)) return std::nullopt;
             seen |= 1u << tag;
         }
@@ -154,6 +164,7 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
                     return std::nullopt;
                 break;
             case 6:
+            case 7:
                 if (len != 0) return std::nullopt;
                 break;
             default:
@@ -163,6 +174,9 @@ inline std::optional<Join> decode_join(const std::uint8_t* data, std::size_t siz
     }
     if ((seen & (1u << 6)) && (seen & (1u << 3))) return std::nullopt;
     if (seen & (1u << 6)) out.key = Join::Key::withheld;
+    if (((seen & (1u << 7)) != 0) != (version == 2)) return std::nullopt;
+    if (version == 2 && out.key != Join::Key::included) return std::nullopt;
+    out.channel.aead = version == 2;
     if (((flags & 1) != 0) != out.has_contact) return std::nullopt;
     if (!out.has_network() && !out.has_contact) return std::nullopt;
     if ((seen & ((1u << 2) | (1u << 3) | (1u << 6))) && !out.has_network()) return std::nullopt;

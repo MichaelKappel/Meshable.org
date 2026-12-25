@@ -59,7 +59,8 @@ public:
     virtual bool send(const Address& peer, const Frame& frame, std::uint32_t token) noexcept = 0;
     virtual bool forget(const Address& peer) noexcept = 0;  // delete the bond
     virtual bool poll(Event& out) noexcept = 0;
-    // Random bytes from a source that is true-random while the radio runs.
+    // Random bytes for keys and message numbers, with Bluetooth on or off.
+    // False when the device has no randomness yet: some sources need the radio.
     virtual bool random(std::uint8_t* out, std::size_t size) noexcept = 0;
 
 protected:

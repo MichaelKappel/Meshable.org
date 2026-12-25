@@ -6,11 +6,24 @@ Shared knowledge: see [architecture](architecture.uai), [constraints](constraint
 
 Current authority: [current progress](progress.uai#current-root-milestone) and [current priority](next-actions.uai#current-maintenance-priority) supersede any historical dependency on initial SDK acquisition, first repeat compilation or initial inspection recovery. Historical test evidence remains historical; no repeat solely for a prior plan.
 
+## What runs and when
+
+| Check | Command | Covers |
+| --- | --- | --- |
+| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 103 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
+| Browser and installer | `python tools/check_browser.py` | pages, screenshots, the played chimes, 14 installer runs against a simulated ESP32-S3 |
+| Firmware images | ESP-IDF builds and the host workshop | [release procedure](operations.uai#release-procedure), steps 4 and 5 |
+| Test gaps | `tools/coverage.py --under 80`, `tools/mutate.py FILE --tests A,B` | lines no test runs; planted bugs no test notices |
+| Stack | `tools/stack_depth.py` | the deepest call chains of the main task and the worker |
+| Emulator | ESP-IDF's QEMU target for the ESP32-S3 | start-up, stack and timing of portable code; no radio or display |
+
+Rules: a pass counts only for the round it ran in. A simulated chip, stub or emulator is not a device; devices are tested by the owner ([list](next-actions.uai#owner-tests-most-useful-first)). Every fault found on a device gets a test that would have caught it. Drivers run against simulated chips (`tests/sim_radio_chips.hpp`, `tests/idf_stub/`), decoders of received bytes under the mutation fuzzer, the app under random input with restarts. Accepted screenshots are compared by checksum: look at a changed picture before accepting it.
+
 ## Same-host build acceptance (pending)
 
-Unpublished native custody batch: require native NVS/entropy/HMAC CTest cases, host/provider journal, independent checkpoint and HMAC vectors, and offline triage negatives including forged successor hints and drift. Include the coordinated native board review and cooperative SD-detect contracts: exact review/epoch and handle admission, single-register steps, every read loss, stopped later stages, absolute deadline, no partial publication and known SPI descriptor drain. At consolidated release run broader regression, actual pinned target repeat compile, privacy/candidate checks and exact site identity; target persistence/entropy and hardware acceptance remain separate. [Current fixture evidence](../docs/long-term-memory/reports/unpublished-native-custody-batch.md#validation).
+In use since v228: the site has built and served the firmware the owner installed. Its automated acceptance is the host workshop and `tools/test_hosted_native_build.py`, `test_experimental_release.py`, `test_inspection_recovery.py` and `test_native_stack.py`. Still pending: independent review of the artifacts and a signed release. The paragraphs below are the acceptance conditions of the parts it was made from.
 
-Validate the exact v186 historical source digest and both receipt hashes, actual artifact/config/stack/log consistency, existing SDK and selected executable identities, shared compiler metadata, same-attempt fixed private staging and candidate binding; reject mismatches, cross-attempt mixing, symlinks, existing output, replay and concurrent jobs. [Inspection recovery and persistent operations](../docs/long-term-memory/reports/v187-inspection-recovery.md#implemented-contract).
+Unpublished native custody batch: require native NVS/entropy/HMAC CTest cases, host/provider journal, independent checkpoint and HMAC vectors, and offline triage negatives including forged successor hints and drift. Include the coordinated native board review and cooperative SD-detect contracts: exact review/epoch and handle admission, single-register steps, every read loss, stopped later stages, absolute deadline, no partial publication and known SPI descriptor drain. At consolidated release run broader regression, actual pinned target repeat compile, privacy/candidate checks and exact site identity; target persistence/entropy and hardware acceptance remain separate. [Current fixture evidence](../docs/long-term-memory/reports/unpublished-native-custody-batch.md#validation).
 
 Owner operations acceptance: require fixed substep markers, allowlisted failure codes (no raw exception text), terminal digest readback of candidate, receipts, inspections, preflight and summary, bounded review metrics, no-store owner report, stale display clearing and manifest entry regression. [Owner evidence review and inspection diagnostics](../docs/long-term-memory/reports/v188-owner-evidence-review.md#implemented-contract). Distinguish recorded repeat compilation, inspection failure, active lock, interrupted/unavailable and verified candidate digest; persist separate original and current identities, stage timestamps, allowlisted error hints and final receipt hashes; poll authenticated GET while visible, no HTTP execution; keep flashing locked. Test actual owner panel recovery and private canonical GET/HEAD denial before candidate use. The setup, repeat compilation and inspection recovery are owner-returned evidence; static artifact and linkage review owner-recorded; independent builder and runtime acceptance remain pending.
 
@@ -18,11 +31,9 @@ Staged update preflight acceptance: trusted list identity, two distinct matching
 
 Deployment CLI regression: strict archive checks remain exact; hosted `--url` checks normalize only valid portable guard blocks, then compare served identity and content. See [v183 validation](../docs/long-term-memory/reports/v183-hosted-verifier-correction.md#validation). Live external access denial remains a separate gate.
 
-Accepted v180 live observations and local v181 lifecycle tests: [current progress](progress.uai#current-root-milestone). The v182 controller has controlled local fixture evidence for fixed commands, SDK/source identity, single-job lock, private paths, error and interruption reporting and bounded output. See [controller verification](../docs/long-term-memory/reports/v182-hosted-native-controller.md#validation). Validate real upstream setup/export, pinned native build receipts and private candidate only after separate owner authority. No further hosting-capacity or namespace test requirement under [Taboo](taboo.uai).
-
 Historical/retained evidence: [implementation and limits](../docs/long-term-memory/reports/bounded-record-validation-proof.md#implemented-contract).
 
-Current regression evidence is the latest `tools/check_project.py`, sanitizer and ESP-IDF results recorded in [progress](progress.uai#current-root-milestone); `ui_foundation` screenshot goldens guard UI pixels. Retained regression evidence: [mounted directory workflow validation](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#validation). Native target graph and VFS/session host test covers synthetic Saver RX/TX/alerts, stale CID, failed release, missing proof, A/B sync/readback and detached media. Existing tests still cover charger, gauge, power, input, display, PCM, lifecycle, storage and explicit initialization. Native IDF build runner format tests are synthetic, not a compile receipt. Historical regression was host-only; current G0 independent artifact review and Arduino evidence remain open; G1 and physical ENG-01–06/SD-01–06 remain open. No release approval.
+Screen golden pictures (`ui_foundation`, `ui_gallery_smoke`, `pager_tools_pages`) guard pixels. Fresh results: [progress](progress.uai#verification).
 
 New native bus/media and SPI SDK-stub tests exercise radio priority, stale grants, timeout/late completion, copied buffers, malformed boot regions, checksum/extent mismatch and media removal. Native receipt consistency fixtures are not real builds. Required research coverage verifies missing/misplaced/duplicate topics, report/anchor and disposition mismatch. Added single-partition and direct-volume discovery, malformed layouts, removal and raw-reader offline authority, bounds, late completion and unchanged output tests. Section verifier tests missing/duplicate rows, owner, source/disposition and component references. SDSPI SDK-stub tests exercise attach/init, fresh identity, invalid capacity, media loss, uncertain release and abandonment; physical tests remain pending.
 
@@ -40,14 +51,13 @@ Host tests cover active and pending mute, zero volume, unmute before cancel serv
 
 TX tests: repeated busy FIFO retention, exact cancellation, unknown/uncertain removal without replay, confirmed/failed stop, explicit recovery, screen-off RX/audio and last-attempt labels; stale cancellation and sleep/input guards, native synthetic graph and simulator. COM-06/FI-02/05/07 logical trace only. [TX validation](../docs/long-term-memory/reports/tx-backpressure-outbox-proof.md#validation).
 
-
 Outbox footer regression: both network selections, none, deferred, cancellation with stale historical attempt, different selected ID, submitted, definitive rejection, uncertain and empty queue; blank frame suppresses display. Check full exact label, no focus, no queue mutation by rendering. [Outbox attempt proof](../docs/long-term-memory/reports/outbox-attempt-proof.md#implemented-contract).
 
 Composer budget regression: both network selections, empty/each body byte length/full address, capacity+1 rejection without mutation, erase, review/edit and no queueing. Distinguish RAM bounds from actual wire limits. [Proof](../docs/long-term-memory/reports/composer-byte-budget-proof.md#implemented-contract).
 
 Bounded frame wrapping regression: prefer a feasible ASCII space boundary, preserve byte sequence after display sanitization, hard-split long words, retain row/focus limits, test 11,765 length/spacing combinations. [Current UI proof](../docs/long-term-memory/reports/message-wrap-proof.md#validation).
 
-Mandatory owner testing requirement: run the full consolidated suite, all supported sanitizer/compiler profiles and report GCC instrumented coverage; preserve all 59 required Linux CTest names and deterministic model seeds (140,000 total steps per run: 120,000 prior plus 20,000 workspace); no disabled/skipped baseline cases. Separate browser, native compile and physical gates. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
+Mandatory owner testing requirement: run the full consolidated suite, all supported sanitizer/compiler profiles and report GCC instrumented coverage; preserve the required test names in `tools/check_project.py` and deterministic model seeds (140,000 total steps per run: 120,000 prior plus 20,000 workspace); no disabled/skipped baseline cases. Separate browser, native compile and physical gates. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
 
 ## Research-backed domain guidance
 Status labels describe local disposition, not independent source verification or physical evidence.
@@ -67,8 +77,6 @@ Status labels describe local disposition, not independent source verification or
 Portal tests exercise admin auth, HTTPS, same-origin upload, plan and image integrity, private download, capacity, locked public catalog and denied direct paths; full browser navigation blocked here. [Original browser constraints](../docs/long-term-memory/research/raw/Meshable%20OS%20Production%20Engineering%20Plan.md#browser-compatibility-security-context-and-esp32-s3-usb-quirks).
 
 Private candidate review tests exercise real ephemeral Ed25519 keys, exact ZIP binding, corruption, auth, same-origin upload, duplicate review and key removal. [Review validation](../docs/long-term-memory/reports/signed-candidate-review-proof.md#validation).
-
-Exact ZIP import tests cover authentication, origin, truncated ZIP rejection, exact-byte SHA/download and locked catalog. Synthetic receipt fixtures exercise deterministic build-host ZIP preparation; not compiler evidence. [Evidence](../docs/long-term-memory/reports/candidate-bundle-proof.md#implemented-contracts).
 
 Stub fault injection covers radio arrival during electrical finish, final gate-release refusal, exactly-once external recovery, and preserved attempted stage for attach/card init/raw inspection/host start-stop/free/platform finish. No physical release inference. [Recovery evidence](../docs/long-term-memory/reports/sd-release-recovery-proof.md#validation).
 
@@ -124,8 +132,6 @@ Messaging regression covers partial start, repeated failed stop, disarmed stale 
 
 Audio tests cover unknown offer/drain, failed abort, mute cancellation, queue purge and confirmed-release continuation. [Audio release proof](../docs/long-term-memory/reports/audio-release-proof.md#implemented-contract).
 
-Previous Linux test inventory was 29. Native SDK-stub clock conversion/rollback/negative/sticky/max, stub-bound probe and missing-time runtime isolation regressions added; actual native wake, time accuracy and RF behavior unverified. [Native clock proof](../docs/long-term-memory/reports/native-clock-proof.md#implemented-contract)
-
 Required new idf_power_stub_contract tests detached/read-only/invalid handles, all 15 transport failure positions and sticky quarantine. Runtime covers 15 screen-off/Saver RX/audio ticks with at most one read and full-only publication, timeout boundary and no I/O after clock fault. [Bounded power sampling proof](../docs/long-term-memory/reports/bounded-power-poll-proof.md#implemented-contract)
 
 Inject missing/rollback/late completion at all 15 read positions and verify boundary, pre/post faults, independent runtime services and no replay. [Power completion proof](../docs/long-term-memory/reports/power-completion-proof.md#implemented-contract)
@@ -142,9 +148,7 @@ Retain 32 mandatory Linux CTest cases; pager_io injects missing time, rollback a
 - **N07-Q01** (N07-S008, lines 72–85; reviewed direction / candidate, not target proof): Preserve 32 CTest/27 portal/56 historical tooling minimum; host line coverage is not branch, target or fault detection. Add changed-line, MC/DC, mutation and deterministic virtual-time/fuzz gates incrementally with pinned tools. Acceptance: Reject deselection/skip, seed regressions, compare critical branch inventory; no fake thresholds or whole-codebase claims. [Original section](../docs/research-reports/Embedded%20QA%20and%20Memory%20Integrity.md#source-aware-coverage-interpretation-policy).
 - **N08-Q04** (N08-S033, lines 289–305; reviewed direction / candidate, not target proof): Add zero-upload network interception, private admin CSRF/session/security checks, exact variant and provenance tests; no production deployment. Acceptance: Playwright request interception for local files and locked installer, no CDN/secret leakage; accessibility and release gate tests. [Original section](../docs/research-reports/Meshable%20Website%20and%20Installer%20Design.md#automated-ci-test-matrix-browser-api-crypto-accessibility-security).
 
-
 Version-transition acceptance: reject unchanged/backward source versions, missing predecessor and unsafe reference; accept a genuine advance. Verify predecessor bytes against incoming ZIP, and rerun all current-version consistency checks. [Version proof](../docs/long-term-memory/reports/version-alignment-proof.md#validation).
-
 
 Fixed-text regression: all 160 valid body lengths, shorter aliased subview, rejected empty/overflow/NUL assignments preserve prior bytes and length, synthetic adapter raw tails removed before publication. [Fixed-text tail proof](../docs/long-term-memory/reports/fixed-text-tail-proof.md#implemented-contract)
 
@@ -162,25 +166,10 @@ Required network_controls_integration tests Cancel-first, lifecycle ABA, fault s
 
 Retain mounted_directory_integration (lifetime claim, restart, directory replacement, links, sibling inhibition), live cross-process simulator and backup contention and media-loss UI/RX scenarios; new backup tests check hard links and busy source/destination. Preserve prior 35 tests and 63 tooling cases. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
 
-
-Required wire_frame_contract plus offline inspector integration and two-protocol four-intent admission checks. Independent metadata oracle, length boundaries, failed output preservation and fuzz binary/hex parse plus exact-byte serialization. Preserve 39 CTest cases; add seeded wire fuzz 20,000 runs in authorized CI using synthetic public fixtures only; no private inputs or outputs. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-New mandatory mt_plaintext_data_contract covers 120,790 text length/metadata combinations, 256 routing reason values, Unicode and malformed inputs. Preserve all 40 tests; both wire and storage fuzzers with synthetic text/routing seeds, optional independent 140-fixture oracle. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-New mandatory mt_pki_fixture_contract covers 74 generated fixture vectors, 256 single-bit mutations, header/length/ASCII/ledger bounds and replay. Integration tests screen-off runtime inbox/archive/audio, stop discard and no TX. Historical milestone required 40 CTest names. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-New mandatory pki_replay_file_integration plus separate-process initialization, restart, backup, pre-publication commit, torn state and independent digest oracle. Historical milestone required 40 Linux CTest names and separate simulator coverage metric. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Historical vault milestone required 42 Linux CTest names, including fixture vault codec and lifecycle, plus cross-process lock/restart/backup and real short-write rejection. Retain prior wire and storage fuzzers and independent local API oracles. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Preserve all 44 required Linux CTest names, including mc_group_fixture_contract and fixture_scheduler_integration; preserve new process scenario and local oracle plus all earlier floors. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
 ## Invention and recursive engineering
 Use automated tests as experimental instruments: compare predictions to observed behavior, explore alternate starting conditions and fault combinations, distinguish failed hypothesis from broken product, preserve unexpected failures and independent oracles. Maintain full regression floor; green tests alone are not evidence of novelty or critical-path progress. [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice).
 
 Required ingress contract plus separate process backup/restart with canonical schema 1/2, typed scope, malformed origin, overflow, no reply and no replay. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Require exact native entry normal and invalid-clock host tests, zero modeled bus calls, seven diagnostic-specific negative configs and repeat comparison negative tests; no synthetic receipt counted as real compiler evidence. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
 
 Mandatory storage_worker_integration and separate-process held-phase workflow; check stale pre/post dispatch and reload, screen-off RX, repeated media loss, bounded contention, unknown intact versions both slots and corrupt recovery. Retain all earlier tests. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
 
@@ -188,25 +177,7 @@ Mandatory storage_task_handoff_integration in addition to cooperative worker; de
 
 Mandatory shared storage_revalidation_integration: 392 pair cases plus same-generation/conflict, checked release/uncertainty and tentative read acceptance. Retain worker, threaded VFS gates and process/menu tests, full five-profile and targeted TSan when available. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
 
-Mandatory Linux archive_shelf_integration plus process/backup checks: 5087 byte-position single-bit mutations, 128-entry pagination, provenance, history-only, fixed quota, full-catalog failure, real short write, owner exclusion and restart/restore. No reduced prior tests. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-Mandatory archive_browser_contract added; keep archive_shelf_integration and all prior tests. Check 128 coordinate traversal, exact kind/network/peer, query restoration, stale/duplicate request, no live mutations or TX, menu process lifecycle and corrupt capture. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-Mandatory archive_task_integration adds gated actual shelf capture, 100 runtime ticks, revocation, away/back, media replacement and unbound port. Retain shelf/browser and all other cases, process held/automatic/exit tests; TSan targeted. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-Retain all existing cases and mandatory archive_seal_task_integration: cancel-first review, stale/revoked ticket, actual VFS gated export and 100 RX ticks, old-result success, duplicate, media replacement, restart and no auto-save/replay. Targeted TSan where available. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-Retain prior direct_fixture_session_integration and extended fixture_scheduler_integration within current inventory. Check eight new local vectors, all 162 lengths/256 byte values, exact admission, invalid secondary network, cross-network overlap and budget release, wrong/stale/late/replayed routing and persistent receive replay with no restored expectations; process no app delivery. Preserve all older tests. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Retain 57 required Linux CTest names including outgoing_id_file_integration. Verify 80 byte mutations, 80 truncations (valid prefixes accepted), order/domain, failure-before-schedule, short write, capacity/max ID, stale observation, media replacement and separate process exact Python digest/backup/restart/exclusion checks. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Retain prior required Linux CTest names including fixture_dispatch_outcome_integration, all prior tests and inventories. Verify 32 network/intent/outcome cases, charge before callback, no premature/duplicate callback, unchanged failure output, reentry, invalid outcome, shared uncertainty, bound receiver and failed replay commit, plus exact persistent process checks after sink failure. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-Retain 59 required Linux CTest names including native_mounted_fat_stub_integration and 10 diagnostic-specific incompatible native configurations. Require actual target compilation separately. 31 process-isolated stub scenarios, real host VFS journal tests and namespace mismatch denial; never conflate mocked disk callbacks with POSIX files. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
 Retain 18 VFS fault scenarios, including six post-scan surprises, and native callback bridge; require zero unauthorized writes, no truncate/recreate, exact active peer bytes and shared inhibition. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Require preflight absence/observed-tool tests, complete-repeat verification and failure tests, coherent staged plan and source receipt drift denials; no synthetic target proof. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
 
 Inbox triage tests: wrapped-ring exact read state/counts; randomized model, cancel-first review, stale selected ID/state/navigation, wake/input fault, unread filter and empty exit, separate archive and no TX. [Inbox triage and reviewed local removal](../docs/long-term-memory/reports/inbox-triage-review-proof.md#implemented-contract).
 
@@ -227,13 +198,11 @@ Production-like Apache reverse proxy to WSGI tests routing and private denial in
 
 SEC-02 (restricted original in owner-held local-review patch): proposed ladder: exact receipt/config/map/ELF linkage, current public-vector probe review, later separately authorized target KAT, negative unchanged caller-output and wipe semantics, runtime stack/heap/concurrency. Cipher::open stages plaintext and publishes only on validation; do not require raw GCM decrypt output unchanged. The report’s 1.5 KiB/25% stack margins are proposals, not acceptance or runtime measurements.
 
-HW-02 (restricted original in owner-held local-review patch): proposed staged physical plan: offline G0 review, exact-board/preboot CE/ILIM/recovery evidence before any flash/boot, then separately authorized safe boot, scoped peripheral discovery, rail/bus ownership and receive-only tests, separate TX authority. Reject treating blind scan/direction writes, guessed safe levels or factory reflash as read-only/default recovery. Preserve existing G0/G1 order and exact owner gates; no new approval.
+HW-02 (restricted original in owner-held local-review patch): (from before v200; the devices have run since) proposed staged physical plan: offline G0 review, exact-board/preboot CE/ILIM/recovery evidence before any flash/boot, then separately authorized safe boot, scoped peripheral discovery, rail/bus ownership and receive-only tests, separate TX authority. Reject treating blind scan/direction writes, guessed safe levels or factory reflash as read-only/default recovery. Preserve existing G0/G1 order and exact owner gates; no new approval.
 
 SEC-04 (restricted original in owner-held local-review patch): test write-cut at every slot/readback/release/witness boundary, rollback of either/both stores, lost card, repeated entropy, generation exhaustion, replacement and explicit recovery; reject single-slot fallback or witness advance on prompt authority.
 
-New v190 acceptance: verify explicit new compile-only slot, original historical receipt/candidate preservation, fresh preflight, two matching changed-source receipts, independent saved result digest readback. Native probe runtime KAT/negative/zeroization and stack acceptance require authorized target testing later; qualified hardware entropy, production key custody and trusted checkpoint fault/rollback tests remain open. [Local validation](../docs/long-term-memory/reports/v190-native-security-assurance.md#validation).
-
-Current v191 acceptance: [custody validation](../docs/long-term-memory/reports/v191-vault-custody.md#validation); fresh repeat compile in distinct revision slot, native runtime public-vector test and actual qualified key/witness backend still pending. Check exact vault, derivation failure and release, unchanged outputs, peer preservation and checked CAS, in-session rollback denial; no fresh-session persistence claim.
+Retained v191 acceptance: [custody validation](../docs/long-term-memory/reports/v191-vault-custody.md#validation); fresh repeat compile in distinct revision slot, native runtime public-vector test and actual qualified key/witness backend still pending. Check exact vault, derivation failure and release, unchanged outputs, peer preservation and checked CAS, in-session rollback denial; no fresh-session persistence claim.
 
 ## UI/UX research intake
 

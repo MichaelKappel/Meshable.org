@@ -22,11 +22,11 @@
       <li>On the Pager, <strong>Contacts</strong> opens first from v0.1.218 (on older versions press <kbd>B</kbd> on the Home screen). The first time, two quick questions set your name and where you are.</li>
       <li>Choose <strong>My network and tags</strong>, then <strong>Join with an NFC tag</strong>.</li>
       <li>Hold the tag flat against the back of the Pager. The Pager shows who invited you, the network and its band.</li>
-      <li>Press <kbd>Y</kbd> to join. The person who made the tag is added to your contacts and you can message them right away.</li>
+      <li>Choose <strong>Join</strong>. The person who made the tag is added to your contacts and you can message them right away.</li>
     </ol>
     <p><strong>Private messages.</strong> From v0.1.222, a message to one person over Meshtastic is encrypted for that person alone, the way current Meshtastic apps do it: the two devices swap public keys automatically the first time (it takes a few seconds), and the chat then shows a lock. Without this, current Meshtastic devices refuse direct messages. Messages to everyone on a channel can still be read by everyone on that channel.</p>
     <p><strong>Reach farther.</strong> From v0.1.221, <em>Help relay messages</em> under My network and tags lets your Pager or T-Deck Plus repeat the Meshtastic messages it hears, so people out of each other's range can still reach one another through you. It is off by default because it uses more battery and airtime. Messages stay encrypted; your device only passes them on.</p>
-    <p>The T-Deck Plus has no NFC reader. From v0.1.216 it joins Meshtastic LoRa too: open the link on your phone, then choose the same region and network on the T-Deck Plus under My network and tags, or pair it with Bluetooth (<a href="/bluetooth">Bluetooth contacts</a>).</p>
+    <p><strong>The T-Deck Plus has no NFC reader.</strong> <a href="/bluetooth#pair">Pair it</a> with a device that is already on the network. From v0.1.247 the owner of that device can then <a href="/docs/private-networks#invite">invite it</a>, private key included.</p>
   </section>
   <section id="phone"><p class="eyebrow">03 / Phone</p><h2>Join with a phone</h2>
     <p>Most phones open this page when you tap the tag. If the invitation includes the network key, <strong>Add this channel to Meshtastic</strong> opens the Meshtastic app with the same channel and radio settings. Your phone then needs a Meshtastic radio paired to it.</p>
@@ -42,6 +42,7 @@
     <input id="make-name" type="text" maxlength="11" autocomplete="off" spellcheck="false" placeholder="LongFast">
     <p><label><input id="make-private" type="checkbox"> Private network (a new secret key is made in this browser)</label></p>
     <p><label><input id="make-include-key" type="checkbox" disabled> Put the key on the tag</label></p>
+    <p><label><input id="make-protected" type="checkbox" disabled> Tamper protection (everyone needs Meshtastic 2.8.1 or Meshable v0.1.247, or newer)</label></p>
     <div class="notice"><strong>Anyone holding a tag with the key can join and read the network</strong><p>Leave the key off to share only the band and name; people can then not read private messages. A public network needs no key: anyone nearby with Meshtastic can read it.</p></div>
     <button id="make-build" type="button">Make the link</button> <button id="make-write" type="button" class="secondary" disabled>Write to NFC tag</button> <button id="make-copy" type="button" class="secondary" disabled>Copy link</button>
     <label for="make-link">Link</label>
@@ -50,7 +51,7 @@
   </section>
   <section id="privacy"><p class="eyebrow">05 / Privacy</p><h2>What the link reveals</h2>
     <p>The part of the link after <code>#</code> never reaches meshable.org: browsers keep it on the device. It can hold a network name and band, a private key (only if its creator chose that), and the creator's name, device model and Meshtastic ID.</p>
-    <p>A Pager that joins can be reached by anyone on that network. Public channels can be read by anyone nearby with Meshtastic. This is experimental software and has not been tested on physical hardware: please <a href="https://github.com/MichaelKappel/Meshable.org/issues/new?template=device-report.yml">tell us how it went</a>.</p>
+    <p>A Pager that joins can be reached by anyone on that network. Public channels can be read by anyone nearby with Meshtastic. This is experimental software. Joining by tag has not been reported from a real device yet: please <a href="https://github.com/MichaelKappel/Meshable.org/issues/new?template=device-report.yml">tell us how it went</a>.</p>
   </section>
 </article>
 <script src="/static/join.js" defer></script>

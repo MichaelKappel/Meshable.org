@@ -2,7 +2,9 @@
 #include "idf_pager_i2c_bus.hpp"
 #include "idf_pager_runtime.hpp"
 #include "pager_panel_startup.hpp"
+#include "idf_key_light.hpp"
 #include "idf_radio_board.hpp"
+#include "idf_speaker.hpp"
 #include "idf_st25r3916.hpp"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
@@ -35,7 +37,9 @@ public:
 class IdfPagerBoard final : public BoardOwner,
                             private PanelStartupOwner,
                             public native_radio::RadioBoard,
-                            public native_nfc::NfcBoard {
+                            public native_nfc::NfcBoard,
+                            private native_sound::SoundBoard,
+                            private sound::Motor {
 public:
     explicit IdfPagerBoard(BoardCommissioning& authority) noexcept
         : authority_(authority), bus_(authority) {}
@@ -164,6 +168,15 @@ public:
     portable::Service* notebook() noexcept override {
         return (storage_.started() || storage_.unavailable()) ? &storage_ : nullptr;
     }
+    // Off works at any time; on only while the board is in order.
+    bool keyboard_light(bool on) noexcept override {
+        return (!on || runtime_epoch().has_value()) && key_light_.set(on);
+    }
+    // Its failures are the speaker's own; they never stop the board.
+    sound::Speaker* speaker() noexcept override { return i2c_.codec ? &speaker_ : nullptr; }
+    sound::Motor* motor() noexcept override { return i2c_.motor ? this : nullptr; }
+    pager_app::SettingsPort* settings_port() noexcept override { return settings_; }
+    void attach_settings(pager_app::SettingsPort* port) noexcept { settings_ = port; }
     contacts::App* bluetooth() noexcept override { return bluetooth_; }
     // The Bluetooth contacts app is owned by the entry point (static storage).
     void attach_bluetooth(contacts::App* app) noexcept { bluetooth_ = app; }
@@ -259,6 +272,34 @@ private:
         return read(h, reg, old) &&
                write_checked(h, reg, static_cast<std::uint8_t>((old & ~bits) | (value & bits)));
     }
+    // What the speaker needs (idf_speaker.hpp). The chip changes some of its
+    // registers itself, so writes are not read back.
+    bool sound_ready() noexcept override { return runtime_epoch().has_value(); }
+    bool codec_read(std::uint8_t reg, std::uint8_t& value) noexcept override {
+        return read(i2c_.codec, reg, value);
+    }
+    bool codec_write(std::uint8_t reg, std::uint8_t value) noexcept override {
+        return write(i2c_.codec, reg, value);
+    }
+    bool amplifier(bool on) noexcept override {
+        constexpr auto bit = pager_board::amp.mask();
+        return masked(i2c_.expander, 2, bit, on ? bit : 0);
+    }
+    bool motor_power(bool on) noexcept override {
+        constexpr auto bit = pager_board::haptics.mask();
+        return masked(i2c_.expander, 2, bit, on ? bit : 0);
+    }
+    bool motor_read(std::uint8_t reg, std::uint8_t& value) noexcept override {
+        return read(i2c_.motor, reg, value);
+    }
+    bool motor_write(std::uint8_t reg, std::uint8_t value) noexcept override {
+        return write(i2c_.motor, reg, value);
+    }
+    bool write(i2c_master_dev_handle_t h, std::uint8_t reg, std::uint8_t value) noexcept {
+        const std::uint8_t data[]{reg, value};
+        return current() && bus_.continuity_epoch(h) == epoch_ &&
+               i2c_master_transmit(h, data, 2, 20) == ESP_OK && current();
+    }
     bool prepare_encoder() noexcept {
         gpio_config_t cfg{};
         for (int n : {pager_board::encoder_a, pager_board::encoder_b, pager_board::encoder_push})
@@ -321,12 +362,18 @@ private:
             fault_ = true;
             ready_ = opening_ = false;
             (void)light_visible(false);
+            (void)key_light_.set(false);
             authority_.bus_fault();
         }
         return false;
     }
     portable::Service storage_;
     contacts::App* bluetooth_{};
+    pager_app::SettingsPort* settings_{};
+    native_input::IdfKeyLight key_light_{pager_board::keyboard_bl};
+    native_sound::IdfPagerSpeaker speaker_{
+        *this,
+        {pager_board::i2s_mclk, pager_board::i2s_sck, pager_board::i2s_ws, pager_board::i2s_out}};
     BoardCommissioning& authority_;
     IdfPagerI2cBus bus_;
     I2cHandles i2c_{};

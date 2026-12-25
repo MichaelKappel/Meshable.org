@@ -177,8 +177,60 @@ async function reconnect(){
   assert.match(el2('flash-log').innerText,/USB reconnected/);
   assert.ok(!/device has been lost/i.test(el2('flash-log').innerText));
 }
+// v0.1.245: restarts the device makes by itself. Each entry of `lives` is what
+// one connection prints before its port goes away; null: it never comes back.
+async function restarts(lives,{afterWrite=true,stop}={}){
+  const ids={},el=name=>ids[name]??=element(),phases=[];
+  el('guide-device').selectedOptions=[{textContent:'pager'}];
+  el('flash-stages').children=Array.from({length:6},element);
+  let life=0,now=0;
+  const port=()=>({getInfo:()=>({usbVendorId:0x303a,usbProductId:0x1001}),async open(){},async close(){phases.push(el('flash-phase').textContent);},
+    readable:{getReader(){let sent=false;return {releaseLock(){},async cancel(){},async read(){
+      if(!sent){sent=true;return {value:Buffer.from(lives[life]??'')};}
+      life++;throw Error('The device has been lost.');}};}}});
+  const window={...element(),isSecureContext:true};
+  const ctx=vm.createContext({window,performance,TextDecoder,clearTimeout,setInterval,clearInterval,
+    setTimeout:(fn,ms)=>{now+=ms;if(stop&&now>stop)el('monitor-usb').onclick();setImmediate(fn);},
+    document:{getElementById:el,querySelectorAll:()=>[],createElement:element},
+    navigator:{serial:{async requestPort(){return port();},async getPorts(){return life<lives.length&&lives[life]!==null?[port()]:[];},addEventListener(){},removeEventListener(){}}}});
+  ctx.clockNow=()=>now;vm.runInContext('Date.now=()=>clockNow()',ctx);
+  vm.runInContext(source('flash-console'),ctx);
+  const ui=window.flashConsole;
+  if(afterWrite){ui.lock();await ui.listen(port(),true);ui.unlock();}else await el('monitor-usb').onclick();
+  assert.ok(!ui.busy);
+  return {log:el('flash-log').innerText,phase:el('flash-phase').textContent,phases,button:el('monitor-usb').textContent};
+}
+const booted=(reason,ready=true)=>`I (300) meshable: Start reason: ${reason}\n${ready?'I (900) meshable: Meshable display ready: Pager\n':''}`;
+const times=(text,words)=>text.split(words).length-1;
+async function restarting(){
+  const dip='the supply voltage dropped too low (brownout), while the LoRa radio started, 5 s after start, ';
+  // The owner's log: ready, then gone. The reason comes with the next start.
+  let r=await restarts([booted('power on or RST button'),booted(dip+'1 in a row'),null]);
+  assert.equal(times(r.log,'had started: it restarted, lost power or was unplugged'),2);
+  assert.ok(!/This is normal/.test(r.log));
+  assert.equal(times(r.log,'charge the battery'),1);assert.match(r.log,/1 in a row/);
+  assert.match(r.phases[1],/Running again after a restart/);
+  assert.match(r.phase,/disconnected after it had started/);assert.match(r.log,/USB did not reconnect by itself/);
+  // The restart that follows an install is still called normal; once.
+  r=await restarts(['ESP-ROM:esp32s3\n',booted('power on or RST button'),null]);
+  assert.equal(times(r.log,'This is normal'),1);assert.ok(!/HELP/.test(r.log));
+  // A loop that never reaches the screen ends by itself, with advice.
+  r=await restarts(Array(20).fill(booted('a program fault, while starting, 2 s after start, 3 in a row',false)));
+  assert.equal(times(r.log,'Start reason'),7);assert.match(r.log,/Stopped after 7 disconnections/);
+  assert.equal(times(r.log,'HELP'),1);assert.match(r.phase,/keeps disconnecting/);
+  // Pressing RST once while monitoring is nothing to warn about; a reason
+  // from the firmware that needs no attention is not marked either.
+  r=await restarts([booted('power on or RST button'),booted('power on or RST button'),null],{afterWrite:false});
+  assert.equal(times(r.log,'display ready'),2);assert.equal(times(r.log,'HELP'),1);  // twice gone: advice
+  r=await restarts([booted('power on or RST button'),null],{afterWrite:false});
+  assert.ok(!/HELP/.test(r.log));assert.equal(r.button,'Monitor USB');
+  // Stop works while waiting for the port to return.
+  r=await restarts([booted('power on or RST button'),null],{afterWrite:false,stop:3000});
+  assert.match(r.log,/Monitor stopped/);assert.ok(!/did not reconnect/.test(r.log));
+}
 (async()=>{
   for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','recovery','vanish','stubborn','keep','layout'])await run(board,mode);
   await reconnect();
-  console.log('32 console and flash scenarios (fresh install and keep-data update) plus restart reconnection passed with USB doubles.');
+  await restarting();
+  console.log('32 console and flash scenarios (fresh install and keep-data update) plus restart reconnection and repeated restarts passed with USB doubles.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

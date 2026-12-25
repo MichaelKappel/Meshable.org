@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 #include <memory>
+#include <tuple>
 #include <algorithm>
 
 using namespace meshable::mesh;
@@ -1403,6 +1404,101 @@ void ack_proof_nodes() {
     CHECK(delivered && a.stats().acks_proven == 2);
 }
 
+// A receipt that is lost is given again when the message is repeated (v0.1.247;
+// until then a delivered message ended as "not sent"), and in a way the sender
+// can read on another channel. Private and channel-key messages, and two-proof
+// receipts, which count as none.
+void lost_receipts() {
+    for (const bool pki : {true, false})
+        for (const bool other_channel : {false, true}) {
+            if (!pki && other_channel) continue;  // never received at all
+            Air air;
+            SimRadio ra, rb;
+            ra.air = rb.air = &air;
+            air.radios.push_back(&ra);
+            air.radios.push_back(&rb);
+            Node a(ra), b(rb);
+            std::uint64_t now = 1000;
+            auto ca = pki ? config_pki(0x1000a, "Alice", a_priv) : config(0x1000a, "Alice"),
+                 cb = pki ? config_pki(0x2000b, "Bob", b_priv) : config(0x2000b, "Bob");
+            ca.settings.slot = cb.settings.slot = 20;  // one frequency, whatever the name
+            if (other_channel) {
+                ca.channel.name.assign("Private");
+                ca.channel.key_size = 16;
+                ca.channel.aead = true;
+            }
+            CHECK(a.start(ca, now) && b.start(cb, now));
+            if (pki) {
+                a.restore_key(0x2000b, key32(b_pub));
+                b.restore_key(0x1000a, key32(a_pub));
+            }
+            CHECK(ra.p.frequency_hz == rb.p.frequency_hz);
+            unsigned texts = 0, delivered = 0, failed = 0;
+            bool proven = false;
+            const auto count = [&] {
+                Node::Event e{};
+                while (b.poll(e))
+                    texts += e.kind == Node::EventKind::text;
+                while (a.poll(e)) {
+                    delivered += e.kind == Node::EventKind::delivered;
+                    failed += e.kind == Node::EventKind::failed;
+                    if (e.kind == Node::EventKind::delivered) proven = e.proven;
+                }
+            };
+            CHECK(a.send_text(0x2000b, "did you get it", 0x4242, 1));
+            for (int i = 0; i < 60; ++i) {
+                run(a, b, now, 50);
+                if (!other_channel) ra.inbox.clear();  // Bob's receipts are lost
+            }
+            count();
+            CHECK(texts == 1 && !delivered && b.stats().acks_repeated == 0);
+            // A relay's copy three seconds later (one hop used up) is no question.
+            const auto first = ra.sent.back();
+            LoRaRadio::Frame copy{};
+            std::copy(first.begin(), first.end(), copy.data.begin());
+            copy.size = first.size();
+            CHECK(meshtastic::get_header(copy.data.data()).direct());
+            copy.data[12] = static_cast<std::uint8_t>(copy.data[12] - 1);
+            CHECK(!meshtastic::get_header(copy.data.data()).direct());
+            rb.inbox.push_back(copy);
+            run(a, b, now, 500);
+            CHECK(b.stats().acks_repeated == 0);
+            run(a, b, now, Node::ack_timeout_ms);
+            count();
+            CHECK(failed == 1 && !delivered);
+            // The app sends the same message, under the same number, again.
+            CHECK(a.send_text(0x2000b, "did you get it", 0x4242, 1));
+            run(a, b, now, 3000);
+            count();
+            CHECK(texts == 1 && delivered == 1 && proven == pki && b.stats().acks_repeated == 1);
+            // Heard at once again it is not answered twice, and never shown twice;
+            // through a relay it counts after a while.
+            for (const auto& [wait, direct, repeats] : {std::tuple{std::uint64_t{0}, true, 2u},
+                                                        {0, true, 2u},
+                                                        {2000, false, 2u},
+                                                        {8000, false, 3u},
+                                                        {2000, true, 4u}}) {
+                run(a, b, now, wait);
+                std::copy(first.begin(), first.end(), copy.data.begin());
+                if (!direct) copy.data[12] = static_cast<std::uint8_t>(copy.data[12] - 1);
+                rb.inbox.push_back(copy);
+                run(a, b, now, 50);
+                CHECK(b.stats().acks_repeated == repeats);
+            }
+            run(a, b, now, 3000);
+            count();
+            CHECK(texts == 1);
+        }
+    // Two proofs in one receipt could be read two ways.
+    std::uint8_t two[32], rest[32];
+    const auto n = meshtastic::encode_routing_with_proof(0, {1, 2, 3, 4, 5, 6, 7, 8}, two, 16);
+    std::memcpy(two + n, two + 2, n - 2);
+    std::size_t size = sizeof rest;
+    CHECK(meshtastic::split_ack_proof(two, n, rest, size));
+    size = sizeof rest;
+    CHECK(!meshtastic::split_ack_proof(two, 2 * n - 2, rest, size));
+}
+
 void duty_cycle() {
     Air air;
     SimRadio ra, rb;
@@ -1453,6 +1549,7 @@ int main() {
     key_persistence();
     aead_and_ack_proofs();
     ack_proof_nodes();
+    lost_receipts();
     duty_cycle();
     return meshable_test::summary("meshtastic_core");
 }

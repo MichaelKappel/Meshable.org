@@ -4,31 +4,10 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Standalone offline-first messaging for Meshtastic and MeshCore, with future boards via small replaceable adapters. First target: Pager LR1121. Meshable Flash distributes official releases eventually; not a cloud messaging service. Operator requires Spaceship/root WSGI/MySQL when justified, local development before GitHub, simple tooling. Research motivates battery/backlight/color UI and recovery; consult progress for actual host implementation and physical gaps. See [report synthesis](report-synthesis.uai), [roadmap](../docs/long-term-memory/architecture/pager-roadmap.md#stage-gates).
+Standalone, offline-first messaging for people who know nothing about mesh networks: set up a device, reach another person by Bluetooth, by LoRa or by tapping a tag. It speaks Meshtastic and MeshCore natively, one network at a time, and never bridges them by itself. Not a cloud service.
 
-Flagship-first product intent supersedes a messaging-only destination: all available Pager hardware capabilities across native mesh networks are in scope over the lifetime of the product. Future boards may expose fewer capabilities without reducing the Pager experience. [flagship capability strategy](../docs/long-term-memory/decisions/flagship-capabilities.md#product-principle).
+The LILYGO T-LoRa Pager LR1121 is the flagship and all of its hardware is in scope over the life of the product. Other boards may offer less without reducing the Pager. [Flagship capability strategy](../docs/long-term-memory/decisions/flagship-capabilities.md#product-principle).
 
-Screen-off and conspicuous reversible messaging-first Energy Saver are defining product features; preserve sounds and communications across modes. [Physical energy acceptance ENG-01–06](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance)
+Screen off and a visible, reversible Energy Saver are defining features; messages and their sounds must continue in every mode (sounds exist since v246). [Energy policy and acceptance](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance).
 
-Public group and synthetic scheduler now connected to normal runtime; no real channel or identity. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
-## Invention and recursive engineering
-Owner also supplied Volume XV, Intelligence Beyond Inheritance, for creative methodology and larger recursive milestones. [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice). Keep the product contract and all authority boundaries unchanged.
-
-Retained host evidence: host retention can preserve an explicit 16-entry RAM history snapshot independently of later reviewed clear/save; retrieve older snapshots without restoring live inbox or draft. Production encrypted archive and hardware acceptance remain open. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-Disk shelf retrieval now has a capability-gated logical handheld view, filter and exact scope, independent of live history and draft. Actual physical handheld operation not established. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-The archive menu/command now use cooperative or actual threaded host capture with pending status and stale-result suppression, maintaining independent runtime service. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-Connected reviewed seal UI and shared task complete host archive export/browse workflow; explicit save/clear separate; session-only last result labels old request. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-Retained host milestone: completes public outgoing MT direct encode/admit/response diagnostics and one shared exact-frame scheduler across both fixture networks; no production delivery or identity. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Public direct fixture outgoing ID custody now survives intact mounted state across restart and exact backup while scheduler/response expectation remains volatile. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Retained host evidence: direct and group local dispatch distinguishes admission from actual local sink acceptance, and accepted public routing is correlated in its bound receiver call. No real delivery or transmission. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-New native source candidate connects prepared raw SD, guarded FatFs sectors, shared VFS and ticketed journals; independent host POSIX files are not actual FatFs execution. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Native storage authority is narrowed to one explicit replacement; positive existence/size checks avoid truncate-before-check. Host callback bridge is not actual FatFs. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
+The owner asks for simple tools, large connected rounds, deep quality and automated tests, a website that improves with the firmware, and plain words. Working method: [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice).

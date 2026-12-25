@@ -18,12 +18,31 @@ assert.ok(J);
 const fromFirmware = {
   private: 'https://meshable.org/join#TUoBAQEEAQAAAAIGRmFtaWx5AxCgoaKjpKWmp6ipqqusra6vBBoBAgMEBQYHCAkKCwwNDg8QAQECAwQETWlrZQ',
   public: 'https://meshable.org/join#TUoBAAEEAwAAAAMBAQ',
+  // The same string is checked in firmware/tests/test_contacts_join.cpp (protected_codec).
+  protected: 'https://meshable.org/join#TUoCAAEEAQAAAAIGRmFtaWx5AxCgoaKjpKWmp6ipqqusra6vBwA',
   withheld: 'https://meshable.org/join#TUoBAQEEAQAAAAIGRmFtaWx5BgAFCr3kDQAk9AAABwUEGgECAwQFBgcICQoLDA0ODxABAQIDBARNaWtl'
 };
 let j = J.parseUrl(fromFirmware.private);
 assert.equal(j.region, 1); assert.equal(j.preset, 0); assert.equal(j.channel, 'Family');
 assert.equal(j.keyState, 'included'); assert.equal(j.key.length, 16); assert.equal(j.key[0], 0xa0);
 assert.equal(j.contact.name, 'Mike'); assert.equal(j.contact.model, 1); assert.equal(J.nodeId(j.contact.node), '!04030201');
+assert.equal(j.aead, false);
+j = J.parseUrl(fromFirmware.protected);
+assert.equal(j.aead, true); assert.equal(j.channel, 'Family'); assert.equal(j.key.length, 16);
+assert.equal(J.url(J.encodeNetwork({region: 1, preset: 0, slot: 0, channel: 'Family', key: j.key, keyState: 'included', aead: true})),
+             fromFirmware.protected);
+// ChannelSettings { psk, name, use_aead = 1 } for the Meshtastic app.
+const sealedApp = Array.from(J.b64urlDecode(J.meshtasticUrl(j).split('#')[1]));
+assert.deepEqual(sealedApp.slice(0, 4), [0x0a, 28, 0x12, 16]);
+assert.deepEqual(sealedApp.slice(20, 30), [0x1a, 6, 70, 97, 109, 105, 108, 121, 0x40, 1]);
+// Protection without the key itself says nothing useful and is not made or read.
+assert.equal(J.encodeNetwork({region: 1, preset: 0, slot: 0, channel: '', keyState: 'public', aead: true}), null);
+assert.equal(J.encodeNetwork({region: 1, preset: 0, slot: 0, channel: '', key: j.key, keyState: 'withheld', aead: true}), null);
+const v2 = J.b64urlDecode(fromFirmware.protected.split('#')[1]);
+const asV1 = Uint8Array.from(v2); asV1[2] = 1; assert.equal(J.decode(asV1), null);
+assert.equal(J.decode(v2.slice(0, v2.length - 2)), null);
+assert.equal(J.decode(Uint8Array.from([...v2, 7, 0])), null);
+assert.equal(J.decode(Uint8Array.from([77, 74, 2, 0, 1, 4, 1, 0, 0, 0, 6, 0, 7, 0])), null);
 j = J.parseUrl(fromFirmware.public);
 assert.equal(j.region, 3); assert.equal(j.keyState, 'public'); assert.equal(j.contact, null); assert.equal(J.channelName(j), 'LongFast');
 j = J.parseUrl(fromFirmware.withheld);
@@ -68,9 +87,9 @@ assert.deepEqual(Array.from(J.b64urlDecode(mt.split('#')[1])),
 function makeDom(hash) {
   const nodes = {};
   const make = id => (nodes[id] = {id, hidden: true, textContent: '', value: '', href: '', disabled: false, checked: false,
-    children: [], appendChild(c) { this.children.push(c); }, addEventListener(t, f) { this['on' + t] = f; }});
+    children: [], appendChild(c) { this.children.push(c); }, addEventListener(t, f) { const old = this['on' + t]; this['on' + t] = old ? () => { old(); f(); } : f; }});
   for (const id of ['join-offer', 'join-error', 'join-title', 'join-facts', 'join-legal', 'join-meshtastic',
-                    'join-meshtastic-tip', 'make-region', 'make-preset', 'make-private', 'make-include-key', 'make-name',
+                    'join-meshtastic-tip', 'make-region', 'make-preset', 'make-private', 'make-include-key', 'make-protected', 'make-name',
                     'make-link', 'make-status', 'make-build', 'make-write', 'make-copy']) make(id);
   const document = {getElementById: id => nodes[id] || null,
     createElement: () => ({textContent: '', children: [], appendChild(c) { this.children.push(c); }}),
@@ -96,6 +115,22 @@ shown.nodes['make-build'].onclick();
 const made = J.parseUrl(shown.nodes['make-link'].value);
 assert.equal(made.keyState, 'withheld');
 assert.equal(shown.nodes['make-write'].disabled, true);  // no Web NFC in this environment
+// The key on the tag, and with it tamper protection, only after they are asked for.
+assert.equal(shown.nodes['make-protected'].disabled, true);
+shown.nodes['make-include-key'].checked = true; shown.nodes['make-include-key'].onchange();
+assert.equal(shown.nodes['make-protected'].disabled, false);
+shown.nodes['make-protected'].checked = true; shown.nodes['make-protected'].onchange();
+assert.equal(shown.nodes['make-link'].value, '');
+shown.nodes['make-build'].onclick();
+const sealedLink = J.parseUrl(shown.nodes['make-link'].value);
+assert.equal(sealedLink.keyState, 'included'); assert.equal(sealedLink.aead, true);
+shown.nodes['make-private'].checked = false; shown.nodes['make-private'].onchange();
+assert.equal(shown.nodes['make-protected'].disabled, true);
+shown.nodes['make-build'].onclick();
+assert.equal(J.parseUrl(shown.nodes['make-link'].value).aead, false);
+const invited = makeDom('#' + fromFirmware.protected.split('#')[1]);
+vm.runInNewContext(script, invited.context);
+assert.ok(invited.nodes['join-facts'].children.map(li => li.children.map(c => c.textContent).join('')).some(f => f.startsWith('Tamper protection: on')));
 const broken = makeDom('#not-a-payload');
 vm.runInNewContext(script, broken.context);
 assert.equal(broken.nodes['join-offer'].hidden, true);

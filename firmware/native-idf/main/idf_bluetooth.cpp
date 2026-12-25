@@ -5,7 +5,7 @@
 #include <cstring>
 
 #include "esp_log.h"
-#include "esp_random.h"
+#include "idf_random.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "host/ble_hs.h"
@@ -1066,10 +1066,7 @@ bool IdfBluetooth::poll(Event& out) noexcept {
 }
 
 bool IdfBluetooth::random(std::uint8_t* out, std::size_t size) noexcept {
-    // The hardware RNG is true-random only while the radio is running.
-    if (state.load() != State::on || !out) return false;
-    esp_fill_random(out, size);
-    return true;
+    return native_random::fill(out, size, state.load() == State::on);
 }
 
 }  // namespace meshable::native_bt

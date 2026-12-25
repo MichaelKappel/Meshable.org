@@ -233,7 +233,7 @@ class PortalTests(unittest.TestCase):
                 self.assertEqual(body[25], 6)
         # Device screenshots: served as PNG, listed in the identity, shown on Getting started.
         for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network',
-                     'pager-device-tools', 'deck-contacts', 'deck-chat'):
+                     'pager-sound', 'pager-device-tools', 'deck-contacts', 'deck-chat', 'deck-sound'):
             status, headers, body = self.request(f'/static/screen-{name}.png')
             self.assertEqual((status, headers['Content-Type']), ('200 OK', 'image/png'))
             self.assertEqual(sha256(body).hexdigest(), identity['files'][f'app/static/screen-{name}.png'])

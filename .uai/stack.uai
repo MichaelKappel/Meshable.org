@@ -4,13 +4,11 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [operations](operations.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-C++17 host CMake/CTest and native ESP-IDF 5.5.6 (exact commit in build runner). Meshtastic LoRa uses a portable in-house AES and protobuf subset and native LR1121/ST25R3916 drivers, no imported radio, NFC or crypto library ([design](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)); pinned Arduino 3.3.0 diagnostic retained. QSPI PSRAM source-level mapping verified. Actual ESP-IDF 5.5.6 builds of the Pager and T-Deck Plus images are routine (see progress); Arduino CLI remains unused. New native VFS/I2C candidate uses SDK libc and esp_driver_i2c, no imported vendor/protocol/crypto library. XChaCha20-Poly1305/Argon2id Monocypher candidate design selected, not implemented; GPL integration and licensing gate remains. Python stdlib WSGI, HTML/CSS/JS, Node and optional Chromium; portal includes stdlib private admin with PBKDF2 verifier, no external runtime dependencies. [Native decisions](../docs/long-term-memory/research/native-migration-decisions.md#decision-dispositions).
+C++17 with no exceptions, CMake and CTest on the host; native firmware on ESP-IDF 5.5.6 (commit in `tools/build_native_idf.py`), FreeRTOS, NimBLE, NVS, FatFs and mbedTLS from the SDK. Everything else is written here: Meshtastic and MeshCore codecs and nodes, AES, CCM, SHA-2, X25519, Ed25519, and the drivers for LR1121, SX1262, ST25R3916, ST7796, ST7789, TCA8418, GT911, BQ25896 and BQ27220. No imported radio, NFC, display or protocol library; third-party parts are listed in [notices](../THIRD_PARTY_NOTICES.md) ([LoRa and join](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract), [MeshCore](../docs/long-term-memory/architecture/meshcore.md#files)).
 
-Native esp_driver_spi candidate added; SDK queue/result APIs used with zero wait and static transaction lifetime. No vendor library, crypto or GPL import; native receipt verifier checks exact current source/artifacts, not authentic builder provenance.
+Memory: 16 MB flash with a 1 MB application partition (Pager 9% free, the tightest limit), 8 MB PSRAM (quad on the Pager, octal on the T-Deck Plus). Main task stack 12,288 bytes, crypto worker on core 1; `tools/stack_depth.py` adds up call chains in the tool tests.
 
-Native target now declares ESP-IDF sdmmc and esp_driver_sdspi components for detached sector-read and SDK device-session candidates; date-time build warnings rejected; no new third-party license introduced. Actual SDK compatibility unverified.
-
-Native SDK SPI2 lifecycle and guarded prepared platform use existing esp_driver_spi, esp_driver_sdspi, esp_driver_i2c; no new external dependencies or license decision. Actual target uncompiled. [Current contracts](../docs/long-term-memory/reports/prepared-sd-focus-proof.md#implemented-contracts).
+Website: Python standard library WSGI, plain HTML, CSS and JavaScript, no build step; esptool-js is served by the site and pinned by hash. Tools: Python standard library; clang-format 18, pytest, Playwright with Chromium, Node and optionally Espressif's QEMU for checks. License of the project's own code: GPLv3. The Arduino 3.3.0 diagnostic sketch is kept for host tests only.
 
 ## Research-backed domain guidance
 Status labels describe local disposition, not independent source verification or physical evidence.
@@ -49,12 +47,6 @@ No new dependency: exact fixed-size slot snapshots and existing native shared-se
 
 Countdown uses fixed C++17 state, existing cooperative Runtime and PCM alert queue, no new dependency or physical SDK call. [Countdown runtime proof](../docs/long-term-memory/reports/countdown-runtime-proof.md#implemented-contract).
 
-Native compile-only candidate now requires the existing SDK esp_timer component; no external dependency added. Actual SDK API compilation remains unverified. [Native clock proof](../docs/long-term-memory/reports/native-clock-proof.md#implemented-contract)
-
-Existing SDK I2C power adapter now covered by fake-handle tests for both byte and word reads; no new dependencies, no actual SDK compile or physical attach. [Bounded power sampling proof](../docs/long-term-memory/reports/bounded-power-poll-proof.md#implemented-contract)
-
-Existing IdfClock callback used for pre/post-I/O observations in compile-only probe; no new dependencies. [Power completion proof](../docs/long-term-memory/reports/power-completion-proof.md#implemented-contract)
-
 No new dependency: C++17 bounded phase decoder in board input, no SDK GPIO or ISR yet. [Rotary quadrature proof](../docs/long-term-memory/reports/rotary-quadrature-proof.md#implemented-contract)
 
 Portable C++17 raw button debounce, no new dependency or SDK GPIO binding. [Rotary pushbutton debounce proof](../docs/long-term-memory/reports/button-debounce-proof.md#implemented-contract)
@@ -64,33 +56,6 @@ Portable C++17 raw button debounce, no new dependency or SDK GPIO binding. [Rota
 - **N01-Q04** (N01-S015, lines 147–153; reviewed direction / candidate, not target proof): LVGL v9 partial-strip rendering and RGB565 palette are candidate alternatives, not imported dependencies. Shared SPI scheduling must precede rendering changes; do not replace proven raster/wrapping without regression. Acceptance: Measure DMA memory and strip duration; golden screenshot parity plus radio-service latency; exact license/version review. [Original section](../docs/research-reports/Meshable%20OS%20Handheld%20UX%20Design.md#65-low-memory-rendering-budget-shared-spi-arbitration-and-license-validation).
 - **N02-Q04** (N02-S011, lines 106–120; reviewed direction / candidate, not target proof): Evaluate exact MeshCore/Meshtastic core and narrow dependencies separately from proprietary apps; no Reticulum/Sideband code import without rights resolution. Report licenses are leads not legal clearance. Acceptance: Pin commits, file-level SPDX/notices and corresponding source review before dependency import. [Original section](../docs/research-reports/Meshable%20OS%20Product%20Roadmap%20Research.md#third-party-license-validation-for-gplv3-compliance).
 - **N04-Q04** (N04-S015, lines 221–233; reviewed direction / candidate, not target proof): Espressif blobs and Semtech Clear BSD patent clause require exact legal review. Blob-free/no-blobs setting is a candidate, not guarantee of GPL compliance or build success. Acceptance: Inspect linked map, transitive license/SBOM and exact SDK configuration; stop before distribution if unresolved. [Original section](../docs/research-reports/Meshable%20OS%20Build%20and%20Portability.md#dependency-license-and-provenance-inventory).
-
-
-Project-owned C++17 structural parser and validated exact-byte serializer, no new library or runtime dependency. Tagged MeshCore and Meshtastic layout references checked; full immutable source/license/crypto audit still required before imports. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Portable C++17 only for codec; optional local independent protobuf runtime is developer-side validation, no bundled or target dependency. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Linux simulator requires external OpenSSL 3 Crypto for public fixture receiver; no firmware/native linkage. Optional local Python cryptography API regenerates synthetic vectors. Provider metadata/runtime mismatch documented. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Linux simulator uses existing OpenSSL Crypto for unkeyed record digest and legacy public fixture verification; provider comparison diagnostic, no production or native linkage. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Existing host OpenSSL 3 Crypto only; no new native dependency. Public fixture uses fixed scrypt and AES-GCM; provider provenance mismatch remains. Optional Python cryptography API oracle, not independent underlying crypto. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Existing OpenSSL 3 host-only provider additionally used for MeshCore public group AES-128-ECB/HMAC-SHA256; no new dependency or target linkage. Provider provenance unresolved. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
-Historical schema 2 introduced selected tool observation and fixed reproducibility settings; actual SDK unavailable. Host provider mismatch also fails installed package checksum inventory. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
-
-Existing host-only OpenSSL EVP legacy CCM additionally encodes public outgoing direct fixtures. No imported library or target linkage. Provider discrepancy remains; Python cryptography local oracle not independent primitive proof. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Existing host-only EVP SHA-256 prefix digest reused in two distinct public domains; no dependency or target linkage changes. Provider discrepancy still blocks production. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Host scheduler/receiver integration reuses existing public OpenSSL APIs and same formats; no new dependency or target linkage. Provider remains unapproved. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-Native candidate adds FatFs component, single-volume heap LFN length 64 config and exact native build/entry guards. Pinned source API inspected; no genuine SDK build. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Pinned VFS open modes and fstat behavior reviewed; actual SDK not compiled. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Optional preflight observes exported tool paths/hash/version and Xtensa target before a build; real selected CMake paths are checked only in actual build. No dependency attestation. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
 
 ## SDK and upstream component evidence
 

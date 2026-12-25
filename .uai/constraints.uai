@@ -4,7 +4,24 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [architecture](architecture.uai), [decisions](decisions.uai), [operations](operations.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Same-host integration is an approved design direction only: [decision](decisions.uai#current-owner-approved-build-direction) and [planned boundary](architecture.uai#planned-same-host-build-center-boundary). No SDK installation or long-running compilation in HTTP requests; use an isolated root-local workspace and reviewed attached execution with explicit owner job authorization. Hosting consumption is owner-managed under [Taboo](taboo.uai); no capacity or namespace gate. Delegated diagnostics can run only fixed bounded observations and cannot acquire owner/build/release authority. Retain all G0/G1, privacy, deployment identity and installer locks.
+## Current constraints
+
+- The agent never pushes, deploys, dispatches workflows, flashes, unlocks or publishes; the owner does. No secrets in memory, logs or ZIPs. Protected anchors change only on the owner's explicit order naming the file.
+- One root ZIP; host overlays, `.htaccess` registration and `meshable-private/` on the host stay untouched. A failed host build version is never replayed.
+- One network at a time, client behaviour, no automatic bridge, no resend of a message whose fate is uncertain. No power or region change before a regulatory review of report A10.
+- Nothing slower than a few milliseconds in the screen loop: on the Pager a gap of 100 ms in reading wheel and keys counts as a fault, and v234 stopped on it. Keys, signatures and card files belong on the worker or card task.
+- The deepest call chain stays inside the limits of `tools/stack_depth.py`; large buffers are members, not locals. The Pager image must fit its 1 MB partition.
+- Received bytes, tags, cards and saved records are untrusted: check every length against what is there, reset the output on failure.
+- An SD card is a complete identity; a card that cannot be read is never written. No formatting without a typed confirmation.
+- Touch is two-step on every screen. Screen off and Energy Saver never stop messages.
+- First runs must work for someone who knows nothing about mesh networks; every state has words or an icon, not only a colour.
+- Say "Delivered", "tested" or "works on a device" only with the proof at hand.
+
+## Contracts from before the devices ran (before v200)
+
+These still bind the shared code they describe (Pager Device tools, storage, queues). Where one says that hardware, a driver, a build or an owner is missing, the statement is from its day: see [progress](progress.uai#current-root-milestone).
+
+Hosting: builds run attached in the host's fixed private folder, one at a time; consumption is the owner's under [Taboo](taboo.uai). Delegated diagnostics only read. [Boundary](architecture.uai#planned-same-host-build-center-boundary).
 
 Historical/retained evidence: [implementation and limits](../docs/long-term-memory/reports/media-completion-retirement-proof.md#implemented-contract).
 
@@ -12,15 +29,13 @@ Historical/retained evidence: [implementation and limits](../docs/long-term-memo
 
 Historical/retained evidence: [implementation and limits](../docs/long-term-memory/reports/conversation-draft-continuity-proof.md#implemented-contract).
 
-Hard product intent: support Meshtastic and MeshCore, multi-platform with LR1121 Pager as the initial flagship, never its exclusive hardware target. Keep implementation achievable locally; no unnecessary frameworks/services. Domain mount /, Spaceship hosting, MySQL only when persistence is justified; public repository includes approved shareable memory and reports; exclude private material and review third-party rights before publication. No deployment without explicit operator authority; no secret copying. Current core is single-owner, cooperative, fixed outbound queue and incoming FIFO, 16 each; address 80 and text 160 bytes are provisional simulator bounds. Adapter acceptance != RF delivery. Keep flash locked and avoid cross-network forwarding until designed and consented. Do not expose source, memory, tests or private files under public root. Preserve original files unless inspected and needed.
+Hard product intent: support Meshtastic and MeshCore, multi-platform with LR1121 Pager as the initial flagship, never its exclusive hardware target. Keep implementation achievable locally; no unnecessary frameworks/services. Domain mount /, Spaceship hosting, MySQL only when persistence is justified; public repository includes approved shareable memory and reports; exclude private material and review third-party rights before publication. No deployment without explicit operator authority; no secret copying. Current core is single-owner, cooperative, fixed outbound queue and incoming FIFO, 16 each; address 80 and text 160 bytes are provisional simulator bounds. Adapter acceptance != RF delivery. No cross-network forwarding. Do not expose source, memory, tests or private files under public root. Preserve original files unless inspected and needed.
 
-New canonical deployment target meshable.org; operator authorization required for DNS, host changes and legacy redirect. Keep stable UAIX record IDs and historical evidence; do not imply a released firmware or supported third protocol.
+New canonical deployment target meshable.org; operator authorization required for DNS, host changes and legacy redirect. Keep stable UAIX record IDs and historical evidence; the firmware is experimental, not a release.
 
 Normal installer must not require local firmware file selection/upload; advanced checksum utility is optional and separate. Do not present upstream firmware as Meshable or portal version as firmware.
 
-Physical test gate: current compile-only diagnostic does not call the detached inhibited charger bootstrap; physical safe initialization is not established. Manufacturer states uninitialized BQ25896 may default to 2 A, with battery limit 750 mA; require reviewed safe initialization/readback, exact revision and recovery before any new firmware boots on hardware. No guessed writes. Full reports belong in docs, never public deployment or hot memory. See [hardware safety](../docs/long-term-memory/research/pager-evidence-review.md#hardware-safety).
-
-New prototype does not remove physical boot prohibition. No current-limit readback alone constitutes safety; no enabling charge or changing watchdog/protection without hardware review. [Remaining gate](../docs/long-term-memory/architecture/charger-bootstrap.md#remaining-physical-safety-gate).
+Charging: the Pager's BQ25896 would default to 2 A while the battery allows 750 mA, so the firmware sets and verifies the [charge policy](decisions.uai#current-owner-approved-build-direction) before anything else and keeps checking it. No guessed register writes, no change without vendor or cell evidence. See [hardware safety](../docs/long-term-memory/research/pager-evidence-review.md#hardware-safety).
 
 Unconfirmed adapter release blocks all further starts/submissions; no physical ownership guarantee is inferred from host state. [radio lifecycle contract](../docs/long-term-memory/architecture/radio-lifecycle.md#contract-and-failure-paths).
 
@@ -34,13 +49,14 @@ Board transport requires an exclusive initialized, bounded bus owner; diagnostic
 
 Owner-directed screen-off communications and sounds remain active independent of Saver. Saver requests minimum optional workload; no physical sleep or rail writes, no silent network switch or mute. Explicit offline and fault gates still apply. [Physical energy acceptance ENG-01–06](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance)
 
-Display/audio and physical input boundaries remain unbound. Panel strip must be consumed/copied before return; no DMA lifetime guessing. PCM port must provide bounded offer/drain/abort and confirmed release. No keyboard map, GPIO/rail, deep sleep or real radio configuration inferred. Input lost-event recovery requires verified all-released observation. [I/O integration contract](../docs/long-term-memory/architecture/pager-io-integration.md#implemented-host-contract).
+Random numbers and network keys (since v0.1.247): keys, message numbers and nonces come from `Link::random` only, which works with Bluetooth off; nothing may wait for a radio to get one. A network key leaves the device only over paired Bluetooth, sealed for one contact, or on a tag the user asked to put it on; never on a channel, never in the clear. A delivery is called certain only when nobody but the contact can have confirmed it. A record that cannot be read is not written over without an act of the user. [Contract](../docs/long-term-memory/architecture/private-networks-and-delivery.md#implemented-contract).
+Sound and vibration (since v246): vendor sources only for pins, chip registers and switches; nothing in the screen loop may wait for them; speaker and motor are off except during a chime, and a failure never stops a device or silences it for good without saying so. After lost input events, wait until all keys are seen released. [Contract](../docs/long-term-memory/architecture/sounds-and-typing.md#implemented-contract).
 
-Owner SD-first persistence: prefer microSD for durable state across reflash, no auto-format or silent internal flash fallback, protect secrets, never auto-replay pending TX or auto-activate a network on restore. Owner decision 2026-12-22: an SD card is a full identity (contacts, keys, both networks' settings); the key secret is kept unencrypted on identity cards by owner choice so cards are portable; a card whose identity cannot be read is never written, and the base identity is used with a visible note. Storage I/O must not block mandatory services; physical SD mount/rail/shared SPI remains unapproved. [Storage directive](../docs/long-term-memory/architecture/sd-first-state.md#product-directive).
+Owner SD-first persistence: prefer microSD for durable state across reflash, no auto-format or silent internal flash fallback, protect secrets, never auto-replay pending TX or auto-activate a network on restore. Owner decision 2026-12-22: an SD card is a full identity (contacts, keys, both networks' settings); the key secret is kept unencrypted on identity cards by owner choice so cards are portable; a card whose identity cannot be read is never written, and the base identity is used with a visible note. Card files are read and written on the card task, never in the screen loop. [Storage directive](../docs/long-term-memory/architecture/sd-first-state.md#product-directive).
 
 Owner requires firmware to offer SD initialization for wrong format. Positive classification only; generic mount error or corrupt workspace never implies permission to erase. Cancel default, explicit destructive warning/confirmation tied to same media lease, safe offline maintenance and no unapproved format. The wrong-format repair path remains locked. On a successfully mounted FAT card with no portable records, the separate offline Format and move operation requires a named snapshot, review, typed ERASE SD and same-card checks. Never retry automatically and never automatically fall back to flash. [Initialization policy](../docs/long-term-memory/architecture/sd-workspace.md#owner-directed-sd-initialization)
 
-No physical owner yet. Whole-journal lease required; validate media before/after each slot operation, deny uncertain results and reconstruct sessions after change. Never infer absence from failed open; no format. [Journal transaction contract](../docs/long-term-memory/architecture/journal-transaction.md#implemented-contract).
+Workspace journal: one lease for the whole operation; check the card before and after each slot; refuse uncertain results. Never infer absence from a failed open; no format. [Journal transaction contract](../docs/long-term-memory/architecture/journal-transaction.md#implemented-contract).
 
 Raw layout evidence alone cannot authorize erase. No synchronous native raw SD reads during active communication; future owner requires verified offline exclusive lease and separate approval.
 
@@ -81,8 +97,6 @@ Status labels describe local disposition, not independent source verification or
 Admin authentication and SHA-256 consistency never equal hardware approval, signature authenticity, or release publication. Compile-only candidates must remain private. No arbitrary default update offsets, autoerase or USB permission.
 
 A signed compile-only review is not a release signature, build attestation, physical acceptance, or flashing authorization. Never reuse a production signing key for review.
-
-A candidate ZIP is not an executable flash image; preserve exact imported bytes for review. Never upload SDK logs, credentials, source or signing keys to admin. [Evidence](../docs/long-term-memory/reports/candidate-bundle-proof.md#implemented-contracts).
 
 A successful SDK or electrical finish does not alone authorize client resumption; complete the final gate release in the serialized dispatcher. If it fails, latch external recovery even after finish. Last-attempt diagnostics never authorize hardware cleanup. [Recovery evidence](../docs/long-term-memory/reports/sd-release-recovery-proof.md#validation).
 
@@ -179,41 +193,13 @@ Network transitions through logical UI require Cancel-first review and a current
 
 Linux owner loss or unsafe slot entries inhibit both stores; no automatic reattach, fallback, formatting or repair. Cooperative private directory only, not hostile path-race protection or physical durability. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
 
-Successful structural inspection is not authentication, message validity, delivery, regulatory permission or transmit authority. Never decode opaque bytes as text or publish them to inbox; no automatic protocol inference, bridge, or physical send. Future real gate must own immutable encoded frame through dispatch. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Never use plaintext Data parsing as crypto or RF authorization, delivery, MQTT consent or source identity. Unknown fields/reasons fail closed; composer RAM limits and portable structural MeshCore payload boundary unchanged. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Public fixture identity only: never use its deterministic inputs for real security. Legacy CCM has no AAD; header policy is not authenticated. No plaintext/CTR fallback, no automatic ACK, routing/delivery promotion or production anti-rollback claim. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Persistent public fixture mode requires a positively absent explicit offline create; corruption, missing-after-load, failed commit and media uncertainty never authorize fallback, reset or repair. Unkeyed digest cannot authenticate data or detect valid-prefix rollback across restart. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-No real secrets or identity keys; public fixture phrase means no adversarial confidentiality or authenticity. No implicit initialization, repair, reset, fallback, replay, format or RF. Both present slots must verify. Forced lock discards public staged edits with notice. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Group names are unverified content; never treat the public fixture key, two-byte MAC or claimed sender as authentication. Exact-payload replay set is volatile. Local schedule has no RF authority, expires and cannot bypass lifecycle revision/epoch/clock checks. No automatic retry or real region policy. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
 Public fixtures are diagnostic, not production identity. Exact typed network/label required; legacy reserved names remain unverified and nonreplyable. CRC is not authentication; old readers may recover stale v1. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Native source rejects wrong SDK/target, missing QUAD/OCT configuration conflict, flash-size or reproducibility mismatch. Two-build matching is not physical approval, authenticated builder evidence or independent host attestation. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
 
 Intact current-size unknown schema with recognizable magic, generation and outer CRC is unsupported, not corrupt/absent; no salvage publication or write. Unknown-size or corrupt records not guaranteed classifiable. Old readers still unsafe to downgrade. No auto format, repair or retry. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
 
 Task handoff is not I/O cancellation or new authority. Only exact ticket may claim an authorized slot; no real FAT ownership, hardware deadline or automatic recovery. Unknown schema guard preserved. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
 
 Revalidation only compares a previously accepted clean exact pair under the same continuous owner and checked release. Changed/unsupported/invalid/uncertain records block. No stale candidate adoption, implicit writes, physical reattach, repair, anti-rollback or clearance of uncertainty. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-Archive shelf is explicitly plaintext synthetic diagnostic data only, no real user messages/credentials. Fixed quota, no auto purge/clear/format/replay, no arbitrary paths, no secure erase or rollback guarantee. Offline awake idle owner only, no target latency claim. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-Browse only explicit awake offline idle mounted host owner. No real private data, reply, delete, live import, replay or new trust. Capture all canonical records and checked release; frozen snapshot not live consistency. Close on observed media loss, sleep, input fault, navigation or network change. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-Only the executor may touch the unpublished archive model during acquisition/execution; all other media clients excluded until drain, then poll before publication. Stale navigation/sleep/network/media cancels result, not actual read. Plaintext synthetic only; no reply/delete/import/replay. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-Seal starts only awake/offline/current review or explicit phrase; later network or sleep cannot undo an acquired task. Checked result describes captured copy only, never workspace saved/clear. Native bus contention unproved; plaintext synthetic only. No other media clients until drain. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-Both public fixture networks share one explicitly fictitious policy/resource ledger, not a real regional rule or protocol identity mapping. Public deterministic outgoing nonce/key fixture only; do not use real text, keys or recipients. No RF/automatic ACK/retry/relay or delivery claim. Correlation session only; inbound persistence retains prior replay limits. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Public test ID reservation in mounted mode is explicit, no volatile fallback. No reuse within the intact accepted ledger; valid-prefix rollback, deletion, other directories and prior volatile mode remain outside the guarantee. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-A modeled admission alone is not sink acceptance, TX or delivery. All fixture callbacks are trusted synchronous local diagnostics. Preserve no physical gate claim, no retry, no refund after local refusal, no rearm after uncertainty. Actual native radio owner and measured policy remain absent. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
 
 Public-fixture offline FAT candidate only, no formatting/trim/remount, no actual private state, no new physical action authority. No write outside validated BPB extent. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
 
@@ -259,17 +245,7 @@ Historical/retained evidence: [Executor media publication](../docs/long-term-mem
 
 Historical/retained evidence: [Idle storage custody](../docs/long-term-memory/reports/idle-storage-custody-proof.md#implemented-contract).
 
-Historical/retained evidence: [Compile-candidate envelope](../docs/long-term-memory/reports/candidate-envelope-proof.md#implemented-contract).
-
-Historical/retained evidence: [Authenticated workspace candidate](../docs/long-term-memory/reports/authenticated-workspace-proof.md#implemented-contract).
-
-Historical/retained evidence: [Queued public fixture correlation](../docs/long-term-memory/reports/queued-public-fixture-proof.md#implemented-contract).
-
 Historical/retained evidence: [Adapter report correlation](../docs/long-term-memory/reports/adapter-report-correlation-proof.md#implemented-contract).
-
-Historical/retained evidence: [Native sealed workspace provider candidate](../docs/long-term-memory/reports/native-sealed-provider-proof.md#implemented-contract).
-
-Historical/retained evidence: [External sealed workspace checkpoint](../docs/long-term-memory/reports/anchored-workspace-proof.md#implemented-contract).
 
 Persistent checkpoint is a cooperative host-only fixture, not a production trust anchor: rollback of both stores or host compromise defeats it; physical independence, power-loss behavior, key custody and target acceptance remain unverified. See [architecture](architecture.uai) and [checkpoint proof](../docs/long-term-memory/reports/persistent-checkpoint-proof.md#implemented-contract).
 

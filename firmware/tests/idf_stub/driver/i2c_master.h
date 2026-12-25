@@ -12,6 +12,9 @@ struct FakeI2cDevice {
     std::array<std::uint16_t, 256> power_words{};
     std::array<std::uint8_t, 10> fifo{};
     std::size_t head{}, count{};
+    // T-Deck Plus keyboard: {0x01, duty} sets its light (v0.1.245).
+    bool deck_keyboard{};
+    unsigned light{}, light_commands{};
     FakeBq27220 gauge{};  // used when gauge_model is set; reads then come from gauge.words
     // GT911 touch controller (T-Deck Plus): 16-bit registers 0x8000-0x81FF.
     bool gt911{};
@@ -92,6 +95,12 @@ inline esp_err_t i2c_master_transmit(i2c_master_dev_handle_t dev, const std::uin
         dev->wide[reg - 0x8000] = tx[2];
         return ESP_OK;
     }
+    if (dev && dev->deck_keyboard) {
+        if (!tx || size != 2 || tx[0] != 0x01 || timeout != 20) return ESP_ERR_INVALID_STATE;
+        ++dev->light_commands;
+        dev->light = tx[1];
+        return ESP_OK;
+    }
     if (!dev || (!dev->power_registers && !dev->board_registers) || !tx || timeout != 20 ||
         (size != 2 && !(dev->gauge_model && size == 3)))
         return ESP_ERR_INVALID_STATE;
@@ -137,14 +146,15 @@ struct i2c_device_config_t {
     std::uint32_t scl_speed_hz{};
 };
 struct FakeI2cBus {
-    std::array<FakeI2cDevice, 4> devices{};
+    std::array<FakeI2cDevice, 6> devices{};
+    unsigned missing{};  // devices the bus never got
 };
 using i2c_master_bus_handle_t = FakeI2cBus*;
 namespace sdk_i2c_alloc_stub {
 inline FakeI2cBus bus;
 inline i2c_master_bus_config_t config;
-inline std::array<i2c_device_config_t, 4> configs{};
-inline std::array<i2c_master_dev_handle_t, 4> removed{};
+inline std::array<i2c_device_config_t, 6> configs{};
+inline std::array<i2c_master_dev_handle_t, 6> removed{};
 inline unsigned calls{}, additions{}, removals{}, fail_at{};
 inline void (*during_call)(){};
 inline void (*on_add)(FakeI2cDevice&, std::uint16_t){};
@@ -175,7 +185,7 @@ inline esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t h,
                                            const i2c_device_config_t* cfg,
                                            i2c_master_dev_handle_t* out) {
     using namespace sdk_i2c_alloc_stub;
-    if (h != &bus || additions >= 4 || !step()) return ESP_ERR_TIMEOUT;
+    if (h != &bus || additions >= 6 || !step()) return ESP_ERR_TIMEOUT;
     configs[additions] = *cfg;
     *out = &bus.devices[additions++];
     if (on_add) on_add(**out, cfg->device_address);
@@ -183,13 +193,13 @@ inline esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t h,
 }
 inline esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t h) {
     using namespace sdk_i2c_alloc_stub;
-    if (!h || removals >= 4 || !step()) return ESP_ERR_TIMEOUT;
+    if (!h || removals >= 6 || !step()) return ESP_ERR_TIMEOUT;
     removed[removals++] = h;
     return ESP_OK;
 }
 inline esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t h) {
     using namespace sdk_i2c_alloc_stub;
-    return h == &bus && removals == 4 && step() ? ESP_OK : ESP_ERR_TIMEOUT;
+    return h == &bus && removals == 6 - bus.missing && step() ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 inline esp_err_t i2c_master_receive(i2c_master_dev_handle_t dev, std::uint8_t* data,

@@ -26,7 +26,8 @@ inline bool legible_home(const Shell& shell, const Controller& controls, bool me
     std::snprintf(text, sizeof text, "%c Device tools", ic::tools);
     p.title.set(ui::Role::title, text);
     const bool saver = controls.energy().mode == EnergyMode::saver;
-    std::snprintf(text, sizeof text, "%s%s%c %c %s %c", chips && *chips ? chips : "",
+    // The app's chips take under 48 of these 56 bytes; the rest always fits.
+    std::snprintf(text, sizeof text, "%.56s%s%c %c %s %c", chips && *chips ? chips : "",
                   chips && *chips ? " " : "", saver ? mk::warn : mk::key, ic::sun,
                   saver ? "SAVER ON" : "SAVER OFF", mk::end);
     p.add(ui::Role::text, text);

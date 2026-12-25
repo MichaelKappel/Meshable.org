@@ -99,3 +99,15 @@ eligible firmware; do not add a separate administrative publish operation.
 Do not deploy another locked diagnostic as a solution. The installer now
 distinguishes a completed but ineligible image, failed release
 verification, and a request that ended without a verified candidate.
+
+## Start-up, restarts and the keyboard light (v0.1.245)
+
+Both devices start the same way: light pins low, identity line, start reason, storage, first picture, light, 300 ms, then the LoRa radio. [`contacts/startup.hpp`](../../../firmware/core/include/meshable/contacts/startup.hpp) keeps that order and [`restart.hpp`](../../../firmware/core/include/meshable/restart.hpp) records each step in RTC memory, which a restart leaves alone and a power cut does not; a checksum tells the two apart.
+
+- Reasons: power on or RST, supply voltage dropped, program fault, watchdog, USB, software, other. A plain watchdog reset counts as "other" because the installer restarts devices that way.
+- Unexpected (dropped, fault, watchdog) within a minute of the last start counts as "in a row". From the third, if the radio had been starting or running, LoRa stays off until the user chooses "Try LoRa again" or starts the device normally. LoRa's saved setting is not touched.
+- After 60 s the log also says how much of the main task's stack was never used.
+- The keyboard light follows the screen and Energy Saver. A light that does not answer never stops the device; the T-Deck Plus asks again every 2 s. T-Deck keyboards with firmware from before 2024-12-25 do not know the command.
+- Device settings live in NVS "devsettings" and stay with the device when an SD card brings another identity.
+
+Why this exists and what it was tested with: [review section 14](../reports/code-quality-review.md#14-follow-up-in-01245-owner-2026-12-23-restarts-with-a-half-drawn-screen-dark-keyboard).

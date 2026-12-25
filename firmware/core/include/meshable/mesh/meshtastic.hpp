@@ -8,8 +8,8 @@
 // src/mesh/RadioInterface.{h,cpp}, MeshRadio.h, Channels.{h,cpp},
 // CryptoEngine.cpp, DisplayFormatters.cpp; field numbers from
 // meshtastic/protobufs (mesh.proto, portnums.proto). No Meshtastic code is
-// copied. AES-CCM (opt-in "AEAD") channels are not supported: such packets
-// are ignored, never misread.
+// copied. Channels exist in both kinds: AES-CTR, which every firmware reads,
+// and AES-CCM ("AEAD", firmware 2.8.1+), which also refuses altered messages.
 //
 // PKI direct messages (v0.1.222): X25519 between the two nodes' keys, the
 // AES-256 key is SHA-256 of the shared secret, AES-256-CCM with an 8-byte tag
@@ -202,8 +202,10 @@ struct Channel {
     contacts::Text<channel_name_max> name{};
     std::uint8_t key_size{1};
     std::array<std::uint8_t, 32> key{1};
-    // AES-CCM ("AEAD") channel, firmware 2.8.1+ (v0.1.224): authenticated,
-    // unreadable by nodes with the setting off. Needs a key (ignored without).
+    // Tamper protection: an AES-CCM ("AEAD") channel, firmware 2.8.1+. What
+    // was altered, or written without the key, is refused; nodes with the
+    // setting off cannot read it. Chosen on the device since v0.1.247, only
+    // together with a private key.
     bool aead{};
     bool operator==(const Channel& o) const noexcept {
         return name == o.name && key_size == o.key_size && aead == o.aead &&
@@ -337,6 +339,9 @@ struct Header {
     std::uint8_t hop_limit() const noexcept { return flags & 0x07; }
     bool want_ack() const noexcept { return flags & 0x08; }
     bool via_mqtt() const noexcept { return flags & 0x10; }
+    // Heard from the sender itself: no hop used up. False when not known
+    // (firmware before 2.3 does not say where the count started).
+    bool direct() const noexcept { return (flags >> 5) && (flags >> 5) == hop_limit(); }
 };
 inline std::uint8_t flags(std::uint8_t hop_limit, bool want_ack) noexcept {
     return static_cast<std::uint8_t>((hop_limit & 7) | (want_ack ? 0x08 : 0) |
@@ -683,7 +688,8 @@ inline std::size_t encode_routing_with_proof(std::uint32_t reason, const AckProo
     w.field_bytes(4, proof.data(), proof.size());
     return w.ok() ? w.size() : 0;
 }
-// The proof carried by a Routing message, and that message without it.
+// The proof carried by a Routing message, and that message without it. Two
+// proofs could be read two ways and count as none (stock ackProofExtract).
 inline std::optional<AckProof> split_ack_proof(const std::uint8_t* in, std::size_t n,
                                                std::uint8_t* rest,
                                                std::size_t& rest_size) noexcept {
@@ -697,6 +703,7 @@ inline std::optional<AckProof> split_ack_proof(const std::uint8_t* in, std::size
         std::size_t len = 0;
         if (field == 4 && wire == 2) {
             if (!r.bytes(d, len)) break;
+            if (proof) return std::nullopt;
             if (len == 8) {
                 AckProof p{};
                 std::memcpy(p.data(), d, 8);

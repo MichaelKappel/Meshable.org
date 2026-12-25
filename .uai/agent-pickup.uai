@@ -2,56 +2,16 @@
 record: dualmesh.agent-pickup
 review_state: inspected; human review pending
 
-Current owner direction: follow [Established root deployment and firmware path](operations.uai#established-root-deployment-and-firmware-path); use one root deployment ZIP and deliver real firmware through the live site. Earlier retained milestones are evidence, not the active task.
-
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [operations](operations.uai), [receiver-brief](receiver-brief.uai), [risk-register](risk-register.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
 Setup and future update URL: https://uaix.org/en-us/tools/ai-memory-package-wizard/?memory=docs-folder&file-handoff=1&loops=1
-Package meshable-os 0.1.221; diagnostic 0.1.221; portal 0.1.221. Follow AGENTS.md, [startup](startup-packet.uai), protected anchors and [memory hygiene](memory-maintenance.uai). [Recursive prompt](next-recursive-prompt.uai), [progress](progress.uai) and [next actions](next-actions.uai) govern current work. Run `python tools/check_project.py` and all required profiles from [test plan](test-plan.uai). Current priority is owned by [next actions](next-actions.uai#current-maintenance-priority): the owner's hardware results for setup, Meshtastic LoRa and NFC join tags on the Pager and Meshtastic LoRa on the T-Deck Plus and SX1262 Pagers ([design](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#next-steps)), then UI/UX overhaul round 2 ([UI foundation](../docs/long-term-memory/architecture/ui-foundation.md#next-steps)). Versions are still promoted to Verified only from device reports; the remaining [code quality review](../docs/long-term-memory/reports/code-quality-review.md#5-recommended-next-steps-in-order) follow-ups stay queued. An ESP-IDF 5.5.6 workspace build reproduces the target compile; `tools/check_project.py` must pass before any handoff. No release or device authority.
 
-Use [research routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry) and [owner continuity](../docs/long-term-memory/research/owner-continuity-protocol.md#1-mandatory-startup-and-authority); semantic audit incomplete. [Durable ledger](long-term-memory.uai) routes current and historical proof by subsystem. Preserve the single-root public GitHub working tree, shareable memory/reports, standalone identical prompt and evidence. Historical private-only packaging clauses are superseded by [current disclosure policy](memory-maintenance.uai); do not reclassify public memory as private. Local single-root packaging repair is complete; remote review and CI remain pending. Eight independent reports received; [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes).
+Package meshable-os 0.1.247; diagnostic 0.1.247; portal 0.1.247.
 
-Retained milestone and owner larger-chunk policy: deliver multiple connected functional workflows, verified together, rather than serial isolated micro-fixes. [Workspace lifecycle milestone](../docs/long-term-memory/reports/workspace-lifecycle-proof.md#implemented-contract)
+1. [Check the copy you have](operations.uai#picking-the-project-up): ZIP hash, `tools/version.py check`, `tools/verify_handoff.py`.
+2. Read [AGENTS.md](../AGENTS.md), [startup](startup-packet.uai), the protected anchors, [progress](progress.uai#current-root-milestone) and [next actions](next-actions.uai#current-maintenance-priority).
+3. Read the owner's newest message first: device results come before any plan.
+4. Read the design record of the part you change; the [receiver brief](receiver-brief.uai) lists them.
+5. Work in one large connected round, then follow the [release procedure](operations.uai#release-procedure).
 
-Retained host capability routes shared VFS through simulator and backup workflow; actual priority is in next-actions. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
-
-
-Read current structural protocol proof before touching protocol adapters or wire budgets. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Read current plaintext Data proof; continue with connected authenticated protocol/identity milestone or real storage owner if prerequisites available. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Read host PKI fixture ingress proof, provider mismatch and native gates before production identity or crypto work. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Read persistent fixture replay proof and exact provider diagnostic before identity, storage or native protocol changes. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Read public fixture vault proof before storage or identity work; do not treat host public phrase as private key custody. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Read group and scheduler proof for new host-only RX/loopback commands, exact owned frame and public provenance limits before protocol work. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
-Use common typed origin, not string inference, in future protocol binding. Review new proof before changing adapter, runtime, workspace or reply. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Run existing repeat-build path rather than another wrapper; preserve map/logs privately. Receipt schema 3 is required for current source; earlier schemas are historical. Host exact entry test is not native compile. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
-
-Use new common worker rather than direct runtime save calls; default cooperative mode remains; opt-in automatic host task mode and manual phase tests are host-only. Actual pinned SDK and verified provider remain first critical prerequisites. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-Read new task handoff proof before modifying storage. Same logical mailbox runs cooperative or actual opt-in host executor; target task not verified. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-Retained host recheck works through both menus and shared ticketed worker; read exact proof for known vs eligible baseline, tentative settings load and media-forget boundary. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-Read current direct/dispatch proof before any protocol changes; current host explicit direct and MC group scheduling share one retained synthetic gate. Actual native dependency unresolved. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Read current outgoing custody proof before scheduling or identity changes. Existing explicit ID and next-ID commands share the same scheduler; mounted ledger is independent of RX and no fallback. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Read checked dispatch/bound ingress proof before protocol changes. Both fixture sinks use explicit checked outcomes; direct response correlation now enters only via its bound receiver. Prior ID custody and archive/storage contracts retained. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-New candidate mounted FAT source, bounded sector callbacks and path-bound shared VFS; preserve detached entry and no boot/format/physical authority; actual target compile remains blocker. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Retained native candidate uses explicit replacement permission and non-truncating VFS; actual SDK and electrical owner remain next dependency. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Retained build tooling: preflight-only and complete-repeat with verified candidate layout/receipt rechecks; read proof, then obtain authorized real SDK host. No new hardware or product claims. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
-
-Current pickup: read [current root milestone](progress.uai#current-root-milestone), [hosting operations](operations.uai#current-hosting-and-repository-operations) and [current maintenance priority](next-actions.uai#current-maintenance-priority) before relying on historical provider or deployment claims. No new role or access grant.
-
-Historical/retained evidence: [checked read-only two-phase SPI ownership](../docs/long-term-memory/reports/lr1121-identification-proof.md#implemented-contract).
-
-Owner requires automatic publication by the successful same-host build itself. See [operations](operations.uai#established-root-deployment-and-firmware-path); do not send the owner an extra release step.
+Authority: implement, test and package locally. No push, deployment, workflow start, release, flashing or device operation. One root ZIP; the site publishes its own successful build, so never send the owner an extra release step. Public repository with shareable memory and reports; [disclosure policy](memory-maintenance.uai).

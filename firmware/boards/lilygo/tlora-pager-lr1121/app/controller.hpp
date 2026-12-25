@@ -25,7 +25,8 @@ enum class Action {
     save_draft,
     control_center,
     resume_draft,
-    view_network
+    view_network,
+    toggle_keyboard_light
 };
 enum class ActionResult { consumed, accepted, rejected };
 inline constexpr std::size_t home_items = 10, network_items = 5, settings_items = 7,
@@ -567,6 +568,25 @@ public:
         if (allowed) activity_ = true;
         return allowed && !draining_;
     }
+    // The messaging app or the SD notes are taking text (v0.1.246).
+    bool typing() const noexcept {
+        if (book_ && book_->visible()) return book_->typing();
+        return bt_ && bt_->active() && bt_->typing();
+    }
+    void show_capitals(contacts::Capitals c) noexcept {
+        if (bt_) bt_->show_capitals(c);
+    }
+    // A character whose key was pressed earlier (the Pager's space bar).
+    ActionResult type(char character) noexcept {
+        ++input_revision_;
+        if (draining_ || !gate_.navigation_allowed() || !typing()) return ActionResult::consumed;
+        activity_ = true;
+        if (book_ && book_->visible())
+            book_->input(static_cast<unsigned char>(character), false, book_time_);
+        else
+            bt_->input(contacts::Key::character, character, bt_time_);
+        return ActionResult::accepted;
+    }
     ActionResult key(unsigned id, bool pressed, Action action, char character = 0) noexcept {
         ++input_revision_;
         const bool was_awake = awake();
@@ -610,6 +630,10 @@ public:
             }
             if (action == Action::screen_off) {
                 sleep();
+                return ActionResult::accepted;
+            }
+            if (action == Action::toggle_keyboard_light) {
+                toggle_keyboard_light();
                 return ActionResult::accepted;
             }
             if (action == Action::back)
@@ -812,6 +836,10 @@ public:
                 sleep();
                 ok = true;
                 break;
+            case Action::toggle_keyboard_light:
+                toggle_keyboard_light();
+                ok = true;
+                break;
             case Action::save_draft: {
                 if (shell_.status().screen == Screen::inbox) {
                     history_capture_review_ = shell_.review_history_capture();
@@ -912,6 +940,10 @@ private:
     bool overlay_key(Action action) noexcept {
         if (action == Action::screen_off) {
             sleep();
+            return true;
+        }
+        if (action == Action::toggle_keyboard_light) {
+            toggle_keyboard_light();
             return true;
         }
         if (action == Action::control_center || action == Action::back) {
@@ -1181,6 +1213,11 @@ private:
     }
     EnergyMode mode() const noexcept {
         return settings_.value().saver ? EnergyMode::saver : EnergyMode::normal;
+    }
+    void toggle_keyboard_light() noexcept {
+        auto state = settings_.value();
+        state.keyboard_light = !state.keyboard_light;
+        (void)settings_.replace(state);
     }
     void toggle_energy() noexcept {
         auto value = settings_.value();

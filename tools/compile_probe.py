@@ -31,7 +31,7 @@ def core_sources():
 
 def board_sources():
     yield BOARD_ROOT / 'PagerApp.h'
-    for directory in ('app', 'bus', 'power', 'display', 'audio', 'input', 'storage'):
+    for directory in ('app', 'bus', 'power', 'display', 'input', 'storage'):
         for path in sorted((BOARD_ROOT / directory).rglob('*')):
             if path.suffix in ('.h', '.hpp', '.cpp') and path.is_file():
                 yield path

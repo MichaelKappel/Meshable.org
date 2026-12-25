@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.244 LANGUAGES CXX)
+project(Meshable VERSION 0.1.247 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -28,6 +28,11 @@ if(NOT MESHABLE_TEST_PROFILE STREQUAL "release")
   elseif(MESHABLE_TEST_PROFILE STREQUAL "asan")
     add_compile_options(-fsanitize=address -fno-omit-frame-pointer -fno-pie)
     add_link_options(-fsanitize=address -no-pie)
+    # GCC 13 at -O3 calls an inline function here that it then does not emit
+    # (undefined reference to CoreNode::KxJob::run at link time, v0.1.246).
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      add_compile_options(-fno-devirtualize-speculatively)
+    endif()
   elseif(MESHABLE_TEST_PROFILE STREQUAL "coverage")
     if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
       message(FATAL_ERROR "Coverage profile requires GCC and matching gcov")
@@ -131,7 +136,7 @@ if(BUILD_TESTING)
   # Contacts: card/message/storage codecs, radio settings, chat log, two
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
-  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore)
+  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -150,6 +155,10 @@ if(BUILD_TESTING)
   # MeshCore (v0.1.232): Ed25519 against RFC 8032 and MeshCore's own orlp
   # library, golden packets, and simulated companions through a repeater.
   add_test(NAME meshcore_core COMMAND test_meshcore)
+  # Sounds (v0.1.246): chimes, player and sound chip steps.
+  add_test(NAME sound_contract COMMAND test_sound)
+  # Private networks, invitations and proven deliveries (v0.1.247).
+  add_test(NAME invitation_contract COMMAND test_invitations)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
   add_test(NAME ui_foundation COMMAND test_ui)
   # Screen gallery (v0.1.231): real app screens painted to PNG for both
@@ -325,11 +334,16 @@ if(BUILD_TESTING AND UNIX)
     LIBS Threads::Threads)
   meshable_add_test(idf_contact_store_nvs test_idf_contact_store
     SOURCES firmware/tests/test_idf_contact_store.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include)
+    INCLUDES firmware/tests/idf_stub firmware/core/include
+      firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(idf_pager_radio_selector test_idf_pager_radio
     SOURCES firmware/tests/test_idf_pager_radio.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
 
+  meshable_add_test(startup_contract test_startup
+    SOURCES firmware/tests/test_startup.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
+      firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(portable_profile_stub_contract test_portable_profile
     SOURCES firmware/tests/test_portable_profile.cpp
     INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121

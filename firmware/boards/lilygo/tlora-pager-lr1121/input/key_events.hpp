@@ -9,6 +9,11 @@ namespace meshable::pager_input {
 // `modifier` marks a key that is also held for chords (ALT on the Pager,
 // v0.1.221): tapped alone it performs `action` when it is released; held, a
 // second key performs that key's `chord` instead (`chorded` set) or nothing.
+//
+// Typing (v0.1.246). While the screen takes text, a letter key also gives the
+// `symbol` printed on it, with ALT held or, as in LilyGO's own firmware, with
+// the space bar held; and the `capital` key gives capitals: held with a letter,
+// tapped for the next letter, tapped twice until it is tapped again.
 struct Binding {
     bool mapped{};
     pager_app::Action action{};
@@ -16,6 +21,8 @@ struct Binding {
     bool modifier{};
     bool chorded{};
     pager_app::Action chord{};
+    char symbol{};
+    bool capital{};
 };
 using KeyMap = std::array<Binding, 60>;
 class Events final {
@@ -35,18 +42,31 @@ public:
         }
         const auto& b = map_[code - 1];
         if (b.mapped && b.modifier) return modifier_key(code - 1, press, b);
+        const bool typing = controller_.typing();
+        if (!typing) set_capitals(Capitals::off);
         if (modifier_down_ && press) {  // a chord: the second key never acts alone
             modifier_used_ = true;
+            if (b.mapped && b.symbol && typing)
+                return controller_.key(code - 1, true, Action::character, b.symbol);
             if (b.mapped && b.chorded) return controller_.key(code - 1, true, b.chord, 0);
             (void)controller_.modifier(code - 1, true);
             return ActionResult::consumed;
         }
+        if (b.mapped && b.capital && (press ? typing : capital_down_))
+            return capital_key(code - 1, press);
+        if (b.mapped && b.character == ' ' && (press ? typing : space_down_))
+            return space_key(code - 1, press);
+        if (press && space_down_ && space_symbol(b))
+            return controller_.key(code - 1, true, Action::character, b.symbol);
         if (!b.mapped) {  // unassigned keys still take part in held-key/wake protection
             controller_.key(code - 1, press, Action::character, 0);
             return ActionResult::consumed;
         }
-        return controller_.key(code - 1, press, b.action, b.character);
+        return controller_.key(code - 1, press, b.action,
+                               press && typing ? letter(b.character) : b.character);
     }
+    // The time of the keys that follow; only the space bar needs it.
+    void time(std::uint64_t now_ms) noexcept { now_ = now_ms; }
     pager_app::ActionResult encoder_button(bool pressed) noexcept {
         if (fault_) return pager_app::ActionResult::consumed;
         if (button_.attached()) return pager_app::ActionResult::rejected;
@@ -116,6 +136,7 @@ public:
         legacy_button_held_ = false;
         fault_ = true;
         release_modifier();
+        release_typing();
         controller_.input_fault();
     }
     bool recover(bool verified_all_released) noexcept {
@@ -125,6 +146,7 @@ public:
         legacy_button_held_ = false;
         fault_ = false;
         release_modifier();
+        release_typing();
         return true;
     }
     bool fault() const noexcept { return fault_; }
@@ -150,6 +172,64 @@ private:
         (void)controller_.key(id, false, b.action, b.character);
         return result;
     }
+    using Capitals = contacts::Capitals;
+    // Shorter than this, the space bar and the next letter just overlapped.
+    static constexpr std::uint64_t space_hold_ms = 250;
+
+    void set_capitals(Capitals c) noexcept {
+        if (capitals_ == c) return;
+        capitals_ = c;
+        controller_.show_capitals(c);
+    }
+    pager_app::ActionResult capital_key(unsigned id, bool press) noexcept {
+        using pager_app::ActionResult;
+        if (press) {
+            capital_down_ = true;
+            capital_used_ = !controller_.modifier(id, true);  // the press that wakes is no wish
+            return ActionResult::consumed;
+        }
+        capital_down_ = false;
+        (void)controller_.modifier(id, false);
+        if (!capital_used_)
+            set_capitals(capitals_ == Capitals::off    ? Capitals::next
+                         : capitals_ == Capitals::next ? Capitals::locked
+                                                       : Capitals::off);
+        return ActionResult::consumed;
+    }
+    char letter(char c) noexcept {
+        if (c < 'a' || c > 'z' || (!capital_down_ && capitals_ == Capitals::off)) return c;
+        if (capital_down_)
+            capital_used_ = true;
+        else if (capitals_ == Capitals::next)
+            set_capitals(Capitals::off);
+        return static_cast<char>(c - 'a' + 'A');
+    }
+    // A space is typed when the bar is let go, or as soon as another key
+    // follows quickly; held a moment longer, that key gives its symbol.
+    pager_app::ActionResult space_key(unsigned id, bool press) noexcept {
+        using pager_app::ActionResult;
+        if (press) {
+            space_down_ = true;
+            space_symbols_ = false;
+            space_at_ = now_;
+            space_used_ = !controller_.modifier(id, true);
+            return ActionResult::consumed;
+        }
+        space_down_ = false;
+        (void)controller_.modifier(id, false);
+        return space_used_ ? ActionResult::consumed : controller_.type(' ');
+    }
+    // The next key while the space bar is down: true when it gives its symbol.
+    bool space_symbol(const Binding& b) noexcept {
+        if (!space_used_) {
+            space_used_ = true;
+            if (b.mapped && b.symbol && now_ - space_at_ >= space_hold_ms)
+                space_symbols_ = true;
+            else
+                (void)controller_.type(' ');
+        }
+        return space_symbols_ && b.mapped && b.symbol;
+    }
     // ALT with the wheel press is Confirm, as ALT+Enter.
     pager_app::Action wheel_action(bool press) noexcept {
         if (modifier_down_ && press) {
@@ -161,7 +241,14 @@ private:
         return chord ? pager_app::Action::confirm : pager_app::Action::select;
     }
     void release_modifier() noexcept { modifier_down_ = modifier_used_ = modifier_live_ = false; }
+    void release_typing() noexcept {
+        capital_down_ = space_down_ = false;
+        set_capitals(Capitals::off);
+    }
     bool modifier_down_{}, modifier_used_{}, modifier_live_{}, wheel_chord_{};
+    bool capital_down_{}, capital_used_{}, space_down_{}, space_used_{}, space_symbols_{};
+    Capitals capitals_{};
+    std::uint64_t now_{}, space_at_{};
     pager_app::Controller& controller_;
     const KeyMap map_;
     Quadrature encoder_;

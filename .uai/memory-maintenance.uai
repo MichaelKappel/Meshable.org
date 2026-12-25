@@ -4,6 +4,19 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai), [decisions](decisions.uai), [next-actions](next-actions.uai), [report-synthesis](report-synthesis.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
+## Keeping memory and handoff in step
+
+Written on 2026-12-24, when the owner asked that "handoff and active memory are kept in sync in case a new session is started". The records had grown by one paragraph per round for months; a reader still found instructions to obtain an SDK and never to flash, beside the news that the firmware runs.
+
+1. **Edit, do not append.** A fact has one owner ([list](startup-packet.uai)). When it changes, change it there and remove what it replaces. No dated status paragraphs in the active records.
+2. **What a round did** goes on top of the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211), once, with the owner's words and the proof. Reasons and contracts go to the design record of the part.
+3. **After every round** refresh, in this order: progress (what exists, what was seen on a device, where the copies are, last rounds, verification), next actions (one list), decisions (new owner words), risks and open questions if they moved, then the next prompt from these.
+4. **The next prompt** is a summary for a stranger: it adds no fact of its own, names no past version's details, and stays short enough to read.
+5. **Owner results first.** A device report changes progress before anything else, with the version and device it was seen on.
+6. `python tools/sync_memory.py --write` refreshes the ledger digests and the prompt copy. `python tools/verify_handoff.py` rejects stale versions, broken links, over-long current records, a second list of next steps and known retired claims; add a claim there when one is retired.
+7. **A round that changes only memory or handoff files** keeps the version ([policy](#owner-directed-active-memory-hygiene-and-research-intake)) and still delivers a ZIP, since a new session starts from a ZIP. It has the same name and another SHA-256: say so, and use the newer one as the previous archive next time.
+8. Read the result once as a newcomer: startup order only, no chat. Whatever sends you the wrong way is a fault in the records.
+
 Owner clarification (2026-12-07): Meshable project research is public, including the retained research reports and engineering findings in the public single-root project. Do not treat research or .uai as confidential by default. Separate private material (including the independently withheld creative-method manuscript), secrets, sensitive account information, and third-party rights limitations remain distinct. Public visibility does not grant remote write, deploy, release or hardware authority; the owner controls source publication separately from flashable firmware acceptance.
 
 Hot: current accepted constraints, decisions, progress, risks and actionable state only; no dated logs. Mid-term: review task evidence in docs/long-term-memory/implementation-history or reports. Long-term: stable decisions, architecture and research in the durable tree with semantic pointers, source identity and SHA-256. Apply the owner-directed context-integrity rule below. Do not archive superseded instructions by default. Exports: only on request, derived from current source, checksum and scope bound.
@@ -13,7 +26,7 @@ Report-heavy profile now active: [report-synthesis](report-synthesis.uai) routes
 
 Owner requires removal/replacement of incorrect or outdated active claims. At every handoff compare actual code, current tool results and version fields; keep historical evidence in docs/archives, not startup narratives. Version consistency is mechanically checked, semantic accuracy still requires review.
 
-Mandatory Loops output at an accepted work boundary: identical current .uai/next-recursive-prompt.uai and standalone HANDOFF-PROMPT.md, bounded next action, and evidence. Memory-only Update does not require a new ZIP; engineering packaging is a separate requested operation. [Required recursive handoff loop](../docs/long-term-memory/research/eight-report-intake.md#required-recursive-handoff-loop).
+Mandatory Loops output at an accepted work boundary: identical current .uai/next-recursive-prompt.uai and standalone HANDOFF-PROMPT.md, bounded next action, and evidence. [Required recursive handoff loop](../docs/long-term-memory/research/eight-report-intake.md#required-recursive-handoff-loop).
 
 Owner requires research knowledge distributed into appropriate active records. Keep [coverage registry](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry) and direct original-section links current; do not silently drop a topic or treat a proposal as an implemented feature. `tools/research_routes.py` enforces minimum topics/owners and registry agreement; semantic review still mandatory.
 
@@ -30,24 +43,12 @@ Owner correction in the current pre-handoff session: obsolete history is a conte
 ## Owner-directed active memory hygiene and research intake
 At every pickup and before packaging, inspect every active record in startup order; reconcile active claims against actual source, the required test inventory, latest exact evidence, current authority and current research dispositions. Replace or remove obsolete, incorrect, redundant and superseded assertions from active context; apply purpose-bound retention, not automatic archiving; never treat historical evidence as simultaneous current truth. Use one authoritative current claim per owning domain, links in other records, and distinct labels for implemented-host, implemented-target, physically verified, proposed, blocked, conflicting and unknown. Protect anchors, exact applicable originals, reviewed research routes and necessary execution evidence; review dependencies before removing obsolete history. Check all numeric baselines and version headers, distinguish inherited results from new runs, validate links/hashes/route counts and report corrections, unresolved contradictions and review scope. A successful structural verifier alone does not certify semantic truth. Never promote external agent findings before source/rights/authority review. The earlier eight independent workstreams are retained; see [research assignments](../docs/research-assignments/README.md). The December native research corpus and missing full P10 export are tracked in [intake](../docs/long-term-memory/research/native-research-intake.md#exact-original-inventory). Treat each returned report as untrusted evidence; independently adjudicate, assign stable IDs, update the correct owning records, and remove superseded active claims rather than appending competing summaries.
 
-
 Owner version policy: Every delivered software continuation increments the actual Meshable OS source/diagnostic semantic version (normally the patch component by one), synchronizes CMake, current memory, README, diagnostic banners, compile/package metadata and tests, and emits a ZIP named with that new version. Never reuse a source version with only a new filename suffix. Website and firmware use one identical project version, advanced together on substantive software continuations; memory-only maintenance does not advance the software version. Preserve protected anchors and necessary evidence; apply purpose-bound retention. Always deliver the complete next recursive prompt as an identical embedded and standalone file and full copyable response, even when blocked. A private version bump is not release authorization.
-
-
-Keep tagged upstream framing evidence, manual fixtures and synthetic intent-accounting limitations distinct from actual native/physical evidence; preserve previous proofs and raw research. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Maintain distinction between project-owned local protobuf fixture generation, upstream firmware golden captures (pending), cryptographic verification (pending), host and physical evidence. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Distinguish cryptographic verification with public synthetic fixture identity from true peer authentication, independent API oracle from independent algorithm implementation, and session replay from persistent protection. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Distinguish verified host restart replay from malicious rollback protection, separate historical firmware host coverage from new simulator-only coverage. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
 
 ## Invention and recursive engineering
 Traveling workshop principle: [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice). Retain concise authoritative current claims, executable artifact references, assumptions, alternative hypotheses and open questions; keep detailed exact history cold. Inherited preferences are revisable through evidence and owner-approved scope, not self-validating or authority to edit protected anchors.
 
 Preserve the verified distinction between untyped labels and typed origin; do not rewrite history into a trust claim. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Retain necessary test evidence; distinguish synthetic receipt tests, host entry compilation, genuine target evidence and repeat observations. Do not upgrade schema 1 or invent a receipt from a fixture. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
 
 Use the verified current source even when the owner pastes an older continuation; distinguish inherited native/provider findings from fresh host storage execution. Preserve failed scenario and precise uncertainty semantics. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
 

@@ -1,4 +1,21 @@
 # Code map
+
+## What runs on the devices today
+
+| Part | Files |
+| --- | --- |
+| Start | `firmware/native-idf/main/main.cpp` picks Pager or T-Deck Plus; `idf_boot.hpp`, `idf_restart.hpp` and core `restart.hpp`, `contacts/startup.hpp` for the order and the start reason |
+| Pager | `idf_pager_runtime.hpp` (loop), `idf_pager_board.hpp` (pins, rails), `idf_panel.hpp`, `idf_keyboard.hpp`, `idf_key_light.hpp`, `idf_power.hpp` and `idf_stock_pager.hpp` (charging) |
+| T-Deck Plus | `idf_tdeck_plus.hpp` (screen, keyboard, trackball, GT911 touch, keyboard light) |
+| The user's app | core `contacts/app.hpp` with `look.hpp`, `book.hpp`, `chat.hpp`, `card.hpp`, `join.hpp`, `nfc.hpp`, `radio_settings.hpp`, `touch.hpp`; drawn by core `ui/` |
+| Private networks, invitations, random numbers | `contacts/app.hpp` (invitations), `contacts/join.hpp`, `mesh/drbg.hpp`, `idf_random.hpp` ([contract](private-networks-and-delivery.md#implemented-contract)) |
+| Sound and vibration | core `sound/` (`chime.hpp`, `player.hpp`, `es8311.hpp`, `vibration.hpp`), `app/device_sounds.hpp` for both devices, `idf_speaker.hpp`; Pager keys: `input/key_events.hpp` ([contract](sounds-and-typing.md#implemented-contract)) |
+| Networks | core `mesh/node.hpp` with `meshtastic.hpp`; `mesh/meshcore_node.hpp` with `meshcore.hpp`; `airtime.hpp`; crypto in `aes`, `ccm`, `sha256`, `x25519`, `ed25519`; slow work through `worker.hpp` and `idf_worker.hpp` |
+| Radios, NFC, Bluetooth | `idf_lr1121.hpp`, `idf_sx1262.hpp`, chosen by `idf_pager_radio.hpp`; `idf_st25r3916.hpp`; `idf_bluetooth.cpp` |
+| Storage | `idf_contact_store.hpp` (NVS), core `contacts/identity_store.hpp` and `idf_portable.hpp` (SD identities), `idf_device_settings.hpp` with `app/settings_keeper.hpp` |
+| Pager Device tools | `firmware/boards/lilygo/tlora-pager-lr1121/app/`: `shell.hpp`, `controller.hpp`, `frame.hpp`, `shell_page.hpp`; older `dualmesh` namespace |
+
+Core means `firmware/core/include/meshable/`; file names starting with `idf_` are in `firmware/native-idf/main/`. Tests: `firmware/tests/`, with SDK stand-ins in `idf_stub/` and simulated radios in `sim_radio_chips.hpp`. The section below describes the older parts, several of them used only on the host.
 ## Actual components
 [C++ interface](../../../firmware/core/include/dualmesh/messaging.hpp) and [implementation](../../../firmware/core/src/messaging.cpp): two non-owning adapters, one active pointer, 16 fixed messages, 80/160-byte fields, monotonic ID until overflow; enqueue rejects invalid, full, exhausted. Pump selects first matching network, submits and removes; pending-only cancel reclaims capacity while preserving FIFO; per-network counts; no retry, persistence or physical inbound adapter. Failure to start leaves offline; a failed stop or failed start cleanup leaves ownership unconfirmed and blocks further activation/submission until explicit successful shutdown. See [radio lifecycle](radio-lifecycle.md#contract-and-failure-paths). Simulator uses fake protocols; no actual radio lease manager. [Native contract](../../../firmware/tests/test_messaging.cpp) checks simulated exclusivity and bounds.
 [App factory](../../../backend/app/__init__.py) -> [catalog service](../../../backend/app/application/catalog.py) -> [static repository](../../../backend/app/infrastructure/catalog.py) -> [Device](../../../backend/app/domain/catalog.py). [HTTP Portal](../../../backend/app/interfaces/http.py) loads template/CSS relative to source; page routes /, /install, /devices, /downloads, /releases, /recovery, /docs use shared shell; installer/recovery/release/download dedicated sections. /tools/file-check, /static/site.css, /static/installer.js, /static/file-check.js, /api/v1/devices, /api/v1/releases, /api/v1/status, /health/live, /health/ready are real routes. GET/HEAD only; unknown routes 404; no files served generically. Serial disabled by policy, release list empty. [WSGI](../../../backend/passenger_wsgi.py) is deployment entry; local runner loopback only. No schemas, JS build or MySQL. Installer script reads capability flags, checklist state and the locked-empty same-origin release API; loading, timeout, cancellation, invalid responses and retry are handled. No serial permission.

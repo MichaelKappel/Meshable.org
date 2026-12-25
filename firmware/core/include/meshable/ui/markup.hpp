@@ -9,7 +9,7 @@
 // can carry (names, messages, channel names and join tags are validated as
 // printable ASCII 32-126 before they are stored or shown):
 //   0x01-0x1F  zero-width style codes (chips, bubbles, coloured ink)
-//   0x80-0x9B  one-column icons
+//   0x80-0x9D  one-column icons
 // Each style code starts a span that runs to `end` or the end of the row.
 // Everything stays readable as text: every chip and icon sits next to words,
 // so no state is shown by colour or shape alone. plain() drops the markup for
@@ -50,8 +50,9 @@ inline constexpr char bt = '\x80', lora = '\x81', nfc = '\x82', person = '\x83',
                       cross = '\x8A', alert = '\x8B', lock = '\x8C', globe = '\x8D', plus = '\x8E',
                       chevron = '\x8F', battery = '\x90', tools = '\x91', power = '\x92',
                       dot = '\x93', ring = '\x94', key = '\x95', note = '\x96', hash = '\x97',
-                      back = '\x98', send = '\x99', sun = '\x9A', link = '\x9B';
-inline constexpr unsigned first = 0x80, count = 28;
+                      back = '\x98', send = '\x99', sun = '\x9A', link = '\x9B', bell = '\x9C',
+                      shake = '\x9D';
+inline constexpr unsigned first = 0x80, count = 30;
 }  // namespace ic
 
 constexpr bool is_style(unsigned char c) noexcept {
@@ -186,6 +187,10 @@ inline constexpr Art art[ic::count] = {
      {"...##...","#..##..#","..####..","########","..####..","#..##..#","...##...","........","........","........","........","........"}},  // sun
     {{"............","............","..####..####",".##..#.##..#","##...###...#","#...##.#...#","#...#.##...#","#...###...##","#..##.#..##.","####..####..","............","............","............","............","............","............"},
      {"........",".##..##.","#..##..#","#.#..#.#","#..##..#",".##..##.","........","........","........","........","........","........"}},  // link
+    {{"............",".....##.....","....####....","...######...","..########..","..########..","..########..","..########..",".##########.","############","............","....####....",".....##.....","............","............","............"},
+     {"...##...","..####..",".######.",".######.",".######.","########","........","...##...","........","........","........","........"}},  // bell
+    {{"............","...######...","...#....#...",".#.#....#.#.","#..#....#..#","#..#....#..#","#..#....#..#","#..#....#..#",".#.#....#.#.","...#....#...","...######...","............","............","............","............","............"},
+     {"..####..","#.#..#.#","#.#..#.#","#.#..#.#","#.#..#.#","..####..","........","........","........","........","........","........"}},  // shake
 };
 // clang-format on
 }  // namespace icon_art

@@ -1,9 +1,11 @@
 // T-Deck Plus session with the Bluetooth contacts app: home screen, trackball
 // navigation through the stubbed GPIO interrupts, keyboard text, the notes
 // screen and back, pairing with a simulated Pager, and wake on a message.
+#include "../native-idf/main/idf_device_settings.hpp"
 #include "../native-idf/main/idf_tdeck_plus.hpp"
 #include "check.hpp"
 #include "contacts_sim.hpp"
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -34,12 +36,19 @@ struct Rig {
                      contacts::deck_keys};
     sim::Device pager{air, 0x10, contacts::Model::pager};
     deck::Session session{&bt};
-    Rig() { air.links.push_back(&link); }
+    native_bt::IdfContactStore nvs;
+    native_bt::IdfDeviceSettings settings{nvs};
+    Rig() {
+        air.links.push_back(&link);
+        CHECK(nvs.open());
+        session.attach_settings(&settings);
+    }
 
     bool step(unsigned n = 1) {
         for (unsigned i = 0; i < n; ++i) {
             now_us += 20000;
             if (!session.step()) return false;
+            sdk_i2s_stub::play(320);  // 20 ms through the speaker
         }
         return true;
     }
@@ -105,6 +114,111 @@ struct Rig {
     }
 };
 
+// Sound (v0.1.246): the Sound row sets the volume and lets one hear it.
+void sound_row(Rig& rig) {
+    using namespace sdk_i2s_stub;
+    const auto loudest = [] {
+        int best = 0;
+        for (const int x : heard)
+            best = std::max(best, std::abs(x));
+        return best;
+    };
+    const auto choose = [&rig] {
+        const int row = rig.find("Sound");
+        CHECK(row > 0);
+        if (rig.focus() != row) rig.tap_row(static_cast<unsigned>(row));
+        CHECK(!exists);  // the first tap only highlights
+        heard.clear();
+        rig.tap_row(static_cast<unsigned>(row));
+        rig.step(60);
+        CHECK(rig.bt.active() && !exists);
+    };
+    rig.step(60);
+    CHECK(!exists &&
+          rig.row(static_cast<unsigned>(rig.find("Sound"))).find("60%") != std::string::npos);
+    int before = 0;
+    for (const char* want : {"80%", "100%", "off", "20%", "40%", "60%"}) {
+        choose();
+        CHECK(rig.row(static_cast<unsigned>(rig.find("Sound"))).find(want) != std::string::npos);
+        const int now = loudest();
+        if (std::string_view(want) == "off")
+            CHECK(now == 0 && heard.empty());
+        else
+            CHECK(now > before);
+        before = now;
+    }
+    // Kept in the device's own storage, like the other settings.
+    choose();
+    now_us += 2000000;
+    rig.step(2);
+    pager_app::DeviceSettings again;
+    pager_app::SettingsKeeper keeper;
+    keeper.service(again, rig.settings, 0);
+    CHECK(again.value().volume == 80 && !again.value().mute);
+    // An output that fails is said so in the row; choosing the row tries
+    // again, however often it failed before. "off" is off all the same.
+    for (int i = 0; i < 8; ++i) {
+        fail_at = calls + 1;
+        choose();
+        CHECK(rig.shows(i % 6 == 1 ? "off" : "not working") && rig.bt.active() && heard.empty());
+    }
+    fail_at = 0;
+    choose();
+    CHECK(rig.shows("20%") && !heard.empty());
+}
+
+// v0.1.245 (owner: "keyboard should illuminate"): the keyboard's processor
+// lights the keys on command; they follow the screen and the user's choice,
+// which is kept in the device's own storage.
+void key_light(Rig& rig) {
+    FakeI2cDevice& keys = sdk_i2c_alloc_stub::bus.devices[0];
+    CHECK(!rig.session.visible() == !sdk_gpio_stub::levels[42]);
+    // This far the keyboard refused every command: nothing stopped, and it is
+    // asked again every two seconds.
+    keys.deck_keyboard = true;
+    now_us += 2000000;
+    rig.step(2);
+    CHECK(keys.light == 127 && keys.light_commands == 1);
+    rig.step(20);
+    CHECK(keys.light_commands == 1);
+    CHECK(rig.shows("Turn keyboard light off"));
+    const auto choose = [&rig](const char* text) {
+        const int row = rig.find(text);
+        CHECK(row > 0);
+        if (rig.focus() != row) rig.tap_row(static_cast<unsigned>(row));
+        CHECK(rig.focus() == row);
+        rig.tap_row(static_cast<unsigned>(row));
+        rig.step(2);
+    };
+    // Off and on again from the list; the app stays open.
+    choose("Turn keyboard light off");
+    CHECK(keys.light == 0 && rig.bt.active() && rig.shows("Turn keyboard light on"));
+    choose("Turn keyboard light on");
+    CHECK(keys.light == 127 && rig.shows("Turn keyboard light off"));
+    // Dark with the screen after a minute; lit again with it.
+    for (int i = 0; i < 70 && rig.session.visible(); ++i) {
+        now_us += 1000000;
+        rig.step();
+    }
+    rig.step(2);
+    CHECK(!rig.session.visible() && keys.light == 0);
+    rig.click();
+    CHECK(rig.session.visible() && keys.light == 127);
+    choose("Turn keyboard light off");
+    // Saved a moment later, beside the identity and not in it.
+    now_us += 2000000;
+    rig.step(2);
+    CHECK(sdk_nvs_stub::devsettings.present && keys.light == 0);
+    pager_app::DeviceSettings again;
+    pager_app::SettingsKeeper keeper;
+    keeper.service(again, rig.settings, 0);
+    CHECK(!again.value().keyboard_light && again.value().brightness == 75);
+    choose("Turn keyboard light on");
+    CHECK(keys.light == 127);
+    // Stopping the session leaves nothing lit.
+    rig.session.dark();
+    CHECK(keys.light == 0 && !rig.session.visible());
+}
 }  // namespace
 
 int main() {
@@ -192,6 +306,7 @@ int main() {
     rig.pager.tick();
     CHECK(rig.shows("Hello, Pager!") && rig.shows_icon(ui::ic::checks));
     CHECK(rig.pager.app.unread() == 1);
+    rig.step(20);
 
     // Screen times out; a reply from the Pager lights it up again.
     now_us += 61000000;
@@ -203,11 +318,31 @@ int main() {
     rig.pager.type("got it");
     rig.pager.key(contacts::Key::select);
     rig.pager.tick();
+    CHECK(!sdk_i2s_stub::exists);
+    sdk_i2s_stub::heard.clear();
     rig.step(2);
     CHECK(levels[42]);
     CHECK(rig.shows("got it"));
+    // v0.1.246: and it is heard, on the pins LilyGO gives for the speaker.
+    {
+        using namespace sdk_i2s_stub;
+        CHECK(enabled && config.gpio_cfg.bclk == 7 && config.gpio_cfg.ws == 5 &&
+              config.gpio_cfg.dout == 6 && config.gpio_cfg.mclk == -1 &&
+              config.gpio_cfg.din == -1 && config.clk_cfg.sample_rate_hz == 16000 &&
+              made.auto_clear_after_cb);
+        rig.step(40);
+        CHECK(!exists &&
+              std::count_if(heard.begin(), heard.end(), [](auto x) { return x != 0; }) > 5000);
+        // Cut short when the session stops.
+        CHECK(rig.pager.choose("T-Deck 3F20") || true);
+        rig.pager.type("one more");
+        rig.pager.key(contacts::Key::select);
+        rig.pager.tick();
+        rig.step(5);
+        CHECK(enabled);
+    }
     rig.session.dark();
-    CHECK(!levels[42]);
+    CHECK(!levels[42] && !sdk_i2s_stub::exists);
 
     // Touch (v0.1.231). The panel was found at 0x5D and nothing else probed.
     CHECK(logged.find("Touch panel: %s|GT911 at 0x5D") != std::string::npos);
@@ -262,6 +397,17 @@ int main() {
     const int f = rig.focus();
     rig.tap_row(0);
     CHECK(rig.bt.active() && rig.row(0) == "Bluetooth contacts" && rig.focus() == f);
+    // v0.1.245: nor does it move the highlight, wherever that is in the list
+    // (it used to end up one row lower).
+    for (int r = f; r >= 4; --r) {
+        if (rig.focus() != r) rig.tap_row(static_cast<unsigned>(r));
+        CHECK(rig.bt.active() && rig.focus() == r);
+        rig.tap_row(1);
+        CHECK(rig.bt.active() && rig.focus() == r);
+        rig.tap_row(12);
+        CHECK(rig.bt.active() && rig.focus() == r);
+    }
+    rig.tap_row(static_cast<unsigned>(rig.find("Notes (RAM only)")));
     // Tapping the highlighted row opens it, like a click.
     const int pair = rig.find("Pair a nearby device");
     CHECK(pair > 0);
@@ -298,5 +444,7 @@ int main() {
     CHECK(g.feed(contacts::Touch{true, 40, 12}, 2020).kind == contacts::Gestures::Kind::none);
     CHECK(g.feed(contacts::Touch{false, 0, 0}, 2040).kind ==
           contacts::Gestures::Kind::none);  // sideways drag
+    sound_row(rig);
+    key_light(rig);
     return meshable_test::summary("tdeck_contacts");
 }

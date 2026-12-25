@@ -16,7 +16,7 @@ inline constexpr native_display::PanelWindow pager_window{0, 49, 480, 320};
 // chord (v0.1.221) for the actions the Pager has no key of its own for:
 //   ALT+Enter (or ALT + wheel press) Confirm   ALT+X Discard   ALT+D Dismiss
 //   ALT+S Save draft   ALT+R Resume draft   ALT+N View network
-//   ALT+E Energy Saver   ALT+Space Screen off
+//   ALT+E Energy Saver   ALT+Space Screen off   ALT+B Keyboard light
 // Letters keep typing text on every screen. Symbols are not yet implemented.
 constexpr pager_input::KeyMap pager_base_map() noexcept {
     using A = pager_app::Action;
@@ -27,22 +27,31 @@ constexpr pager_input::KeyMap pager_base_map() noexcept {
     result[19] = {true, A::select, 0};
     result[20] = {true, A::back, 0, true};
     result[28] = {true, A::control_center, 0};
+    result[28].capital = true;
     for (unsigned i = 0; i < 7; ++i)
         result[21 + i] = {true, A::character, rows[20 + i]};
     result[29] = {true, A::erase, 0};
     result[30] = {true, A::character, ' '};
+    // The symbols printed on the keys (v0.1.246), the same in LilyGoLib
+    // (7217cf1b, LilyGo_LoRa_Pager.cpp, symbol_map) and in Meshtastic's driver
+    // for this keyboard (566e23b, TLoraPagerKeyboard.cpp).
+    constexpr char symbols[] = "1234567890*/+-=:'\"@\0\0_$;?!,.";
+    static_assert(sizeof symbols == 29);
+    for (unsigned i = 0; i < 28; ++i)
+        result[i].symbol = symbols[i];
     auto chord = [&result](unsigned key, A action) {
         result[key].chorded = true;
         result[key].chord = action;
     };
     chord(19, A::confirm);
-    chord(22, A::discard);       // x
-    chord(12, A::dismiss);       // d
-    chord(11, A::save_draft);    // s
-    chord(3, A::resume_draft);   // r
-    chord(26, A::view_network);  // n
-    chord(2, A::toggle_saver);   // e
-    chord(30, A::screen_off);    // space
+    chord(22, A::discard);                // x
+    chord(12, A::dismiss);                // d
+    chord(11, A::save_draft);             // s
+    chord(3, A::resume_draft);            // r
+    chord(26, A::view_network);           // n
+    chord(2, A::toggle_saver);            // e
+    chord(30, A::screen_off);             // space
+    chord(25, A::toggle_keyboard_light);  // b
     return result;
 }
 

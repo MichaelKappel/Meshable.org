@@ -41,16 +41,24 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                        'second key for actions without a key of their own: ALT+Enter (or ALT '
                                        'and a wheel click) confirms, ALT+X discards, ALT+D removes or clears, '
                                        'ALT+S saves a draft, ALT+R resumes one, ALT+N changes the network '
-                                       'view, ALT+E turns Energy Saver on or off and ALT+Space turns the '
-                                       'screen off. The bottom row of each screen names the keys it uses.',
+                                       'view, ALT+E turns Energy Saver on or off, ALT+B the keyboard light '
+                                       '(from v0.1.245) and ALT+Space turns the screen off. The bottom row of each screen names the keys it uses.',
                        'B · Contacts': 'Meshable opens first (from v0.1.218). The first time it asks '
                                        'your name and where you are. Then message people over Meshtastic '
                                        'LoRa or Bluetooth, tap an NFC join tag, or pair with a nearby '
                                        'Meshable device (P starts pairing). Device tools in the list opens '
                                        'the older Home screen; press B there to come back.',
-                       'Letters, Space and Backspace': 'Type lowercase letters and spaces in editable '
-                                                       'fields. Backspace removes a character. Full symbol '
-                                                       'and modifier support is pending.',
+                       'Keyboard light': 'From v0.1.245 the keys are lit while the screen is on, except '
+                                         'with Energy Saver. ALT+B turns the light off or on; so does '
+                                         'Keyboard light in Device tools, Settings. The choice is kept.',
+                       'Letters, symbols and capitals': 'From v0.1.246, while you type: hold ALT and press a '
+                                                        'key for the symbol printed on it (ALT+Q is 1, ALT+V '
+                                                        'is ?), or hold Space a moment and then the key. Tap '
+                                                        'CAPS for one capital, twice for all capitals. '
+                                                        'Backspace removes a character.',
+                       'Sound': 'From v0.1.246 the Pager chimes for a message, a pairing code and a talking '
+                                'channel. Sound in the contacts list changes the volume; after 100% it is off. It '
+                                'also vibrates; Vibration, below Sound, switches that.',
                        'Screen off': 'The screen goes dark after 60 seconds of inactivity, or 15 seconds '
                                      'with Energy Saver. The Pager still uses battery. This preview has no '
                                      'full shutdown command. From v0.1.211 it charges from USB at up '
@@ -72,8 +80,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                     'chips on the Contacts screen mean both radios are working.'},
  'deck': {'wake': 'Press or roll the trackball, or tap a letter. A new message also lights the screen.',
           'intro': 'From v0.1.213 the T-Deck Plus opens on contacts; RAM notes are the last item in '
-                   'the list. From v0.1.218 it uses a clearer 8x16 font and colour-coded screens. From v0.1.214 an SD card without a profile adds Set up SD card to that list '
-                   'instead of needing a long press. The backlight turns off after 60 seconds. The first click, '
+                   'the list. From v0.1.218 it uses a clearer 8x16 font and colour-coded screens. From v0.1.236 an SD card carries an identity '
+                   'of its own: put one in to use it. The backlight turns off after 60 seconds. The first click, '
                    'roll or character wakes the screen and is not acted on.',
           'display': ['Contacts', 'Notes (RAM only)'],
           'control': ['↕ Roll to move', '← Roll left: back', '● Press: choose'],
@@ -85,7 +93,14 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                       'and slide to OFF. Power loss clears RAM-only work.',
                       'Trackball': 'Roll up or down to move the highlight, roll right or click to choose, '
                                    'roll left to go back. In notes, a click switches between your draft and '
-                                   'saved note. Tapping the display has no action in this preview.',
+                                   'saved note. On the screen, tap a row to highlight it and tap it again '
+                                   'to choose it; swipe to scroll.',
+                      'Keyboard light': 'From v0.1.245 the keys are lit while the screen is on. Turn '
+                                        'keyboard light off, last in the contacts list, turns it off; the '
+                                        'choice is kept. If the keys stay dark, the keyboard may have older '
+                                        'software of its own without this command.',
+                      'Sound': 'From v0.1.246 the T-Deck Plus chimes for a message, a pairing code and a '
+                               'talking channel. Sound in the contacts list changes the volume; after 100% it is off.',
                       'Keyboard and Backspace': 'Type printable characters to edit your draft. Backspace '
                                                 'deletes the last draft character.',
                       'Enter': 'Send a message, accept a pairing code, or in notes save a nonempty draft in '
@@ -95,7 +110,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
           'recovery': 'Check that the switch is on and the trackball is free. Connect USB-C. Holding the '
                       'center button while connecting USB can start download mode. Release it and tap RST to '
                       'restart. A restart clears RAM-only notes.',
-          'warning': 'This build has not been tested on physical T-Deck Plus hardware. Meshtastic LoRa on the '
+          'warning': 'Seen running on one T-Deck Plus (v0.1.236): display, keyboard, touch and a private message each way. '
+                     'Newer versions have not been reported yet. Meshtastic LoRa on the '
                      'SX1262 is experimental and off until you choose a region. Touch: tap a row to highlight it, tap it '
                      'again to choose it, swipe to scroll (touch works on the owner\'s T-Deck Plus since v0.1.236). GNSS is inactive.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '

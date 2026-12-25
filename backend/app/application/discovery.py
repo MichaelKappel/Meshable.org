@@ -12,10 +12,12 @@ PAGES = {
     '/': ('Offline mesh messaging for the LILYGO Pager', 'Explore Meshable OS, an offline-first messaging project for the LILYGO T-LoRa Pager LR1121. Try the simulator while hardware validation continues.'),
     '/answers': ('Firmware, network and compatibility questions', 'Find answers about Pager LR1121 support, Meshtastic, MeshCore, firmware, recovery and what you can try without a radio.'),
     '/devices': ('LILYGO T-LoRa Pager LR1121 compatibility', 'Identify the flagship development target, distinguish the LR1121 from the SX1262 and see which hardware features still need testing.'),
-    '/install': ('Installer status and USB preparation', 'Check firmware availability for the LR1121 Pager and review backups, recovery and installation risks. USB flashing is locked in this preview.'),
+    '/install': ('Installer status and USB preparation', 'Check firmware availability for the LR1121 Pager and review backups, recovery and installation risks. Experimental builds only; there is no approved release.'),
     '/releases': ('Firmware release status', 'See why the Meshable website version and private test builds differ from a firmware release. Review the remaining approval requirements.'),
     '/recovery': ('Pager recovery and Meshtastic backups', 'Prepare a private backup, find LR1121 recovery references and learn what reinstalling firmware alone cannot restore.'),
     '/docs': ('User manual and offline field guide', 'Browse the Meshable manual for messaging, controls, storage and developer testing, or save the field guide for offline use.'),
+    '/docs/device': ('Using a Pager or T-Deck Plus every day', 'Keys, typing symbols and capitals, messages, chimes you can listen to, keyboard light, networks and microSD identities on a device that runs Meshable.'),
+    '/docs/private-networks': ('Private mesh networks on a Pager or T-Deck Plus', 'Start an encrypted Meshtastic network, invite people over Bluetooth or LoRa, choose tamper protection, and read what the delivery marks mean.'),
     '/docs/getting-started': ('Getting started with the simulator', 'Build and run the host simulator, explore synthetic data and learn which workflows you can test without connecting a Pager.'),
     '/docs/messaging': ('Messages, drafts and outgoing queues', 'Practice selecting a network, replying to messages, managing drafts and correcting queued messages in the Meshable simulator.'),
     '/docs/controls': ('Pager controls, power and alerts', 'Explore controls, countdowns, mute, Energy Saver and reception indicators in the simulator. Physical battery life is unverified.'),
@@ -40,7 +42,7 @@ QUESTIONS = {
     'project': ('What is Meshable OS?',
                 'Meshable OS is a pre-alpha, offline-first messaging project for mesh communicators. You can explore it today in a host simulator without connecting a radio.', '/tour', 'Tour the simulator'),
     'install': ('Can I install Meshable OS on my Pager today?',
-                'No. No firmware has been approved. The installer cannot open a USB port, erase your Pager or replace your firmware. Reviewing the draft waiver does not change that.', '/install', 'Check installer status'),
+                'Only as an experiment. When this website has finished building the current version, the installer page offers it for the T-LoRa Pager and the T-Deck Plus; until then it shows the progress. No build is an approved release. Installation can fail, so keep a backup and a way back to your previous firmware.', '/install', 'Check installer status'),
     'device': ('Which LILYGO Pager is the first target?',
                'The first development target is the LILYGO T-LoRa Pager with the LR1121 radio. The SX1262 version is a different model. The ESP32-S3 chip alone cannot identify the radio.', '/devices', 'Check device compatibility'),
     'networks': ('Can Meshable use Meshtastic and MeshCore together?',
@@ -122,7 +124,7 @@ def documents(version):
                + ''.join(f'  <url><loc>{escape(ORIGIN + path)}</loc></url>\n' for path in sorted(PAGES))
                + '</urlset>\n')
     robots = f'User-agent: *\nDisallow: /admin\nDisallow: /health/\nDisallow: /deployment\n\nSitemap: {ORIGIN}/sitemap.xml\n'
-    guide = (f'# Meshable OS\n\n> Project {version} is a development preview. No firmware is approved. USB flashing is locked.\n\n'
+    guide = (f'# Meshable OS\n\n> Project {version} is a development preview. Its firmware is experimental; no build is an approved release.\n\n'
              '## Public references\n\n' + ''.join(f'- [{PAGES[path][0]}]({ORIGIN}{path}): {PAGES[path][1]}\n'
              for path in ('/answers', '/status', '/devices', '/releases', '/docs', '/learn', '/recovery', '/build-readiness'))
              + f'\n## Read-only data\n\n- [Answers and sources]({ORIGIN}/api/v1/answers)\n'

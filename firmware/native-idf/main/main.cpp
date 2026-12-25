@@ -10,7 +10,11 @@
 #include "idf_bluetooth.hpp"
 #include "idf_contact_store.hpp"
 #include "idf_worker.hpp"
+#include "idf_boot.hpp"
+#include "idf_random.hpp"
+MESHABLE_LIGHTS_OFF_EARLY(42);
 extern "C" void app_main() {
+    (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
     ESP_LOGI("meshable", "Offline runtime: %s", "MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
     // Contacts: NVS-backed record, the NimBLE link and Meshtastic LoRa.
     static meshable::native_bt::IdfContactStore contacts_store;
@@ -26,6 +30,10 @@ extern "C" void app_main() {
         ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
     static meshable::deck::Session session(&contacts_app);
     session.attach_identity(&identity_store);
+    static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
+    session.attach_settings(&device_settings);
+    static meshable::native_restart::Boot boot(contacts_app);
+    boot.begin();
     // Meshtastic LoRa on the SX1262 (experimental). The radio stays in reset
     // until the user has chosen a region; no NFC reader on this device.
     static meshable::native_radio::IdfSx1262 lora_radio(session,
@@ -43,8 +51,10 @@ extern "C" void app_main() {
     if (session.start()) {
         ESP_LOGI("meshable", "Meshable display ready: %s", "T-Deck Plus");
         (void)crypto_worker.start();  // jobs before this run inline
-        while (session.step())
+        while (session.step()) {
+            boot.step(session.visible());
             vTaskDelay(pdMS_TO_TICKS(20) + 1);
+        }
     }
     session.dark();
     ESP_LOGI("meshable", "T-Deck Plus: %s", "display or startup fault");
@@ -73,8 +83,11 @@ extern "C" void app_main() {
 #include "idf_mounted_fat.hpp"
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
 #include "idf_bluetooth.hpp"
+#include "idf_boot.hpp"
 #include "idf_contact_store.hpp"
+#include "idf_random.hpp"
 #include "meshable/version.hpp"
+MESHABLE_LIGHTS_OFF_EARLY(meshable::pager_board::display_bl, meshable::pager_board::keyboard_bl);
 #endif
 #ifdef MESHABLE_NATIVE_CRYPTO_PROBE
 #include "idf_sealed_probe.hpp"
@@ -189,11 +202,13 @@ bool detached_interfaces() noexcept {
 #endif
 extern "C" void app_main() {
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
+    (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
     using namespace meshable::native_pager;
     // Actual stock runtime, not a synthetic probe. Large graph remains static.
     // Identity on the SD card when one is in (v0.1.236), else in internal NVS;
     // Bluetooth bonds stay in NVS.
-    // Bluetooth LE only when the user turns it on; LoRa after region setup; audio off.
+    // Bluetooth LE only when the user turns it on; LoRa after region setup; the
+    // speaker only while a chime plays.
     // PMIC configured first.
     static StockPagerCommissioning stock;
     static meshable::native_bt::IdfContactStore contacts_store;
@@ -206,6 +221,8 @@ extern "C" void app_main() {
         meshable::contacts::pager_keys);
     static IdfPagerSession session(stock, &contacts_app);
     session.board().attach_identity(&identity_store);
+    static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
+    session.board().attach_settings(&device_settings);
     // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay
     // unpowered until the contacts app needs them; LoRa transmits only once
     // the user has chosen a region and only when sending a message, an
@@ -234,6 +251,8 @@ extern "C" void app_main() {
     // Identify this offline application in both the image and USB boot log.
     ESP_LOGI("meshable", "Pager offline runtime: %s",
              "MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
+    static meshable::native_restart::Boot boot(contacts_app);
+    boot.begin();
     (void)crypto_worker.start();  // jobs before this run inline
     if (!contacts_store.open())
         ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
@@ -279,6 +298,7 @@ extern "C" void app_main() {
             ESP_LOGI("meshable", "Meshable display ready: %s", "Pager");
             announced = true;
         }
+        boot.step(announced);
         vTaskDelay(1);
     }
     report_fault(session.runtime_fault());

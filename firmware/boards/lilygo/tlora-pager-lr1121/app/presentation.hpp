@@ -1,6 +1,6 @@
 #pragma once
 #include "runtime.hpp"
-#include "../audio/pcm_alert.hpp"
+#include "meshable/sound/player.hpp"
 #include "../display/raster.hpp"
 namespace meshable::pager_app {
 // Runtime always runs before the optional display step. Display failures do not
@@ -33,13 +33,12 @@ inline bool render_checked_frame(Frame& frame, Shell& shell, Controller& control
 class PresentationLoop final {
 public:
     PresentationLoop(Runtime& runtime, Shell& shell, Controller& controls,
-                     pager_display::Presenter& panel, pager_audio::PcmAlert& audio,
-                     Frame& frame) noexcept
+                     pager_display::Presenter& panel, sound::Player& sounds, Frame& frame) noexcept
         : runtime_(runtime),
           shell_(shell),
           controls_(controls),
           panel_(panel),
-          audio_(audio),
+          sounds_(sounds),
           frame_(frame) {}
     LoopResult tick(pager_monitor::Millis now, std::uint32_t tone_failures = 0) noexcept {
         return tick_checked(
@@ -58,10 +57,10 @@ public:
     template <class Sample, class Service>
     LoopResult tick_with_service(std::optional<pager_monitor::Millis> now, Sample&& sample,
                                  Service&& service, std::uint32_t tone_failures = 0) noexcept {
-        const auto& prefs = controls_.settings().value();
-        audio_.volume(prefs.volume);
-        audio_.mute(prefs.mute);
+        sounds_.volume(controls_.settings().value().sound());
         auto result = runtime_.tick_checked(now, sample);
+        if (now) sound_ms_ = *now;  // a chime ends without a clock too
+        sounds_.step(sound_ms_);
         const bool peripheral_ok = service();
         const auto presented =
             result.local_clock_valid ? sample() : std::optional<pager_monitor::Millis>{};
@@ -79,7 +78,8 @@ private:
     Shell& shell_;
     Controller& controls_;
     pager_display::Presenter& panel_;
-    pager_audio::PcmAlert& audio_;
+    sound::Player& sounds_;
+    pager_monitor::Millis sound_ms_{};
     Frame& frame_;  // caller-owned scratch, exclusively used by the presentation owner during tick
 };
 }  // namespace meshable::pager_app

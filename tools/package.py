@@ -1,5 +1,6 @@
 """Create the complete single-root deployment/review archive; no publishing."""
 import argparse
+from datetime import datetime, timedelta
 import hashlib
 from pathlib import Path
 import re
@@ -16,7 +17,7 @@ SOURCE_SUFFIXES = {'.md', '.uai', '.human', '.cpp', '.hpp', '.py', '.txt', '.css
 WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 'requirements.txt', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'review_candidate.py', 'verify_deployment.py', 'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'DEPLOYMENT-ID.txt'}
 WEB_SUFFIXES = {'.py', '.css', '.html', '.js'}
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
-SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-device-tools', 'deck-contacts', 'deck-chat'))
+SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-chat', 'deck-sound', 'deck-join', 'deck-private-chat'))
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
 SECRET_PATTERN = re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|(?:password|api[_-]?key|secret|token)\s*=\s*[\"\'][^\"\'\n]{8,}[\"\']', re.I)
@@ -78,17 +79,33 @@ def web_files():
             yield p, p.relative_to(base).as_posix()
 
 
+def entry_date(data):
+    """A date for one packaged file, made from its content (2020 to 2024).
+
+    Git and other tools decide from a file's date and size whether to look
+    inside it. With one fixed date for every file, a change that keeps the size
+    (a version number, a checksum) was invisible after unpacking a new ZIP over
+    a checkout: up to v0.1.244 the public repository kept old copies of such
+    files, its memory among them. Now the same bytes always get the same date
+    and changed bytes get another one; never in the future, which would confuse
+    build tools, and the archive stays reproducible.
+    """
+    steps = int.from_bytes(hashlib.sha256(data).digest()[:6], 'big') % (5 * 365 * 43200)
+    return (datetime(2020, 1, 1) + timedelta(seconds=2 * steps)).timetuple()[:6]
+
+
 def write_zip(path, files):
     entries = sorted(files, key=lambda pair: pair[1])
     if not entries:
         raise ValueError('Empty archive')
     with ZipFile(path, 'w', ZIP_DEFLATED) as archive:
         for p, name in entries:
-            # Fixed metadata makes identical content produce reproducible packages.
-            info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            # Metadata depends on the content alone, so packages are reproducible.
+            data = check_file(p)
+            info = ZipInfo(name, date_time=entry_date(data))
             info.compress_type = ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
-            archive.writestr(info, check_file(p))
+            archive.writestr(info, data)
     with ZipFile(path) as archive:
         if archive.testzip() is not None:
             raise ValueError(f'Corrupt archive: {path}')

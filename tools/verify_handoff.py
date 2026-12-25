@@ -137,8 +137,36 @@ def verify_private_original(root, *, archival=False):
                 "Private creative methodology source must be absent from public root")
 
 
+# What a new session reads first must say what is true now, once. Rounds are
+# described in docs/long-term-memory/implementation-history/version-record.md.
+# (On 2026-12-24 these records still told a reader to obtain an SDK and never
+# to flash, months of work after both had changed.) Sizes in bytes.
+CURRENT_LIMITS = {'progress': 16000, 'next-actions': 16000, 'next-recursive-prompt': 16000, 'startup-packet': 8000,
+                  'agent-pickup': 6000, 'receiver-brief': 6000, 'identity': 4000, 'world-context': 4000,
+                  'overview': 4000, 'context': 6000, 'memory': 3000}
+RETIRED_CLAIMS = ('Both SDKs absent', 'Keep repository private until review', 'No owner flash yet', 'physical boot prohibition',
+                  'forbid physical boot', 'never flash current diagnostic', 'native interoperability remains unimplemented',
+                  'protocol engines and physical authorization absent', 'Actual SDK compatibility unverified')
+
+
+def verify_current_records(root):
+    """Short current records, one list of next steps, no retired claims."""
+    memory = root/'.uai'
+    for name, limit in CURRENT_LIMITS.items():
+        size = len((memory/f'{name}.uai').read_bytes())
+        require(size <= limit, f'{name}.uai is too long for a current record: {size} bytes, limit {limit}; '
+                               'move what past rounds did to the version record')
+    require(not re.search(r'^v\d{3} next', (memory/'next-actions.uai').read_text(encoding='utf-8'), re.M),
+            'next-actions.uai keeps one list; edit it instead of adding a paragraph per version')
+    for path in sorted(memory.glob('*.uai')):
+        text = path.read_text(encoding='utf-8')
+        for claim in RETIRED_CLAIMS:
+            require(claim not in text, f'Retired claim in {path.name}: {claim}')
+
+
 def verify(*, archival=False):
     verify_current_versions(ROOT)
+    verify_current_records(ROOT)
     verify_active_public_policy(ROOT)
     log_count=verify_execution_logs(ROOT)
     verify_private_original(ROOT, archival=archival)

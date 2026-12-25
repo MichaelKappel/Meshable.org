@@ -8,7 +8,7 @@
 #include "app/alert_queue.hpp"
 #include "display/raster.hpp"
 #include "display/gated_panel.hpp"
-#include "audio/pcm_alert.hpp"
+#include "app/chime_tone.hpp"
 #include "app/presentation.hpp"
 #include "input/key_events.hpp"
 #include "storage/arduino_sd.hpp"

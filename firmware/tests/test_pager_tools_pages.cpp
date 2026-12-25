@@ -165,7 +165,7 @@ void screens() {
         {"tools_inbox", 3, "Inbox", "Inbox empty", 0xd85d3beb},
         {"tools_power", 4, "Power monitor", "Charger not responding", 0xbf40ab69},
         {"tools_diagnostics", 5, "Diagnostics", "Tone failures: 0", 0x7dfa9aea},
-        {"tools_settings", 6, "Device settings", "Keyboard light", 0x418b4869},
+        {"tools_settings", 6, "Device settings", "Keyboard light", 0xa91c4aad},
         {"tools_sd_workspace", 7, "SD workspace", "Workspace unavailable", 0x7cfdb1e5},
         {"tools_timer", 8, "Countdown", "1 minute", 0xcd69c53e},
     };

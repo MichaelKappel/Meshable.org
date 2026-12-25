@@ -296,7 +296,10 @@ void start_and_stop() {
     Card c = card(1);
     CHECK(!radio.publish(c) && !radio.discover(true) && !radio.send(address(9), frame("x"), 1));
     std::uint8_t r[4];
-    CHECK(!radio.random(r, 4));
+    CHECK(!radio.random(r, 4));  // no start value yet, and no radio to make one
+    // The chip's source is stuck at start: Bluetooth can still help later.
+    CHECK(!meshable::native_random::seed_at_start() && !radio.random(r, 4));
+    CHECK(bootloader_random_stub::enabled == 1 && !bootloader_random_stub::on);
     world.init_rc = 1;
     CHECK(!radio.start());
     world.init_rc = 0;
@@ -312,7 +315,9 @@ void start_and_stop() {
     bt::on_sync();
     const auto v = events();
     CHECK(v.size() == 1 && v[0].kind == EventKind::started && v[0].peer.bytes[0] == 1);
-    CHECK(radio.random(r, 4) && world.adv);
+    CHECK(!radio.random(r, 4));  // still stuck: refused, not made up
+    sdk_random_stub::counting = true;
+    CHECK(radio.random(r, 4) && !radio.random(nullptr, 4) && world.adv);
     // Security set-up: numeric comparison, secure connections, bonding, and
     // every characteristic encrypted and authenticated.
     CHECK(ble_hs_cfg.sm_mitm && ble_hs_cfg.sm_sc && ble_hs_cfg.sm_bonding);
@@ -324,7 +329,11 @@ void start_and_stop() {
     CHECK(!ch[3].uuid && ch[0].min_key_size == 16);
     radio.stop();
     radio.stop();
-    CHECK(world.callouts.empty() && !radio.random(r, 4));
+    // v0.1.247: random numbers go on without the radio. Until then a LoRa
+    // message written with Bluetooth off had no number and was never sent.
+    std::uint8_t again[4];
+    CHECK(world.callouts.empty() && radio.random(r, 4) && radio.random(again, 4) &&
+          std::memcmp(r, again, 4) != 0);
     // A host that will not stop is never started twice.
     CHECK(radio.start());
     bt::on_sync();
@@ -777,6 +786,25 @@ void forgetting() {
     pump();
 }
 
+// v0.1.247: the start value is read while the chip's noise source is on, which
+// needs no radio, and is enough for everything after it.
+void random_numbers_from_the_start() {
+    static bool noise_on;
+    noise_on = false;
+    sdk_random_stub::during_read = [] { noise_on = bootloader_random_stub::on; };
+    const auto enabled = bootloader_random_stub::enabled;
+    CHECK(meshable::native_random::seed_at_start() && noise_on && !bootloader_random_stub::on);
+    sdk_random_stub::during_read = nullptr;
+    CHECK(bootloader_random_stub::enabled == enabled + 1 &&
+          bootloader_random_stub::disabled == bootloader_random_stub::enabled);
+    std::uint8_t a[32], b[32];
+    const auto calls = sdk_random_stub::calls;
+    CHECK(meshable::native_random::fill(a, sizeof a, false) &&
+          meshable::native_random::fill(b, sizeof b, false) && std::memcmp(a, b, sizeof a) != 0);
+    CHECK(sdk_random_stub::calls == calls);  // the chip's register is not asked without a source
+    CHECK(meshable::native_random::fill(a, sizeof a, true) && sdk_random_stub::calls == calls + 1);
+}
+
 // ---- random orders ---------------------------------------------------------------
 struct Rng {
     std::uint64_t s;
@@ -965,6 +993,7 @@ void random_orders(std::uint64_t seed, unsigned steps) {
 
 int main() {
     start_and_stop();
+    random_numbers_from_the_start();
     advertising_and_finding();
     pairing_we_connect();
     pairing_they_connect();

@@ -127,7 +127,7 @@ def write_review(output):
     path = output / f'Meshable-v{version}-Public-Source-Review.zip'
     with path.open('xb') as stream, ZipFile(stream, 'w', ZIP_DEFLATED) as archive:
         for name, data in sorted(files.items()):
-            info = ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info = ZipInfo(name, package.entry_date(data))
             info.compress_type = ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
             archive.writestr(info, data)

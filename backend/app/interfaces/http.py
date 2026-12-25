@@ -10,19 +10,21 @@ from app.domain.catalog import VARIANTS, profile, REPORT_URL, TESTER_URL
 from app.application import discovery
 from app.application.catalog import CatalogService
 from app.application.capabilities import CAPABILITIES, MATURITY_LABELS
-from app.deployment import inspect_identity, read_expected
+from app.deployment import SCREEN_ASSETS, inspect_identity, read_expected
 from hashlib import sha256
 from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.244"
+SOURCE_VERSION = "0.1.247"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
-    ('getting-started', 'Getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
-    ('messaging', 'Messages and networks', 'Compose contextual fixed-recipient replies, pause, resume, review, correct queued messages, reopen matching saved conversation drafts, browse unread and clean up reviewed read matches, and manage network selection.'),
-    ('controls', 'Controls, power and alerts', 'Learn logical controls, countdowns, Saver, background messaging, reception health, alert lifecycle and unknown battery status.'),
-    ('storage', 'Storage, contacts and backups', 'Explicit saves, local history, SD-surrogate boundaries and recovery.'),
+    ('device', 'Using your device', 'Everyday use of a Pager or T-Deck Plus: keys, typing symbols and capitals, messages, sounds, light, networks and identities on microSD.'),
+    ('private-networks', 'Messages and private networks', 'What the marks beside a message mean, LoRa without Bluetooth, private networks with tamper protection, and inviting people to them.'),
+    ('getting-started', 'Simulator: getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
+    ('messaging', 'Simulator: messages and networks', 'Compose contextual fixed-recipient replies, pause, resume, review, correct queued messages, reopen matching saved conversation drafts, browse unread and clean up reviewed read matches, and manage network selection.'),
+    ('controls', 'Simulator: controls, power and alerts', 'Learn logical controls, countdowns, Saver, background messaging, reception health, alert lifecycle and unknown battery status.'),
+    ('storage', 'Simulator: storage, contacts and backups', 'Explicit saves, local history, SD-surrogate boundaries and recovery.'),
     ('developer', 'Developer build and testing', 'ESP-IDF SDK compile-only prerequisites, evidence and contribution boundaries.'),
 )
 PAGE_ROUTES = frozenset(('/', '/join', '/bluetooth', '/portable-profiles', '/getting-started', '/answers', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
@@ -88,7 +90,7 @@ class Portal:
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.trial = load(ROOT / 'templates/pager-trial.html')
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(f'screen-{name}.png', 'image/png') for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-device-tools', 'deck-contacts', 'deck-chat')]}
+                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
                          for name in ('join', 'bluetooth', 'portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
@@ -329,6 +331,9 @@ class Portal:
             start, _, tail = template.partition('<!-- MAIN_START -->')
             _, _, end = tail.partition('<!-- MAIN_END -->')
             return self.decorate(start + content + end, identity)
+        ready = bool(self.experimental_release() or self.experimental_release(deck=True))
+        template = re.sub(r'<!-- INSTALL_%s -->.*?<!-- /INSTALL -->' % ('LOCKED' if ready else 'OPEN'), '', template, flags=re.S)
+        template = re.sub(r'<!-- /?INSTALL(?:_[A-Z]+)? -->', '', template)
         return self.decorate(template.replace('<!-- DEVICE_CARDS -->', ''.join(cards) or '<p>No registered devices.</p>').replace('<!-- HERO_CAPTURE -->', capture_screen(CAPTURES[2][-1])))
 
     def diagnostics_accepted(self):

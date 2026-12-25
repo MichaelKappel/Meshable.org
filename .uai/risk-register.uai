@@ -4,10 +4,31 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai), [operations](operations.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Same-host build engineering risks: Python/SDK compatibility, exact executable and source identity, interrupted build, private candidate exposure and sensitive logging. Address actual observed failures; host usage and provider notices are owner-managed under [Taboo](taboo.uai). See [acceptance plan](test-plan.uai#same-host-build-acceptance-pending).
+## Current risks
 
-P0: charger default 2 A if uninitialized (manufacturer recommends <=750 mA); existing sketch does not configure PMIC; forbid physical boot until safe board bootstrap reviewed. Wrong SKU, image layout, recovery and regional profile also block flashing. [Hardware safety](../docs/long-term-memory/research/pager-evidence-review.md#hardware-safety).
-P0: one half-duplex radio, receive gaps and ACK timing; no simultaneous networks, bridge or real delivery claim. The SDK builds both targets; host tests and target compiles are still not physical proof. v0.1.215 transmits Meshtastic LoRa from the Pager LR1121, v0.1.216 from the T-Deck Plus SX1262 and v0.1.217 from SX1262 Pagers, after region setup: wrong region choice, untested PA/RF switch settings and an untested driver are open risks; transmission stays user-initiated, client-mute and duty-cycle limited. License review before importing/distributing upstream code. P1: volatile bounded queues, no authentication or retries; shared SPI/I2C/rail contention; UI wake accidental send; battery/BLE trade-off. P1: release catalog lock, checksum not authenticity; no public artifacts or serial access. Hosting: recursive Passenger loader previously reported, live version/TLS unknown; preserve rollback and private app root. Git metadata absent; browser navigation blocked in earlier environment. [Conflict register](../docs/long-term-memory/research/pager-evidence-review.md#evidence-conflicts), [verification](../docs/long-term-memory/architecture/verification-matrix.md#physical-and-release-evidence).
+| Risk | Why it matters | What limits it |
+| --- | --- | --- |
+| The supply drops when screen light and LoRa start on a low battery | Restarts, half-drawn screen (seen on the owner's Pager, cause inferred) | Screen first, radio later; start reason kept; LoRa paused after three restarts in a row. Needs the owner's next log |
+| A radio driver works on the simulated chip and not on air | No proven LoRa message between devices yet; PA, RF switch and TCXO settings are from sources, not measured | Client-only behaviour, duty-cycle and airtime limits, one network at a time; owner tests 2, 9 and 10 |
+| Sound and vibration come from sources, not from a device | Silence, clicks, a weak motor, or one more load on an empty battery | Off except during a chime; a fault is shown in the Sound row and costs only the chime; owner test 4 |
+| Random numbers come from one start value per boot | A bad start value would make keys and message numbers guessable | Taken from the chip's documented noise source before any radio or ADC use, refused when it repeats itself, more mixed in whenever Bluetooth runs |
+| A private network's key is shared by message | Sent the wrong way, everyone could read the network | Only over paired Bluetooth or sealed for the contact, checked twice; tests with a listener and an amateur band |
+| Wrong region chosen | Transmitting outside the law | Two-step touch, region named in the network screens; no power or preset change before the review of report A10 |
+| LR1121 acknowledgements lost (upstream #1376) | Messages look undelivered | Retries; watch in the owner tests |
+| The Pager's 1 MB partition fills up (16% free in v0.1.247) | Later features may not fit | Free space reported every round; retire unused fixture code before resizing (a new layout erases kept data) |
+| Host kills the compiler (memory limit) | No firmware on /install | Named failure, next version is the retry; measured options in [operations](operations.uai#established-root-deployment-and-firmware-path) |
+| Keys on SD cards are not encrypted | Whoever has the card has the identity | Owner's choice for portable cards; said in the guide |
+| Charging policy checked by read-back only | Battery safety | 640 mA, 4.208 V, watchdog off, termination and 12 h timer on, checked every 250 ms; no change without the cell's datasheet |
+| Memory, repository and ZIP drift apart | A new session starts from wrong facts | [Pickup check](operations.uai#picking-the-project-up), size and wording gates in `tools/verify_handoff.py`, ZIP dates that follow content |
+
+## Contracts from before the devices ran (before v200)
+
+These still bind the shared code they describe (Pager Device tools, storage, queues). Where one says that hardware, a driver, a build or an owner is missing, the statement is from its day: see [progress](progress.uai#current-root-milestone).
+
+Same-host build: Python and SDK compatibility, exact executable and source identity, interrupted builds, exposure of private candidates and logs. Act on actual failures; hosting use and provider notices are the owner's under [Taboo](taboo.uai). [Acceptance](test-plan.uai#same-host-build-acceptance-pending).
+
+Charger defaults to 2 A when nobody configures it (the battery allows 750 mA): the firmware sets and verifies its limits first at every start. A wrong device model, image layout or region stays the main way to a bad install. [Hardware safety](../docs/long-term-memory/research/pager-evidence-review.md#hardware-safety).
+One half-duplex radio: gaps in reception while sending, no simultaneous networks, no bridge. Shared SPI, I2C and power rails between display, radio, NFC and card. A checksum is not an authenticity proof. [Conflict register](../docs/long-term-memory/research/pager-evidence-review.md#evidence-conflicts), [verification](../docs/long-term-memory/architecture/verification-matrix.md#physical-and-release-evidence).
 
 P0 additional: watchdog/reset may restore charger defaults; readback is instantaneous and a failed write leaves physical state unknown. [Remaining gate](../docs/long-term-memory/architecture/charger-bootstrap.md#remaining-physical-safety-gate).
 
@@ -31,8 +52,6 @@ SD-06: mistaken format may erase unrelated card data. Never infer incompatible f
 
 Whole-journal lease now encloses slot calls in candidate FS port. Preference and workspace guards detect changed records, not cryptographic identity. Physical identity, bus timing, worker synchronization and FAT32 power-loss durability unverified; a failed release may follow an already-written record, not rollback. Synchronous FS and plaintext privacy remain risks. [Journal transaction contract](../docs/long-term-memory/architecture/journal-transaction.md#implemented-contract).
 
-Remaining blockers: charger preboot safety, expander polarity and board identity, actual QSPI build/boot, vault implementation, RF switch/regulation, protocol licenses and measured battery runtime. Source-level SDK and expander decision does not close G1. [Native decisions](../docs/long-term-memory/research/native-migration-decisions.md#decision-dispositions). [Integrated specification and disposition matrix](../docs/long-term-memory/research/integrated-engineering.md#claim-and-disposition-matrix)
-
 Raw read deadline/CS release and DMA buffer placement remain unvalidated; raw SDK call may block. No physical raw owner or live use. R05 formula images inspected; one cropped denominator reconstructed from table. R02/R08 external visual placeholders remain unresolved.
 
 Benchmark p95/p99 and long SD busy tails separately; nominal throughput and 20 MHz target do not prove latency under contention. [Original](../docs/long-term-memory/research/raw/Meshable%20OS%20SD%20Storage%20Architecture.md#17-performance-benchmarks-and-acceptance-targets).
@@ -44,7 +63,6 @@ XL9555 input change can deassert before polling or on port read. No documented r
 Physical audio stop latency, buffered DMA tail, codec/amp release and settings-observation boundaries unverified. Do not infer immediate silence from logical mute. [Mute cancellation proof](../docs/long-term-memory/reports/mute-cancellation-proof.md#implemented-contracts)
 
 Busy admission may defer indefinitely; native adapter must own regulatory budget/backoff, bounded scheduling, RF/ACK state and checked release. No guarantee of progress or elapsed deadline from one attempt per tick; uncertainty must not become an automatic retry. [R06 recovery](../docs/long-term-memory/research/raw/Meshable%20OS%20Multi-Network%20Architecture.md#15-fault-injection-and-recovery-tests) [TX evidence](../docs/long-term-memory/reports/tx-backpressure-outbox-proof.md#implemented-contracts).
-
 
 CI confidentiality and supply chain: pinned checkout and SDK commit, no uploaded binary, read-only permissions, privacy gate, no self-hosted untrusted PR runner. Hosted image and transitive dependency digests, browser and physical evidence pending. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
 
@@ -130,7 +148,6 @@ Per-stream timestamps detect observable gaps only; aliased phase transitions, ph
 - **N07-Q04** (N07-S020, lines 288–304; reviewed direction / candidate, not target proof): No simulator models all Pager peripherals; HIL is separately gated. Conducted RF setup attenuation proposals are not a sufficient safety plan; require approved bench equipment and exact power budget. Acceptance: Owner authorization, revision/schematic, qualified bench plan and physical recovery evidence before any physical execution. [Original section](../docs/research-reports/Embedded%20QA%20and%20Memory%20Integrity.md#part-b-separately-gated-physical-hil-test-matrix-lilygo-t-lora-pager-lr1121).
 - **N08-Q02** (N08-S012, lines 119–129; reviewed direction / candidate, not target proof): Pager USB chip identity does not establish radio variant; exact LR1121 SKU and recovery evidence required. Browser support claims (including Firefox 151) are dated report leads; capability detect, do not advertise supported flashing. Acceptance: Variant mismatch blocks selection; browser API presence cannot unlock serial writes; authorized physical recovery later. [Original section](../docs/research-reports/Meshable%20Website%20and%20Installer%20Design.md#support-status-levels-l0l5).
 
-
 Ordinary fixed-buffer tail clearing does not settle compiler-resistant wipe, stack copies, plaintext persistence or actual vault security. [Fixed-text tail proof](../docs/long-term-memory/reports/fixed-text-tail-proof.md#implemented-contract)
 
 Out-of-range metadata can no longer construct an out-of-bounds FixedText view; arbitrary raw writes, other memory corruption, secret erasure and native packet security remain open. [Fixed-text view proof](../docs/long-term-memory/reports/fixed-text-view-proof.md#implemented-contract)
@@ -147,25 +164,10 @@ Lifecycle revision guards only single-owner logical transitions, not concurrent 
 
 Host advisory directory lock is cooperative, not a hostile concurrent path mutation/security guarantee; observations and fsync/readback cannot establish physical SD continuity, power-fail durability or real-time scheduling. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
 
-
-Opaque structural frames can carry malformed or hostile payloads; structural success is never semantic success. Tagged layouts are not pinned build receipts, manually constructed fixtures are not upstream captures, radio dispatch remains bypassable in legacy synthetic API. No physical evidence. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Untrusted plaintext may be attacker-controlled; structural correctness and reported reason zero do not authenticate sender or establish delivery. Never present arbitrary Unicode as safe rendered text. Full wire overhead/crypto remains open. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-Public fixture identity is forgeable by design, no authenticated routing metadata and volatile mode resets on process restart; persistent fixture mode blocks IDs from the intact ledger. Provider version mismatch, real identity custody and production anti-rollback are open. No UI trust badge. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-Public fixture identities are forgeable, routing metadata unauthenticated. Unkeyed log can be rewritten or rolled back to valid prefix across restart. No production replay or key security; provider mismatch remains. Commit-before-publication can lose a message but not automatically replay it. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Public phrase is forgeable; full-pair rollback and valid-prefix deletion not detected, metadata exposed, no physical durability or complete secure erase. Failed save blocks and drops public staged edits. Host provider provenance unresolved. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Short 16-bit MAC and public key permit forgery; ECB pattern leakage and unauthenticated routing metadata remain. RAM digest replay resets at restart. Synthetic airtime/clock/access cannot authorize physical emission. Reserved fixture labels and typed diagnostic origins cannot authorize ordinary replies or native routing. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
 ## Invention and recursive engineering
 Process risk: locally successful micro-milestones may repeatedly explore the same narrow design space while the native/provider/storage critical path remains blocked. Mitigate through alternate designs, explicit blocker removal criteria, reusable verification mechanisms and evidence of end-to-end outcomes, not arbitrary code/test quotas. [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice).
 
 New workspace v2 is not understood by old readers; stale v1 recovery is possible on downgrade. Preserve exact backups and compatible reader; no inferred authentication or safe downgrade. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Local installed libcrypto/libssl fail package checksum verification and version comparison; cause unknown. Public fixtures only, production credentials disabled. Selected tool hashes not entire SDK/stdlib/python dependencies; repeat matching not attestation. No physical safety claim. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
 
 A save dispatched before loss or edit may have committed the old snapshot; no rollback. Worker supports a single coordinator/single executor host handoff only. Other journal/media clients must be excluded; deferred discard is not I/O cancellation, no physical deadline or target ABI guarantee. Unknown schema recognition limited to fixed-size intact outer envelope; old readers may recover stale generations. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
 
@@ -173,25 +175,9 @@ Authorization is the last live-token check; an acquired old snapshot may commit 
 
 A matched recheck is an exact byte observation, not proof of authenticity, anti-rollback, physical continuity or permanent write permission. Future writes re-scan under lease. Discarded tentative read cannot become write baseline. Explicit ordinary reload may replace RAM; recheck cannot. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
 
-Host plaintext shelf can expose message bodies/metadata, overlapping snapshots can duplicate entries, trailing deletion/restore can roll back, short write inhibits until inspection. Older backups omit shelf; no repair, partial search salvage or secure erase. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-Plaintext frozen capture can outlive externally edited file bytes; label snapshot, explicit refresh, observed loss closes. No live or hostile race guarantee, secure erase, rollback prevention or physical media detection while storage executor excludes polling. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-Read-only capture can finish after cancellation or media replacement; no stale publication after checked drain, owner poll and revision validation. No I/O cancellation deadline, immediate physical loss guarantee, hostile race defense or production trust. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-Acquired seal can commit old snapshot after user navigates, sleeps or receives newer data. Show verified historical outcome, never imply rollback or clean RAM; owner loss discards publication with uncertainty, explicit restart inspection. No hostile race defense. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-Fixed public nonce extra and deterministic keys are forgeable; session ID reservation is not production nonce custody across restarts. Matched fixture routing is not delivery or ACK authentication; unmatched accepted routing may spend replay ID. Synthetic shared overlap/budget does not cover legacy application queue or physical airtime. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Public outgoing ID ledger can be rolled back or deleted, valid prefixes are accepted after restart, separate directories and old volatile sessions are independent. Unkeyed digest not authentication. Exhaustion/uncertainty blocks, no reset/repair. Synchronous host fsync may stall command loop. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Local callback refusal is not proof of absence of side effects; uncertain stream may partially escape, charge retained and scheduler inhibited. Trusted sink callback and caller time/readiness are host-only. Restart loses modeled charge and uncertainty; do not treat this as production fail-safe recovery. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
 In-flight media replacement, FatFs internal allocation/assertion, SDK blocking, target DMA/ABI and physical power-loss remain unverified. Post-call observation is not a physical interlock or timeout. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
 
 Write window is temporal, not sector ACL. Same-size hostile replacement, physical continuity, power-cut and actual FatFs behavior unverified. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Local candidate consistency is not adversarial filesystem protection or authenticated tool custody; partial failed staging is not a candidate. Preflight is not target build evidence. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
 
 Static storage tradeoff and actual target stack/heap and DMA placement unresolved. [Native resource budget proof](../docs/long-term-memory/reports/native-resource-budget-proof.md#implemented-contract)
 

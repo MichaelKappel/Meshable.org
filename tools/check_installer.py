@@ -127,6 +127,13 @@ class Bench:
             self.page.wait_for_timeout(100)
         raise AssertionError('the installer did not finish: ' + self.status() + '\n' + self.log())
 
+    def wait(self, text, times=1, timeout=15):
+        for _ in range(timeout * 10):
+            if self.log().count(text) >= times:
+                return
+            self.page.wait_for_timeout(100)
+        raise AssertionError(f'never saw {text!r}:\n' + self.log())
+
     def status(self):
         return self.page.locator('#experimental-status').inner_text()
 
@@ -252,6 +259,50 @@ def scenarios(browser, url, images, version):
     assert 'T-Deck' in b.chip('confirms')[0]
     b.done()
     yield 'T-Deck Plus page'
+
+
+    # v0.1.245: a device that keeps restarting after the install (the owner's
+    # Pager on a nearly empty battery) is followed, and the page says why.
+    b = Bench(browser, url, images)
+    b.open(before=used, bootLog=boot_log('power on or RST button'))
+    b.ready()
+    b.page.locator('#experimental-connect button').click()
+    b.wait('Start reason: power on')
+    phase = b.page.locator('#flash-phase')
+    assert 'display ready' in phase.inner_text() and 'HELP' not in b.log()
+    for n in (1, 2, 3):
+        b.page.evaluate('log => simChip.restart(log)', boot_log(
+            f'the supply voltage dropped too low (brownout), while the LoRa radio started, 5 s after start, {n} in a row'))
+        b.wait(f'{n} in a row')
+    b.wait('Meshable display ready', 4)
+    log = b.log()
+    assert log.count('restarted, lost power or was unplugged') == 3 and log.count('charge the battery') == 1, log
+    assert 'Running again after a restart' in phase.inner_text(), phase.inner_text()
+    b.page.locator('#monitor-usb').click()
+    b.wait('Monitor stopped.')
+    assert b.status().startswith('Installed and verified'), b.status()
+    same(b.flash(), expected(images, used), 'restarting device')
+    b.done()
+    yield 'a device that keeps restarting: followed, reason shown, advice given once'
+
+    # Monitor USB alone follows a restart too, and a pulled cable ends it.
+    b = Bench(browser, url, images)
+    b.open(before=used, bootLog=boot_log('power on or RST button'))
+    b.page.evaluate('simChip.powerOn(false)')
+    b.page.locator('#monitor-usb').click()
+    b.wait('Listening at 115200 baud')
+    b.page.evaluate('log => simChip.restart(log)', boot_log('power on or RST button'))
+    b.wait('Meshable display ready')
+    assert 'charge the battery' not in b.log()  # pressing RST is not a problem
+    b.page.evaluate('simChip.unplug()')
+    b.wait('USB did not reconnect by itself', timeout=25)
+    assert b.page.locator('#monitor-usb').inner_text() == 'Monitor USB' and b.chip('erases') == 0
+    b.done()
+    yield 'Monitor USB follows a restart and ends when the cable is pulled'
+
+
+def boot_log(reason):
+    return ['ESP-ROM:esp32s3-20210327', f'I (300) meshable: Start reason: {reason}', 'Meshable display ready: Pager']
 
 
 def run(playwright, images=None):

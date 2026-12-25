@@ -98,13 +98,14 @@ protected:
         return p.add(l.role, l.text.data());
     }
 
-    // A menu row with a coloured icon.
-    static std::size_t menu(ui::Page& p, bool focus, std::uint8_t hue, char icon,
-                            const char* words) noexcept {
-        char left[ui::line_bytes + 1], ic[4];
+    // A menu row with a coloured icon, and its value at the far edge if any.
+    static std::size_t menu(ui::Page& p, bool focus, std::uint8_t hue, char icon, const char* words,
+                            const char* value = nullptr) noexcept {
+        char left[ui::line_bytes + 1], ic[4], right[24];
+        fit(right, sizeof right, "%s ", value ? value : "");  // clear of the scroll mark
         tinted(ic, sizeof ic, hue, icon);
         fit(left, sizeof left, "%s %s", ic, words);
-        return row(p, focus, left, nullptr);
+        return row(p, focus, left, value ? right : nullptr);
     }
 
     static const char* failure_text(Failure f) noexcept {
@@ -154,8 +155,12 @@ protected:
     // needs attention ("waiting", "not sent").
     static void status_mark(const Entry& e, char* out, std::size_t size) noexcept {
         switch (e.status) {
-            case Status::delivered:
-                fit(out, size, " %c%c%c", ui::mk::ink_ok, ui::ic::checks, ui::mk::end);
+            case Status::sent:
+                fit(out, size, " %c%c%c", ui::mk::ink_muted, ui::ic::check, ui::mk::end);
+                return;
+            case Status::delivered:  // green: only the contact can have confirmed it
+                fit(out, size, " %c%c%c", e.proven ? ui::mk::ink_ok : ui::mk::ink_muted,
+                    ui::ic::checks, ui::mk::end);
                 return;
             case Status::sending:
                 fit(out, size, " %c%c%c", ui::mk::ink_muted, ui::ic::clock, ui::mk::end);
@@ -184,10 +189,9 @@ protected:
         std::size_t count{};
     };
 
-    static void wrap(const Entry& e, bool channel, Wrapped& out) noexcept {
+    static void wrap(const Entry& e, const char* t, bool channel, Wrapped& out) noexcept {
         char lines[8][bubble_cols + 1]{};
         std::size_t nl = 0, widest = 0;
-        const char* t = e.text.chars.data();
         while (*t && nl < 8) {
             while (*t == ' ')
                 ++t;

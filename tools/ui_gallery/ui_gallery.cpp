@@ -86,8 +86,15 @@ struct Dev {
         radio.air = &lair;
         lair.radios.push_back(&radio);
         d.app.attach_lora(&node);
-        d.app.attach_nfc(&tag);
+        if (m == Model::pager) d.app.attach_nfc(&tag);  // the T-Deck Plus has no reader
         d.app.set_first_run_setup(true);
+        // The rows each device adds to the list (v0.1.246: Sound).
+        d.app.set_extra(m == Model::pager ? "Device tools" : "Notes (RAM only)");
+        d.app.set_sound(App::Sound::ready, 60);
+        if (m == Model::pager)
+            d.app.set_vibration(App::Toggle::on);
+        else
+            d.app.set_key_light(App::KeyLight::on);
     }
     void key(Key k, char c = 0) { d.key(k, c); }
     void type(const char* s) { d.type(s); }
@@ -215,6 +222,10 @@ void tour(Model model, KeyLabels keys) {
     a.d.app.show();
     a.tick();
     shot(a, "10-home-unread");
+    for (int i = 0; i < 12; ++i) a.key(Key::down);
+    a.key(Key::up);  // vibration or the keyboard light comes last
+    shot(a, "22-sound");
+    for (int i = 0; i < 12; ++i) a.key(Key::up);
     a.d.choose("Alex");
     for (int i = 0; i < 3 && a.d.app.view() != App::View::chat; ++i) a.key(Key::select);
     a.type("Five minutes out. Parking now.");
@@ -260,6 +271,66 @@ void tour(Model model, KeyLabels keys) {
         a.tick();
         shot(a, "15-channel");
     }
+}
+
+// v0.1.247: Sam starts a private network with tamper protection and invites
+// Alex, who joins from the chat.
+void private_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x50, model, keys), b(air, lair, 0x60, model, keys);
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 5; ++i) {
+            a.tick(200);
+            b.tick(200);
+        }
+    };
+    const auto home = [](Dev& x) {
+        for (int i = 0; i < 8 && x.d.app.view() != App::View::list; ++i) x.key(Key::back);
+        x.d.app.show();
+        x.tick();
+    };
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    pair_both(a, b, false);
+    home(a);
+    home(b);
+    if (a.d.choose("My network") && a.d.choose("Start a private")) {
+        a.key(Key::down);
+        shot(a, "23-private");
+        a.key(Key::select);
+        shot(a, "24-private-made");
+    }
+    home(a);
+    if (a.d.choose("AL Alex") && a.d.choose("Invite")) {
+        a.key(Key::up);
+        shot(a, "25-invite");
+        a.key(Key::select);
+        run(1);
+        shot(a, "26-invited");
+    }
+    if (b.d.choose("SA Sam") && b.d.choose("Message")) {
+        shot(b, "27-invitation");
+        b.key(Key::select);
+        shot(b, "28-join");
+        b.key(Key::select);
+        run(2);
+    }
+    home(b);
+    if (b.d.choose("Sam")) {
+        b.type("I am in");
+        b.key(Key::select);
+        run(3);
+    }
+    home(a);
+    if (a.d.choose("Sam")) {
+        a.type("Welcome");
+        a.key(Key::select);
+        run(3);
+        shot(a, "29-private-chat");
+    }
+    home(a);
+    if (a.d.choose("My network") && a.d.choose("Go back")) shot(a, "30-leave");
 }
 
 // v0.1.232: two devices switch LoRa to MeshCore and find each other.
@@ -456,10 +527,12 @@ int main(int argc, char** argv) {
     tour(Model::pager, pager_keys);
     tour(Model::tdeck_plus, deck_keys);
     meshcore_tour(Model::pager, pager_keys);
+    private_tour(Model::pager, pager_keys);
     meshcore_tour(Model::tdeck_plus, deck_keys);
+    private_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (54: the compact device tools
-    // frame, legible Home, ten legible tool screens, the two tours and the
-    // two MeshCore tours).
-    return written.size() == 54 ? 0 : 1;
+    // Every scripted screen must have rendered (71: the compact device tools
+    // frame, legible Home, ten legible tool screens, and for each device the
+    // tour, the MeshCore tour and the private network tour).
+    return written.size() == 71 ? 0 : 1;
 }

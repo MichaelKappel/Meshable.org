@@ -6,6 +6,9 @@ void stub_log(const char*, const char*, const char*);
 inline void stub_log_any(const char* tag, const char* format, const char* arg) {
     stub_log(tag, format, arg);
 }
+inline void stub_log_any(const char* tag, const char* format, char* arg) {
+    stub_log(tag, format, arg);
+}
 template <class... A>
 inline void stub_log_any(const char*, const char*, A...) {}
 #define ESP_LOGI(tag, ...) stub_log_any(tag, __VA_ARGS__)

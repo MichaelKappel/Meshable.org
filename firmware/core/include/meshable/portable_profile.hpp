@@ -279,6 +279,11 @@ public:
     }
     bool menu() const { return creating_ && stage_ == Stage::menu; }
     bool formatting() const { return format_; }
+    // Characters go into a name or a note now.
+    bool typing() const {
+        if (!visible() || !available() || leaving_ || read_only_) return false;
+        return creating_ ? stage_ == Stage::name : !replace_ && !data_.reading;
+    }
     bool expire(std::uint64_t now) {
         if ((replace_ || (creating_ && stage_ != Stage::menu)) && now - review_start_ >= 30000) {
             cancel_setup();

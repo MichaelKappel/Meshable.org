@@ -120,14 +120,27 @@ with make_server('127.0.0.1', 0, application) as server:
                     assert page.locator('#manual-search').is_visible()
                     for query in ('inbox', 'backup', 'SDK'):
                         page.fill('#manual-query', query)
-                        assert page.locator('#manual-results').inner_text() == '1 of 5 chapters'
+                        assert page.locator('#manual-results').inner_text() == '1 of 7 chapters'
                     page.fill('#manual-query', 'no-such-topic')
                     assert page.locator('#manual-empty').is_visible()
                     page.fill('#manual-query', '')
-                    assert page.locator('#manual-results').inner_text() == '5 of 5 chapters'
-                    page.locator('#manual-chapters').get_by_role('link', name='Messages and networks', exact=True).click()
-                    assert page.get_by_role('heading', name='Messages and networks', exact=True).is_visible()
-                    for route in ('/docs/storage', '/devices', '/support', '/terms', '/privacy'):
+                    assert page.locator('#manual-results').inner_text() == '7 of 7 chapters'
+                    page.locator('#manual-chapters').get_by_role('link', name='Simulator: messages and networks', exact=True).click()
+                    assert page.get_by_role('heading', name='Simulator: messages and networks', exact=True).is_visible()
+                    # v0.1.246: the device chapter plays the device's chimes on a press.
+                    page.goto(f'http://127.0.0.1:{server.server_port}/docs/device')
+                    page.evaluate('''() => { window.played = []; const start = AudioBufferSourceNode.prototype.start;
+                        AudioBufferSourceNode.prototype.start = function () { window.played.push(this.buffer.length); return start.call(this); }; }''')
+                    chimes = page.locator('#sound-player button')
+                    assert chimes.count() == 5 and chimes.first.is_visible()
+                    for button in chimes.all():
+                        button.click()
+                    assert page.evaluate('window.played') == [5760, 7680, 6400, 2880, 14080]
+                    page.locator('#sound-volume').fill('0')
+                    assert page.locator('#sound-volume-text').inner_text() == 'off'
+                    chimes.first.click()
+                    assert page.evaluate('window.played.length') == 5
+                    for route in ('/', '/docs/device', '/docs/storage', '/devices', '/support', '/terms', '/privacy'):
                         page.goto(f'http://127.0.0.1:{server.server_port}' + route)
                         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     page.goto(f'http://127.0.0.1:{server.server_port}/status')

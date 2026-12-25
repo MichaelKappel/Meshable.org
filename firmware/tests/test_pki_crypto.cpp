@@ -5,6 +5,7 @@
 // with the key SHA-256(RFC 7748 6.1 shared secret).
 #include "check.hpp"
 #include "meshable/mesh/ccm.hpp"
+#include "meshable/mesh/drbg.hpp"
 #include "meshable/mesh/sha256.hpp"
 #include "meshable/mesh/x25519.hpp"
 #include <string>
@@ -146,11 +147,66 @@ void ccm_vectors() {
     Aes none;
     CHECK(!ccm::encrypt(none, n, nullptr, 0, nullptr, 0, nullptr, t, 8));
 }
+// The random generator (v0.1.247). RFC 6979 takes its k from the same HMAC_DRBG
+// construction, so its published values (A.2.5, P-256 with SHA-256, messages
+// "sample" and "test"; seed = private key | reduced hash) are known answers.
+// The longer run comes from an independent implementation on Python's hmac.
+void drbg_vectors() {
+    const char* key = "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721";
+    struct {
+        const char *hash, *k;
+    } const cases[] = {{"af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+                        "a6e3c57dd01abe90086538398355dd4c3b17aa873382b0f24d6129493d8aad60"},
+                       {"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                        "d16b6ae827f17175e040871a1c7ec3500192c4c92677336ec2537acaee0008e0"}};
+    for (const auto& c : cases) {
+        const auto seed = hex((std::string(key) + c.hash).c_str());
+        Drbg d;
+        std::array<std::uint8_t, 32> out{};
+        CHECK(d.seed(seed.data(), seed.size()) && d.fill(out.data(), out.size()));
+        CHECK(to_hex(out, 32) == c.k);
+    }
+    Drbg d;
+    std::array<std::uint8_t, 70> out{};
+    CHECK(!d.seeded() && !d.fill(out.data(), 4));  // never without a seed
+    std::array<std::uint8_t, 48> seed{};
+    for (std::size_t i = 0; i < seed.size(); ++i)
+        seed[i] = static_cast<std::uint8_t>(i);
+    CHECK(!d.seed(nullptr, 48) && !d.seed(seed.data(), Drbg::seed_min - 1));
+    CHECK(d.seed(seed.data(), seed.size()) && !d.fill(nullptr, 4) && d.fill(out.data(), 4));
+    CHECK(to_hex(out, 4) == "0ffb8087");
+    CHECK(d.fill(out.data(), 70));
+    CHECK(to_hex(out, 70) ==
+          "08767656d3e9669eb668d1e1f5b80d27bb1aee12ff719eeb83e3dce006718c162bd3d88d15164d944b0cc62c"
+          "f20dd7f30418592bfdf1d02627000f89d628e9685cd8fda52490");
+    std::array<std::uint8_t, 32> more{};
+    for (std::size_t i = 0; i < more.size(); ++i)
+        more[i] = static_cast<std::uint8_t>(100 + i);
+    CHECK(d.mix(more.data(), more.size()) && d.mix(nullptr, 0) && d.fill(out.data(), 33));
+    CHECK(to_hex(out, 33) == "8ff8c771c49578fbfa5e51be4f5d4b5e48b6f98d9bd630832ec68b124f8d029244");
+    // A source that is stuck, or gets stuck half way, is no seed; it takes
+    // away the old one too, so nobody goes on with half a start.
+    std::array<std::uint8_t, 48> stuck{};
+    CHECK(!d.seed(stuck.data(), stuck.size()) && !d.seeded() && !d.fill(out.data(), 4));
+    auto half = seed;
+    for (std::size_t i = 24; i < half.size(); ++i)
+        half[i] = half[i - 4];
+    CHECK(!d.mix(half.data(), half.size()) && !d.seeded());
+    for (const std::size_t at : {std::size_t{4}, std::size_t{44}}) {  // once is enough, anywhere
+        auto once = seed;
+        std::memcpy(once.data() + at, once.data() + at - 4, 4);
+        CHECK(!d.seed(once.data(), once.size()));
+    }
+    CHECK(d.mix(more.data(), more.size()) && d.seeded());  // the first good bytes are the seed
+    // Bad bytes mixed into a good state do not hurt it.
+    CHECK(d.mix(stuck.data(), stuck.size()) && d.fill(out.data(), 8));
+}
 }  // namespace
 
 int main() {
     sha256_vectors();
     x25519_vectors();
     ccm_vectors();
+    drbg_vectors();
     return meshable_test::summary("pki_crypto");
 }

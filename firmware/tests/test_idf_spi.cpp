@@ -782,15 +782,13 @@ static int check_radio_probe() {
 }
 // Run the real presentation loop with the native radio and display candidates
 // on SDK doubles. The protocol/audio remain synthetic: no physical RX claim.
-struct SilentPcm final : meshable::pager_audio::PcmPort {
-    bool begin() noexcept override { return true; }
-    meshable::pager_audio::Io offer(const std::int16_t*, std::size_t n,
-                                    std::size_t& used) noexcept override {
-        used = n;
-        return meshable::pager_audio::Io::ready;
+struct SilentSpeaker final : meshable::sound::Speaker {
+    Step open() noexcept override { return Step::done; }
+    std::optional<std::size_t> write(const std::int16_t*, std::size_t n) noexcept override {
+        return n;
     }
-    meshable::pager_audio::Io drain() noexcept override { return meshable::pager_audio::Io::ready; }
-    bool abort() noexcept override { return true; }
+    Step close() noexcept override { return Step::done; }
+    std::size_t buffered() const noexcept override { return 0; }
 };
 static int check_dispatcher() {
     using namespace meshable;
@@ -805,8 +803,8 @@ static int check_dispatcher() {
     Controller controls(shell);
     native_probe::Alert alert;
     Runtime runtime(shell, controls, messages, inbox, alert);
-    SilentPcm pcm;
-    pager_audio::PcmAlert tone(pcm);
+    SilentSpeaker speaker;
+    sound::Player sounds(speaker);
     RadioOwner owner;
     PanelOwner display;
     active = &display;
@@ -817,7 +815,7 @@ static int check_dispatcher() {
     GatedPanel gp(port, gate, clock, 100);
     Presenter presenter(gp);
     Frame frame{};
-    PresentationLoop loop(runtime, shell, controls, presenter, tone, frame);
+    PresentationLoop loop(runtime, shell, controls, presenter, sounds, frame);
     sdk_spi_stub::polling_hook = panel_transfer;
     transfers.clear();
     CHECK(messages.activate(Network::meshcore) == Error::none);

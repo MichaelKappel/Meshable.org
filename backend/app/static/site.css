@@ -222,3 +222,35 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 .news-banner .news-note{margin:0;font-size:.8rem;color:var(--muted);text-align:center}
 @media(max-width:850px){.news-banner{grid-template-columns:minmax(0,1fr)!important}.news-icon{width:52px;height:52px}.news-icon svg{width:28px;height:28px}.news-actions{align-items:flex-start}.news-banner .news-note{text-align:left}}
 @media print{.news-banner{background:white!important;box-shadow:none}.news-banner::before{display:none}}
+
+/* Manual: chimes to try, and the Pager's keys (v0.1.246) */
+.sounds{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:8px 18px 16px;margin:16px 0 22px}
+.sounds ul{list-style:none;margin:0;padding:0}.sounds li{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.prose .sounds li{max-width:none}.sounds li strong,.sounds li span{display:block}.sounds li span{color:var(--muted);font-size:.92rem}
+.sounds button,.sound-volume{display:none}.sounds.ready button{display:inline-block;margin:0;min-width:92px;color:var(--accent);background:#9fe8c814;border:1px solid var(--accent);cursor:pointer}.sounds.ready button:hover{background:#9fe8c82e}.sounds.ready .sound-volume{display:flex;align-items:center;gap:14px;padding-top:16px;flex-wrap:wrap}
+.sound-volume input{flex:1;min-width:140px;max-width:320px;accent-color:var(--accent)}.sound-volume output{min-width:3.5ch;font-variant-numeric:tabular-nums}
+.keymap{margin:18px 0;padding:clamp(8px,2vw,14px);border:1px solid var(--line);border-radius:14px;background:#0b1319}
+.key-row{display:flex;justify-content:center;gap:clamp(2px,.7vw,5px);margin:0 0 5px}
+.key{flex:0 1 42px;min-width:0;height:46px;border:1px solid #35505a;border-radius:8px;background:#16252d;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.key b{font-size:1rem}.key i{font-style:normal;font-family:ui-monospace,monospace;color:var(--accent);font-size:1rem}
+.key.wide{flex-basis:58px}.key.wide b{font-size:clamp(.58rem,2.4vw,.78rem)}.key.bar{flex-basis:240px;height:34px}.key.hot{background:#4a3315;border-color:#c58a3d}.key.hot b{color:#ffd9a0}
+.keymap figcaption{color:var(--muted);font-size:.88rem;margin-top:8px}
+.prose .table-scroll table{margin:0;min-width:520px}.prose .table-scroll th{overflow-wrap:normal}
+/* The network tag form on /join. */
+.join-guide #make label{display:block;margin-top:14px;font-weight:600}.join-guide #make p>label{margin:0;font-weight:400}
+.join-guide #make :is(select,input[type=text]){display:block;width:100%;max-width:560px;margin:6px 0 0;padding:11px 12px;color:var(--ink);background:#0c141a;border:1px solid var(--line);border-radius:10px;font:inherit}
+.join-guide #make input[type=checkbox]{width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--accent)}.join-guide #make label:has(:disabled){color:var(--muted)}
+.join-guide #make button{margin:14px 8px 0 0;cursor:pointer}.join-guide #make-build{background:var(--accent);color:#10231a;border:1px solid var(--accent);font-weight:700}.join-guide #make button:disabled{opacity:.5;cursor:default}
+/* The marks beside a message, as the device draws them. */
+.mark{color:var(--muted);letter-spacing:-.32em;padding-right:.32em;font-weight:700}.mark.sure{color:#7bdc65}th:has(>.mark){white-space:nowrap}
+.prose>.screen-shot{max-width:520px}
+@media(min-width:701px){.path-grid.pairs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Both devices side by side on a phone too, without scrolling sideways. */
+@media(max-width:600px){.prose .table-scroll table.fits{min-width:0;font-size:.86rem;line-height:1.4}.prose .table-scroll table.fits :is(th,td){padding:10px 5px}.table-scroll table.fits :is(th,td):first-child{padding-left:0}.table-scroll table.fits code{font-size:.8rem}}
+@media print{.sounds.ready button,.sounds.ready .sound-volume{display:none}.keymap{background:white}.key{background:white;color:black}}
+
+/* Home: two real screens instead of the simulator frame (v0.1.246) */
+.hero-screens{display:grid;gap:14px}.hero-screens img{display:block;width:100%;height:auto;image-rendering:pixelated;border:6px solid #070a0c;border-radius:12px;box-shadow:0 0 0 1px #53656c,0 14px 34px #0007}
+/* Shrunk pixel art keeps its strokes on phones (v0.1.246). */
+@media(max-width:700px){.screen-shot img,.hero-screens img{image-rendering:auto}}
+.launch-strip a+a{display:block;margin-top:4px}

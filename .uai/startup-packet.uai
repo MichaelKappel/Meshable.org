@@ -1,61 +1,27 @@
 # startup-packet
 record: dualmesh.startup-packet
 review_state: inspected; human review pending
-**Read first after the protected anchors:** [Established root deployment and firmware path](operations.uai#established-root-deployment-and-firmware-path). This records the already-established end-to-end owner workflow. Real firmware via the live installer is the immediate objective; all older deployment guidance is subordinate to this route. Never restart completed SDK/inspection work.
-
 
 Shared knowledge: see [agent-pickup](agent-pickup.uai), [architecture](architecture.uai), [constraints](constraints.uai), [decisions](decisions.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [next-actions](next-actions.uai), [operations](operations.uai), [progress](progress.uai), [receiver-brief](receiver-brief.uai), [risk-register](risk-register.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Current owner policy: [context integrity and purpose-bound retention](memory-maintenance.uai#owner-directed-context-integrity-and-purpose-bound-retention) governs memory. Obsolete instructions must not be loaded or automatically archived; older guidance is nonauthoritative.
+**After the protected anchors, read the [established root deployment and firmware path](operations.uai#established-root-deployment-and-firmware-path).** The owner deploys one root ZIP; the site builds the firmware on its own host and offers it on /install. All older deployment guidance is subordinate to it.
 
-Current pickup: same-host Flash First compilation, repeat comparison, inspection recovery and static linkage review are owner-recorded complete for the original v186 candidate. See [current progress](progress.uai#current-root-milestone) and [next priority](next-actions.uai#current-maintenance-priority) for the current milestone and next step. G0/G1 and release remain open. Do not replay completed operations. Research dispositions are in the [intake ledger](intake-outcome-ledger.uai).
+Where the truth is, one owner per question:
 
-Current-state authority: [progress](progress.uai) owns current implementation and fresh verification; [next actions](next-actions.uai#current-maintenance-priority) owns priority. Retained milestone and research-route paragraphs below describe scoped evidence, not fresh test runs, present-tense release permission or independent proof. Public source check-ins are owner-controlled; the current local milestone is not a release. Earlier private-only, version-specific and dual-root directions are historical where superseded.
+| Question | Record |
+| --- | --- |
+| What exists, what was seen on a device, what was verified | [progress](progress.uai#current-root-milestone) |
+| What to do next, and what the owner is asked to test | [next actions](next-actions.uai#current-maintenance-priority) |
+| How to pick up, build, check, package and hand off | [operations](operations.uai#picking-the-project-up) |
+| What the owner decided, in their words | [decisions](decisions.uai#current-owner-approved-build-direction) |
+| What must never happen | [taboo](taboo.uai), [constraints](constraints.uai) |
+| How this memory is kept | [memory maintenance](memory-maintenance.uai#keeping-memory-and-handoff-in-step) |
+| What each past round did | [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211), evidence only |
 
-Retained bounded record validation and archive verification ownership: [implementation and limits](../docs/long-term-memory/reports/bounded-record-validation-proof.md#implemented-contract). Canonical two-pass decode, direct history-only archive encoding, bounded scans, exact host-owned verification scratch, read-only semantic recovery; no schema or hardware change.
+The [next prompt](next-recursive-prompt.uai) sums this up for a new session and never adds facts of its own. If two records disagree, the code and a fresh check win; correct the record.
 
-Retained conversation draft continuity: [implementation and limits](../docs/long-term-memory/reports/conversation-draft-continuity-proof.md#implemented-contract). Exact network/address saved-draft review binds separate draft revision and navigation; no automatic send/save/replay. No schema or hardware change.
+Read AGENTS.md and the exact [startup order](index.uai), scan both intake buckets, then the design record of the part you will change. The devices run real firmware since v202 and have been in the owner's hands since December 2026: text that speaks of a missing SDK, detached probes, a locked installer or a ban on flashing is from before that and does not apply. What still applies: the agent has no authority to push, deploy, release, flash or operate a device; the owner does that.
 
-Read AGENTS.md and the exact [startup order](index.uai), including protected anchors. Apply [memory hygiene](memory-maintenance.uai), scan both intake buckets, inspect code and evidence. [Current progress](progress.uai) and [next actions](next-actions.uai) are the live implementation status; [recursive prompt](next-recursive-prompt.uai) directs continuation. G0 original receipt/candidate acceptance and G1 safe board bootstrap remain open; no publication, device operations, flashing or formatting authority.
+Research: [routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry), [engineering sections](../docs/long-term-memory/research/section-coverage-ledger.md#section-registry), [hardware sections](../docs/long-term-memory/research/hardware-section-ledger.md#section-registry), [returned reports](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes), [batch 1c44](../docs/long-term-memory/research/batch-1c44-reports-intake.md#finding-dispositions). Read the original section before changing a subsystem it covers; semantic review of all sections is not complete. [Owner continuity protocol](../docs/long-term-memory/research/owner-continuity-protocol.md#1-mandatory-startup-and-authority).
 
-Retrieve task-specific proofs through the [durable ledger](long-term-memory.uai), and original sections through [research routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry), [engineering sections](../docs/long-term-memory/research/section-coverage-ledger.md#section-registry), and [hardware sections](../docs/long-term-memory/research/hardware-section-ledger.md#section-registry). Read the [owner continuity protocol](../docs/long-term-memory/research/owner-continuity-protocol.md#1-mandatory-startup-and-authority). Semantic review remains incomplete. Apply the current [publication decision](decisions.uai#github-import-and-software-licensing-direction) and [disclosure policy](memory-maintenance.uai) before interpreting historical owner instructions: private-only packaging and old dual-root layout are superseded, but protected anchors and genuine private evidence remain protected.
-
-Retained outbox evidence: [Outbox attempt proof](../docs/long-term-memory/reports/outbox-attempt-proof.md#implemented-contract). Prior retained UI evidence: [composer byte-budget proof](../docs/long-term-memory/reports/composer-byte-budget-proof.md#implemented-contract). For other subsystems, consult the owning [architecture](architecture.uai), [constraints](constraints.uai), [test plan](test-plan.uai), [style](style.uai) and [operations](operations.uai). Eight independent assignments returned; [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes) identifies exact originals, focused routes and unresolved review. Do not load historical reports as current truth.
-
-Retained offline protocol-envelope milestone and structural proof: [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-Retained outgoing/correlation and shared dispatcher checkpoint: retrieve public encoder, exact ticket, retained cross-network synthetic charge and replay limits before protocol or radio changes. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-Retained outbound custody checkpoint: review distinct incoming/outgoing ledger domains, exact commit-before-capture and rollback limitations before changing protocol, storage or backup. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-Retained checked local dispatch and bound ingress checkpoint: review exact sink outcomes, uncertainty/charge and verified routing integration before changing protocol or radio ownership. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
-
-Retained native candidate and truth boundary: read the durable mounted FAT proof before any board/SD change; exact old contracts remain authoritative. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Retained native storage checkpoint: retrieve explicit write-window and non-truncating replacement proof before modifying storage. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Retained build-tooling evidence: shared SDK preflight, repeat recovery, and receipt/layout continuity through candidate promotion. [Native SDK preflight and candidate custody](../docs/long-term-memory/reports/native-preflight-and-candidate-custody-proof.md#implemented-contract)
-
-Retained inbox triage: [Inbox triage and reviewed local removal](../docs/long-term-memory/reports/inbox-triage-review-proof.md#implemented-contract).
-
-Retained native diagnostic resource evidence: [Native resource budget proof](../docs/long-term-memory/reports/native-resource-budget-proof.md#implemented-contract)
-
-Historical/retained evidence: [Receipt-bound native stack reports](../docs/long-term-memory/reports/native-stack-receipt-proof.md#implemented-contract).
-
-Historical/retained evidence: [Shared-bus display admission](../docs/long-term-memory/reports/display-bus-admission-proof.md#implemented-contract).
-
-Historical/retained evidence: [proof](../docs/long-term-memory/reports/native-panel-transport-proof.md#implemented-contract).
-
-Historical/retained evidence: [Reviewed return to RAM draft](../docs/long-term-memory/reports/queued-draft-return-proof.md#implemented-contract).
-
-Retained integration route: [native build integration review and readiness workshop](../docs/long-term-memory/reports/native-build-integration-review-proof.md#implemented-contract). Ask owner for private SDK host or scoped public compile-only authority; no automatic remote action.
-
-Retained brand assets: [owner branding proof](../docs/long-term-memory/reports/owner-brand-assets-proof.md#implemented-contract).
-
-Retained transparent logo: [transparent compositing](../docs/long-term-memory/reports/transparent-brand-compositing-proof.md#implemented-contract).
-
-Retained contact capture and local label search: [host contract](../docs/long-term-memory/reports/contact-capture-label-search-proof.md#implemented-contract). Preserve exact network/address identity, reviewed capture, explicit save and unverified display. Python recognizes single trailing slash aliases only on known public pages; host authorization remains separate.
-
-## Current native research and checked runtime handoff
-
-Owner correction: read the automatic delivery rule in [operations](operations.uai#established-root-deployment-and-firmware-path). Build success for actual experimental firmware must automatically populate the live installer; no later manual publication.
+Earlier host-only milestones (fixtures, archive shelf, sealed workspace, native custody) are reached through the [durable ledger](long-term-memory.uai) when a task needs them. They are not startup reading.

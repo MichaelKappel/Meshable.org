@@ -1,6 +1,6 @@
 #pragma once
 #include <algorithm>
-// Conversation history and delivery policy for Bluetooth messages.
+// Conversation history and delivery policy for messages on every network.
 // History is kept in RAM only and is cleared by a restart.
 #include "link.hpp"
 
@@ -10,6 +10,7 @@ enum class Direction : std::uint8_t { incoming, outgoing };
 enum class Status : std::uint8_t {
     received,
     sending,    // queued or on its way
+    sent,       // to a channel: on the air, nobody confirms those
     delivered,  // the contact's device accepted it
     waiting,    // not delivered yet; will retry
     failed,     // gave up
@@ -21,6 +22,10 @@ struct Entry {
     Status status{};
     Failure failure{};  // last failure for outgoing messages
     bool unread{};
+    // Delivered, and the receipt can only come from the contact: over the
+    // paired Bluetooth link, or made with a key only the two devices have. A
+    // Meshtastic receipt without that proof could be anyone's on the channel.
+    bool proven{};
     std::uint8_t attempts{};
     std::uint32_t token{};
     std::uint64_t id{}, created{}, due{};
@@ -32,6 +37,9 @@ public:
     static constexpr std::size_t capacity = 48, seen_capacity = 32;
     // Retry an out-of-range contact for this long before giving up.
     static constexpr std::uint64_t give_up_ms = 15 * 60 * 1000;
+    // A message on its way is left alone this long. Its result comes sooner;
+    // this is for a result that was lost, such as by switching networks.
+    static constexpr std::uint64_t flight_ms = 2 * 60 * 1000;
 
     std::size_t size() const noexcept { return size_; }
     // Oldest first.
@@ -77,14 +85,19 @@ public:
         return Arrival::added;
     }
 
-    // The next outgoing message that is due, oldest first.
+    // Nothing more happens to it by itself.
+    static bool finished(const Entry& e) noexcept {
+        return e.status == Status::sent || e.status == Status::delivered ||
+               e.status == Status::failed;
+    }
+    // An outgoing message to send now.
+    static bool is_due(const Entry& e, std::uint64_t now) noexcept {
+        return e.direction == Direction::outgoing && !finished(e) && now >= e.due;
+    }
+    // The oldest of them.
     const Entry* due(std::uint64_t now) const noexcept {
-        for (std::size_t i = 0; i < size_; ++i) {
-            const auto& e = items_[(head_ + i) % capacity];
-            if (e.direction == Direction::outgoing &&
-                (e.status == Status::sending || e.status == Status::waiting) && now >= e.due)
-                return &e;
-        }
+        for (std::size_t i = 0; i < size_; ++i)
+            if (is_due(*at(i), now)) return at(i);
         return nullptr;
     }
 
@@ -95,17 +108,29 @@ public:
         return true;
     }
 
-    void attempt(std::uint32_t token) noexcept {
+    void attempt(std::uint32_t token, std::uint64_t now) noexcept {
         if (auto* e = find(token)) {
             if (e->attempts < 255) ++e->attempts;
             e->status = Status::sending;
+            e->due = now + flight_ms;
         }
     }
 
-    bool delivered(std::uint32_t token) noexcept {
+    // A second receipt, from the other network, can still add the proof.
+    bool delivered(std::uint32_t token, bool proven) noexcept {
         auto* e = find(token);
-        if (!e || e->status == Status::delivered) return false;
+        if (!e) return false;
+        const bool news = e->status != Status::delivered || (proven && !e->proven);
         e->status = Status::delivered;
+        e->failure = Failure::none;
+        e->proven = e->proven || proven;
+        return news;
+    }
+    // A message to a channel went on the air.
+    bool sent(std::uint32_t token) noexcept {
+        auto* e = find(token);
+        if (!e || e->status == Status::sent) return false;
+        e->status = Status::sent;
         e->failure = Failure::none;
         return true;
     }
@@ -114,7 +139,7 @@ public:
     // Refused or a broken bond: stop at once, retrying cannot help.
     bool not_delivered(std::uint32_t token, Failure why, std::uint64_t now) noexcept {
         auto* e = find(token);
-        if (!e || e->status == Status::delivered || e->status == Status::failed) return false;
+        if (!e || finished(*e)) return false;
         e->failure = why;
         if (why == Failure::rejected || why == Failure::security || why == Failure::invalid ||
             why == Failure::too_long || now - e->created >= give_up_ms) {
@@ -222,8 +247,7 @@ private:
             std::size_t victim = capacity;
             for (std::size_t i = 0; i < size_; ++i) {
                 const auto& e = items_[(head_ + i) % capacity];
-                if (e.direction == Direction::incoming || e.status == Status::delivered ||
-                    e.status == Status::failed) {
+                if (e.direction == Direction::incoming || finished(e)) {
                     victim = i;
                     break;
                 }

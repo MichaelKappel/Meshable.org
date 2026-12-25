@@ -8,14 +8,25 @@ namespace meshable::pager_app {
 // network ownership is not.
 struct PreferencesState {
     std::uint8_t brightness{75}, volume{60};
-    bool keyboard_light{true}, mute{false}, saver{false};
+    bool keyboard_light{true}, mute{false}, saver{false}, vibrate{true};
     bool valid() const noexcept {
         return brightness >= 25 && brightness <= 100 && brightness % 25 == 0 && volume <= 100 &&
                volume % 20 == 0;
     }
     bool operator==(const PreferencesState& b) const noexcept {
         return brightness == b.brightness && volume == b.volume &&
-               keyboard_light == b.keyboard_light && mute == b.mute && saver == b.saver;
+               keyboard_light == b.keyboard_light && mute == b.mute && saver == b.saver &&
+               vibrate == b.vibrate;
+    }
+    // What the speaker gets.
+    unsigned sound() const noexcept { return mute ? 0u : volume; }
+    // The next choice for the sound: a step louder, and off after the loudest.
+    PreferencesState louder() const noexcept {
+        auto next = *this;
+        next.mute = false;
+        if (!mute || !volume)
+            next.volume = volume >= 100 ? 0 : static_cast<std::uint8_t>(volume + 20);
+        return next;
     }
 };
 using SettingsBlob = std::array<std::uint8_t, 16>;
@@ -28,31 +39,34 @@ inline std::uint32_t settings_crc(const SettingsBlob& blob) noexcept {
     }
     return ~crc;
 }
+// Bit 3 (v0.1.246) is set only while vibration is off, so that settings nobody
+// changed stay readable for older versions.
 inline SettingsBlob encode_settings(const PreferencesState& state) noexcept {
-    SettingsBlob blob{'M',
-                      'S',
-                      'P',
-                      1,
-                      state.brightness,
-                      state.volume,
-                      static_cast<std::uint8_t>((state.keyboard_light ? 1 : 0) |
-                                                (state.mute ? 2 : 0) | (state.saver ? 4 : 0)),
-                      0,
-                      0,
-                      0,
-                      0,
-                      0,
-                      0,
-                      0,
-                      0,
-                      0};
+    SettingsBlob blob{
+        'M',
+        'S',
+        'P',
+        1,
+        state.brightness,
+        state.volume,
+        static_cast<std::uint8_t>((state.keyboard_light ? 1 : 0) | (state.mute ? 2 : 0) |
+                                  (state.saver ? 4 : 0) | (state.vibrate ? 0 : 8)),
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0};
     auto crc = settings_crc(blob);
     for (unsigned i = 0; i < 4; ++i)
         blob[12 + i] = static_cast<std::uint8_t>(crc >> (8 * i));
     return blob;
 }
 inline bool decode_settings(const SettingsBlob& blob, PreferencesState& output) noexcept {
-    if (blob[0] != 'M' || blob[1] != 'S' || blob[2] != 'P' || blob[3] != 1 || (blob[6] & 0xf8u))
+    if (blob[0] != 'M' || blob[1] != 'S' || blob[2] != 'P' || blob[3] != 1 || (blob[6] & 0xf0u))
         return false;
     for (unsigned i = 7; i < 12; ++i)
         if (blob[i]) return false;
@@ -60,8 +74,8 @@ inline bool decode_settings(const SettingsBlob& blob, PreferencesState& output) 
     for (unsigned i = 0; i < 4; ++i)
         crc |= static_cast<std::uint32_t>(blob[12 + i]) << (8 * i);
     if (crc != settings_crc(blob)) return false;
-    PreferencesState state{blob[4], blob[5], bool(blob[6] & 1), bool(blob[6] & 2),
-                           bool(blob[6] & 4)};
+    PreferencesState state{blob[4],           blob[5],           bool(blob[6] & 1),
+                           bool(blob[6] & 2), bool(blob[6] & 4), !(blob[6] & 8)};
     if (!state.valid()) return false;
     output = state;
     return true;

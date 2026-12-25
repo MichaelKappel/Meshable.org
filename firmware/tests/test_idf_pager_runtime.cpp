@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
+#include <vector>
 #include "check.hpp"
 using namespace meshable;
 using namespace native_pager;
@@ -18,6 +19,9 @@ struct Board : BoardOwner {
     FakeSpiDevice panel;
     std::uint64_t epoch{1};
     bool safe{true}, released{true}, light{}, latched{}, data{};
+    bool keys_lit{}, keys_fail{};
+    unsigned key_changes{};
+    pager_app::SettingsPort* settings{};
     unsigned fail_spi_at{}, transfers{}, pixel_writes{}, hides{}, latches{};
     std::uint8_t command{};
     static Board* running;
@@ -81,6 +85,17 @@ struct Board : BoardOwner {
     bool light_level(unsigned p) noexcept override {
         return p >= 25 && p <= 100 && runtime_epoch().has_value();
     }
+    bool keyboard_light(bool on) noexcept override {
+        if (keys_fail) return false;
+        key_changes += on != keys_lit;
+        keys_lit = on;
+        return true;
+    }
+    pager_app::SettingsPort* settings_port() noexcept override { return settings; }
+    sound::Speaker* output{};
+    sound::Speaker* speaker() noexcept override { return output; }
+    sound::Motor* shaker{};
+    sound::Motor* motor() noexcept override { return shaker; }
     static esp_err_t transmit(spi_device_handle_t h, spi_transaction_t* t) {
         auto& b = *running;
         if (h != &b.panel || !t || !t->tx_buffer || !t->length || t->length % 8)
@@ -113,8 +128,50 @@ pager_input::KeyMap mapping() {
     map[0] = {true, pager_app::Action::toggle_saver, 0};
     map[1] = {true, pager_app::Action::screen_off, 0};
     map[2] = {true, pager_app::Action::select, 0};
+    map[3] = {true, pager_app::Action::toggle_keyboard_light, 0};
     return map;
 }
+// A speaker that takes everything at once and plays it in no time.
+struct FakeSpeaker final : sound::Speaker {
+    std::vector<std::int16_t> heard{};
+    unsigned opens{}, closes{};
+    bool on{}, fails{};
+    Step open() noexcept override {
+        if (fails) return Step::failed;
+        on = true;
+        ++opens;
+        return Step::done;
+    }
+    std::optional<std::size_t> write(const std::int16_t* p, std::size_t n) noexcept override {
+        heard.insert(heard.end(), p, p + n);
+        return n;
+    }
+    Step close() noexcept override {
+        closes += on;
+        on = false;
+        return Step::done;
+    }
+    std::size_t buffered() const noexcept override { return 0; }
+    std::size_t take() {
+        const auto n = heard.size();
+        heard.clear();
+        return n;
+    }
+};
+struct FakeMotor final : sound::Motor {
+    unsigned starts{};
+    bool power{};
+    bool motor_power(bool on) noexcept override {
+        starts += on && !power;
+        power = on;
+        return true;
+    }
+    bool motor_read(std::uint8_t, std::uint8_t& value) noexcept override {
+        value = 0;
+        return power;
+    }
+    bool motor_write(std::uint8_t, std::uint8_t) noexcept override { return power; }
+};
 struct Graph {
     Board board;
     Clock clock;
@@ -125,7 +182,71 @@ struct Graph {
         return true;
     }
 };
+struct SettingsMemory final : pager_app::SettingsPort {
+    pager_app::SettingsBlob kept{};
+    bool has{};
+    unsigned writes{};
+    pager_app::StorageRead read(pager_app::SettingsBlob& out) noexcept override {
+        if (!has) return pager_app::StorageRead::missing;
+        out = kept;
+        return pager_app::StorageRead::ok;
+    }
+    bool write(const pager_app::SettingsBlob& b) noexcept override {
+        kept = b;
+        ++writes;
+        return has = true;
+    }
+};
+// v0.1.245 (owner: "keyboard should illuminate and it is not"): the keys are
+// lit exactly while the screen is, unless switched off or saving energy.
+void keyboard_light() {
+    using State = IdfPagerRuntime::State;
+    SettingsMemory memory;
+    {
+        Graph g;
+        g.board.settings = &memory;
+        CHECK(g.app.start() && !g.board.keys_lit);
+        while (!g.app.visible())
+            if (g.board.keys_lit || !g.ticks(1)) break;
+        CHECK(g.app.visible() && g.ticks(5) && g.board.keys_lit && g.board.key_changes == 1);
+        g.board.press(2);  // screen off
+        CHECK(g.ticks(20) && !g.board.light && !g.board.keys_lit);
+        g.board.press(3);
+        CHECK(g.ticks(100) && g.board.light && g.board.keys_lit);
+        g.board.press(1);  // Energy Saver
+        CHECK(g.ticks(100) && g.board.light && !g.board.keys_lit);
+        g.board.press(1);
+        CHECK(g.ticks(100) && g.board.keys_lit);
+        const auto writes = memory.writes;
+        g.board.press(4);  // the keyboard light itself
+        CHECK(g.ticks(100) && g.board.light && !g.board.keys_lit);
+        // Saved once, a moment after the last change.
+        const auto until = g.clock.now + 3000000;
+        while (g.clock.now < until && g.ticks(1)) {
+        }
+        CHECK(g.app.state() == State::running && memory.writes == writes + 1);
+        CHECK(g.app.retire() && !g.board.keys_lit);
+    }
+    {
+        // The choice is kept over a restart, and can be taken back.
+        Graph g;
+        g.board.settings = &memory;
+        CHECK(g.app.start() && g.ticks(100) && g.board.light && !g.board.keys_lit);
+        g.board.press(4);
+        CHECK(g.ticks(100) && g.board.keys_lit);
+        // A stop turns it off.
+        ++g.board.epoch;
+        CHECK(g.app.step() == State::fault && !g.board.keys_lit);
+    }
+    {
+        // A light that does not answer never stops the device.
+        Graph g;
+        g.board.keys_fail = true;
+        CHECK(g.app.start() && g.ticks(200) && g.app.state() == State::running && g.board.light);
+    }
+}
 int main() {
+    keyboard_light();
     using State = IdfPagerRuntime::State;
     using Fault = IdfPagerRuntime::Fault;
     {
@@ -291,6 +412,10 @@ int main() {
         sim::Device other(air, 0x20, contacts::Model::tdeck_plus, contacts::deck_keys);
         BtBoard board;
         board.app = &bt;
+        FakeSpeaker speaker;
+        FakeMotor motor;
+        board.output = &speaker;
+        board.shaker = &motor;
         Clock clock;
         auto map = mapping();
         map[3] = {true, pager_app::Action::character, 'b'};
@@ -360,6 +485,7 @@ int main() {
         CHECK(ticks(100));  // the presenter paints a full frame before lighting
         CHECK(bt.stage() == contacts::App::Stage::code && !app.frame().blank && board.light &&
               shows("482 913"));  // the code lights the screen
+        CHECK(speaker.take() == sound::length(sound::Chime::pairing));  // and is heard
         board.press(3);
         CHECK(ticks(10));  // Enter: the codes match
         other.key(contacts::Key::character, 'y');
@@ -368,6 +494,7 @@ int main() {
             CHECK(ticks(5));
         }
         CHECK(bt.state().book.size() == 1 && shows("Paired with T-Deck 3F20."));
+        CHECK(ticks(20) && speaker.take() == sound::length(sound::Chime::paired) && !speaker.on);
         board.press(5);
         CHECK(ticks(10) && shows("T-Deck 3F20"));
         board.press(5);
@@ -393,7 +520,60 @@ int main() {
         other.tick();
         CHECK(ticks(100) && !app.frame().blank && board.light);
         CHECK(bt.unread() == 1 && row(12).find("B: Bluetooth contacts (1 new)") == 0);
-        CHECK(app.retire());
+        // v0.1.246: heard with the screen off, and in Energy Saver as well.
+        CHECK(speaker.take() == sound::length(sound::Chime::message) && !speaker.on);
+        board.press(1);
+        CHECK(ticks(20) && row(0).find("SAVER ON") != std::string_view::npos);
+        board.press(2);
+        CHECK(ticks(20) && app.frame().blank);
+        other.type("again");
+        other.key(contacts::Key::select);
+        other.tick();
+        CHECK(ticks(100) && speaker.take() == sound::length(sound::Chime::message));
+        board.press(1);
+        CHECK(ticks(20));
+        // Off means silent, not deaf: the message still lights the screen.
+        const auto still = [&] {  // lets a vibration in progress end
+            for (unsigned i = 0; i < 40; ++i) {
+                clock.now += 50000;
+                if (!ticks(1)) return false;
+            }
+            return !motor.power;
+        };
+        CHECK(still());
+        const auto shaken = motor.starts;
+        auto quiet = app.settings().value();
+        quiet.mute = true;
+        CHECK(app.settings().replace(quiet));
+        board.press(2);
+        CHECK(ticks(20) && app.frame().blank);
+        other.type("quietly");
+        other.key(contacts::Key::select);
+        other.tick();
+        CHECK(ticks(100) && !app.frame().blank && speaker.take() == 0);
+        CHECK(motor.starts == shaken + 1);  // felt instead
+        CHECK(still());
+        quiet.mute = false;
+        CHECK(app.settings().replace(quiet));
+        // A speaker that fails, or a stop in the middle of a chime.
+        const auto send = [&](const char* words) {
+            other.type(words);
+            other.key(contacts::Key::select);
+            other.tick();
+        };
+        speaker.fails = true;
+        for (const char* words : {"one", "two", "three", "four"}) {
+            send(words);
+            CHECK(ticks(50) && app.state() == State::running && !speaker.on);
+        }
+        CHECK(speaker.take() == 0);
+        speaker.fails = false;
+        quiet.volume = 100;
+        CHECK(app.settings().replace(quiet));
+        send("loud");
+        CHECK(ticks(3) && speaker.on && motor.power);
+        ++board.epoch;
+        CHECK(app.step() == State::fault && !speaker.on && !motor.power);
     }
     std::cout << "Native Pager runtime: charger inhibition, non-fatal battery telemetry, real "
                  "driver path, keys, display, offline RF, Bluetooth contacts, fault latching\n";

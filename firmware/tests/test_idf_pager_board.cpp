@@ -1,5 +1,8 @@
+#include "bootloader_random.h"
+#include "esp_random.h"
 #include "../native-idf/main/idf_stock_pager.hpp"
 #include <cstdlib>
+#include <string>
 #include <string_view>
 #include <iostream>
 #include "check.hpp"
@@ -48,12 +51,15 @@ extern "C" std::int64_t esp_timer_get_time() {
 }
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
 extern "C" void app_main();
-static unsigned entry_logs{};
+static std::string entry_log;
 static bool identified{};
-void stub_log(const char*, const char*, const char* msg) {
-    if (!entry_logs)
+void stub_log(const char*, const char* format, const char* msg) {
+    if (entry_log.empty())
         identified = std::string_view(msg) == "MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1";
-    ++entry_logs;
+    entry_log += format;
+    entry_log += '|';
+    entry_log += msg;
+    entry_log += '\n';
 }
 #endif
 struct Clock final : pager_bus::SpiClock {
@@ -111,6 +117,7 @@ static void init_peripheral(FakeI2cDevice& d, std::uint16_t address) {
     }
 }
 static void reset() {
+    sdk_i2s_stub::reset();
     sdk_i2c_alloc_stub::reset();
     sdk_i2c_alloc_stub::on_add = init_peripheral;
     sdk_gpio_stub::levels.fill(1);
@@ -124,18 +131,154 @@ static void reset() {
     stock = held_key = pmic_first = false;
     entry_saw_light = entry_reapplied = false;
 }
+#ifndef MESHABLE_NATIVE_STOCK_PAGER
+// v0.1.246: the speaker on the real board owner. Clocks before the sound chip,
+// the amplifier last on and first off, and no other switch touched.
+static void speaker() {
+    using Step = sound::Speaker::Step;
+    auto& expander = sdk_i2c_alloc_stub::bus.devices[3];
+    auto& codec = sdk_i2c_alloc_stub::bus.devices[4];
+    const auto amplifier = [&] { return (expander.registers[2] & 0x02) != 0; };
+    const auto open = [&](sound::Speaker& s) {
+        unsigned steps = 1;
+        for (auto r = s.open();; r = s.open(), ++steps) {
+            CHECK(r != Step::busy || !amplifier());
+            CHECK(r != Step::busy || sdk_i2s_stub::enabled);
+            CHECK(!amplifier() || codec.registers[0x32] == 0xbf);
+            if (r != Step::busy) return std::pair{r, steps};
+        }
+    };
+    const auto close = [&](sound::Speaker& s) {
+        auto r = s.close();
+        CHECK(!amplifier() || sdk_i2c_stub::before_transfer);  // off first
+        while (r == Step::busy)
+            r = s.close();
+        CHECK(!amplifier());
+        return r;
+    };
+    reset();
+    Commissioning c;
+    IdfPagerBoard b(c);
+    CHECK(!b.speaker() && b.open());
+    REQUIRE(b.speaker());
+    auto& s = *b.speaker();
+    const auto rails = expander.registers[2];
+    CHECK(!amplifier() && !sdk_i2s_stub::exists && !codec.writes);  // off until needed
+    const auto opened = open(s);
+    CHECK(opened.first == Step::done && opened.second <= 8 && amplifier());
+    CHECK(expander.registers[2] == (rails | 0x02) && codec.registers[0] == 0x80);
+    {
+        using namespace sdk_i2s_stub;
+        CHECK(config.gpio_cfg.mclk == 10 && config.gpio_cfg.bclk == 11 &&
+              config.gpio_cfg.ws == 18 && config.gpio_cfg.dout == 45 && config.gpio_cfg.din == -1 &&
+              config.clk_cfg.sample_rate_hz == 16000 && config.clk_cfg.mclk_multiple == 256 &&
+              config.slot_cfg.data_bit_width == 16 && config.slot_cfg.slot_mode == 1 &&
+              config.slot_cfg.slot_mask == 3 && config.slot_cfg.ws_width == 16 &&
+              config.slot_cfg.bit_shift && config.slot_cfg.left_align);
+        CHECK(made.dma_desc_num * made.dma_frame_num == s.buffered() && made.auto_clear_after_cb);
+    }
+    // The ring takes what fits and says how much that was.
+    std::array<std::int16_t, 128> pcm{};
+    std::size_t taken = 0;
+    for (unsigned i = 0; i < 20; ++i) {
+        const auto n = s.write(pcm.data(), pcm.size());
+        CHECK(n && (*n == pcm.size() || *n == 0));
+        taken += n.value_or(0);
+    }
+    CHECK(taken == s.buffered());
+    sdk_i2s_stub::play(50);
+    CHECK(s.write(pcm.data(), pcm.size()) == 50u);
+    CHECK(close(s) == Step::done && expander.registers[2] == rails && !sdk_i2s_stub::exists &&
+          codec.registers[0x0d] == 0xfc && codec.registers[0x32] == 0);
+    CHECK(s.close() == Step::done && !s.write(pcm.data(), 1));
+    // Any transfer or call that fails while switching on: everything is off
+    // again afterwards, the board goes on, and the next attempt works.
+    const auto transfers = [&] { return codec.calls + expander.calls; };
+    const auto before = transfers();
+    CHECK(open(s).first == Step::done && close(s) == Step::done);
+    const auto whole = transfers() - before;
+    unsigned made_good = 0;
+    for (unsigned n = 1; n <= whole; ++n) {
+        codec.fail_at = expander.fail_at = 0;
+        // The n-th transfer counted over both chips fails.
+        static unsigned left;
+        static FakeI2cDevice *one, *two;
+        left = n;
+        one = &codec;
+        two = &expander;
+        sdk_i2c_stub::before_transfer = [](FakeI2cDevice* d) {
+            if ((d == one || d == two) && left && !--left) d->fail_at = d->calls + 1;
+        };
+        const auto r = open(s);
+        const auto closed = close(s);
+        made_good += r.first == Step::done && closed == Step::done;
+        CHECK(!sdk_i2s_stub::exists && b.runtime_epoch() && !c.faults);
+        sdk_i2c_stub::before_transfer = nullptr;
+        CHECK(open(s).first == Step::done && close(s) == Step::done && !amplifier());
+        CHECK(expander.registers[2] == rails);
+    }
+    // Only the amplifier's switch is tried twice: its read, write and check.
+    CHECK(made_good == 3);
+    for (unsigned n = 1; n <= 3; ++n) {
+        sdk_i2s_stub::fail_at = sdk_i2s_stub::calls + n;
+        CHECK(open(s).first == Step::failed && !amplifier() && close(s) == Step::done);
+        CHECK(open(s).first == Step::done && close(s) == Step::done);
+    }
+    // Clocks that do not stop are stopped before the next start.
+    CHECK(open(s).first == Step::done);
+    sdk_i2s_stub::fail_at = sdk_i2s_stub::calls + 1;
+    CHECK(close(s) == Step::failed && sdk_i2s_stub::enabled && !amplifier());
+    CHECK(open(s).first == Step::done && close(s) == Step::done && !sdk_i2s_stub::exists);
+    // The vibration motor: its own switch on the same expander, and its chip.
+    {
+        auto& chip = sdk_i2c_alloc_stub::bus.devices[5];
+        REQUIRE(b.motor());
+        sound::Vibration v;
+        v.attach(b.motor());
+        v.play(sound::Chime::message);
+        std::uint64_t now = 0;
+        unsigned turning = 0;
+        for (; now < 1000; now += 10) {
+            v.step(now);
+            const bool powered = (expander.registers[2] & 0x01) != 0;
+            turning += powered && chip.registers[1] == 5 && chip.registers[2] == 0x7f;
+            CHECK((expander.registers[2] & ~0x01) == rails);
+        }
+        CHECK(turning == 36 && !v.busy() && expander.registers[2] == rails && !v.failures());
+    }
+    // Without the sound chip or the motor the Pager works, and says so.
+    reset();
+    sdk_i2c_alloc_stub::fail_at = 6;
+    IdfPagerBoard mute(c);
+    CHECK(mute.open() && !mute.speaker() && mute.motor() && mute.runtime_epoch());
+    reset();
+    sdk_i2c_alloc_stub::fail_at = 7;
+    IdfPagerBoard still(c);
+    CHECK(still.open() && still.speaker() && !still.motor() && still.runtime_epoch());
+    // Nor does it play on a board that has stopped.
+    c.qualified = false;
+    CHECK(s.open() == Step::failed);
+}
+#endif
 int main() {
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
     reset();
     stock = true;
     entry_test = true;
+    sdk_random_stub::counting = true;  // the chip's noise source works
     app_main();
+    CHECK(bootloader_random_stub::enabled == 1 && !bootloader_random_stub::on);
     CHECK(identified && entry_saw_light && entry_reapplied && pmic_first && pixel_writes > 0 &&
-          sdk_gpio_stub::levels[42] == 0 && entry_logs == 5);  // v0.1.235: + the crypto worker line
+          sdk_gpio_stub::levels[42] == 0);
+    if (!identified) std::cout << entry_log;
+    // v0.1.245: why it started comes straight after the identity line.
+    CHECK(entry_log.find("EXPERIMENTAL_V1\nStart reason: %s|power on or RST button\n") !=
+          std::string::npos);
     CHECK(sdk_i2c_alloc_stub::bus.devices[1].gauge.design == 1500);
     std::cout << "Actual stock app_main: charging policy, gauge capacity, display; PMIC reset "
                  "re-applied; display fault stops\n";
 #else
+    speaker();
     {
         reset();
         Commissioning c;

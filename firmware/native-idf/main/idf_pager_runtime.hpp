@@ -4,11 +4,14 @@
 #include "idf_panel.hpp"
 #include "idf_power.hpp"
 #include "idf_portable.hpp"
+#include "app/chime_tone.hpp"
+#include "app/device_sounds.hpp"
 #include "app/presentation.hpp"
 #include "app/home_page.hpp"
 #include "app/shell_page.hpp"
+#include "app/settings_keeper.hpp"
 
-// First physical UI runtime composition. No fake RF, audio, or persistence.
+// First physical UI runtime composition. No fake RF or persistence.
 // A prepared board owner controls actual GPIO/rail/bus initialization and
 // either separate fixture inhibition or stock software power policy;
 // this graph cannot attest physical protection through reset.
@@ -32,13 +35,6 @@ public:
 private:
     dualmesh::Network network_;
 };
-class UnavailableAudio final : public pager_app::MessageAlert {
-public:
-    bool request(dualmesh::Network) noexcept override { return false; }
-    bool request_timer() noexcept override { return false; }
-    void set_muted(bool) noexcept override {}
-    void service() noexcept override {}
-};
 
 struct EncoderSample {
     std::uint8_t phase{};
@@ -61,6 +57,12 @@ public:
     // Short header warning from the power policy owner, or null when healthy.
     virtual const char* power_note() noexcept { return nullptr; }
     virtual portable::Service* notebook() noexcept { return nullptr; }
+    // Keyboard light, and where device settings are kept (v0.1.245).
+    virtual bool keyboard_light(bool) noexcept { return true; }
+    // The speaker, when the board has one (v0.1.246).
+    virtual sound::Speaker* speaker() noexcept { return nullptr; }
+    virtual sound::Motor* motor() noexcept { return nullptr; }
+    virtual pager_app::SettingsPort* settings_port() noexcept { return nullptr; }
     // Bluetooth contacts app, when the build has a Bluetooth link.
     virtual contacts::App* bluetooth() noexcept { return nullptr; }
     virtual bool has_encoder() const noexcept { return false; }
@@ -101,6 +103,7 @@ public:
     const char* power_detail() const noexcept { return detail_; }
     Fault fault() const noexcept { return fault_; }
     const pager_app::Frame& frame() const noexcept { return frame_; }
+    pager_app::DeviceSettings& settings() noexcept { return controls_.settings(); }
     // What the panel shows: the shell frame, or the legible contacts page.
     const pager_display::Grid& shown() const noexcept { return shown_; }
     bool visible() const noexcept { return state_ == State::running && presenter_.visible(); }
@@ -116,6 +119,8 @@ public:
         i2c_epoch_ = *i;
         panel_epoch_ = *p;
         if (!current()) return fail(Fault::continuity);
+        player_.attach(owner_.speaker());
+        motor_.attach(owner_.motor());
         // Apply the existing narrow, read-back-verified charger inhibition
         // contract BEFORE admitting the power observer, keypad or pixels.
         if (!owner_.software_power_ready() &&
@@ -196,6 +201,12 @@ public:
             state_ = State::running;
         }
         if (state_ != State::running) return state_;
+        if (auto* port = owner_.settings_port())
+            keeper_.service(controls_.settings(), *port, *now,
+                            [this](const pager_app::SettingsRequest& r, pager_app::StorageRead read,
+                                   const pager_app::SettingsBlob& blob) noexcept {
+                                return controls_.complete_settings_load(r, read, blob);
+                            });
         // Bluetooth runs every loop, screen on or off: messages keep arriving.
         auto* bt = owner_.bluetooth();
         if (bt) {
@@ -213,6 +224,8 @@ public:
                 (void)controls_.wake_for_message();
             }
         }
+        pager_app::service_sounds(player_, motor_, controls_.settings(), bt, *now);
+        sound_ms_ = *now;
         auto* storage = owner_.notebook();
         if (storage) {
             storage->poll(*now);
@@ -239,6 +252,7 @@ public:
                 return state_;
             }
         }
+        events_.time(*now);
         const auto input = keyboard_.poll_checked(sample, 20);
         if (input == native_input::IdfKeyboard::Result::idle && released && keyboard_.released())
             controls_.profile_input_idle();
@@ -308,8 +322,8 @@ public:
                                   saver ? "SAVER ON" : "SAVER OFF", no_sd ? " | NO SD" : "", power);
                 frame_.put(0, header);
             } else
-                frame_.put(0, saver ? "Meshable | ENERGY SAVER ON | RF OFF | Audio unavailable"
-                                    : "Meshable | Energy Saver OFF | RF OFF | Audio unavailable");
+                frame_.put(0, saver ? "Meshable | ENERGY SAVER ON | RF OFF"
+                                    : "Meshable | Energy Saver OFF | RF OFF");
         }
         const bool book = storage && storage->present() && storage->book.visible();
         if (storage && storage->present() && !frame_.blank) {
@@ -367,6 +381,10 @@ public:
             fail(Fault::display);
             return state_;
         }
+        // The keys are lit while the screen is, unless the user turned that
+        // off or Energy Saver is on. A light that fails is no reason to stop.
+        (void)owner_.keyboard_light(presenter_.visible() && !frame_.blank &&
+                                    controls_.energy().keyboard_light);
         return state_;
     }
     // One terminal retirement; physical handle and power release stays with
@@ -377,6 +395,9 @@ public:
         keyboard_.invalidate();
         power_.detach();
         gate_.inhibit();
+        player_.shut(sound_ms_);
+        motor_.stop();
+        (void)owner_.keyboard_light(false);
         if (state_ != State::detached && !owner_.light_visible(false)) return fail(Fault::display);
         frame_.clear();
         frame_.blank = true;
@@ -460,6 +481,9 @@ private:
         frame_.clear();
         frame_.blank = true;
         (void)owner_.light_visible(false);
+        (void)owner_.keyboard_light(false);
+        player_.shut(sound_ms_);
+        motor_.stop();
         owner_.latch_recovery();
         return false;
     }
@@ -474,8 +498,10 @@ private:
     State state_{State::detached};
     Fault fault_{Fault::none};
     Budget wheel_budget_{}, keyboard_budget_{};
+    pager_app::SettingsKeeper keeper_{};
     unsigned wheel_recoveries_{}, keyboard_recoveries_{};
     std::uint32_t bt_attention_{};
+    std::uint64_t sound_ms_{};
     ui::Screen bt_screen_{};
     pager_display::Grid shown_{};
     ui::Page tools_page_{};
@@ -514,8 +540,11 @@ private:
     pager_app::Workspace workspace_;
     pager_app::Shell shell_{messages_, inbox_, monitor_, &workspace_};
     pager_app::Controller controls_{shell_};
-    UnavailableAudio audio_;
-    pager_app::Runtime runtime_{shell_, controls_, messages_, inbox_, audio_};
+    sound::Player player_{};
+    sound::Vibration motor_{};
+    pager_app::ChimeTone tone_{player_};
+    pager_app::AlertQueue alerts_{tone_};
+    pager_app::Runtime runtime_{shell_, controls_, messages_, inbox_, alerts_};
     pager_input::Events events_;
     native_input::IdfKeyboard keyboard_;
     pager_bus::SpiGate gate_;

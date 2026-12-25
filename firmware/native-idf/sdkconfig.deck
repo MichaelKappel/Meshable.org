@@ -2,9 +2,14 @@
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_SPIRAM=y
+# The boot-time RAM test takes 1.7 s of a dark, or after a restart stale, screen.
+CONFIG_SPIRAM_MEMTEST=n
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_APP_REPRODUCIBLE_BUILD=y
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# v0.1.246: the debug setting made the image 110 KB larger and key work 20 % slower.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# tools/stack_depth.py keeps the deepest call chain well below this.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=64
 CONFIG_FATFS_VOLUME_COUNT=1

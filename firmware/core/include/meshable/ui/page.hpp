@@ -1,6 +1,7 @@
 #pragma once
 #include "markup.hpp"
 #include "theme.hpp"
+#include "../reset.hpp"
 #include <array>
 #include <cstdarg>
 #include <cstddef>
@@ -48,7 +49,7 @@ struct Page {
     int scroll{};              // reader's offset from the anchored window, in lines
     std::uint8_t tone{mint};   // section hue: title band, focus, strong text
 
-    void clear() noexcept { *this = Page{}; }
+    void clear() noexcept { reset(*this); }
     // Returns the new line's index, or none when the body is full.
     std::size_t add(Role role, const char* text) noexcept {
         if (size >= capacity) return none;
@@ -108,7 +109,7 @@ inline Window window(const Page& page, std::size_t rows) noexcept {
 // above the hint, body in between.
 inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
     const Window w = window(page, rows);
-    out = Screen{};
+    reset(out);
     out.count = w.rows;
     out.tone = page.tone;
     out.rows[0] = page.title;

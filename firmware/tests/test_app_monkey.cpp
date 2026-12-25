@@ -13,17 +13,11 @@
 // raises the step count and MESHABLE_MONKEY_SEED picks another walk for a
 // longer local run.
 #include "check.hpp"
-#include "contacts_sim.hpp"
-#include "meshable/mesh/meshcore_node.hpp"
-#include "meshable/mesh/node.hpp"
+#include "phone_sim.hpp"
 #include <cstdlib>
-#include <cstring>
-#include <deque>
 #include <memory>
-#include <optional>
 
 using namespace sim;
-namespace mesh = meshable::mesh;
 
 namespace {
 struct Rng {
@@ -35,95 +29,6 @@ struct Rng {
         return s;
     }
     unsigned below(unsigned n) noexcept { return static_cast<unsigned>(next() % n); }
-};
-
-// LoRa air: a frame reaches every other radio on the same frequency and sync
-// word that is switched on and in range.
-struct Ether;
-struct AirRadio final : mesh::LoRaRadio {
-    Ether* ether{};
-    mesh::meshtastic::LoRaParams p{};
-    bool on{}, in_range{true};
-    std::deque<Frame> inbox;
-    int done{};
-    bool configure(const mesh::meshtastic::LoRaParams& lp) noexcept override {
-        p = lp;
-        on = true;
-        return true;
-    }
-    bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
-    bool channel_busy() noexcept override { return false; }
-    Event poll(Frame& out) noexcept override {
-        if (done) {
-            --done;
-            return Event::tx_done;
-        }
-        if (inbox.empty()) return Event::none;
-        out = inbox.front();
-        inbox.pop_front();
-        return Event::received;
-    }
-    void sleep() noexcept override { on = false; }
-    std::int8_t max_power_dbm(bool wide) const noexcept override { return wide ? 13 : 22; }
-};
-struct Ether {
-    std::vector<AirRadio*> radios;
-};
-bool AirRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
-    if (!on) return false;
-    ++done;
-    for (auto* r : ether->radios)
-        if (r != this && r->on && in_range && r->in_range && r->p.frequency_hz == p.frequency_hz &&
-            r->p.sync_word == p.sync_word && r->inbox.size() < 32) {
-            Frame f{};
-            std::memcpy(f.data.data(), d, n);
-            f.size = n;
-            f.rssi_dbm = -80;
-            f.snr_db = 6;
-            r->inbox.push_back(f);
-        }
-    return true;
-}
-
-struct Phone {
-    FakeLink link;
-    MemoryStore store;
-    AirRadio mt_radio, mc_radio;
-    mesh::Node node{mt_radio};
-    mesh::CoreNode core{mc_radio};
-    std::optional<App> app;
-    Model model;
-    std::uint64_t now = 1000;
-    bool diverged{};  // a save was refused since the last boot: memory may be ahead of the store
-    Phone(Air& air, Ether& ether, std::uint8_t last, Model m) : link(air, last), model(m) {
-        air.links.push_back(&link);
-        mt_radio.ether = mc_radio.ether = &ether;
-        ether.radios.push_back(&mt_radio);
-        ether.radios.push_back(&mc_radio);
-        boot();
-    }
-    void boot() {
-        app.reset();
-        store.fail_save = diverged = false;  // storage works again after a restart
-        node.stop();
-        core.stop();
-        app.emplace(link, store, model, Version{0, 1, 241},
-                    model == Model::pager ? pager_keys : deck_keys);
-        app->attach_lora(&node);
-        app->attach_meshcore(&core);
-        app->set_first_run_setup(true);
-        app->set_rows(model == Model::pager ? 13 : 11);
-        app->show();
-        app->service(now);
-    }
-    void tick(std::uint64_t ms) {
-        now += ms;
-        app->service(now);
-    }
-    void key(Key k, char c = 0) {
-        app->input(k, c, now);
-        app->service(now);
-    }
 };
 
 const char typed[] = "yYnN0123456789 abcdefghijklmnopqrstuvwxyz#.-_!?ABCXYZ";
@@ -218,9 +123,19 @@ int main() {
     Rng r{0x6a09e667f3bcc909ull};
     if (const char* env = std::getenv("MESHABLE_MONKEY_SEED"))
         r.s ^= std::strtoull(env, nullptr, 0) * 0x9e3779b97f4a7c15ull;
+    // Two of them start as contacts, so Bluetooth has something to carry.
+    phones[0]->provision(false);
+    phones[1]->provision(false);
+    CHECK(pair(*phones[0], *phones[1]));
     Invariants inv;
     unsigned views_seen = 0, reboots_checked = 0, reboots_same = 0;
     for (unsigned step = 0; step < steps; ++step) {
+        // Now and then someone puts all devices back on one network, Meshtastic
+        // or MeshCore; left alone the walk soon has every radio off or on another
+        // region, and until v0.1.247 it never sent a Meshtastic packet.
+        if (step % 1000 == 999)
+            for (auto& p : phones)
+                p->provision(step / 1000 % 3 == 2);
         auto& d = *phones[r.below(static_cast<unsigned>(phones.size()))];
         if (r.below(400) == 0) {
             // Reboot from the stored record: the identity and contacts the
@@ -236,6 +151,17 @@ int main() {
                     s.book.size() == before.contacts)
                     ++reboots_same;
             }
+        } else if (r.below(100) == 0) {
+            // Someone writes a line in the first row of the list: the channel
+            // everyone shares, or a contact.
+            for (int i = 0; i < 8; ++i)
+                d.key(Key::back);
+            for (int i = 0; i < 30; ++i)
+                d.key(Key::up);
+            d.key(Key::select);
+            d.type("Hi all");
+            d.key(Key::select);
+            d.tick(1000);
         } else {
             random_step(r, d);
         }
@@ -274,6 +200,7 @@ int main() {
         core_rx += p->core.stats().received;
         bt_sends += p->link.sends;
     }
+    CHECK(lora_rx > 20 && core_rx > 20 && bt_sends > 20);
     std::printf(
         "monkey: %u steps, %u screens, %u reboots checked, %zu contacts, BT sends %u, "
         "Meshtastic rx %u, MeshCore rx %u\n",

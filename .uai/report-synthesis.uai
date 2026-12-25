@@ -4,8 +4,6 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Current hosting evidence disposition: [v181 proof](../docs/long-term-memory/reports/v181-attached-descendant-supervision.md#current-evidence) is owner-returned v180 live observation and matching private receipt, not independent production certification; [implemented contract](../docs/long-term-memory/reports/v181-attached-descendant-supervision.md#implemented-contract) is local lifecycle evidence only. Accepted direction in [decisions](decisions.uai#current-owner-approved-build-direction); architecture boundary in [architecture](architecture.uai#planned-same-host-build-center-boundary); unresolved checks in [test plan](test-plan.uai#same-host-build-acceptance-pending). Historical engineering/physical research dispositions unchanged; full semantic adjudication pending.
-
 Two user reports preserved verbatim: [feature report](../docs/long-term-memory/reports/pager-feature-report.md#key-findings-and-pain-points), [ecosystem report](../docs/long-term-memory/reports/pager-ecosystem-report.md#hardware-architecture-and-onboard-features). Reported battery, UI, BLE and ecosystem behavior is not independently measured. [Evidence conflicts](../docs/long-term-memory/research/pager-evidence-review.md#evidence-conflicts); [flagship inventory](../docs/long-term-memory/decisions/flagship-capabilities.md#capability-inventory). Manufacturer charging ceiling and TI candidate limit require actual CE/preboot/watchdog safety review: [Charger gate](../docs/long-term-memory/architecture/charger-bootstrap.md#remaining-physical-safety-gate). Vendor dependency lists and keyboard matrix conflict; do not guess bindings. [Vendor evidence](../docs/long-term-memory/architecture/pager-io-integration.md#vendor-evidence-and-unresolved-conflicts). Shared SPI SD startup and power/detect candidates require revision verification; [Physical SD acceptance](../docs/long-term-memory/architecture/sd-workspace.md#physical-sd-owner-and-acceptance). Owner energy rule supersedes suggestions to suspend radio while idle; [ENG-01–06](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance). SD-first and initialization directives are owner requirements, not external research. Research integration edition: R01–R08 received and preserved with exact hashes and inline figures. Prioritized first-pass synthesis complete; detailed citation/claim review remains open. Retained N01/N02 composer and N04 acquisition review: [proof and disposition](../docs/long-term-memory/reports/composer-byte-budget-proof.md#research-disposition); no new route promotions. [Exact original inventory](../docs/long-term-memory/research/originals-manifest.md#exact-byte-inventory); [Integrated specification and disposition matrix](../docs/long-term-memory/research/integrated-engineering.md#claim-and-disposition-matrix). Native migration candidate added; no new gate approval. [Backlog](../docs/long-term-memory/research/integrated-engineering.md#dependency-ordered-backlog). Current implementation belongs to [progress](progress.uai).
 
 Use [distributed coverage registry](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry) for report-to-owning-record routing (79 curated topics). All eight full originals are under docs/long-term-memory/research/raw; direct heading links in active domain records. Conflicts retain owner directives, selected decisions and source/evidence boundaries. Detailed primary-source adjudication still open.
@@ -36,7 +34,6 @@ Current returned independent research: [Returned research integration](../docs/l
 
 N01-S013 delivery-honesty rereview: global volatile last-attempt presentation now exposed on outbox; no native seven-state reducer, persistence or ACK proof. [Outbox attempt proof](../docs/long-term-memory/reports/outbox-attempt-proof.md#implemented-contract). No route promotion or new figure review.
 
-
 R07-S036 revisited for bounded-text normalization only; external claim verification, cryptographic wipe and full semantic audit remain open. [Fixed-text tail proof](../docs/long-term-memory/reports/fixed-text-tail-proof.md#implemented-contract)
 
 R07-S036 revisited for safe bounded view and decoded text validation only; no new route or external/figure verification. [Fixed-text view proof](../docs/long-term-memory/reports/fixed-text-view-proof.md#implemented-contract)
@@ -53,45 +50,16 @@ N01-S027/S029/S030 reviewed for global logical control overlay, safe focus and s
 
 N06-S020/S021/S022/S023 consulted for explicit checked saves, commit uncertainty, RAM/RX and offline backups; applied only to cooperative host directory workflow, not physical, crypto or new externally verified claims. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
 
-
-N03-S008/S020/S024 applied to reviewed tagged frame bounds, exact synthetic accounting and structural tests; upstream sources linked in proof. Not full M1, no new routes, no native crypto, timers or regulatory claims. Full semantic and figure audit pending. [Wire envelope and admission foundation](../docs/long-term-memory/reports/wire-envelope-proof.md#implemented-contract).
-
-N03-S008/S009/S024 reviewed for explicit protocol boundaries, untrusted plaintext and malformed protobuf tests; exact tagged schema facts and optional local oracle evidence recorded, no new route or full audit. [Meshtastic plaintext Data milestone](../docs/long-term-memory/reports/mt-plaintext-data-proof.md#implemented-contract).
-
-N03-S009/S012/S024 applied to legacy PKI fixture trust boundary, no-AAD metadata distinction, scoped replay and integrated negative testing. Exact tagged sources and provider mismatch documented; no route promotion. [Legacy PKI fixture ingress milestone](../docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#implemented-contract).
-
-N03-S012 and N06-S020/S021/S023 applied to host fixture replay isolation, serialized commit/readback, uncertainty and exact offline backup. AEAD and rollback remain open; no new research routes. [Persistent public fixture replay milestone](../docs/long-term-memory/reports/persistent-pki-fixture-replay-proof.md#implemented-contract).
-
-Applied N06-S011/S012/S017/S020–S023/S026/S029 to experimental host vault workflow, bounded records, exact observation, offline lock and fault tests; no change to production proposals or route promotions. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-Applied N03-S008/S009/S012/S020/S024 narrowly to public group codec, unverified provenance and exact local frame scheduling; no new routes or regulatory claims. [MeshCore group and local scheduler milestone](../docs/long-term-memory/reports/mc-group-scheduler-proof.md#implemented-contract).
-
 ## Invention and recursive engineering
 Additional owner-supplied methodological source, separate from formal R/H/N engineering corpora: [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice). Preserve exact PDF and source hash; route creative methods as guidance, not externally verified technical claims. Do not change engineering corpus counts or imply independent companion experiment verification.
 
 N01-S019/S020, N02-S025 and N03-S012 applied narrowly to origin/identity UI and archive; no new external claims or reviewed routes. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-N04-S006/S007/S020, N07-S017 and N08-S022 reviewed for native acquisition, negative config and reproducibility boundaries; primary upstream reference inspected but no SDK acquisition or full audit. [Native repeat-build checkpoint](../docs/long-term-memory/reports/native-repeat-build-workflow-proof.md#implemented-contract).
 
 N06-S020/S021/S022/S023 reviewed narrowly for shared worker, dirty state, compatibility and backups; physical FAT/AEAD claims remain proposals. No new research route. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
 
 N06-S020–S023 applied narrowly to serialized task ownership, checked completion, volatile RX and media exclusion; no physical FAT, regulatory or crypto claim promoted. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
 
 N06-S020–S023 applied narrowly to read-only exact baseline re-verification, tentative publication and active RX/dirty retention; no physical CID, FAT, crypto or new research route established. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-N06-S016–S018/S020–S023/S027 narrow implementation of immutable bounded history copy, exact readback and backup; production authenticated ring/index/key rotation and physical evidence remain unresolved, no new formal routes. [Offline archive shelf](../docs/long-term-memory/reports/offline-archive-shelf-proof.md#implemented-contract).
-
-N06-S016–S018/S020–S023/S027 narrow use for bounded index and one owner/UI; proposed encrypted index/ring and quantitative claims not established. No new formal research routes. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-N06-S016–S018/S020–S023/S027 applied narrowly to shared ownership, bounded staging, cancellation and checked release. Full semantic/figure/primary audit incomplete; no new routes. [Archive task and streaming capture](../docs/long-term-memory/reports/archive-task-streaming-proof.md#implemented-contract).
-
-N06-S016–S018/S020–S023/S027 narrowly applied to serialized ownership, fixed quota, exact readback, no purge/replay and independent runtime. Full semantic/figure/primary audit incomplete. [Reviewed archive seal and shared task](../docs/long-term-memory/reports/archive-seal-task-proof.md#implemented-contract).
-
-N03-S008/S009/S012/S020/S024 applied narrowly for immutable wire ownership, separate semantics, correlation/replay, cross-network resource history and negative tests. Prior tagged legacy CCM layout retained; no new regulatory or upstream proof. [Direct fixture and shared dispatch](../docs/long-term-memory/reports/direct-fixture-shared-dispatch-proof.md#implemented-contract).
-
-N03-S008/S009/S012/S020/S024 narrowly reviewed for separate protocol identity, replay/nonce history, exact frame admission and negative tests. No new external technical or regulatory verification. [Outgoing fixture ID custody](../docs/long-term-memory/reports/outgoing-fixture-id-custody-proof.md#implemented-contract).
-
-N03-S008/S009/S012/S020/S024 narrowly reviewed for exact admission, protocol-specific verification, local refusal and conservative uncertainty. No external legal, physical or provider verification added. [Checked local fixture dispatch and bound ingress](../docs/long-term-memory/reports/checked-fixture-dispatch-and-ingress-proof.md#implemented-contract).
 
 N06-S020–S023 narrowly inspected for single owner, checked storage and maintenance; offline public candidate does not prove native concurrent live messaging or encryption. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
 

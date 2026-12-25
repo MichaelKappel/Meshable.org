@@ -1,4 +1,22 @@
 # Durable index
+
+Design records of what runs on the devices today:
+
+- [Code map](architecture/code-map.md#what-runs-on-the-devices-today)
+- [Start-up, restarts, keyboard light, settings](architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245)
+- [Private networks, invitations, proven deliveries, random numbers](architecture/private-networks-and-delivery.md#implemented-contract)
+- [Sounds, vibration, typing on the Pager](architecture/sounds-and-typing.md#implemented-contract)
+- [Bluetooth contacts](architecture/bluetooth-contacts.md#implemented-contract)
+- [Meshtastic LoRa, setup and join tags](architecture/meshtastic-lora-and-join.md#implemented-contract)
+- [MeshCore](architecture/meshcore.md#files)
+- [SD identities](architecture/sd-first-state.md#sd-card-identities)
+- [UI foundation and touch pattern](architecture/ui-foundation.md#what-exists-now)
+- [Visual language](architecture/visual-language.md#elements)
+- [Code quality review, sections 1 to 14](reports/code-quality-review.md#3-findings)
+
+Evidence and earlier work:
+
+- [Version record: what each round did, newest first](implementation-history/version-record.md#rounds-since-v211)
 - [Owner evidence review and inspection diagnostics](reports/v188-owner-evidence-review.md#implemented-contract)
 - [Inspection-only recovery and persistent owner operations](reports/v187-inspection-recovery.md#implemented-contract)
 - [Hosted SDK setup recovery](reports/v184-hosted-sdk-recovery.md#implemented-contract)

@@ -3,6 +3,7 @@
 // and every way a read can come back (empty, corrupt, wrong length, error).
 #include "check.hpp"
 #include "../native-idf/main/idf_contact_store.hpp"
+#include "../native-idf/main/idf_device_settings.hpp"
 
 using namespace meshable;
 using native_bt::IdfContactStore;
@@ -128,6 +129,49 @@ int main() {
         CHECK(!store.open() && nvs::erases == 0 && !store.ready());
         contacts::Saved s{};
         CHECK(store.load(s) == StoreRead::error);
+    }
+    {
+        // Device settings (v0.1.245): their own key, checked when read, and
+        // never a change to the contacts record.
+        using pager_app::StorageRead;
+        reset();
+        IdfContactStore store;
+        native_bt::IdfDeviceSettings settings(store);
+        pager_app::SettingsBlob blob{};
+        CHECK(settings.read(blob) == StorageRead::unavailable && !settings.write(blob));
+        CHECK(store.open() && settings.read(blob) == StorageRead::missing);
+        pager_app::PreferencesState want{};
+        want.brightness = 25;
+        want.keyboard_light = false;
+        want.vibrate = false;
+        CHECK(settings.write_verified(pager_app::encode_settings(want)));
+        CHECK(!nvs::contacts.present && nvs::devsettings.present);
+        pager_app::PreferencesState got{};
+        CHECK(settings.read(blob) == StorageRead::ok && pager_app::decode_settings(blob, got) &&
+              got == want);
+        // v0.1.246: vibration takes a new bit only when it is off, so the
+        // record of an untouched device is still the one v0.1.245 wrote.
+        CHECK(pager_app::encode_settings({})[6] == 1 && blob[6] == 8);
+        // Louder, louder, off, and out of mute at the volume it had.
+        pager_app::PreferencesState p{};
+        for (const unsigned want_volume : {80u, 100u, 0u, 20u, 40u, 60u}) {
+            p = p.louder();
+            CHECK(p.valid() && p.sound() == want_volume);
+        }
+        p.mute = true;
+        CHECK(p.sound() == 0 && p.louder().sound() == 60);
+        p.volume = 0;
+        CHECK(p.louder().sound() == 20);
+        nvs::devsettings.bytes[4] ^= 1;
+        CHECK(settings.read(blob) == StorageRead::invalid);
+        nvs::devsettings.bytes[4] ^= 1;
+        nvs::devsettings.length = 8;
+        CHECK(settings.read(blob) == StorageRead::invalid);
+        nvs::devsettings.length = 40;  // from a later version: does not fit
+        CHECK(settings.read(blob) != StorageRead::ok);
+        nvs::contacts.commit_fail = true;
+        CHECK(!settings.write(blob));
+        nvs::contacts.commit_fail = false;
     }
     return meshable_test::summary("idf_contact_store");
 }

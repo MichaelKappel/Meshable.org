@@ -1,10 +1,15 @@
 """Public documentation is discoverable, versioned and has no broken internal links."""
+from html import unescape
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urlsplit
+import re
 import unittest
 import source_test_bootstrap  # production entry, once per test interpreter
 from app import create_app
 from app.interfaces.http import PAGE_ROUTES, MANUAL_CHAPTERS, SOURCE_VERSION
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class Page(HTMLParser):
@@ -52,7 +57,7 @@ class ManualTests(unittest.TestCase):
     def test_manual_navigation_and_version(self):
         home = self.portal.page('/docs')
         self.assertIn('id="manual-query"', home)
-        self.assertEqual(len(MANUAL_CHAPTERS), 5)
+        self.assertEqual(len(MANUAL_CHAPTERS), 7)
         for slug, title, _ in MANUAL_CHAPTERS:
             path = '/docs/' + slug
             self.assertIn(f'href="{path}"', home)
@@ -60,8 +65,61 @@ class ManualTests(unittest.TestCase):
             self.assertIn(f'<h1>{title}</h1>', chapter)
             self.assertIn(f'href="{path}" aria-current="page"', chapter)
             self.assertIn(SOURCE_VERSION, chapter)
-            self.assertIn('Host simulator only', chapter)
+            self.assertEqual('Host simulator only' in chapter, slug not in ('device', 'private-networks'))
+            self.assertEqual(title.startswith('Simulator: '), slug in ('getting-started', 'messaging', 'controls', 'storage'))
             self.assertNotIn('<!-- MANUAL_', chapter)
+    def test_device_chapter(self):
+        # v0.1.246: the chapter about real devices comes first, with the
+        # device's own chimes and the symbols printed on the Pager's keys.
+        self.assertEqual(MANUAL_CHAPTERS[0][0], 'device')
+        chapter = self.portal.page('/docs/device')
+        body = chapter.split('<article class="panel prose">')[1].split('</article>')[0]
+        for anchor in ('keys', 'typing', 'first-start', 'talk', 'sounds', 'light', 'networks', 'cards', 'trouble'):
+            self.assertEqual(body.count(f'id="{anchor}"'), 1)
+        self.assertEqual(sorted(re.findall('data-chime="([a-z]+)"', body)), ['channel', 'message', 'paired', 'pairing', 'timer'])
+        self.assertIn('src="/static/sounds.js', chapter)
+        self.assertIn('have not been tried on a device yet', chapter)
+        # The key map matches the firmware's table, key by key.
+        shown = {unescape(k): unescape(s) for k, s in re.findall('<span class="key"><b>(.*?)</b><i>(.*?)</i></span>', body)}
+        source = (ROOT / 'firmware/native-idf/main/pager_panel_startup.hpp').read_text(encoding='utf-8')
+        symbols = re.search(r'symbols\[\] = "((?:[^"\\]|\\.)*)";', source)[1].replace('\\"', '"').split('\\0')
+        table = dict(zip('QWERTYUIOPASDFGHJKL', symbols[0])) | dict(zip('ZXCVBNM', symbols[-1]))
+        self.assertEqual(len(table), 26)
+        self.assertEqual(shown, table)
+        # Offline: the words and the key map stay, pictures and buttons go.
+        guide = self.portal.page('/docs/offline')
+        self.assertIn('id="chapter-device--sounds"', guide)
+        self.assertIn('Three calls. Someone is waiting for your answer.', guide)
+        self.assertNotIn('data-chime', guide)
+        self.assertNotIn('sound-volume"', guide)
+
+    def test_private_networks_chapter(self):
+        chapter = self.portal.page('/docs/private-networks')
+        body = chapter.split('<article class="panel prose">')[1].split('</article>')[0]
+        for anchor in ('marks', 'lora', 'start', 'protection', 'invite', 'leave', 'limits'):
+            self.assertEqual(body.count(f'id="{anchor}"'), 1)
+        self.assertIn('not tried on a device yet', chapter)
+        # What the chapter tells people to choose is what the device shows.
+        app = (ROOT / 'firmware/core/include/meshable/contacts/app.hpp').read_text(encoding='utf-8')
+        for words in ('My network and tags', 'Start a private network', 'Yes, for all Meshtastic devices', 'with tamper protection',
+                      'Tamper protection', 'Invite to my network', 'Yes, send the invitation', 'Join', 'Go back to the public channel'):
+            self.assertIn(f'<strong>{words}</strong>', body)
+            self.assertRegex(app, '"(Yes, )?' + re.escape(words) + '"')
+        guide = self.portal.page('/docs/offline')
+        self.assertIn('id="chapter-private-networks--marks"', guide)
+
+    def test_home_offers_the_installer_only_with_a_build(self):
+        locked = self.portal.page('/')
+        self.assertIn('Installation is locked', locked)
+        self.assertNotIn('Install it from your browser', locked)
+        self.portal.experimental_release = lambda deck=False: ({'manifest': '/x/manifest.json'}, None, {}) if deck else None
+        ready = self.portal.page('/')
+        self.assertNotIn('Installation is locked', ready)
+        self.assertIn('Install it from your browser', ready)
+        for page in (locked, ready):
+            self.assertEqual(page.count('id="install"'), 1)
+            self.assertNotIn('INSTALL_', page)
+
     def test_support_no_upload(self):
         body = self.portal.page('/support')
         self.assertIn('Project version: ' + SOURCE_VERSION, body)
