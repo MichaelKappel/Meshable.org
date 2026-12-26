@@ -1,4 +1,4 @@
-# Meshable OS — v0.1.250 development handoff
+# Meshable OS — v0.1.251 development handoff
 
 Messages without the internet, for people who know nothing about mesh networks. Meshable OS turns a **LILYGO T-LoRa Pager** or **T-Deck Plus** into a messenger that reaches others by Bluetooth or by LoRa radio, and speaks both **Meshtastic** and **MeshCore**, one network at a time. It installs from the browser at **https://meshable.org/install**.
 
@@ -23,7 +23,7 @@ Not there yet: GPS, and using two networks at once. Bridging networks automatica
 
 Installs from the website, starts, charging display and Bluetooth on the Pager LR1121; private messages both ways between a Pager and a T-Deck Plus; touch on the T-Deck Plus. LoRa between devices, stock Meshtastic and MeshCore nodes, NFC and SD identities are tested against simulators and published vectors and still wait for a report from the air. The current list is in [progress](.uai/progress.uai#seen-on-real-devices-owner).
 
-Newest version: Show the way on a contact, private MeshCore channels with codes the MeshCore phone app reads, and a LoRa radio that fails is started again with pauses instead of without rest. What each version changed is in the [version record](docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211).
+Newest version: each person is listed once however you met, the same words sent twice arrive twice and a message sent again stays one, somebody out of reach is called less often and reached as soon as they are heard, and one command rehearses a whole release. What each version changed is in the [version record](docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211).
 
 **You have one of these devices?** Install, then tell us [what worked](https://meshable.org/support). Reports decide what is marked Verified.
 

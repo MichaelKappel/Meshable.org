@@ -33,6 +33,23 @@ struct Contact {
     bool paired() const noexcept { return !address.empty(); }
 };
 
+// Someone known only from what LoRa heard has an ID made from their address
+// there, until a card of their own says which device they are.
+inline DeviceId heard_id(const std::array<std::uint8_t, 32>& meshcore_key) noexcept {
+    DeviceId id{};
+    id[0] = 'M';
+    id[1] = 'C';
+    std::memcpy(id.data() + 2, meshcore_key.data(), 14);
+    return id;
+}
+inline DeviceId heard_id(std::uint32_t meshtastic_node) noexcept {
+    DeviceId id{};
+    id[0] = 'M';
+    id[1] = 'T';
+    mesh::meshtastic::put32(id.data() + 2, meshtastic_node);
+    return id;
+}
+
 class ContactBook {
 public:
     static constexpr std::size_t capacity = 16;
@@ -40,6 +57,11 @@ public:
 
     std::size_t size() const noexcept { return size_; }
     bool full() const noexcept { return size_ == capacity; }
+    bool anyone_unpaired() const noexcept {
+        for (std::size_t i = 0; i < size_; ++i)
+            if (!items_[i].paired()) return true;
+        return false;
+    }
     const Contact* at(std::size_t i) const noexcept { return i < size_ ? &items_[i] : nullptr; }
     Contact* at(std::size_t i) noexcept { return i < size_ ? &items_[i] : nullptr; }
 
@@ -70,6 +92,17 @@ public:
         for (std::size_t i = 0; i < size_; ++i)
             if (items_[i].card.id == id) return i;
         return std::nullopt;
+    }
+
+    // The entry made when LoRa heard the device of this card, before the card
+    // was known: the same person under another ID.
+    std::optional<std::size_t> heard_as(const Card& card) const noexcept {
+        const auto other = [&](const DeviceId& id) noexcept {
+            return id == card.id ? std::nullopt : index_of(id);
+        };
+        const auto by_node = card.node ? other(heard_id(card.node)) : std::nullopt;
+        if (by_node || !card.has_meshcore_key()) return by_node;
+        return other(heard_id(card.meshcore_key));
     }
 
     // One entry per device and per address. Pairing again with a known device

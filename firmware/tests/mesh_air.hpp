@@ -24,7 +24,9 @@ struct MeshRadio final : meshable::mesh::LoRaRadio {
     std::deque<Frame> inbox;
     std::vector<std::vector<std::uint8_t>> sent;
     int done{};
+    bool dead{}, faulty{};  // a chip in trouble: does not start, stops answering
     bool configure(const meshable::mesh::meshtastic::LoRaParams& lp) noexcept override {
+        if (dead) return false;
         p = lp;
         on = true;
         return true;
@@ -32,6 +34,7 @@ struct MeshRadio final : meshable::mesh::LoRaRadio {
     bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
     bool channel_busy() noexcept override;
     Event poll(Frame& out) noexcept override {
+        if (faulty) return Event::fault;
         if (done) {
             --done;
             return Event::tx_done;

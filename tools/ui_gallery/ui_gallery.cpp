@@ -485,7 +485,13 @@ void meshcore_tour(Model model, KeyLabels keys) {
         shot(b, "41-channel-invitation");
         b.key(Key::back);
         // The way MeshCore messages take: Sam answered, so it is known.
-        if (b.d.choose("Show the way")) shot(b, "42-meshcore-way");
+        if (b.d.choose("Show the way")) {
+            for (int i = 0; i < 10; ++i) {
+                a.tick(500);
+                b.tick(500);
+            }
+            shot(b, "42-meshcore-way");
+        }
     }
 }
 }  // namespace

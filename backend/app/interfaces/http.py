@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.250"
+SOURCE_VERSION = "0.1.251"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
     ('device', 'Using your device', 'Everyday use of a Pager or T-Deck Plus: keys, typing symbols and capitals, messages, sounds, light, networks and identities on microSD.'),

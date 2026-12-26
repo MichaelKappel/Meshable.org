@@ -87,7 +87,7 @@ struct Card {
 
 namespace detail {
 inline constexpr std::uint8_t tag_meshtastic = 1, tag_meshcore = 2, tag_node = 3,
-                              tag_meshcore_key = 4;
+                              tag_meshcore_key = 4, tag_meshcore_time = 5;
 
 inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
     w.u8(tag_meshtastic);
@@ -109,8 +109,9 @@ inline void put_settings(Writer& w, const RadioSettings& s) noexcept {
 // peer on a newer release with unknown regions is still accepted. The node
 // number extension is read only for cards (node != nullptr).
 inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nullptr,
-                         std::array<std::uint8_t, 32>* meshcore_key = nullptr) noexcept {
-    bool seen_mt = false, seen_mc = false, seen_node = false, seen_key = false;
+                         std::array<std::uint8_t, 32>* meshcore_key = nullptr,
+                         std::uint32_t* meshcore_time = nullptr) noexcept {
+    bool seen_mt = false, seen_mc = false, seen_node = false, seen_key = false, seen_time = false;
     while (r.remaining()) {
         std::uint8_t tag{}, len{};
         if (!r.u8(tag) || !r.u8(len) || len > r.remaining()) return false;
@@ -134,6 +135,10 @@ inline bool get_settings(Reader& r, RadioSettings& out, std::uint32_t* node = nu
             if (seen_key || len != 32) return false;
             seen_key = true;
             if (!r.bytes(meshcore_key->data(), 32)) return false;
+        } else if (tag == tag_meshcore_time && meshcore_time) {
+            if (seen_time || len != 4) return false;
+            seen_time = true;
+            if (!r.u32(*meshcore_time)) return false;
         } else if (!r.take(len)) {
             return false;
         }
@@ -201,9 +206,17 @@ struct Frame {
     std::uint64_t id{};
     MessageText text{};
     RadioSettings sender{};
+    // The sender's MeshCore key (v0.1.251), all zeros when none came. A card
+    // exchanged before they used MeshCore has none; this is how it is learned.
+    std::array<std::uint8_t, 32> meshcore_key{};
+    // The number this message has on MeshCore, 0 when it has none (v0.1.251):
+    // a copy that comes over LoRa as well is told by it, not by its words.
+    std::uint32_t meshcore_time{};
 };
 
-// Frame v1: 'M' 'M' version kind | id u64 | text length | text | extensions.
+// Frame v1: 'M' 'M' version kind | id u64 | text length | text | extensions
+// (settings; then the MeshCore number and key where they leave the message
+// within frame_max, which is one Bluetooth write; older firmware skips them).
 inline constexpr std::size_t frame_max = 4 + 8 + 1 + text_max + 2 * 2 + 4 + 10;
 inline constexpr std::uint8_t frame_version = 1, frame_text = 1;
 
@@ -218,6 +231,19 @@ inline std::size_t encode(const Frame& f, std::uint8_t* out, std::size_t capacit
     w.u8(static_cast<std::uint8_t>(f.text.size()));
     w.bytes(f.text.chars.data(), f.text.size());
     detail::put_settings(w, f.sender);
+    if (!w.ok()) return 0;
+    const auto room = capacity < frame_max ? capacity : frame_max;
+    if (f.meshcore_time && w.size() + 6 <= room) {
+        w.u8(detail::tag_meshcore_time);
+        w.u8(4);
+        w.u32(f.meshcore_time);
+    }
+    if (f.meshcore_key != decltype(f.meshcore_key){} &&
+        w.size() + 2 + f.meshcore_key.size() <= room) {
+        w.u8(detail::tag_meshcore_key);
+        w.u8(32);
+        w.bytes(f.meshcore_key.data(), 32);
+    }
     return w.size();
 }
 
@@ -233,7 +259,8 @@ inline std::optional<Frame> decode_frame(const std::uint8_t* data, std::size_t s
     const auto* text = r.take(len);
     if (!text || !printable(text, len)) return std::nullopt;
     std::memcpy(f.text.chars.data(), text, len);
-    if (!detail::get_settings(r, f.sender)) return std::nullopt;
+    if (!detail::get_settings(r, f.sender, nullptr, &f.meshcore_key, &f.meshcore_time))
+        return std::nullopt;
     return f;
 }
 

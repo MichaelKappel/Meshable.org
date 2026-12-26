@@ -193,8 +193,35 @@ void meshcore_way() {
     char id[4];
     fit(id, sizeof id, "%02X", r.b.app->meshcore_key()[0]);
     CHECK(a.shows(id));
+    // The devices on the way are asked how well they hear each other. The last
+    // step is unknown: a person's device does not measure for others.
+    CHECK(a.shows("Asking the repeaters for signals..."));
+    const auto asked = a.core.stats().sent;
+    r.run(5000);
+    CHECK(a.core.stats().sent == asked + 1 && a.shows("Back: over 1 device") && a.shows("You") &&
+          a.shows_with("Ben", ui::mk::ink(ui::mint)) &&
+          a.shows_with("You", ui::mk::ink(ui::mint)) &&
+          !a.shows_with("Cat", ui::mk::ink(ui::mint)) && !a.shows("Asking"));
     readable(a, "a MeshCore way");
     a.app->set_rows(13);
+    CHECK(a.app->view() == App::View::way);
+    // Looking again at once asks nobody; a minute later it does, and says so
+    // when nobody answers any more.
+    a.key(Key::back);
+    CHECK(a.choose("Show the way") && a.shows("Back: over 1 device"));
+    r.run(2000);
+    CHECK(a.core.stats().sent == asked + 1);
+    CHECK(r.b.choose("My network and tags") && r.b.choose("Help relay messages"));
+    a.key(Key::back);
+    r.run(61000);
+    CHECK(a.choose("Show the way"));
+    r.run(1000);
+    CHECK(a.shows("Asking the repeaters for signals..."));
+    r.run(14000);
+    CHECK(a.shows("The repeaters sent no signals.") && !a.shows("Back:"));
+    readable(a, "a MeshCore way without signals");
+    a.app->set_rows(13);
+    CHECK(r.b.choose("Help relay messages"));
     // Forgotten on request; the next message finds it again.
     CHECK(a.choose("Find a new way") && a.shows("Not known yet.") &&
           a.shows("The next message finds the way again."));

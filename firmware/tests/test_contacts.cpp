@@ -287,6 +287,132 @@ void contact_book() {
     CHECK(full.size() == ContactBook::capacity - 1);
 }
 
+// Known by what LoRa heard, before a card. These IDs are in saved lists since
+// v0.1.222 and v0.1.232, so they stay as they are, byte for byte.
+void people_heard_first() {
+    std::array<std::uint8_t, 32> key{};
+    for (std::size_t i = 0; i < key.size(); ++i)
+        key[i] = static_cast<std::uint8_t>(0x40 + i);
+    CHECK(heard_id(key) == (DeviceId{'M', 'C', 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+                                     0x49, 0x4a, 0x4b, 0x4c, 0x4d}));
+    CHECK(heard_id(0x12345678u) == (DeviceId{'M', 'T', 0x78, 0x56, 0x34, 0x12}));
+
+    ContactBook book;
+    CHECK(!book.anyone_unpaired());
+    auto by_key = sample_card(3);
+    by_key.id = heard_id(key);
+    by_key.meshcore_key = key;
+    auto by_number = sample_card(4);
+    by_number.id = heard_id(77u);
+    by_number.node = 77;
+    CHECK(book.put(addr(1), sample_card(20)) == ContactBook::Put::added && !book.anyone_unpaired());
+    CHECK(book.put_remote(by_key) == ContactBook::Put::added && book.anyone_unpaired());
+    CHECK(book.put_remote(by_number) == ContactBook::Put::added);
+    auto card = sample_card(60);
+    CHECK(!book.heard_as(card));
+    card.meshcore_key = key;
+    CHECK(book.heard_as(card) == std::size_t{1});
+    card.node = 78;
+    CHECK(book.heard_as(card) == std::size_t{1});
+    card.node = 77;
+    CHECK(book.heard_as(card) == std::size_t{2});
+    // An entry is not its own double.
+    CHECK(!book.heard_as(by_key) && !book.heard_as(by_number));
+
+    // What proves a working network goes when the settings it stands for do.
+    auto* third = book.at(2);
+    third->heard = 2;
+    by_number.name.assign("New name");
+    CHECK(book.put_remote(by_number) == ContactBook::Put::updated && third->heard == 2 &&
+          third->card.name == by_number.name);
+    by_number.settings.meshtastic.preset = meshtastic::long_slow;
+    CHECK(book.put_remote(by_number) == ContactBook::Put::updated && third->heard == 0);
+    // A paired one keeps its settings and address; name, number and key are news.
+    auto* first = book.at(0);
+    first->heard = 4;
+    auto news = sample_card(20);
+    news.name.assign("Newest name");
+    news.node = 5;
+    news.meshcore_key = key;
+    news.settings.meshtastic.preset = meshtastic::long_slow;
+    CHECK(book.put_remote(news) == ContactBook::Put::updated && first->paired() &&
+          first->heard == 4 && first->card.name == news.name && first->card.node == 5 &&
+          first->card.meshcore_key == key && first->card.settings != news.settings);
+    news.node = 0;
+    news.meshcore_key = {};
+    CHECK(book.put_remote(news) == ContactBook::Put::updated && first->card.node == 5 &&
+          first->card.has_meshcore_key());
+    // The last of several is found by its ID, and its new address is kept.
+    CHECK(book.put(addr(9), by_number) == ContactBook::Put::updated && book.size() == 3 &&
+          third->address == addr(9) && third->heard == 0);
+    // It takes the address of an earlier one, which goes: the same person still.
+    CHECK(book.put(addr(1), by_number) == ContactBook::Put::updated && book.size() == 2 &&
+          book.find(by_number.id)->address == addr(1) && !book.find(news.id));
+    auto* second = book.at(1);
+    second->heard = 2;
+    CHECK(second->heard_on(Network::meshtastic) && !second->heard_on(Network::meshcore));
+    auto same = second->card;
+    CHECK(book.put(addr(30), same) == ContactBook::Put::updated && second->heard == 2);
+    same.settings.meshtastic.preset = meshtastic::long_fast;
+    CHECK(book.put(addr(30), same) == ContactBook::Put::updated && second->heard == 0);
+    const auto& read = book;
+    CHECK(read.at(1) && !read.at(2) && !book.at(2) && !book.remove(2));
+    CHECK(read.find_meshcore(second->card.meshcore_key) == nullptr && !read.find_node(0) &&
+          read.find_node(77) == read.at(1));
+    // Neither an ID, a name nor an address may be missing.
+    auto bad = sample_card(90);
+    bad.name = Name{};
+    CHECK(book.put(addr(3), bad) == ContactBook::Put::invalid &&
+          book.put_remote(bad) == ContactBook::Put::invalid);
+    bad = sample_card(90);
+    bad.id = DeviceId{};
+    CHECK(book.put(addr(3), bad) == ContactBook::Put::invalid &&
+          book.put_remote(bad) == ContactBook::Put::invalid);
+    CHECK(book.put(Address{}, sample_card(90)) == ContactBook::Put::invalid && book.size() == 2);
+}
+
+// The messages of someone who turns out to be somebody on the list.
+void chat_moves() {
+    Chat chat;
+    const auto old = sample_card(1).id, now_known = sample_card(2).id, other = sample_card(3).id;
+    const auto text = [](const char* t) {
+        MessageText m{};
+        m.assign(t);
+        return m;
+    };
+    // More than fit, so that the log has wrapped round.
+    for (std::uint64_t i = 1; i <= Chat::capacity + 5; ++i) {
+        Frame f{};
+        f.id = i;
+        f.text = text("x");
+        CHECK(chat.receive(i % 2 ? old : other, f, i) == Chat::Arrival::added);
+    }
+    const auto mine = chat.queue(old, text("mine"), 900, 100);
+    REQUIRE(mine);
+    const auto unread = chat.unread(old);
+    const auto n = chat.count(old), others = chat.count(other);
+    CHECK(n > 20 && others > 20 && unread == n - 1);
+    chat.move(old, now_known);
+    CHECK(chat.count(old) == 0 && chat.unread(old) == 0 && chat.count(now_known) == n &&
+          chat.unread(now_known) == unread && chat.count(other) == others);
+    CHECK(static_cast<const Chat&>(chat).find(*mine)->peer == now_known);
+    // A copy of a message that came before is known under the new ID as well.
+    Frame again{};
+    again.id = Chat::capacity + 5;
+    again.text = text("x");
+    CHECK(chat.receive(now_known, again, 200) == Chat::Arrival::duplicate);
+    again.id = Chat::capacity + 4;
+    CHECK(chat.receive(other, again, 200) == Chat::Arrival::duplicate);
+    CHECK(chat.passed_on(*mine) && !chat.passed_on(*mine) && !chat.passed_on(12345));
+    chat.erase(now_known);
+    CHECK(chat.count(now_known) == 0 && chat.count(other) == others && chat.size() == others);
+    std::uint64_t last = 0;
+    for (std::size_t i = 0; i < chat.size(); ++i) {  // in their order still
+        CHECK(chat.at(i)->id > last);
+        last = chat.at(i)->id;
+    }
+}
+
 void saved_record() {
     Saved s{};
     s.has_identity = true;
@@ -398,6 +524,30 @@ void chat_delivery() {
     chat.not_delivered(*t2, Failure::out_of_range, 5000 + Chat::give_up_ms);
     CHECK(chat.at(1)->status == Status::failed);
     CHECK(!chat.delivered(0, true) && !chat.sent(0) && !chat.not_delivered(999, Failure::busy, 0));
+    // Over the air the pauses are longer (v0.1.251), since others pass every
+    // try on; the last try comes when it is time to give up, not after it.
+    MessageText words{};
+    words.assign("far away");
+    const auto far = chat.queue(p, words, 9, 0);
+    REQUIRE(far);
+    const auto* entry = static_cast<const Chat&>(chat).find(*far);
+    std::uint64_t now = 0;
+    for (const std::uint64_t pause : {20000u, 60000u, 120000u, 240000u, 240000u}) {
+        chat.attempt(*far, now);
+        chat.not_delivered(*far, Failure::out_of_range, now, true);
+        CHECK(entry->status == Status::waiting && entry->due == now + pause);
+        now = entry->due;
+    }
+    chat.attempt(*far, now);
+    chat.not_delivered(*far, Failure::out_of_range, now, true);
+    CHECK(entry->due == Chat::give_up_ms);
+    chat.reachable(p, now + 5);
+    CHECK(entry->due == now + 5);
+    chat.not_delivered(*far, Failure::busy, now, true);
+    CHECK(entry->due == now + 2000);
+    chat.attempt(*far, Chat::give_up_ms);
+    chat.not_delivered(*far, Failure::out_of_range, Chat::give_up_ms, true);
+    CHECK(entry->status == Status::failed);
 
     // A message written before a random source exists gets its id once.
     const auto t3 = chat.queue(p, text("offline"), 0, 0);
@@ -518,6 +668,8 @@ int main() {
     card_codec();
     frame_codec();
     contact_book();
+    people_heard_first();
+    chat_moves();
     saved_record();
     chat_delivery();
     chat_receive_and_capacity();

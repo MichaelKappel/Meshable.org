@@ -21,7 +21,7 @@ jobs:
   regression:
     needs: privacy
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +47,7 @@ jobs:
   browser:
     needs: privacy
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -60,10 +60,16 @@ jobs:
       - name: Local-only browser smoke test
         run: |
           "$RUNNER_TEMP/browser-venv/bin/python" tools/check_browser.py
+      - name: Every page at three sizes
+        run: |
+          "$RUNNER_TEMP/browser-venv/bin/python" tools/check_pages.py
+      - name: Installer with a simulated device
+        run: |
+          "$RUNNER_TEMP/browser-venv/bin/python" tools/check_installer.py
   package:
     needs: privacy
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

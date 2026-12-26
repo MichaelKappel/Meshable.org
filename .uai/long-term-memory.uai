@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.250 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.251 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -54,7 +54,7 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: 9e27e9c7d2681040792eb9b707c5ffef513addecc81c92a17d8e484f3c8dfbc1
+sha256: 72e3502b03377df6b9dadc0d8d2731170ab12734df80536598963dc5ac65b903
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
@@ -2501,14 +2501,14 @@ truth_boundary: simulated chip and real images; not run on a device
 
 stable_id: dualmesh.passing-messages-on
 path: docs/long-term-memory/architecture/passing-messages-on.md
-sha256: fe2e1b8a685391fac044ee4dd6f45d9efb76cbf973f3dbbd062a9cfc68de9672
+sha256: b73332abd9b434d0f276fcf7da82824714c6183b8a25f52e0e61d2edf7c1647f
 label: [Passing messages on](../docs/long-term-memory/architecture/passing-messages-on.md#implemented-contract)
 routing_summary: When a device relays for others on Meshtastic and MeshCore, own repeats, answer hops, battery rest, what is left out
 authority: owner request of 2026-12-24; rules from the upstream sources
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.250 workspace
+source_identity: v0.1.251 workspace
 supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
@@ -2520,7 +2520,7 @@ authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.250 workspace
+source_identity: v0.1.251 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing
@@ -2537,7 +2537,7 @@ supersedes: one-tone PCM generator of the I/O integration checkpoint
 
 stable_id: dualmesh.bluetooth-contacts
 path: docs/long-term-memory/architecture/bluetooth-contacts.md
-sha256: 11e94e7d8154ef4c297b02b83fb2c9839488639309a85874435eb1ab612e9a97
+sha256: e1c4d878cb23cf05ef38f4d0230b1892f687bca1d313e86c4263c2da0e0b07a2
 label: [Bluetooth contacts, pairing and radio-settings match](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract)
 routing_summary: v213 owner direction, portable contacts module, NimBLE adapter, Pager and T-Deck integration, security and privacy, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations and ESP-IDF target builds
@@ -2548,7 +2548,7 @@ source_identity: meshable-os 0.1.213 local continuation
 
 stable_id: dualmesh.meshtastic-lora-and-join
 path: docs/long-term-memory/architecture/meshtastic-lora-and-join.md
-sha256: 299baf007820b15b4cc444d52824cd5b8d7e70442a2c013be31d207ea187c6cb
+sha256: 885d9119d65582322f1972b2064caf8c907fb61117e1a7e7300c689918950c18
 label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)
 routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), v222 PKI direct messages (X25519, SHA-256, AES-256-CCM), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
@@ -2559,7 +2559,7 @@ source_identity: meshable-os 0.1.224 local continuation
 
 stable_id: dualmesh.meshcore
 path: docs/long-term-memory/architecture/meshcore.md
-sha256: 538eb7924d5764409190e17bf160c70bd1a9f6a05e123d67490b2166b097c0ee
+sha256: cbbfe658653843ee8818dbf27b46f6b9d4a5aa94d726b4829d7a12d5f542552b
 label: [MeshCore messaging](../docs/long-term-memory/architecture/meshcore.md#files)
 routing_summary: v232 built-in MeshCore companion: Ed25519 (orlp layout) and key exchange, AES-128-ECB with 2-byte MAC, packets, adverts, private messages with ACKs and learned routes, Public channel, one network at a time ("LoRa uses"), contacts from adverts, saved peers and clock, verification and next steps
 authority: owner request 2026-12-22 ("finish implementing the meshcore network functionality"); implemented source, orlp and Python oracles, host simulations and ESP-IDF target builds

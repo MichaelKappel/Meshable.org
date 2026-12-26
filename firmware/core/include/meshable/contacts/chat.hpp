@@ -36,7 +36,7 @@ struct Entry {
 
 class Chat {
 public:
-    static constexpr std::size_t capacity = 48, seen_capacity = 32;
+    static constexpr std::size_t capacity = 48, seen_capacity = 64;
     // Retry an out-of-range contact for this long before giving up.
     static constexpr std::uint64_t give_up_ms = 15 * 60 * 1000;
     // A message on its way is left alone this long. Its result comes sooner;
@@ -70,8 +70,7 @@ public:
 
     enum class Arrival : std::uint8_t { added, duplicate, full };
     Arrival receive(const DeviceId& peer, const Frame& f, std::uint64_t now) noexcept {
-        for (std::size_t i = 0; i < seen_size_; ++i)
-            if (seen_[i].peer == peer && seen_[i].id == f.id) return Arrival::duplicate;
+        if (known(peer, f.id)) return Arrival::duplicate;
         Entry* e = make_room();
         if (!e) return Arrival::full;
         e->peer = peer;
@@ -81,10 +80,22 @@ public:
         e->id = f.id;
         e->created = now;
         e->text = f.text;
-        seen_[seen_next_] = Seen{peer, f.id};
+        remember(peer, f.id);
+        return Arrival::added;
+    }
+    // The same message can come over Bluetooth and over LoRa. The lower half of
+    // its ID is the same on both: the Meshtastic packet ID, or on MeshCore the
+    // time in it. Until v0.1.250 the words decided, within two minutes: a copy
+    // that came later was shown again, and "ok" written twice arrived once.
+    bool known(const DeviceId& peer, std::uint64_t id) const noexcept {
+        for (std::size_t i = 0; i < seen_size_; ++i)
+            if (seen_[i].peer == peer && seen_[i].id == static_cast<std::uint32_t>(id)) return true;
+        return false;
+    }
+    void remember(const DeviceId& peer, std::uint64_t id) noexcept {
+        seen_[seen_next_] = Seen{peer, static_cast<std::uint32_t>(id)};
         seen_next_ = (seen_next_ + 1) % seen_capacity;
         if (seen_size_ < seen_capacity) ++seen_size_;
-        return Arrival::added;
     }
 
     // Nothing more happens to it by itself.
@@ -146,7 +157,10 @@ public:
 
     // Out of range or interrupted: retry with backoff until give_up_ms.
     // Refused or a broken bond: stop at once, retrying cannot help.
-    bool not_delivered(std::uint32_t token, Failure why, std::uint64_t now) noexcept {
+    // Over LoRa a try is several packets that others pass on as well, so the
+    // pauses are longer (v0.1.251); hearing from the contact ends them early.
+    bool not_delivered(std::uint32_t token, Failure why, std::uint64_t now,
+                       bool on_air = false) noexcept {
         auto* e = find(token);
         if (!e || finished(*e)) return false;
         e->failure = why;
@@ -156,7 +170,11 @@ public:
             return true;
         }
         e->status = Status::waiting;
-        e->due = now + (why == Failure::busy ? 2000 : backoff(e->attempts));
+        const auto pause = why == Failure::busy ? 2000
+                           : on_air             ? air_pause(e->attempts)
+                                                : backoff(e->attempts);
+        // The last try comes when it is time to give up, not after it.
+        e->due = std::min(now + pause, e->created + give_up_ms);
         return true;
     }
 
@@ -223,6 +241,14 @@ public:
             if (seen_[i].peer == peer) seen_[i] = Seen{};
     }
 
+    // The messages of one ID go on under another: the same person.
+    void move(const DeviceId& from, const DeviceId& to) noexcept {
+        for (auto& e : items_)
+            if (e.peer == from) e.peer = to;
+        for (auto& s : seen_)
+            if (s.peer == from) s.peer = to;
+    }
+
     // The outgoing message with this token, if still kept.
     const Entry* find(std::uint32_t token) const noexcept {
         if (!token) return nullptr;
@@ -236,11 +262,15 @@ public:
 private:
     struct Seen {
         DeviceId peer{};
-        std::uint64_t id{};
+        std::uint32_t id{};
     };
     static std::uint64_t backoff(std::uint8_t attempts) noexcept {
         constexpr std::uint64_t steps[] = {10000, 20000, 40000};
         return attempts && attempts <= 3 ? steps[attempts - 1] : 60000;
+    }
+    static std::uint64_t air_pause(std::uint8_t attempts) noexcept {
+        constexpr std::uint64_t steps[] = {20000, 60000, 120000};
+        return attempts && attempts <= 3 ? steps[attempts - 1] : 240000;
     }
     Entry* find(std::uint32_t token) noexcept {
         if (!token) return nullptr;

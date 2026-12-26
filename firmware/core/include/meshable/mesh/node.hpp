@@ -276,6 +276,7 @@ public:
         pki_job_.reset();
         ++pki_epoch_;
         kept_ = {};
+        told_ = {};
         reading_kept_ = false;
         queue_ = {};
         queued_ = 0;
@@ -1067,6 +1068,7 @@ private:
     }
     void read(const LoRaRadio::Frame& f, const meshtastic::Header& h, Heard& known) noexcept {
         // A private message for us first (channel hash 0), then the channel.
+        const bool refused = known.unread;  // when it came first
         meshtastic::Parsed p;
         bool ok = false, pki_unknown = false;
         if (cfg_.pki && h.to == cfg_.node && meshtastic::maybe_pki(f.data.data(), f.size)) {
@@ -1126,7 +1128,7 @@ private:
             e.rssi_dbm = f.rssi_dbm;
             e.snr_db = f.snr_db;
             e.pki = p.pki;
-            push(e);
+            if (!(to_me && p.pki && told_before(h.from, e.text.view(), refused))) push(e);
         } else if (d.portnum == meshtastic::port_nodeinfo) {
             if (const auto u = meshtastic::decode_user(d.payload, d.payload_size)) {
                 if (u->has_public_key) learn_key(h.from, u->public_key);
@@ -1189,6 +1191,25 @@ private:
                 break;
             }
         }
+    }
+
+    // Someone whose key we lacked is told so and sends the message again, under
+    // another number since stock devices do not read the first one twice. We
+    // do, when a copy of it comes round after the key: then the second of the
+    // two is the same message (v0.1.251). Any other repeated words are news.
+    bool told_before(std::uint32_t from, std::string_view text, bool refused) noexcept {
+        std::uint32_t words = 2166136261u;  // FNV-1a
+        for (const char c : text)
+            words = (words ^ static_cast<std::uint8_t>(c)) * 16777619u;
+        for (auto& t : told_)
+            if (t.from == from && t.words == words && now_ < t.at + told_ms &&
+                (refused || t.refused)) {
+                t = Told{};
+                return true;
+            }
+        told_[told_next_] = Told{from, words, now_, refused};
+        told_next_ = (told_next_ + 1) % told_.size();
+        return false;
     }
 
     // Confirms a packet for us that asks for it. A text gets a receipt that
@@ -1325,6 +1346,14 @@ private:
     PkiJob pki_job_{};
     std::uint32_t pki_epoch_{};
     std::array<Kept, kept_capacity> kept_{};
+    struct Told {
+        std::uint32_t from{}, words{};
+        std::uint64_t at{};
+        bool refused{};  // read late: its second copy is still to come
+    };
+    static constexpr std::uint64_t told_ms = 90'000;
+    std::array<Told, 8> told_{};  // private texts lately
+    std::size_t told_next_{};
     bool reading_kept_{};
     meshtastic::LoRaParams params_{};
     bool running_{}, transmitting_{}, relay_held_{};

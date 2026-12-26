@@ -208,6 +208,8 @@ public:
         cfg_ = {};
         channels_ = {};
         acked_ = {};
+        unanswered_ = {};
+        trace_ = {};
         queue_ = {};
         queued_ = 0;
         sending_ = 0;
@@ -279,6 +281,65 @@ public:
         if (!p || !p->route_known()) return false;
         p->out_len = meshcore::path_unknown;
         ++epoch_;
+        return true;
+    }
+    // How well the repeaters on the route to a person hear each other
+    // (v0.1.251): a trace packet goes along the known route to the last
+    // repeater and back, and each writes down the signal it heard. People do
+    // not take part, so the last step to the person stays unknown.
+    struct Trace {
+        enum class State : std::uint8_t { none, waiting, known, silent };
+        static constexpr std::size_t repeaters_max = 8;
+        State state{};
+        ed25519::PublicKey to{};
+        std::uint8_t out_len{};  // the route it went along
+        std::array<std::uint8_t, meshcore::max_path> out{};
+        // Quarter dB. Of repeater i there; on the way back of all but the last
+        // one, the nearest to them first; and of this device.
+        std::array<std::int8_t, repeaters_max> there{};
+        std::array<std::int8_t, repeaters_max> back{};
+        std::int8_t here{};
+        std::uint64_t at{};
+    };
+    static constexpr std::uint64_t trace_gap_ms = 30'000;
+    const Trace& tracing() const noexcept { return trace_; }
+    // The last question went along the route that is known now.
+    bool traced(const ed25519::PublicKey& to) const noexcept {
+        const auto* p = find(to);
+        return p && trace_.state != Trace::State::none && trace_.to == to &&
+               trace_.out_len == p->out_len &&
+               std::memcmp(trace_.out.data(), p->out.data(), meshcore::path_bytes(p->out_len)) == 0;
+    }
+    // False when it cannot be asked now: no route, a direct one, one that is
+    // too long, or too soon after the last question.
+    bool trace(const ed25519::PublicKey& to) noexcept {
+        const auto* peer = find(to);
+        if (!running_ || !peer || !peer->route_known() || (trace_at_ && now_ < trace_at_))
+            return false;
+        const std::size_t n = peer->out_len & 63u, known = (peer->out_len >> 6) + 1u;
+        if (!n || n > Trace::repeaters_max) return false;
+        // Hashes of one, two or four bytes; of three known bytes two are used.
+        const std::size_t size = known > 1 ? 2 : 1;
+        meshcore::Packet p{};
+        p.set(meshcore::type_trace, meshcore::route_direct);
+        for (auto& b : trace_tag_)
+            b = static_cast<std::uint8_t>(jitter(256));
+        std::memcpy(p.payload.data(), trace_tag_.data(), trace_tag_.size());
+        p.payload[8] = static_cast<std::uint8_t>(size - 1);  // bytes 4 to 7: no code
+        std::size_t at = 9;
+        for (std::size_t i = 0; i < 2 * n - 1; ++i, at += size)
+            std::memcpy(p.payload.data() + at,
+                        peer->out.data() + (i < n ? i : 2 * n - 2 - i) * known, size);
+        p.payload_len = at;
+        if (!queue_raw(p, 0)) return false;
+        trace_ = Trace{};
+        trace_.state = Trace::State::waiting;
+        trace_.to = to;
+        trace_.out_len = peer->out_len;
+        trace_.out = peer->out;
+        trace_.at = now_;
+        trace_at_ = now_ + trace_gap_ms;
+        trace_until_ = now_ + 10'000 + 3'000 * n;
         return true;
     }
     // Who the first `n` (1 to 3) bytes of an ID on a route may be: empty when
@@ -411,9 +472,19 @@ public:
         q->to = to;
         std::memcpy(q->text.data(), text, n);
         q->text_len = n;
-        q->timestamp = unique_time();
+        auto& u = numbered(token, to, std::string_view(text, n));
+        q->timestamp = u.timestamp;
+        q->first = u.next;
         q->queued_at = now_;
         return true;
+    }
+    // The time a text has on MeshCore, or gets when it is sent: with the sender
+    // it is what tells it from every other message.
+    std::uint32_t time_of(const ed25519::PublicKey& to, std::string_view text,
+                          std::uint32_t token) noexcept {
+        return text.empty() || text.size() > meshcore::max_text
+                   ? 0
+                   : numbered(token, to, text).timestamp;
     }
     // A message on the Public channel (no acknowledgement in MeshCore:
     // "delivered" means sent).
@@ -434,7 +505,12 @@ public:
         q->channel = static_cast<std::uint8_t>(slot);
         std::memcpy(q->text.data(), text, n);
         q->text_len = n;
-        q->timestamp = unique_time();
+        // A chip can fail after the packet went out: sent again it is the same.
+        ed25519::PublicKey group{};
+        group[0] = static_cast<std::uint8_t>(slot + 1);
+        auto& u = unanswered(token, group, std::string_view(text, n));
+        if (!u.timestamp) u.timestamp = unique_time();
+        q->timestamp = u.timestamp;
         return true;
     }
     // Joins hashtag channel `name` (with its "#") in `slot` 1.., or leaves
@@ -498,6 +574,8 @@ public:
                 ++i;
             }
         }
+        if (trace_.state == Trace::State::waiting && now_ >= trace_until_)
+            trace_.state = Trace::State::silent;
         if (now_ >= next_advert_) {
             next_advert_ = now_ + (enqueue(Kind::advert, 0) ? advert_interval_ms : 60000);
         }
@@ -561,7 +639,7 @@ private:
         std::size_t text_len{};
         std::uint32_t timestamp{};
         std::uint8_t channel{};
-        std::uint8_t attempt{};
+        std::uint8_t first{}, attempt{};                 // number of the first try, and tries since
         std::array<std::uint32_t, attempts> expected{};  // one per attempt made
         bool sent{}, flooded{};
         std::uint8_t hops{};
@@ -572,6 +650,52 @@ private:
         std::array<std::uint8_t, meshcore::max_frame> frame{};
         std::size_t size{};
     };
+    // A text nobody has confirmed yet, or one to a channel that may not have been
+    // sent (v0.1.251), known by its token. Sent again
+    // it is the same message to MeshCore: the same time and the next attempt
+    // number. They show it once, nobody on the way takes it for a packet already
+    // passed on, and a receipt that comes late still counts.
+    struct Unanswered {
+        std::uint32_t token{}, content{}, timestamp{};
+        std::uint8_t next{};
+        ed25519::PublicKey to{};
+        // By the last two bits of the attempt number, all a receipt depends on.
+        std::array<std::uint32_t, 4> expected{};
+    };
+    static std::uint32_t content_of(const ed25519::PublicKey& to, std::string_view text) noexcept {
+        std::uint32_t h = 2166136261u;  // FNV-1a
+        for (const auto b : to)
+            h = (h ^ b) * 16777619u;
+        for (const char c : text)
+            h = (h ^ static_cast<std::uint8_t>(c)) * 16777619u;
+        return h;
+    }
+    // The same with a time, and with room for the numbers of the next tries. A
+    // long text has none for numbers above 3: it is a new message then.
+    Unanswered& numbered(std::uint32_t token, const ed25519::PublicKey& to,
+                         std::string_view text) noexcept {
+        auto& u = unanswered(token, to, text);
+        if (!u.timestamp ||
+            u.next + attempts > (text.size() > meshcore::max_text - 2 ? 4u : 0xffu)) {
+            u.timestamp = unique_time();
+            u.next = 0;
+            u.expected = {};
+        }
+        return u;
+    }
+    Unanswered& unanswered(std::uint32_t token, const ed25519::PublicKey& to,
+                           std::string_view text) noexcept {
+        const auto content = content_of(to, text);
+        for (auto& u : unanswered_)
+            if (u.token == token && u.content == content) return u;
+        auto& u = unanswered_[unanswered_next_];
+        unanswered_next_ = (unanswered_next_ + 1) % unanswered_.size();
+        u = Unanswered{};
+        u.token = token;
+        u.content = content;
+        u.to = to;
+        return u;
+    }
     // ---- jobs (v0.1.235) ------------------------------------------------------------
     struct KxJob final : Job {
         ed25519::PrivateKey prv{};
@@ -657,6 +781,7 @@ private:
     }
     void forget_secrets() noexcept {
         ++identity_epoch_;  // jobs still out come back stale
+        unanswered_ = {};
         for (auto& p : peers_)
             p.secret_state = secret_unknown;
     }
@@ -884,16 +1009,36 @@ private:
         q.not_before = now_ + jitter(200);
         return &q;
     }
-    void queue_raw(meshcore::Packet& p, std::uint64_t delay_ms) noexcept {
-        if (queued_ == queue_capacity && !make_room()) return;
+    bool queue_raw(meshcore::Packet& p, std::uint64_t delay_ms) noexcept {
+        if (queued_ == queue_capacity && !make_room()) return false;
         auto& q = queue_[queued_];
         reset(q);
         q.kind = Kind::raw;
         q.size = meshcore::serialize(p, q.frame.data(), q.frame.size());
-        if (!q.size) return;
+        if (!q.size) return false;
         seen(meshcore::packet_hash(p));  // our own packet echoed back is not new
         q.not_before = now_ + delay_ms;
         ++queued_;
+        return true;
+    }
+    static std::int8_t quarters(int snr_db) noexcept {
+        return static_cast<std::int8_t>(std::clamp(snr_db * 4, -128, 127));
+    }
+    // This device's own trace: on its way, or back with every signal.
+    bool trace_back(const meshcore::Packet& p, int snr_db) noexcept {
+        if (trace_.state != Trace::State::waiting || p.payload_len < 9 ||
+            std::memcmp(p.payload.data(), trace_tag_.data(), trace_tag_.size()) != 0)
+            return false;
+        const std::size_t n = trace_.out_len & 63u;
+        if (p.path_len != 2 * n - 1) return true;  // heard while it is still on its way
+        for (std::size_t i = 0; i < n; ++i)
+            trace_.there[i] = static_cast<std::int8_t>(p.path[i]);
+        for (std::size_t i = 0; i + 1 < n; ++i)
+            trace_.back[i] = static_cast<std::int8_t>(p.path[n + i]);
+        trace_.here = quarters(snr_db);
+        trace_.state = Trace::State::known;
+        trace_.at = now_;
+        return true;
     }
     void drop(std::size_t i) noexcept {
         for (std::size_t k = i + 1; k < queued_; ++k)
@@ -932,13 +1077,19 @@ private:
             if (!peer || !secret) return false;  // transmit_next waits for the secret first
             std::uint8_t body[5 + meshcore::max_text + 2];
             std::uint32_t expected = 0;
-            const auto n = meshcore::text_body(body, q.timestamp, q.attempt,
+            const auto number = static_cast<std::uint8_t>(q.first + q.attempt);
+            const auto n = meshcore::text_body(body, q.timestamp, number,
                                                std::string_view(q.text.data(), q.text_len),
                                                cfg_.public_key, expected);
             if (!n || !meshcore::make_datagram(p, meshcore::type_txt, q.to[0], cfg_.public_key[0],
                                                *secret, body, n))
                 return false;
             q.expected[q.attempt] = expected;
+            for (auto& u : unanswered_)
+                if (u.token == q.token && u.timestamp == q.timestamp) {
+                    u.next = static_cast<std::uint8_t>(number + 1);
+                    u.expected[number & 3] = expected;
+                }
             q.flooded = !peer->route_known();
             q.hops = 0;
             if (q.flooded) {
@@ -1027,6 +1178,8 @@ private:
             return;
         }
         if (q.kind == Kind::channel && q.token) {
+            for (auto& u : unanswered_)
+                if (u.token == q.token) u = Unanswered{};
             Event e{};
             e.kind = EventKind::delivered;
             e.token = q.token;
@@ -1047,14 +1200,13 @@ private:
         stats_.last_rssi = f.rssi_dbm;
         stats_.last_snr = f.snr_db;
         if (p.direct() && p.type() == meshcore::type_trace) {
+            if (trace_back(p, f.snr_db)) return;
             if (!relaying() || !meshcore::next_on_trace(p, cfg_.public_key) ||
                 seen(meshcore::packet_hash(p))) {
                 ++stats_.ignored;
                 return;
             }
-            const int quarters = f.snr_db * 4;
-            p.path[p.path_len++] =
-                static_cast<std::uint8_t>(std::clamp(quarters, -128, 127));  // int8 on the air
+            p.path[p.path_len++] = static_cast<std::uint8_t>(quarters(f.snr_db));
             queue_relay(p, 2);
             return;
         }
@@ -1122,29 +1274,45 @@ private:
 
     // The person whose message this acknowledges, or null.
     const ed25519::PublicKey* ack_received(std::uint32_t ack) noexcept {
-        for (std::size_t i = 0; i < queued_; ++i) {
-            auto& q = queue_[i];
+        if (!ack) return nullptr;
+        std::uint32_t token = 0;
+        for (std::size_t i = 0; i < queued_ && !token; ++i) {
+            const auto& q = queue_[i];
             if (q.kind != Kind::text) continue;
-            for (std::size_t a = 0; a <= q.attempt && a < attempts; ++a)
-                if (q.expected[a] && q.expected[a] == ack) {
-                    ++stats_.acks;
-                    Event e{};
-                    e.kind = EventKind::delivered;
-                    e.token = q.token;
-                    e.from = q.to;
-                    push(e);
+            for (const auto expected : q.expected)
+                if (expected == ack) {
+                    token = q.token;
                     acked_ = q.to;
-                    if (transmitting_ && sending_ == i) {
-                        q.kind = Kind::raw;  // finish the transmission, then drop quietly
-                        q.token = 0;
-                        q.size = 0;
-                    } else {
-                        drop(i);
-                    }
-                    return &acked_;
                 }
         }
-        return nullptr;
+        for (std::size_t i = 0; i < unanswered_.size() && !token; ++i)
+            for (const auto expected : unanswered_[i].expected)
+                if (expected == ack) {  // of an earlier try
+                    token = unanswered_[i].token;
+                    acked_ = unanswered_[i].to;
+                }
+        if (!token) return nullptr;
+        ++stats_.acks;
+        Event e{};
+        e.kind = EventKind::delivered;
+        e.token = token;
+        e.from = acked_;
+        push(e);
+        for (auto& u : unanswered_)
+            if (u.token == token) u = Unanswered{};
+        for (std::size_t i = 0; i < queued_; ++i) {
+            auto& q = queue_[i];
+            if (q.kind != Kind::text || q.token != token) continue;
+            if (transmitting_ && sending_ == i) {
+                q.kind = Kind::raw;  // finish the transmission, then drop quietly
+                q.token = 0;
+                q.size = 0;
+            } else {
+                drop(i);
+            }
+            break;
+        }
+        return &acked_;
     }
 
     // Our own flooded message came back with someone's hash on its path.
@@ -1423,6 +1591,11 @@ private:
     meshtastic::LoRaParams params_{};
     std::array<meshcore::Channel, channels_capacity> channels_{};
     ed25519::PublicKey acked_{};
+    std::array<Unanswered, 16> unanswered_{};
+    Trace trace_{};
+    std::array<std::uint8_t, 4> trace_tag_{};
+    std::uint64_t trace_at_{}, trace_until_{};  // when it may be asked again, and given up
+    std::size_t unanswered_next_{};
     bool running_{}, transmitting_{}, relay_held_{};
     std::uint64_t now_{}, started_ms_{}, next_advert_{};
     std::uint32_t clock_base_{}, last_time_{}, epoch_{}, places_epoch_{};

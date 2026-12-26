@@ -24,6 +24,28 @@ Owner choices for this round (2026-12-19): test devices are a Pager and a T-Deck
 | Pager | `B` on Home opens the app; wheel and keys routed by the [controller](../../../firmware/boards/lilygo/tlora-pager-lr1121/app/controller.hpp); [runtime](../../../firmware/native-idf/main/idf_pager_runtime.hpp) services it every loop, header `BT OFF/ON/n NEW | LORA OFF`, the app title replaces the brand while open, Home row 12 hint with unread count, a new message or pairing code wakes the screen; Energy Saver and Screen off shortcuts keep working inside the app. |
 | T-Deck Plus | [Session](../../../firmware/native-idf/main/idf_tdeck_plus.hpp) opens on Bluetooth contacts; notes are the last item, followed by Set up SD card while an unprofiled card is inserted; trackball pulses (GPIO 3/15/1/2, threshold 3) navigate, left is back; status row shows version and LoRa/GNSS off; a message or pairing code lights the screen. |
 
+## One person, one entry (v0.1.251)
+
+LoRa hears a device before its card is known, so it is listed under an ID made from its address there: "MC" and the first 14 bytes of the MeshCore key, or "MT" and the Meshtastic number (`heard_id`). Up to v0.1.250 the same person appeared a second time after pairing, and two devices that were paired on Meshtastic and then both switched to MeshCore saw each other twice, because their cards were older than their MeshCore keys.
+
+- **When they become one** (`App::one_person`): with the card that comes from pairing, a join code or a saved list. Messages, unsent words, what was heard on which network and the place on the screen go along.
+- **How a key is learned:** a Bluetooth message carries the sender's MeshCore key where the whole stays one write of 231 bytes, that is with texts of up to 166 characters. Older versions skip what they do not know, so it is safe to talk to them. A key that is known is replaced only by pairing again.
+- **A full list** (16) no longer refuses to pair somebody who is on it already.
+
+Tests: [`test_one_person.cpp`](../../../firmware/tests/test_one_person.cpp), [`test_upgrade.cpp`](../../../firmware/tests/test_upgrade.cpp).
+
+## Every message once, and as often as it was written (v0.1.251)
+
+A message can come more than once: over Bluetooth and LoRa, again because its receipt was lost, or as a copy that others passed on. Up to v0.1.250 the device compared words: the same text as the last one from that person within two minutes was dropped. **So "ok" written twice arrived once while both were called delivered,** and a copy that came later, or after another message, was shown again. Now the number of the message decides (`Chat::known`).
+
+- **Meshtastic:** the packet ID is the lower half of the ID the message has over Bluetooth, in every version so far.
+- **MeshCore:** a packet has no ID, only its time and its words. A Bluetooth message to somebody on MeshCore carries that time (extension 5 of the frame; older versions skip it), so both copies give the same number (`core_number`). Two messages of one second stay two.
+- **The missing key** (Meshtastic): told that we lack their key, the sender sends the message again under another number. We can read a late copy of the first one as well; the second of the two is dropped (`told_before`), any other repeated words are news.
+- **A radio that fails after the packet went out:** a channel message on MeshCore keeps its time when it is sent again, so everybody recognises it.
+- The last 64 numbers are kept, until a restart.
+
+Tests: `the_same_words_twice` and `the_same_message_by_both_ways` in [`test_one_person.cpp`](../../../firmware/tests/test_one_person.cpp), `refused_and_sent_again` in [`test_mesh_relay.cpp`](../../../firmware/tests/test_mesh_relay.cpp), and the rule "nothing is shown twice" in [`test_long_run.cpp`](../../../firmware/tests/test_long_run.cpp).
+
 ## Security and privacy
 
 Numeric comparison protects pairing against a relay in the middle only if both users compare the codes. Encryption keys come from the bond. The adapter accepts the card exchange only on an authenticated link and messages only from trusted addresses on an authenticated link. While Bluetooth is on the device uses its fixed public address, so a nearby scanner can recognize it over time; Bluetooth starts off and the app turns it off on request. Contact records are not encrypted in NVS. The web installer erases the whole chip, which clears contacts and bonds.

@@ -579,6 +579,53 @@ void unread_until_the_key_comes() {
     }
 }
 
+// Told that the key was missing, the sender sends the message again under
+// another number. A copy of the first one can be read by then as well: it is
+// one message, whichever comes first (v0.1.251). The same words later are not.
+void refused_and_sent_again() {
+    for (const bool first_copy_first : {false, true}) {
+        Mesh m(2, true);
+        m.air.link(0, 1);
+        m.settle();
+        m.nodes[1]->stop();
+        CHECK(m.nodes[1]->forget_identity());
+        CHECK(m.nodes[1]->start(Mesh::config(1, true, true, 1), m.air.now));
+        std::vector<std::uint8_t> first, second;
+        m.air.lose = [&](std::size_t from, std::size_t, const auto& f) {
+            const auto h = mt::get_header(f.data());
+            if (from != 0 || h.to != Mesh::number(1) || !h.want_ack()) return false;
+            if (h.id == 0x600)
+                first = f;
+            else
+                second = f;
+            return h.id != 0x600 && first_copy_first;  // held back until later
+        };
+        const auto texts = [&] {
+            return static_cast<std::size_t>(
+                std::count_if(m.events[1].begin(), m.events[1].end(),
+                              [](const auto& e) { return e.kind == Kind::text; }));
+        };
+        CHECK(m.nodes[0]->send_text(Mesh::number(1), "for you", 0x600, 1));
+        m.run(12000);
+        REQUIRE(!first.empty() && !second.empty());
+        CHECK(m.nodes[1]->stats().key_naks == 1 && m.nodes[1]->knows_key(Mesh::number(0)));
+        CHECK(texts() == (first_copy_first ? 0u : 1u));
+        m.hand(1, first);
+        m.run(1000);
+        CHECK(texts() == 1);
+        m.hand(1, second);
+        m.run(1000);
+        CHECK(texts() == 1);
+        m.air.lose = nullptr;
+        m.run(40000);
+        for (std::uint32_t id : {0x700u, 0x701u}) {
+            CHECK(m.nodes[0]->send_text(Mesh::number(1), "for you", id, id));
+            m.run(8000);
+        }
+        CHECK(texts() == 3);
+    }
+}
+
 // The hourly limit of a region (EU 868: 10 %): passing on uses half of it at
 // most, and a message that was on the air once does not fail for a repeat.
 void hourly_limit() {
@@ -640,6 +687,7 @@ int main() {
     busy_channel();
     answers();
     unread_until_the_key_comes();
+    refused_and_sent_again();
     hourly_limit();
     remembers();
     return meshable_test::summary("mesh_relay_contract");

@@ -3,6 +3,7 @@ No dependency installation, device access, publication, or web deployment.
 """
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 import shutil
@@ -38,6 +39,9 @@ trace_route
 show_way
 private_channels
 radio_trouble
+one_person
+update_from_older
+long_run
 idf_boot_log
 qr_codes
 pki_crypto
@@ -930,7 +934,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='meshable-check-') as temp:
             build = Path(temp)/'build'
             run(['cmake', '-S', ROOT, '-B', build, '-DCMAKE_BUILD_TYPE=Release', '-DMESHABLE_TEST_PROFILE='+args.profile])
-            run(['cmake', '--build', build, '--config', 'Release', '--parallel', '2'])
+            run(['cmake', '--build', build, '--config', 'Release', '--parallel', str(max(2, os.cpu_count() or 2))])
             inventory = run(['ctest', '--test-dir', build, '-C', 'Release', '--show-only=json-v1'], capture_output=True, text=True)
             verify_test_inventory(json.loads(inventory.stdout))
             run(['ctest', '--test-dir', build, '-C', 'Release', '--no-tests=error', '--output-on-failure'])

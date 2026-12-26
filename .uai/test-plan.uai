@@ -10,12 +10,15 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 | Check | Command | Covers |
 | --- | --- | --- |
-| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 112 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
-| Browser and installer | `python tools/check_browser.py` | pages, screenshots, the played chimes, 14 installer runs against a simulated ESP32-S3 |
+| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 115 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
+| **The whole release** | `python tools/check_release.py --work DIR [--sdk IDF --user NAME] --previous OLD.zip` | packs, unpacks and runs everything in this table on exactly those files, plus the update over an older version; goes on where it stopped |
+| Browser and installer | `python tools/check_browser.py`, `check_pages.py`, `check_installer.py` | the played chimes and tools; every page at three sizes; 18 installer runs against a simulated ESP32-S3 |
+| Updates | `test_upgrade` (records in `tests/saved_before.hpp`), `check_release.py --only update` | devices started from what v228 to v250 really saved, straight and from a card; the site unpacked over an older one |
+| Long runs | `test_long_run`, `test_app_monkey`; `check_release.py --only long-runs --first-seed N`; weekly on GitHub (`long-runs.yml`) | hours in a lossy mesh and random keys, with rules that must hold whatever happens |
 | Firmware images | ESP-IDF builds and the host workshop | [release procedure](operations.uai#release-procedure), steps 4 and 5 |
 | Test gaps | `tools/coverage.py --under 80`, `tools/mutate.py FILE --tests A,B` | lines no test runs; planted bugs no test notices |
 | Stack | `tools/stack_depth.py` | the deepest call chains of the main task and the worker |
-| Emulator | ESP-IDF's QEMU target for the ESP32-S3 | start-up, stack and timing of portable code; no radio or display |
+| Emulator | `python tools/emulator.py --sdk IDF --build DIR` | the main task's stack, repeated faults, saved data in a newer format and from older versions, on real ESP-IDF; no radio, Bluetooth or display |
 
 Rules: a pass counts only for the round it ran in. A simulated chip, stub or emulator is not a device; devices are tested by the owner ([list](next-actions.uai#owner-tests-most-useful-first)). Every fault found on a device gets a test that would have caught it. Drivers run against simulated chips (`tests/sim_radio_chips.hpp`, `tests/idf_stub/`), decoders of received bytes under the mutation fuzzer, the app under random input with restarts. Accepted screenshots are compared by checksum: look at a changed picture before accepting it.
 

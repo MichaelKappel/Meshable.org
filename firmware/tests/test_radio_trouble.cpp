@@ -23,7 +23,7 @@ bool on_page(Phone& p, const char* text) {
 void rules() {
     using Starts = RadioStarts;
     Starts s;
-    CHECK(s.may(0) && !s.failed() && !s.given_up() && !s.troubles());
+    CHECK(s.may(0) && !s.failed() && !s.hopeless() && !s.troubles());
     s.started(true, 1000);
     // Three stops in a row: longer pauses, and an error from the third on.
     s.stopped(5000);
@@ -45,24 +45,24 @@ void rules() {
     s.started(true, 500000);
     s.stopped(500000 + Starts::well_ms);
     CHECK(!s.failed() && s.may(500000 + Starts::well_ms + 1000));
-    // Never started: four tries, then only when asked.
+    // Never started: four tries, then one every ten minutes (v0.1.251).
     Starts n;
     std::uint64_t now = 0;
     for (const auto pause : {30'000u, 120'000u, 600'000u}) {
         n.started(false, now);
-        CHECK(n.failed() && !n.given_up() && !n.may(now + pause - 1) && n.may(now + pause));
+        CHECK(n.failed() && !n.hopeless() && !n.may(now + pause - 1) && n.may(now + pause));
         now += pause;
     }
     n.started(false, now);
-    CHECK(n.given_up() && n.failed() && !n.may(now + 100'000'000));
+    CHECK(n.hopeless() && n.failed() && !n.may(now + 599'999) && n.may(now + 600'000));
     n.forgive();
-    CHECK(n.may(0) && !n.failed() && !n.given_up() && n.troubles() == 4);
+    CHECK(n.may(0) && !n.failed() && !n.hopeless() && n.troubles() == 4);
     // One that started after all has all its tries again.
     n.started(false, 0);
     n.started(false, 30'000);
     n.started(true, 150'000);
     n.started(false, 200'000);
-    CHECK(!n.given_up() && n.may(230'000));
+    CHECK(!n.hopeless() && n.may(230'000));
 }
 
 // The chip stops answering while it runs, and goes on doing so. Until
@@ -113,8 +113,8 @@ void stops_answering(bool core) {
     CHECK(a.app->lora_state() == App::Lora::on && on_page(a, "LORA ON at"));
 }
 
-// It does not start at all: tried again a few times, then left alone until
-// the owner asks for it.
+// It does not start at all: tried again after longer and longer pauses, and at
+// once when the owner asks for it.
 void does_not_start(bool core) {
     Row r;
     r.all();
@@ -139,14 +139,16 @@ void does_not_start(bool core) {
     CHECK(!a.shows("LoRa could not start"));  // said once
     for (int i = 0; i < 40; ++i)
         r.run(60000);
-    CHECK(radio.starts == starts + RadioStarts::start_tries);
-    CHECK(on_page(a, "LoRa does not start. Check region and"));
+    // 30 s, 2 and 10 minutes, and every 10 from then on.
+    CHECK(radio.starts == starts + 6);
+    CHECK(on_page(a, "LoRa does not start. Check region and") &&
+          on_page(a, "preset. It is tried again every 10"));
     // The owner does, and by now it works.
     radio.dead = false;
     CHECK(a.choose("My network and tags") && a.choose("Turn LoRa off") && a.choose("Turn LoRa on"));
     r.run(100);
-    CHECK(a.app->lora_state() == App::Lora::on && radio.starts == starts + 5);
-    CHECK(a.app->radio_troubles() == RadioStarts::start_tries);
+    CHECK(a.app->lora_state() == App::Lora::on && radio.starts == starts + 7);
+    CHECK(a.app->radio_troubles() == 6);
 }
 
 // Sending fails, or the channel is never free: the message waits and arrives

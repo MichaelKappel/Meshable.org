@@ -100,8 +100,7 @@ public:
     // Timing policy (milliseconds).
     static constexpr std::uint64_t search_ms = 180000, connect_ms = 25000, accept_ms = 35000,
                                    settle_ms = 1500, fallback_ms = 8000, send_guard_ms = 30000,
-                                   notice_ms = 6000, start_note_ms = 20000, tag_ms = 30000,
-                                   duplicate_ms = 120000;
+                                   notice_ms = 6000, start_note_ms = 20000, tag_ms = 30000;
 
     App(Link& link, Store& store, Model model, Version firmware, KeyLabels keys) noexcept
         : link_(&link), store_(&store), model_(model), firmware_(firmware), keys_(keys) {}
@@ -634,6 +633,12 @@ private:
                 break;
         }
         if (saved_.bluetooth) power_on();
+        for (std::size_t i = 0; i < saved_.book.size();) {  // doubles saved before v0.1.251
+            const Card card = saved_.book.at(i)->card;
+            const bool met = one_person(card);
+            if (met) persist();
+            i = met ? 0 : i + 1;
+        }
         // Not over a record that could not be read: it stays as it is until the
         // user does something that has to be saved.
         if ((read == StoreRead::ok || read == StoreRead::empty) &&
@@ -955,14 +960,64 @@ private:
         ++arrivals_;
         ring(c);
     }
+    // The same person met twice (v0.1.251): heard over LoRa first and listed
+    // by number or key, and now known by their own card. One entry is left,
+    // with the messages, the unsent words and the place on the screen.
+    bool one_person(const Card& card) noexcept {
+        auto& book = saved_.book;
+        bool met = false;
+        while (const auto heard = book.heard_as(card)) {
+            const auto was = book.at(*heard)->card.id;
+            if (auto* c = find_person(card.id)) {
+                c->heard |= book.at(*heard)->heard;
+                const auto row = first_person_row() + *heard;
+                book.remove(*heard);
+                if (cursor_ == row)
+                    cursor_ = first_person_row() + *book.index_of(card.id);
+                else if (cursor_ > row)
+                    --cursor_;
+            } else {
+                book.at(*heard)->card.id = card.id;
+            }
+            chat_.move(was, card.id);
+            if (selected_ == was) selected_ = card.id;
+            if (draft_peer_ == was) draft_peer_ = card.id;
+            if (other_draft_.peer == was) other_draft_.peer = card.id;
+            if (draft_peer_ == other_draft_.peer && draft_.empty()) {
+                draft_ = other_draft_.text;
+                other_draft_ = Draft{};
+            }
+            met = true;
+        }
+        return met;
+    }
+    Contact* find_person(const DeviceId& id) noexcept {
+        const auto i = saved_.book.index_of(id);
+        return i ? saved_.book.at(*i) : nullptr;
+    }
+    // Paired before they used MeshCore, so their card had no key for it. A key
+    // that is known stays: only pairing again replaces it.
+    bool learn_core_key(Contact& c, const mesh::ed25519::PublicKey& key) noexcept {
+        if (c.card.has_meshcore_key() || key == mesh::ed25519::PublicKey{}) return false;
+        c.card.meshcore_key = key;
+        const Card card = c.card;
+        one_person(card);
+        if (mc_running()) (void)core_->add_peer(key, card.name.view());
+        return true;
+    }
     void received(const Event& e) noexcept {
         auto* c = saved_.book.find(e.peer);
         if (!c) return;  // the link only accepts trusted peers; never show strangers
         const auto id = c->card.id;
-        if (saved_.book.refresh(*c, e.frame.sender)) persist();
+        const bool newer = saved_.book.refresh(*c, e.frame.sender);
+        if (learn_core_key(*c, e.frame.meshcore_key) || newer) persist();
         chat_.reachable(id, now_);
-        if (repeated(id, e.frame.text)) return;  // the same message also came over LoRa
-        if (chat_.receive(id, e.frame, now_) == Chat::Arrival::added) arrived(Chime::message);
+        const auto time = e.frame.meshcore_time;
+        const auto on_meshcore = time ? core_number(time, e.frame.text) : 0;
+        if (on_meshcore && chat_.known(id, on_meshcore)) return;  // it came over LoRa before
+        if (chat_.receive(id, e.frame, now_) != Chat::Arrival::added) return;
+        if (on_meshcore) chat_.remember(id, on_meshcore);
+        arrived(Chime::message);
     }
 
     struct Route {
@@ -1064,13 +1119,17 @@ private:
                 return true;
             }
         }
-        Pending pend{token, false, false, c->via == Via::automatic && !channel};
+        Pending pend{token, false, false, c->via == Via::automatic && !channel, false};
         chat_.attempt(token, now_);
         if (route.bluetooth) {
             Frame f{};
             f.id = entry.id;
             f.text = entry.text;
             f.sender = saved_.settings;
+            if (core_key_ready_) f.meshcore_key = core_pub_;
+            if (mc_running() && c->card.has_meshcore_key())
+                f.meshcore_time =
+                    core_->time_of(c->card.meshcore_key, entry.text.view(), entry.token);
             if (link_->send(c->address, f, token)) {
                 in_flight_ = token;
                 in_flight_since_ = now_;
@@ -1079,7 +1138,7 @@ private:
         }
         // Written while another network ran: say so instead of trying forever.
         const bool fits = entry.text.size() <= text_limit(*c);
-        if (route.lora && fits && send_lora(*c, entry)) pend.lora = true;
+        if (route.lora && fits && send_lora(*c, entry)) pend.lora = pend.on_air = true;
         if (!pend.bt && !pend.lora) {
             chat_.not_delivered(token, route.lora && !fits ? Failure::too_long : Failure::busy,
                                 now_);
@@ -1107,6 +1166,7 @@ private:
     struct Pending {
         std::uint32_t token{};
         bool bt{}, lora{}, fallback{};
+        bool on_air{};  // sent over LoRa, whatever came of it
     };
     // Index of the outstanding record for a token; pending_.size() if none.
     std::size_t pending_index(std::uint32_t token) const noexcept {
@@ -1114,10 +1174,7 @@ private:
             if (token && pending_[i].token == token) return i;
         return pending_.size();
     }
-    void forget_pending(std::size_t i) noexcept {
-        pending_[i].token = 0;
-        pending_[i].bt = pending_[i].lora = pending_[i].fallback = false;
-    }
+    void forget_pending(std::size_t i) noexcept { pending_[i] = Pending{}; }
     void remember(const Pending& p) noexcept {
         auto i = pending_index(p.token);
         if (i == pending_.size()) i = pending_index_free();
@@ -1158,13 +1215,14 @@ private:
             const auto* e = static_cast<const Chat&>(chat_).find(token);
             const auto* c = e ? saved_.book.find(e->peer) : nullptr;
             if (c && e && lora_reaches(*c) && send_lora(*c, *e)) {
-                pending_[i].lora = true;
+                pending_[i].lora = pending_[i].on_air = true;
                 pending_[i].fallback = false;
                 return;
             }
         }
+        const bool on_air = pending_[i].on_air;
         forget_pending(i);
-        chat_.not_delivered(token, why, now_);
+        chat_.not_delivered(token, why, now_, on_air);
     }
     void lora_delivered(std::uint32_t token, bool proven) noexcept {
         arrived_there(token, proven);
@@ -1174,25 +1232,15 @@ private:
     void lora_undelivered(std::uint32_t token, Failure why) noexcept {
         const auto i = pending_index(token);
         if (i == pending_.size()) {
-            chat_.not_delivered(token, why, now_);
+            chat_.not_delivered(token, why, now_, true);
             return;
         }
         pending_[i].lora = false;
         if (pending_[i].bt) return;
         forget_pending(i);
-        chat_.not_delivered(token, why, now_);
+        chat_.not_delivered(token, why, now_, true);
     }
     void lora_passed_on(std::uint32_t token) noexcept { (void)chat_.passed_on(token); }
-    // A message that already arrived from this peer within duplicate_ms.
-    bool repeated(const DeviceId& peer, const MessageText& text) const noexcept {
-        for (std::size_t i = chat_.size(); i-- > 0;) {
-            const auto* e = chat_.at(i);
-            if (e->peer != peer || e->direction != Direction::incoming) continue;
-            return e->text == text && now_ - e->created < duplicate_ms;
-        }
-        return false;
-    }
-
     // ---- pairing -----------------------------------------------------------
     void stage(Stage s) noexcept {
         stage_ = s;
@@ -1212,7 +1260,8 @@ private:
         peer_name_ = Name{};
         failure_ = Failure::none;
         initiated_ = false;
-        if (saved_.book.full()) {
+        // Someone on a full list who is not paired yet can still be.
+        if (saved_.book.full() && !saved_.book.anyone_unpaired()) {
             stage(Stage::failed);
             failure_ = Failure::none;
             full_ = true;
@@ -1301,6 +1350,7 @@ private:
             fail_pairing(Failure::invalid);
             return;
         }
+        one_person(e.card);
         const auto put = saved_.book.put(e.peer, e.card);
         if (put == ContactBook::Put::full || put == ContactBook::Put::invalid) {
             link_->forget(e.peer);
@@ -1314,7 +1364,7 @@ private:
         peer_ = e.peer;
         peer_name_ = e.card.name;
         selected_ = e.card.id;
-        if (const auto idx = saved_.book.index_of(e.card.id)) cursor_ = *idx;
+        if (const auto idx = saved_.book.index_of(e.card.id)) cursor_ = first_person_row() + *idx;
         stage(Stage::done);
         ring(Chime::paired);
         const auto* c = saved_.book.find(e.card.id);
@@ -1332,10 +1382,14 @@ private:
         return use_meshcore() || (lora_ && saved_.settings.meshtastic.set());
     }
     bool network_item() const noexcept { return lora_ || nfc_; }
+    // The channels come first in the list, then the people.
+    std::size_t first_person_row() const noexcept {
+        return (everyone_item() ? 1 : 0) + channel_count();
+    }
     std::size_t items() const noexcept {
-        return (everyone_item() ? 1 : 0) + channel_count() + saved_.book.size() + 3 +
-               (extra_ ? 1 : 0) + (sound_ != Sound::absent ? 1 : 0) +
-               (vibration_ != Toggle::absent ? 1 : 0) + (key_light_ != KeyLight::absent ? 1 : 0);
+        return first_person_row() + saved_.book.size() + 3 + (extra_ ? 1 : 0) +
+               (sound_ != Sound::absent ? 1 : 0) + (vibration_ != Toggle::absent ? 1 : 0) +
+               (key_light_ != KeyLight::absent ? 1 : 0);
     }
     Item item(std::size_t i, std::size_t& contact) const noexcept {
         if (everyone_item()) {
@@ -1577,11 +1631,17 @@ private:
     // ---- the way to a contact (v0.1.250) ---------------------------------------
     // Meshtastic: a trace route. Each device on the way writes itself down
     // with the signal it heard; the last answer stays until the next question.
-    // MeshCore: the route it learned, which its messages take.
+    // MeshCore: the route it learned, which its messages take, and how well
+    // the repeaters on it hear each other (a trace packet, v0.1.251).
     void open_way() noexcept {
         view_ = View::way;
         const auto* c = current();
-        way_wanted_ = c && mt_running() && !way_known(*c);
+        way_wanted_ =
+            c && lora_reaches(*c) && (mc_running() ? !core_way_fresh(*c) : !way_known(*c));
+    }
+    // Signals change as people walk; a look a minute later asks once more.
+    bool core_way_fresh(const Contact& c) const noexcept {
+        return core_->traced(c.card.meshcore_key) && now_ < core_->tracing().at + 60'000;
     }
     // The last question was about this contact.
     bool way_known(const Contact& c) const noexcept {
@@ -1592,7 +1652,8 @@ private:
     void ask_way() noexcept {
         if (view_ != View::way) way_wanted_ = false;
         const auto* c = way_wanted_ ? current() : nullptr;
-        if (c && lora_->trace(c->card.node)) way_wanted_ = false;
+        if (c && (mc_running() ? core_->trace(c->card.meshcore_key) : lora_->trace(c->card.node)))
+            way_wanted_ = false;
     }
     void way_input(Key key) noexcept {
         const auto* c = current();
@@ -1697,31 +1758,55 @@ private:
                      "took.");
             return false;
         }
-        const std::size_t count = pe->out_len & 63u, bytes = (pe->out_len >> 6) + 1u;
+        using State = mesh::CoreNode::Trace::State;
+        const std::size_t count = pe->out_len & 63u;
+        const auto* t = core_->traced(pe->key) ? &core_->tracing() : nullptr;
+        const bool known = t && t->state == State::known;
+        const auto none = mesh::meshtastic::signal_unknown;
         heading(p, "There", static_cast<unsigned>(count));
-        for (std::size_t i = 0; i < count; ++i) {
-            // Repeaters are named by the first byte or bytes of their key only.
-            const auto* hash = pe->out.data() + i * bytes;
-            char face[16], id[8];
-            std::size_t n = 0;
-            for (std::size_t k = 0; k < bytes; ++k)
-                n +=
-                    static_cast<std::size_t>(std::snprintf(id + n, sizeof id - n, "%02X", hash[k]));
-            fit(face, sizeof face, "%c%s%c", ui::mk::key, id, ui::mk::end);
-            const auto name = core_->name_of(hash, bytes);
-            char left[ui::line_bytes + 1];
-            fit(left, sizeof left, "%s %s", face, name.empty() ? "a repeater" : name.chars.data());
-            row(p, false, left, "");
-        }
-        char face[16], left[ui::line_bytes + 1];
+        for (std::size_t i = 0; i < count; ++i)
+            core_stop(p, *pe, i, known ? t->there[i] : none);
+        char face[16];
         avatar(face, sizeof face, c.card.name.chars.data());
-        fit(left, sizeof left, "%s %s", face, c.card.name.chars.data());
-        row(p, false, left, "");
-        if (count)
+        core_step(p, face, c.card.name.chars.data(), none);
+        if (!count) return true;
+        if (known) {
+            heading(p, "Back", static_cast<unsigned>(count));
+            for (std::size_t i = count; i-- > 0;)
+                core_stop(p, *pe, i, i + 1 == count ? none : t->back[count - 2 - i]);
+            avatar(face, sizeof face, saved_.name.chars.data());
+            core_step(p, face, "You", t->here);
             ui::para(p, Role::muted,
-                     "MeshCore gives only the start of each repeater's ID, so a name can be "
-                     "wrong.");
+                     "Signal: how it heard the one above it. Only repeaters measure it.");
+        } else if (t && t->state == State::waiting) {
+            p.add(Role::text, "Asking the repeaters for signals...");
+        } else if (t) {
+            p.add(Role::muted, "The repeaters sent no signals.");
+        }
+        ui::para(p, Role::muted,
+                 "MeshCore gives only the start of each repeater's ID, so a name can be wrong.");
         return true;
+    }
+    // Repeater `i` on the route: known by the first byte or bytes of its key only.
+    void core_stop(ui::Page& p, const mesh::CoreNode::Peer& pe, std::size_t i,
+                   std::int8_t signal) const noexcept {
+        const std::size_t bytes = (pe.out_len >> 6) + 1u;
+        const auto* hash = pe.out.data() + i * bytes;
+        char face[16], id[8];
+        std::size_t n = 0;
+        for (std::size_t k = 0; k < bytes; ++k)
+            n += static_cast<std::size_t>(std::snprintf(id + n, sizeof id - n, "%02X", hash[k]));
+        fit(face, sizeof face, "%c%s%c", ui::mk::key, id, ui::mk::end);
+        const auto name = core_->name_of(hash, bytes);
+        core_step(p, face, name.empty() ? "a repeater" : name.chars.data(), signal);
+    }
+    void core_step(ui::Page& p, const char* face, const char* name,
+                   std::int8_t signal) const noexcept {
+        if (signal != mesh::meshtastic::signal_unknown)
+            return stop(p, face, name, signal, core_->params().spreading_factor);
+        char left[ui::line_bytes + 1];
+        fit(left, sizeof left, "%s %s", face, name);
+        row(p, false, left, "");
     }
 
     // ---- invitations (v0.1.247) ----------------------------------------------
@@ -3078,7 +3163,7 @@ private:
             }
             core_job_.prv = {};  // the private key stays in one place
             core_job_.reset();
-            if (core_key_ready_) publish();  // paired devices learn the key
+            if (core_key_ready_) publish();  // for the devices that pair from now on
             return;
         }
         if (core_job_.idle()) {
@@ -3162,6 +3247,7 @@ private:
         mesh::CoreNode::Event e{};
         for (unsigned i = 0; i < 8 && core_->poll(e); ++i)
             core_event(e);
+        ask_way();
     }
     static Failure core_failure(mesh::CoreNode::Failure f) noexcept {
         switch (f) {
@@ -3175,15 +3261,12 @@ private:
                 return Failure::link_lost;
         }
     }
-    // A contact for someone first known on MeshCore: ID "MC" and the first
-    // 14 bytes of their key.
+    // A contact for someone first known on MeshCore.
     const Contact* core_contact(const mesh::ed25519::PublicKey& key,
                                 const contacts::Text<31>& heard) noexcept {
         if (const auto* c = saved_.book.find_meshcore(key)) return c;
         Card card{};
-        card.id[0] = 'M';
-        card.id[1] = 'C';
-        std::memcpy(card.id.data() + 2, key.data(), 14);
+        card.id = heard_id(key);
         card.model = Model::unknown;
         card.settings = saved_.settings;
         card.meshcore_key = key;
@@ -3223,6 +3306,7 @@ private:
                         persist();
                     }
                     heard(c->card.id, Network::meshcore);
+                    chat_.reachable(c->card.id, now_);  // what waits for them goes now
                 } else if (e.is_new &&
                            saved_.book.size() + core_free_places <= ContactBook::capacity) {
                     if (const auto* added = core_contact(e.from, e.name))
@@ -3234,12 +3318,11 @@ private:
                 const auto chat_id = channel_id(e.channel);
                 if (!channel_contact(chat_id)) break;  // left since
                 Frame f{};
-                f.id = std::uint64_t{0x4d43u} << 48 | std::uint64_t{e.timestamp} << 16 |
-                       (now_ & 0xffffu);
                 f.sender = saved_.settings;
                 mesh::meshtastic::assign_lossy(
                     f.text, reinterpret_cast<const std::uint8_t*>(e.text.chars.data()),
                     e.text.size());
+                f.id = std::uint64_t{0x4d43u} << 48 | core_number(e.timestamp, f.text);
                 if (chat_.receive(chat_id, f, now_) == Chat::Arrival::added)
                     arrived(Chime::channel);
                 break;
@@ -3253,15 +3336,22 @@ private:
                 const auto id = c->card.id;
                 heard(id, Network::meshcore);
                 Frame f{};
-                f.id = std::uint64_t{meshtastic_get32(e.from.data())} << 32 | e.timestamp;
                 f.sender = saved_.settings;
                 f.text = e.text;
+                f.id = std::uint64_t{meshtastic_get32(e.from.data())} << 32 |
+                       core_number(e.timestamp, f.text);
                 chat_.reachable(id, now_);
-                if (repeated(id, f.text)) return;
                 if (chat_.receive(id, f, now_) == Chat::Arrival::added) arrived(Chime::message);
                 break;
             }
         }
+    }
+    // What tells one MeshCore message of a sender or channel from another: its
+    // time and its words, since two can have the same second.
+    static std::uint32_t core_number(std::uint32_t time, const MessageText& text) noexcept {
+        const auto words =
+            crc32(reinterpret_cast<const std::uint8_t*>(text.chars.data()), text.size());
+        return words ^ time * 0x9e3779b1u;
     }
     static std::uint32_t meshtastic_get32(const std::uint8_t* p) noexcept {
         return mesh::meshtastic::get32(p);
@@ -3708,13 +3798,11 @@ private:
                 std::swap(out[k], out[k - 1]);
         return n;
     }
-    // A contact for someone first heard on Meshtastic: ID "MT" and the node.
+    // A contact for someone first heard on Meshtastic.
     const Contact* mt_contact(std::uint32_t node) noexcept {
         if (const auto* c = saved_.book.find_node(node)) return c;
         Card card{};
-        card.id[0] = 'M';
-        card.id[1] = 'T';
-        mesh::meshtastic::put32(card.id.data() + 2, node);
+        card.id = heard_id(node);
         card.model = Model::unknown;
         card.node = node;
         card.settings = saved_.settings;
@@ -3942,6 +4030,7 @@ private:
                 remember_name(e.from, e.user);
                 // A contact first known only by number gets their chosen name.
                 if (const auto* c = saved_.book.find_node(e.from)) {
+                    chat_.reachable(c->card.id, now_);  // what waits for them goes now
                     if (!c->paired() && c->card.name.chars[0] == '!' && heard_name(e.from)) {
                         Card card = c->card;
                         card.name = *heard_name(e.from);
@@ -3987,7 +4076,6 @@ private:
         const auto id = c->card.id;
         f.text = e.text;
         chat_.reachable(id, now_);
-        if (repeated(id, f.text)) return;
         if (chat_.receive(id, f, now_) == Chat::Arrival::added) arrived(Chime::message);
     }
 
@@ -4162,6 +4250,7 @@ private:
             card.node = j.node;
             card.settings.meshtastic = j.meshtastic;
             card.settings.meshcore = j.meshcore;
+            one_person(card);
             const auto put = saved_.book.put_remote(card);
             if (put == ContactBook::Put::full)
                 note("Contacts are full; contact not added.", View::list);
@@ -4169,7 +4258,7 @@ private:
             if (contact)
                 if (const auto idx = saved_.book.index_of(j.id)) {
                     selected_ = j.id;
-                    cursor_ = *idx + (everyone_item() ? 1 : 0) + channel_count();
+                    cursor_ = first_person_row() + *idx;
                 }
         }
         saved_.setup_done = true;
@@ -4808,9 +4897,9 @@ private:
                 ui::addf(p, failed ? Role::warn : Role::muted, "%s", lo);
                 if (failed)
                     ui::para(p, Role::text,
-                             (core ? core_starts_ : lora_starts_).given_up()
-                                 ? "LoRa does not start. Check region and preset, or turn "
-                                   "LoRa off and on."
+                             (core ? core_starts_ : lora_starts_).hopeless()
+                                 ? "LoRa does not start. Check region and preset. It is tried "
+                                   "again every 10 minutes."
                                  : "LoRa did not start or has stopped. It is tried again by "
                                    "itself.");
             }

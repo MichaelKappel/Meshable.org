@@ -296,9 +296,11 @@ fixes are the ones measured at v228 (`-fno-var-tracking`, `-g0`), splitting
 - Done in v0.1.233: People nearby and Announce me now (above).
 - Done in v0.1.250: private channels (above) and the way messages take
   ([passing messages on](passing-messages-on.md#showing-the-way-v01250)).
-- Rooms, repeater login, signed or CLI text, group data, MeshCore's trace
-  packet, message times from MeshCore timestamps, the EU/UK Narrow preset
-  (after A10).
+- Done in v0.1.251: a message sent again stays the same message, signals
+  along a route ([both](passing-messages-on.md#trying-again-v01251)), and
+  one entry per person ([contacts](bluetooth-contacts.md#one-person-one-entry-v01251)).
+- Rooms, repeater login, signed or CLI text, group data, message times from
+  MeshCore timestamps, the EU/UK Narrow preset (after A10).
 - Hardware: nothing has been tested on air. Upstream reports an ACK
   transmit problem on the LR1121 Pager under MeshCore (#1376, research
   NET-06), so watch for it.

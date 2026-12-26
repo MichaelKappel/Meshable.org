@@ -232,9 +232,42 @@ void pages_can_be_read() {
     CHECK(p.choose("Help relay messages") && on_screen("> ") && on_screen("OFF") &&
           on_screen("Relaying off: only your own messages"));
 }
+// Someone out of reach is not called again and again, since every try goes
+// through the whole mesh; when they announce themselves, what waits goes at
+// once (v0.1.251).
+void somebody_comes_back(bool core) {
+    Row r;
+    r.all();
+    if (core)
+        for (auto* p : {&r.a, &r.b, &r.c})
+            use_meshcore(*p, "USA/Canada, no repeaters");
+    r.run(60000);
+    const auto sent = [&] { return core ? r.a.core.stats().sent : r.a.node.stats().sent; };
+    r.b.mt_radio.in_range = r.b.mc_radio.in_range = false;
+    CHECK(r.a.choose("My network and tags") && r.a.choose("People nearby") && r.a.choose("Ben") &&
+          r.a.choose("Message"));
+    const auto before = sent();
+    r.a.type("where are you");
+    r.a.key(Key::select);
+    r.run(8 * 60000);
+    CHECK(last(r.a)->status == Status::waiting);
+    // 20 s, 1, 2 and 4 minutes: five times three packets at most, and those
+    // the device sends of itself.
+    CHECK(sent() - before >= 9 && sent() - before <= 18);
+    r.b.mt_radio.in_range = r.b.mc_radio.in_range = true;
+    r.run(5000);
+    CHECK(!reads(r.b, "where are you"));
+    home(r.b);
+    CHECK(r.b.choose("My network and tags") && r.b.choose("People nearby") &&
+          r.b.choose("Announce me now"));
+    r.run(8000);
+    CHECK(reads(r.b, "where are you") && last(r.a)->status == Status::delivered);
+}
 }  // namespace
 
 int main() {
+    somebody_comes_back(false);
+    somebody_comes_back(true);
     meshtastic_row();
     low_battery();
     meshcore_row();

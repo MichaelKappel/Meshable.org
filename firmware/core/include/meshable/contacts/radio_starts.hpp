@@ -12,12 +12,13 @@ namespace meshable::contacts {
 class RadioStarts {
 public:
     static constexpr std::uint64_t well_ms = 120'000;  // ran this long: earlier faults forgotten
-    static constexpr unsigned start_tries = 4;         // then only when asked again
+    // Failed this often in a row, it may be the settings or the wrong module.
+    static constexpr unsigned hopeless_tries = 4;
 
-    bool may(std::uint64_t now) const noexcept { return !given_up_ && now >= next_; }
+    bool may(std::uint64_t now) const noexcept { return now >= next_; }
     // Shown as an error: it does not start, or keeps stopping.
     bool failed() const noexcept { return failed_; }
-    bool given_up() const noexcept { return given_up_; }
+    bool hopeless() const noexcept { return refused_ >= hopeless_tries; }
     // How often since the device started: for the boot log.
     unsigned troubles() const noexcept { return troubles_; }
 
@@ -28,12 +29,12 @@ public:
             refused_ = 0;
             return;
         }
-        // A module this device cannot drive never starts; asking it costs a
-        // moment, so after a few tries it is left alone.
+        // Every ten minutes for as long as it takes (v0.1.251; four tries
+        // before): nobody may be near a device that passes messages on, and
+        // asking a module this device cannot drive costs a moment.
         failed_ = true;
         ++troubles_;
         ++refused_;
-        given_up_ = refused_ >= start_tries;
         next_ = now + (refused_ == 1 ? 30'000 : refused_ == 2 ? 120'000 : 600'000);
     }
     // It ran and stopped by itself.
@@ -57,7 +58,7 @@ public:
 private:
     std::uint64_t next_{}, since_{};
     unsigned faults_{}, refused_{}, troubles_{};
-    bool failed_{}, given_up_{};
+    bool failed_{};
 };
 
 }  // namespace meshable::contacts

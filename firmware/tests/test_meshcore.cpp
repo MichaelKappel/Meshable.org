@@ -349,6 +349,7 @@ struct SimRadio final : LoRaRadio {
 struct Air {
     std::vector<SimRadio*> radios;
     bool drop_all{};
+    const SimRadio* unheard{};  // sends, and nobody receives it
     std::vector<std::pair<const SimRadio*, const SimRadio*>> apart;
     bool hears(const SimRadio* a, const SimRadio* b) const {
         for (const auto& [x, y] : apart)
@@ -360,7 +361,7 @@ bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     if (!configured) return false;
     sent.emplace_back(d, d + n);
     ++done;
-    if (!air->drop_all)
+    if (!air->drop_all && air->unheard != this)
         for (auto* r : air->radios)
             if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz &&
                 r->p.sync_word == p.sync_word && air->hears(this, r)) {
@@ -573,6 +574,156 @@ void retries_then_failure() {
     CHECK(texts == 1);
 }
 
+// Written again under the same token, an unanswered message stays the same
+// message (v0.1.251): its time, the next attempt numbers, no packet twice.
+void sent_again_is_the_same_message() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Sim s(false);
+    REQUIRE(s.a.start(core_config(ka, "Alice"), s.now));
+    REQUIRE(s.b.start(core_config(kb, "Bob"), s.now));
+    s.run(32000);
+    const auto texts = [&] {
+        std::vector<CoreNode::Event> out;
+        for (const auto& e : s.eb)
+            if (e.kind == CoreNode::EventKind::text) out.push_back(e);
+        return out;
+    };
+    // Bob hears Alice, his receipts are lost.
+    s.air.unheard = &s.rb;
+    s.eb.clear();
+    s.ea.clear();
+    const auto before = s.ra.sent.size();
+    for (int round = 0; round < 3; ++round) {
+        REQUIRE(s.a.send_text(kb.pub, "are you there", 7));
+        s.run(45000);
+    }
+    CHECK(s.ra.sent.size() == before + 9);
+    std::vector<mc::Hash> packets;
+    for (std::size_t i = before; i < s.ra.sent.size(); ++i) {
+        mc::Packet p{};
+        REQUIRE(mc::parse(s.ra.sent[i].data(), s.ra.sent[i].size(), p));
+        const auto h = mc::packet_hash(p);
+        CHECK(std::find(packets.begin(), packets.end(), h) == packets.end());
+        packets.push_back(h);
+    }
+    const auto got = texts();
+    REQUIRE(!got.empty());
+    for (const auto& e : got)
+        CHECK(e.timestamp == got[0].timestamp && e.text.view() == "are you there");
+    // The next one is another message, also when it says the same.
+    REQUIRE(s.a.send_text(kb.pub, "are you there", 8));
+    s.run(45000);
+    CHECK(texts().back().timestamp != got[0].timestamp);
+    // As is the same number with other words (a device that starts to count anew).
+    REQUIRE(s.a.send_text(kb.pub, "something else", 7));
+    s.run(45000);
+    CHECK(texts().back().timestamp != got[0].timestamp &&
+          texts().back().text.view() == "something else");
+
+    // A receipt that comes after the last try still counts, once.
+    std::vector<std::uint8_t> receipt;
+    s.rb.sent.clear();
+    REQUIRE(s.a.send_text(kb.pub, "late", 9));
+    s.run(45000);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::failed, 9) != nullptr);
+    CHECK(!Sim::find(s.ea, CoreNode::EventKind::delivered, 9));
+    REQUIRE(!s.rb.sent.empty());
+    receipt = s.rb.sent.front();
+    const auto hand = [&](const std::vector<std::uint8_t>& frame_bytes) {
+        LoRaRadio::Frame f{};
+        std::memcpy(f.data.data(), frame_bytes.data(), frame_bytes.size());
+        f.size = frame_bytes.size();
+        s.ra.inbox.push_back(f);
+        s.run(200);
+    };
+    hand(receipt);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 9) != nullptr);
+    s.ea.clear();
+    for (const auto& r : s.rb.sent)
+        hand(r);
+    CHECK(!Sim::find(s.ea, CoreNode::EventKind::delivered));
+
+    // To a channel nobody confirms. When the chip fails with the packet on the
+    // air already, the same packet goes out again and is shown once.
+    const auto on_channel = [&] {
+        std::size_t n = 0;
+        for (const auto& e : s.eb)
+            n += e.kind == CoreNode::EventKind::channel;
+        return n;
+    };
+    s.run(10000);
+    s.eb.clear();
+    REQUIRE(s.a.send_channel("hello all", 30));
+    const auto quiet = s.ra.sent.size();
+    for (int i = 0; i < 200 && s.ra.sent.size() == quiet; ++i)
+        s.a.service(s.now += 50);  // on the air, and the chip is lost before it says so
+    REQUIRE(s.ra.sent.size() == quiet + 1);
+    s.a.stop();
+    REQUIRE(s.a.start(core_config(ka, "Alice"), s.now));
+    s.run(1000);
+    CHECK(on_channel() == 1);
+    REQUIRE(s.a.send_channel("hello all", 30));
+    s.run(5000);
+    CHECK(on_channel() == 1 && s.ra.sent.size() == quiet + 2 &&
+          s.ra.sent[quiet] == s.ra.sent[quiet + 1]);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 30) != nullptr);
+    // Once it is out, the same words under the same number are another one.
+    REQUIRE(s.a.send_channel("hello all", 30));
+    s.run(5000);
+    CHECK(on_channel() == 2);
+
+    // While it is being sent again, a receipt for the earlier try ends that.
+    s.rb.sent.clear();
+    REQUIRE(s.a.send_text(kb.pub, "early try", 10));
+    s.run(45000);
+    REQUIRE(!s.rb.sent.empty());
+    receipt = s.rb.sent.front();
+    REQUIRE(s.a.send_text(kb.pub, "early try", 10));
+    s.run(2000);
+    const auto sent = s.ra.sent.size();
+    s.ea.clear();
+    hand(receipt);
+    CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 10) != nullptr);
+    s.run(45000);
+    CHECK(!Sim::find(s.ea, CoreNode::EventKind::failed, 10));
+    CHECK(s.ra.sent.size() <= sent + 2);  // Alice's own reply to Bob's path at most
+
+    // Sixteen messages are remembered; the one before them is a new message.
+    // Bob's device shows a message once, whatever the attempt number.
+    const auto shown = [&](std::uint32_t token, const char* text) {
+        s.eb.clear();
+        CHECK(s.a.send_text(kb.pub, text, token));
+        s.run(45000);
+        return texts().size();
+    };
+    for (std::uint32_t t = 100; t < 117; ++t)
+        CHECK(shown(t, "one of many") == 1);
+    for (std::uint32_t t = 101; t < 117; ++t)
+        CHECK(shown(t, "one of many") == 0);
+    CHECK(shown(100, "one of many") == 1);
+    // The attempt number has one byte, and 255 is not a number (it would read
+    // as padding): the message starts anew before that.
+    CHECK(shown(200, "persistent") == 1);
+    unsigned rounds = 1;
+    while (rounds < 100 && !shown(200, "persistent"))
+        ++rounds;
+    CHECK(rounds == 85);
+
+    // The longest text has no room for numbers above 3: each round is new, and
+    // so are its packets.
+    const std::string longest(mc::max_text, 'w');
+    s.eb.clear();
+    const auto from = s.ra.sent.size();
+    for (int round = 0; round < 2; ++round) {
+        REQUIRE(s.a.send_text(kb.pub, longest.c_str(), 11));
+        s.run(60000);
+    }
+    CHECK(s.ra.sent.size() == from + 6);
+    const auto long_ones = texts();
+    REQUIRE(long_ones.size() >= 2);
+    CHECK(long_ones.front().timestamp != long_ones.back().timestamp);
+}
+
 void adverts_filtered() {
     const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
     SimRadio r;
@@ -728,6 +879,95 @@ void forgets_a_route() {
     REQUIRE(s.a.send_text(kb.pub, "y", 2));
     s.run(8000);
     CHECK(s.a.find(kb.pub)->route_known());
+}
+
+// How well the repeaters on a known route hear each other (v0.1.251), by the
+// rules of Mesh::onRecvPacket: the path holds signals, the payload the hashes.
+void asks_along_a_route() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    const auto with_route = [&](CoreNode& n, std::size_t count, std::size_t bytes) {
+        std::vector<std::uint8_t> r{'M', 'C', 'P', 1, 0, 0, 0, 0, 1};
+        r.insert(r.end(), kb.pub.begin(), kb.pub.end());
+        r.insert(r.end(), {mc::advert_chat, 0, 0, 0, 0});
+        r.push_back(static_cast<std::uint8_t>(count | (bytes - 1) << 6));
+        for (std::size_t i = 0; i < count * bytes; ++i)
+            r.push_back(static_cast<std::uint8_t>(0x20 + i));
+        r.insert(r.end(), {3, 'B', 'o', 'b'});
+        REQUIRE(n.restore(r.data(), r.size()));
+    };
+    for (const std::size_t bytes : {1u, 2u, 3u}) {
+        Air air;
+        SimRadio radio;
+        radio.air = &air;
+        CoreNode n(radio);
+        std::uint64_t now = 1000;
+        const auto run = [&](std::uint64_t ms) {
+            for (std::uint64_t t = 0; t < ms; t += 50)
+                n.service(now += 50);
+        };
+        CHECK(!n.trace(kb.pub));
+        REQUIRE(n.start(core_config(ka, "Alice"), now));
+        CHECK(!n.trace(kb.pub) && !n.traced(kb.pub));  // nobody of that name
+        with_route(n, 3, bytes);
+        CHECK(!n.traced(kb.pub));
+        REQUIRE(n.trace(kb.pub));
+        CHECK(n.traced(kb.pub) && n.tracing().state == CoreNode::Trace::State::waiting);
+        CHECK(!n.trace(kb.pub));  // one question at a time
+        run(1000);
+        REQUIRE(radio.sent.size() == 1);
+        mc::Packet p{};
+        REQUIRE(mc::parse(radio.sent[0].data(), radio.sent[0].size(), p));
+        const std::size_t size = bytes == 1 ? 1 : 2;
+        CHECK(p.direct() && p.type() == mc::type_trace && p.path_len == 0 &&
+              p.payload_len == 9 + 5 * size && p.payload[8] == size - 1);
+        for (std::size_t i = 0; i < 5; ++i)  // out over 0, 1, 2 and back over 1, 0
+            for (std::size_t k = 0; k < size; ++k)
+                CHECK(p.payload[9 + i * size + k] == 0x20 + (i < 3 ? i : 4 - i) * bytes + k);
+        const auto hear = [&](const mc::Packet& back, int snr) {
+            LoRaRadio::Frame f{};
+            const auto v = frame(back);
+            std::memcpy(f.data.data(), v.data(), v.size());
+            f.size = v.size();
+            f.snr_db = static_cast<std::int8_t>(snr);
+            radio.inbox.push_back(f);
+            run(100);
+        };
+        auto back = p;
+        back.path_len = 4;  // the first repeater, heard on its way back to it
+        hear(back, 3);
+        CHECK(n.tracing().state == CoreNode::Trace::State::waiting);
+        back.path_len = 5;
+        for (std::size_t i = 0; i < 5; ++i)
+            back.path[i] = static_cast<std::uint8_t>(-10 * static_cast<int>(i) - 1);
+        auto other = back;
+        other.payload[0] ^= 1;  // somebody else's question
+        hear(other, 3);
+        CHECK(n.tracing().state == CoreNode::Trace::State::waiting);
+        hear(back, -7);
+        const auto& t = n.tracing();
+        CHECK(t.state == CoreNode::Trace::State::known && t.there[0] == -1 && t.there[1] == -11 &&
+              t.there[2] == -21 && t.back[0] == -31 && t.back[1] == -41 && t.here == -28);
+        back.path[0] = 99;
+        hear(back, 1);  // once more, over another way: the first answer stays
+        CHECK(t.there[0] == -1 && t.here == -28 && radio.sent.size() == 1);
+        // Another route is another question; one that is not known is none.
+        with_route(n, 8, bytes);
+        CHECK(!n.traced(kb.pub) && !n.trace(kb.pub));
+        run(CoreNode::trace_gap_ms);
+        REQUIRE(n.trace(kb.pub));
+        run(33900);
+        CHECK(t.state == CoreNode::Trace::State::waiting);
+        run(200);
+        CHECK(t.state == CoreNode::Trace::State::silent && n.traced(kb.pub));
+        for (const std::size_t count : {0u, 9u}) {
+            with_route(n, count, bytes);
+            CHECK(!n.trace(kb.pub));
+        }
+        CHECK(n.forget_route(kb.pub) && !n.trace(kb.pub));
+        with_route(n, 1, bytes);
+        REQUIRE(n.trace(kb.pub));
+        CHECK(n.forget_identity() && n.tracing().state == CoreNode::Trace::State::none);
+    }
 }
 
 void saved_peers_and_clock() {
@@ -1337,9 +1577,11 @@ int main() {
     companions_meet_and_message(false);
     companions_meet_and_message(true);
     retries_then_failure();
+    sent_again_is_the_same_message();
     adverts_filtered();
     repeater_names();
     forgets_a_route();
+    asks_along_a_route();
     saved_peers_and_clock();
     refuses_bad_config();
     hashtag_channels();
