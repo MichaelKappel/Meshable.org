@@ -1,4 +1,18 @@
 cmake_minimum_required(VERSION 3.20)
 set(IDF_TARGET esp32s3)
+# The image names its version and board (v0.1.249), such as 0.1.249-pager. The
+# web installer reads the name from a device to tell what it holds now.
+set(MESHABLE_VERSION_FILE "${CMAKE_CURRENT_LIST_DIR}/../core/include/meshable/version.hpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MESHABLE_VERSION_FILE}")
+file(STRINGS "${MESHABLE_VERSION_FILE}" MESHABLE_VERSION REGEX "version_text")
+if(NOT MESHABLE_VERSION MATCHES "\"([0-9]+\\.[0-9]+\\.[0-9]+)\"")
+  message(FATAL_ERROR "No version in ${MESHABLE_VERSION_FILE}")
+endif()
+set(MESHABLE_VERSION "${CMAKE_MATCH_1}")
+if("${SDKCONFIG_DEFAULTS}" MATCHES "sdkconfig\\.deck$")
+  set(PROJECT_VER "${MESHABLE_VERSION}-deck")
+else()
+  set(PROJECT_VER "${MESHABLE_VERSION}-pager")
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(meshable_native_probe)

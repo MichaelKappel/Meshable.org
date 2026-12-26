@@ -12,9 +12,14 @@ function element(){
 }
 async function run(board,mode){
   const version=VERSION, base='/api/v1/experimental/'+(board==='deck'?'deck/':'')+'a'.repeat(64)+'/';
-  const bytes=Buffer.from('test'),hash=algo=>crypto.createHash(algo).update(bytes).digest('hex');
+  const hash=(algo,data)=>crypto.createHash(algo).update(data).digest('hex');
+  // Small images that still say what the real ones say: where saved data is
+  // and which version and board the program is for.
+  const row=(type,kind,offset,size)=>{const r=Buffer.alloc(32);r.writeUInt16LE(0x50aa,0);r[2]=type;r[3]=kind;r.writeUInt32LE(offset,4);r.writeUInt32LE(size,8);return r;};
+  const app=Buffer.alloc(288);app[0]=0xe9;app.writeUInt32LE(0xabcd5432,32);app.write(version+'-'+board,48);app.write('meshable_native_probe',80);
+  const images=[Buffer.from('boot'),Buffer.concat([row(1,2,0x9000,0x6000),row(0,0,0x10000,0x100000),Buffer.alloc(32,0xff)]),app];
   const parts=['bootloader.bin','partition-table.bin','meshable_native_probe.bin'].map((name,i)=>({
-    offset:i*32768,path:base+name,bytes:4,sha256:hash('sha256'),md5:hash('md5')}));
+    offset:i*32768,path:base+name,bytes:images[i].length,sha256:hash('sha256',images[i]),md5:hash('md5',images[i])}));
   const data={version,builds:[{chipFamily:'ESP32-S3',parts}]};
   const calls=[],ids={},el=name=>ids[name]??=element(),checks=Array.from({length:4},element);
   el('guide-device').selectedOptions=[{textContent:board}];
@@ -24,22 +29,28 @@ async function run(board,mode){
   const container=el('experimental-connect');
   container.dataset={board,manifest:base+'manifest.json',version};
   const registers=[];
-  let reads=0,fetches=0,resolve;
+  let reads=0,fetches=0,resolve,wrote=null;
   class Transport {async disconnect(){calls.push('disconnect');}}
   class ESPLoader {
-    async main(){this.chip={CHIP_NAME:mode==='chip'?'ESP32':'ESP32-S3'};return this.chip.CHIP_NAME;}
+    async main(){this.chip={CHIP_NAME:mode==='chip'?'ESP32':'ESP32-S3',getPsramCap:async()=>board==='deck'?1:0};return this.chip.CHIP_NAME;}
+    async getSecurityInfo(){return {flashCryptCnt:mode==='locked'?7:0,parsedFlags:{}};}
+    async detectFlashSize(){return '16MB';}
     async eraseFlash(){calls.push('erase');}
-    async readFlash(offset,size){calls.push('read');assert.equal(offset,parts[1].offset);assert.equal(size,4);
-      return mode==='layout'?Buffer.from('xxxx'):Uint8Array.from(bytes);}
+    async readFlash(offset,size){calls.push('read');
+      return mode==='layout'?new Uint8Array(size).fill(0xff):Uint8Array.from(images.find((_,i)=>parts[i].offset===offset).subarray(0,size));}
     async writeFlash(options){
-      calls.push('write');assert.equal(options.fileArray.length,3);
-      options.fileArray.forEach((f,i)=>{assert.equal(f.address,parts[i].offset);options.reportProgress(i,3,4);});
+      calls.push('write');wrote=Array.from(options.fileArray,f=>f.address);  // from the other realm
+      options.fileArray.forEach((f,i)=>options.reportProgress(i,3,4));
       if(mode==='lost')throw Error('USB lost');
     }
-    async flashMd5sum(offset,size){calls.push('verify');assert.equal(size,4);return mode==='mismatch'?'0':hash('md5');}
+    async flashMd5sum(offset,size){
+      if(offset===0x9000){assert.equal(size,0x6000);calls.push('saved');return 'ab';}
+      const known=parts.find(p=>p.offset===offset);assert.equal(size,known.bytes);
+      if(!wrote){calls.push('table');return mode==='layout'?'0':known.md5.toUpperCase();}
+      calls.push('verify');return mode==='mismatch'?'0':known.md5;}
     // The restart (v0.1.244). GPIO_STRAP bit 3 is clear when BOOT was held.
     async readReg(address){assert.equal(address,0x60004038);
-      if(mode==='stubborn')throw Error('no answer');
+      if(mode==='stubborn'&&wrote)throw Error('no answer');
       return ['recovery','vanish'].includes(mode)?0x20:0x28;}
     async writeReg(address,value,mask){
       registers.push([address-0x60008000,value,mask]);
@@ -52,8 +63,7 @@ async function run(board,mode){
       const chunks=['MAC: aa:bb:cc:dd:ee:ff\nMeshable display rea','dy: Pager\nPager stopped: BQ27220 not ready\n'];
       return reads<2?{value:Buffer.from(chunks[reads++])}:{done:true};
     }};}}};
-  const questions=[];
-  const window={...element(),isSecureContext:true,confirm(q){calls.push('confirm');questions.push(q);return mode!=='cancel';}};
+  const window={...element(),isSecureContext:true};
   const ctx=vm.createContext({window,performance,TextDecoder,AbortController,AbortSignal,URLSearchParams,crypto:crypto.webcrypto,Uint8Array,
     setTimeout,clearTimeout,setInterval,clearInterval,document:{getElementById:el,querySelectorAll:()=>checks,createElement:element},
     navigator:{serial:{async requestPort(){calls.push('port');return port;}}},
@@ -63,9 +73,11 @@ async function run(board,mode){
       if(mode==='pending'&&fetches===1)await new Promise(done=>resolve=done);
       if(mode==='bad')data.version='0.1.198';
       if(mode==='changed'&&fetches===5)parts[2].sha256='a'.repeat(64);
-      return {ok:true,json:async()=>structuredClone(data),arrayBuffer:async()=>mode==='corrupt'?Buffer.from('no'):bytes};
+      const image=images[parts.findIndex(p=>p.path===url)];
+      return {ok:true,json:async()=>structuredClone(data),arrayBuffer:async()=>mode==='corrupt'?Buffer.from('no'):image};
     }});
   vm.runInContext(source('flash-console'),ctx);
+  vm.runInContext(source('device-check'),ctx);
   vm.runInContext(source('experimental-install').replace(/import\('[^']+'\)/,'load()'),ctx);
   if(mode==='monitor'){
     const ui=window.flashConsole;
@@ -91,20 +103,44 @@ async function run(board,mode){
   assert.deepEqual(calls,[]);
   if(['pending','bad','corrupt','offline'].includes(mode)){assert.ok(container.hidden);return;}
   assert.ok(!container.hidden);
-  await container.children[0].onclick();
+  // The page waits for one of the two buttons on the card.
+  let ended=false,button='';
+  const flashing=container.children[0].onclick().then(()=>{ended=true;});
+  while(!ended){
+    if(el('review-go').onclick){
+      button=el('review-go').textContent;
+      assert.ok(!wrote&&!calls.includes('erase'));calls.push('asked');
+      el(mode==='cancel'?'review-cancel':'review-go').onclick();
+    }
+    await new Promise(done=>setTimeout(done,1));
+  }
+  await flashing;
   assert.ok(!window.flashConsole.busy && checks.every(c=>!c.checked&&!c.disabled));
-  if(['chip','changed','cancel'].includes(mode)){assert.ok(!calls.includes('erase'));return;}
+  if(['chip','changed','cancel','locked'].includes(mode)){
+    assert.ok(!calls.includes('erase')&&!wrote);
+    assert.match(el('experimental-status').textContent,/Nothing was changed/);
+    assert.equal(calls.includes('asked'),mode==='cancel');
+    if(mode==='locked')assert.match(el('review-note').textContent,/unusable for good/);
+    // A refusal or Cancel leaves the loader: the device goes on as it was.
+    assert.equal(calls.includes('reset'),['cancel','locked'].includes(mode));
+    return;
+  }
+  const facts=el('review-facts').innerText;
   if(mode==='keep'){
-    // Same partition layout: no erase, the three images are rewritten and verified.
-    assert.deepEqual(calls,['port','read','confirm','write','verify','verify','verify','reset','release','disconnect','open','close']);
-    assert.match(questions[0],/keep contacts/);assert.match(el('flash-log').innerText,/Same layout/);
+    // Same layout: no erase, the layout itself is not rewritten, and the chip's
+    // checksum over the saved data is the same before and after.
+    assert.deepEqual(calls,['port','table','read','asked','saved','write','verify','verify','verify','saved','reset','release','disconnect','open','close']);
+    assert.deepEqual(wrote,[0,0x10000]);
+    assert.equal(button,'Update and keep my data');assert.match(facts,/Stay on the device/);
+    assert.match(el('experimental-status').textContent,/unchanged/);
     assert.equal(container.children.length,0);return;
   }
+  assert.equal(button,'Erase everything and install');
   if(mode==='layout'){
-    assert.deepEqual(calls.slice(0,4),['port','read','confirm','erase']);
-    assert.match(questions[0],/Erase the entire flash/);assert.match(el('flash-log').innerText,/Different layout/);return;
+    assert.deepEqual(calls.slice(0,5),['port','table','read','asked','erase']);
+    assert.match(facts,/divided differently/);return;
   }
-  assert.ok(calls.indexOf('confirm')<calls.indexOf('erase'));
+  assert.ok(calls.indexOf('asked')<calls.indexOf('erase'));assert.deepEqual(wrote,parts.map(p=>p.offset));
   assert.match(el('flash-log').innerText,/75%/);
   if(['lost','mismatch'].includes(mode)){assert.ok(!calls.includes('reset')&&!registers.length);return;}
   if(['recovery','vanish'].includes(mode)){
@@ -114,7 +150,7 @@ async function run(board,mode){
     assert.ok(!calls.includes('reset'));assert.match(el('flash-log').innerText,/Meshable display ready/);return;
   }
   assert.deepEqual(registers,[[0x12C,0,1]]);  // and the reset line even when the chip stops answering
-  assert.deepEqual(calls,['port','confirm','erase','write','verify','verify','verify','reset','release','disconnect','open','close']);
+  assert.deepEqual(calls,['port','table','read','asked','erase','write','verify','verify','verify','reset','release','disconnect','open','close']);
   assert.match(el('flash-log').innerText,/Meshable display ready/);
   assert.match(el('flash-phase').textContent,/fault/);
   // The outcome prompt links pre-filled GitHub reports for this device and version.
@@ -229,8 +265,8 @@ async function restarting(){
   assert.match(r.log,/Monitor stopped/);assert.ok(!/did not reconnect/.test(r.log));
 }
 (async()=>{
-  for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','recovery','vanish','stubborn','keep','layout'])await run(board,mode);
+  for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','recovery','vanish','stubborn','keep','layout','locked'])await run(board,mode);
   await reconnect();
   await restarting();
-  console.log('32 console and flash scenarios (fresh install and keep-data update) plus restart reconnection and repeated restarts passed with USB doubles.');
+  console.log('34 console and flash scenarios (fresh install and keep-data update) plus restart reconnection and repeated restarts passed with USB doubles.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

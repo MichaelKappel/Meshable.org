@@ -25,8 +25,9 @@ struct Text {
         if (value.size() > N) return false;
         for (const char c : value)
             if (c < 32 || c > 126) return false;
-        chars.fill(0);
-        value.copy(chars.data(), value.size());
+        std::array<char, N + 1> next{};  // `value` may be a part of this very text
+        value.copy(next.data(), value.size());
+        chars = next;
         return true;
     }
     bool operator==(const Text& other) const noexcept { return view() == other.view(); }

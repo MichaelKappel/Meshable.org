@@ -35,18 +35,25 @@ struct Default {
 inline Default contacts{};
 inline Default meshkey{};      // v0.1.222: the Meshtastic private key beside the record
 inline Default meshpeers{};    // v0.1.223: learned Meshtastic keys
+inline Default meshnames{};    // v0.1.249: names of people heard on Meshtastic
 inline Default corepeers{};    // v0.1.232: MeshCore peers
+inline Default corereps{};     // v0.1.250: names of MeshCore repeaters
+inline Default corekeys{};     // v0.1.250: private MeshCore channels
 inline Default corechans{};    // v0.1.234: MeshCore hashtag channels
 inline Default devsettings{};  // v0.1.245: brightness, keyboard light, ...
 // Every key of the "meshable" namespace, for commit and erase.
-inline std::array<Default*, 6> all() {
-    return {&contacts, &meshkey, &meshpeers, &corepeers, &corechans, &devsettings};
+inline std::array<Default*, 9> all() {
+    return {&contacts, &meshkey,  &meshpeers, &meshnames,  &corepeers,
+            &corereps, &corekeys, &corechans, &devsettings};
 }
 inline Default* blob(const char* key) {
     if (!std::strcmp(key, "contacts")) return &contacts;
     if (!std::strcmp(key, "meshkey")) return &meshkey;
     if (!std::strcmp(key, "meshpeers")) return &meshpeers;
+    if (!std::strcmp(key, "meshnames")) return &meshnames;
     if (!std::strcmp(key, "corepeers")) return &corepeers;
+    if (!std::strcmp(key, "corereps")) return &corereps;
+    if (!std::strcmp(key, "corekeys")) return &corekeys;
     if (!std::strcmp(key, "corechans")) return &corechans;
     if (!std::strcmp(key, "devsettings")) return &devsettings;
     return nullptr;
@@ -135,6 +142,13 @@ inline esp_err_t nvs_commit(nvs_handle_t handle) {
     if (!s.commit_lies) s.bytes = s.pending;
     if (s.corrupt_after_commit) s.bytes[1] ^= 1;
     return s.commit_fail ? ESP_ERR_INVALID_STATE : ESP_OK;
+}
+// Erases the namespace at once; the real one waits for nvs_commit.
+inline esp_err_t nvs_erase_all(nvs_handle_t handle) {
+    if (handle != 2) return ESP_ERR_INVALID_STATE;
+    for (auto* b : sdk_nvs_stub::all())
+        b->present = b->pending_set = false;
+    return ESP_OK;
 }
 inline void nvs_close(nvs_handle_t handle) {
     if (handle == 2) return;

@@ -40,8 +40,11 @@ constexpr std::size_t record_room(const char* name, std::size_t data_max) noexce
 inline constexpr std::size_t payload_max =
     record_room(records::contacts, saved_max) + record_room(records::secret, records::secret_size) +
     record_room(records::mesh_peers, records::mesh_peers_max) +
+    record_room(records::mesh_names, records::mesh_names_max) +
     record_room(records::core_peers, records::core_peers_max) +
-    record_room(records::channels, records::channels_max) + 256;
+    record_room(records::core_places, records::core_places_max) +
+    record_room(records::channels, records::channels_max) +
+    record_room(records::channel_keys, records::channel_keys_max) + 256;
 static_assert(saved_max <= 0xffff && records::mesh_peers_max <= 0xffff &&
                   records::core_peers_max <= 0xffff,
               "a record's length is 16 bits");
@@ -180,7 +183,7 @@ public:
         std::size_t n = 0;
         const auto* d = find(records::contacts, n);
         if (!d) return StoreRead::empty;
-        return decode(d, n, out) == Load::ok ? StoreRead::ok : StoreRead::corrupt;
+        return store_read(decode(d, n, out));
     }
     bool save(const Saved& state) noexcept override {
         const auto r = route();
@@ -188,6 +191,14 @@ public:
         if (r == Route::gone) return false;
         const auto n = encode(state, scratch_.data(), scratch_.size());
         return n && put(records::contacts, scratch_.data(), n);
+    }
+    // On a card the new identity goes to the other of its two copies.
+    bool start_over() noexcept override {
+        const auto r = route();
+        if (r == Route::base) return base_->start_over();
+        if (r == Route::gone) return false;
+        len_ = 0;
+        return dirty_ = true;
     }
     bool load_secret(std::array<std::uint8_t, 32>& out) noexcept override {
         const auto r = route();

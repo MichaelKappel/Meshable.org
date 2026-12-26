@@ -54,7 +54,7 @@ def verify_receipt(directory, *, historical=False):
     elif obj['sources']!=inventory(): raise ValueError('Native receipt source inventory mismatch')
     # Check every artifact through bounded, nonsymlinked paths before hashing.
     if (base/'build').resolve()!=base/'build': raise ValueError('Unsafe native build directory')
-    expected=check_outputs(base/'build',base/'sdkconfig')
+    expected=check_outputs(base/'build',base/'sdkconfig',historical=historical)
     artifacts=obj['artifacts']
     if not isinstance(artifacts,dict) or any(not isinstance(v,dict) or type(v.get('bytes')) is not int for v in artifacts.values()) or artifacts!=expected:
         raise ValueError('Native artifact hash, size or configuration mismatch')

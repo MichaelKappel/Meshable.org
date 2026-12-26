@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.247 LANGUAGES CXX)
+project(Meshable VERSION 0.1.250 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -136,7 +136,8 @@ if(BUILD_TESTING)
   # Contacts: card/message/storage codecs, radio settings, chat log, two
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
-  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations)
+  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
+                      test_private_channels test_radio_trouble)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -159,6 +160,15 @@ if(BUILD_TESTING)
   add_test(NAME sound_contract COMMAND test_sound)
   # Private networks, invitations and proven deliveries (v0.1.247).
   add_test(NAME invitation_contract COMMAND test_invitations)
+  # Passing messages on, on a channel with airtime and collisions (v0.1.248).
+  add_test(NAME mesh_relay_contract COMMAND test_mesh_relay)
+  add_test(NAME core_relay_contract COMMAND test_core_relay)
+  add_test(NAME passing_on_devices COMMAND test_passing_on)
+  add_test(NAME qr_codes COMMAND test_qr)
+  add_test(NAME trace_route COMMAND test_trace)
+  add_test(NAME show_way COMMAND test_show_way)
+  add_test(NAME private_channels COMMAND test_private_channels)
+  add_test(NAME radio_trouble COMMAND test_radio_trouble)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
   add_test(NAME ui_foundation COMMAND test_ui)
   # Screen gallery (v0.1.231): real app screens painted to PNG for both
@@ -340,6 +350,10 @@ if(BUILD_TESTING AND UNIX)
     SOURCES firmware/tests/test_idf_pager_radio.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
 
+  meshable_add_test(idf_boot_log test_idf_boot
+    SOURCES firmware/tests/test_idf_boot.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
+      firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(startup_contract test_startup
     SOURCES firmware/tests/test_startup.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests

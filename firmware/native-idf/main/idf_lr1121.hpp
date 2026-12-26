@@ -40,12 +40,9 @@ public:
             powered_ = configured_ = transmitting_ = false;
         }
         if (!powered_ && !power_up()) return fail();
+        if (!can(p)) return false;  // not a radio fault: not possible on the LR1121
         const auto bw = bandwidth_code(p.bandwidth_hz, p.wide);
-        if (!bw || p.spreading_factor < 5 || p.spreading_factor > 12 || p.coding_rate < 5 ||
-            p.coding_rate > 8)
-            return false;  // not a radio fault: these settings are not possible on the LR1121
-        const bool wide = p.frequency_hz > 1000000000u;
-        if (wide != p.wide) return false;
+        const bool wide = p.wide;
         if (!standby()) return fail();
         if (!wide) {
             // Image calibration for +/- 4 MHz around the channel, in 4 MHz units.
@@ -182,6 +179,13 @@ public:
     }
     std::int8_t max_power_dbm(bool wide) const noexcept override { return wide ? 13 : 22; }
 
+    // 150-960 MHz and 2.4 GHz, in the bandwidths the chip has.
+    bool can(const mesh::meshtastic::LoRaParams& p) const noexcept override {
+        const bool in_band = p.wide ? p.frequency_hz >= 2400000000u && p.frequency_hz <= 2500000000u
+                                    : p.frequency_hz >= 150000000u && p.frequency_hz <= 960000000u;
+        return in_band && bandwidth_code(p.bandwidth_hz, p.wide) && p.spreading_factor >= 5 &&
+               p.spreading_factor <= 12 && p.coding_rate >= 5 && p.coding_rate <= 8;
+    }
     bool faulted() const noexcept { return fault_; }
     // After a fault the owner may try once more later (fresh reset).
     void clear_fault() noexcept { fault_ = fault_reported_ = false; }

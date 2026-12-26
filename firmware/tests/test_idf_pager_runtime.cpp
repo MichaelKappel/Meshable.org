@@ -442,6 +442,15 @@ int main() {
         };
         auto legible = [&] { return app.shown().tier == &ui::pager_legible; };
         CHECK(app.start() && ticks(100) && app.state() == State::running);
+        // The gauge reaches the app: below 15% passing on for others rests.
+        CHECK(!bt.battery_low());
+        for (const auto& [percent, low] : {std::pair{std::uint16_t{14}, true}, {50, false}}) {
+            board.gauge.power_words[pager_gauge::soc] = percent;
+            board.gauge.power_words[pager_gauge::remaining] =
+                static_cast<std::uint16_t>(15 * percent);
+            clock.now += 1100000;
+            CHECK(ticks(400) && bt.battery_low() == low);  // a whole paint as well
+        }
         CHECK(row(12).find("B: Bluetooth contacts") ==
               0);  // the compact frame is still built underneath
         // v0.1.219: Device tools Home is shown on the legible tier, same items and focus.

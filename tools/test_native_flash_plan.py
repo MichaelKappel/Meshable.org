@@ -5,14 +5,23 @@ import struct
 import tempfile
 import unittest
 from native_flash_plan import inspect, partition_factory
+from version import project_version
 
 
-def synthetic_image():
+def synthetic_image(payload=b'\x01\x02\x03\x04'):
     img = bytearray(24)
     img[0], img[1], img[2], img[3], img[12], img[23] = 0xe9, 1, 2, 0x4f, 9, 1
-    img += struct.pack('<II', 0x3fc80000, 4) + b'\x01\x02\x03\x04'
-    img += bytes(15 - len(img) % 16) + bytes([0xef ^ 1 ^ 2 ^ 3 ^ 4])
+    img += struct.pack('<II', 0x3fc80000, len(payload)) + payload
+    checksum = 0xef
+    for value in payload:
+        checksum ^= value
+    img += bytes(15 - len(img) % 16) + bytes([checksum])
     return bytes(img) + hashlib.sha256(img).digest()
+
+
+def named_image(version, name='meshable_native_probe'):
+    """An image whose first segment starts with what ESP-IDF says about the program."""
+    return synthetic_image(struct.pack('<II8x32s32s', 0xabcd5432, 0, version.encode(), name.encode()).ljust(256, b'\0'))
 
 
 def fixture(build, config):
@@ -20,7 +29,8 @@ def fixture(build, config):
     config.write_text(config.read_text()+'CONFIG_PARTITION_TABLE_OFFSET=0x8000\n')
     img=synthetic_image()
     (build/'bootloader/bootloader.bin').write_bytes(img)
-    (build/'meshable_native_probe.bin').write_bytes(img)
+    board='-deck' if config.parent.parent.name.startswith('build-deck-v') else '-pager'
+    (build/'meshable_native_probe.bin').write_bytes(named_image(project_version()+board))
     (build/'meshable_native_probe.map').write_text('Synthetic map format fixture, NOT linker evidence\n')
     entries=struct.pack('<HBBII16sI',0x50aa,1,2,0x9000,0x6000,b'nvs',0)+struct.pack('<HBBII16sI',0x50aa,0,0,0x10000,0x180000,b'factory',0)
     table=entries+b'\xeb\xeb'+b'\xff'*14+hashlib.md5(entries).digest()+b'\xff'*32

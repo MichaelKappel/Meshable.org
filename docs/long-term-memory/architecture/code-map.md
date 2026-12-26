@@ -7,8 +7,9 @@
 | Start | `firmware/native-idf/main/main.cpp` picks Pager or T-Deck Plus; `idf_boot.hpp`, `idf_restart.hpp` and core `restart.hpp`, `contacts/startup.hpp` for the order and the start reason |
 | Pager | `idf_pager_runtime.hpp` (loop), `idf_pager_board.hpp` (pins, rails), `idf_panel.hpp`, `idf_keyboard.hpp`, `idf_key_light.hpp`, `idf_power.hpp` and `idf_stock_pager.hpp` (charging) |
 | T-Deck Plus | `idf_tdeck_plus.hpp` (screen, keyboard, trackball, GT911 touch, keyboard light) |
-| The user's app | core `contacts/app.hpp` with `look.hpp`, `book.hpp`, `chat.hpp`, `card.hpp`, `join.hpp`, `nfc.hpp`, `radio_settings.hpp`, `touch.hpp`; drawn by core `ui/` |
-| Private networks, invitations, random numbers | `contacts/app.hpp` (invitations), `contacts/join.hpp`, `mesh/drbg.hpp`, `idf_random.hpp` ([contract](private-networks-and-delivery.md#implemented-contract)) |
+| The user's app | core `contacts/app.hpp` with `look.hpp`, `way.hpp`, `book.hpp`, `chat.hpp`, `card.hpp`, `join.hpp`, `nfc.hpp`, `radio_settings.hpp`, `touch.hpp`; drawn by core `ui/` |
+| Passing messages on, showing the way | `mesh/node.hpp`, `mesh/history.hpp`, `mesh/route.hpp`, `mesh/meshcore_node.hpp`, `contacts/app.hpp` (`may_relay`) ([contract](passing-messages-on.md#implemented-contract)) |
+| Private networks and channels, invitations, random numbers | `contacts/app.hpp` (invitations), `contacts/join.hpp`, `contacts/core_channels.hpp`, `mesh/drbg.hpp`, `idf_random.hpp` ([contract](private-networks-and-delivery.md#implemented-contract)) |
 | Sound and vibration | core `sound/` (`chime.hpp`, `player.hpp`, `es8311.hpp`, `vibration.hpp`), `app/device_sounds.hpp` for both devices, `idf_speaker.hpp`; Pager keys: `input/key_events.hpp` ([contract](sounds-and-typing.md#implemented-contract)) |
 | Networks | core `mesh/node.hpp` with `meshtastic.hpp`; `mesh/meshcore_node.hpp` with `meshcore.hpp`; `airtime.hpp`; crypto in `aes`, `ccm`, `sha256`, `x25519`, `ed25519`; slow work through `worker.hpp` and `idf_worker.hpp` |
 | Radios, NFC, Bluetooth | `idf_lr1121.hpp`, `idf_sx1262.hpp`, chosen by `idf_pager_radio.hpp`; `idf_st25r3916.hpp`; `idf_bluetooth.cpp` |

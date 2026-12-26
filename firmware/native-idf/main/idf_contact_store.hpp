@@ -13,23 +13,30 @@ namespace meshable::native_bt {
 
 class IdfContactStore final : public contacts::Store {
 public:
-    // Brings up NVS, which Bluetooth also needs. Uses the standard ESP-IDF
-    // recovery: a partition with no free pages or from a newer NVS format is
-    // erased and re-initialized (for example after other firmware used it).
+    // Brings up NVS, which Bluetooth also needs. A partition with no free pages
+    // or in a newer NVS format cannot be opened. ESP-IDF's examples erase it on
+    // the spot, and so did Meshable until v0.1.249: contacts and keys gone
+    // without a word. Now it stays, load() says so and the user decides.
     bool open() noexcept {
         if (ready_) return true;
-        esp_err_t e = nvs_flash_init();
-        if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-            if (nvs_flash_erase() != ESP_OK) return false;
-            e = nvs_flash_init();
-        }
+        const esp_err_t e = nvs_flash_init();
         ready_ = e == ESP_OK;
+        unreadable_ = e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND;
         return ready_;
     }
     bool ready() const noexcept { return ready_; }
+    // Without a readable partition everything in it goes, Bluetooth bonds too.
+    bool start_over() noexcept override {
+        if (unreadable_) return nvs_flash_erase() == ESP_OK && open();
+        nvs_handle_t h{};
+        if (!ready_ || nvs_open(space, NVS_READWRITE, &h) != ESP_OK) return false;
+        const bool ok = nvs_erase_all(h) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+        return ok;
+    }
 
     contacts::StoreRead load(contacts::Saved& out) noexcept override {
-        if (!ready_) return contacts::StoreRead::error;
+        if (!ready_) return unreadable_ ? contacts::StoreRead::newer : contacts::StoreRead::error;
         nvs_handle_t h{};
         esp_err_t e = nvs_open(space, NVS_READONLY, &h);
         if (e == ESP_ERR_NVS_NOT_FOUND) return contacts::StoreRead::empty;
@@ -40,9 +47,7 @@ public:
         if (e == ESP_ERR_NVS_NOT_FOUND) return contacts::StoreRead::empty;
         if (e == ESP_ERR_NVS_INVALID_LENGTH) return contacts::StoreRead::corrupt;
         if (e != ESP_OK) return contacts::StoreRead::error;
-        return contacts::decode(buffer_, size, out) == contacts::Load::ok
-                   ? contacts::StoreRead::ok
-                   : contacts::StoreRead::corrupt;
+        return contacts::store_read(contacts::decode(buffer_, size, out));
     }
 
     bool save(const contacts::Saved& state) noexcept override {
@@ -96,7 +101,7 @@ private:
     static constexpr const char* space = "meshable";
     static constexpr const char* key = contacts::records::contacts;
     static constexpr const char* secret_key = contacts::records::secret;
-    bool ready_{};
+    bool ready_{}, unreadable_{};
     std::uint8_t buffer_[contacts::saved_max]{};
 };
 

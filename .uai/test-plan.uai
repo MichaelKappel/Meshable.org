@@ -10,7 +10,7 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 | Check | Command | Covers |
 | --- | --- | --- |
-| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 103 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
+| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 112 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
 | Browser and installer | `python tools/check_browser.py` | pages, screenshots, the played chimes, 14 installer runs against a simulated ESP32-S3 |
 | Firmware images | ESP-IDF builds and the host workshop | [release procedure](operations.uai#release-procedure), steps 4 and 5 |
 | Test gaps | `tools/coverage.py --under 80`, `tools/mutate.py FILE --tests A,B` | lines no test runs; planted bugs no test notices |

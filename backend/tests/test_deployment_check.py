@@ -1,8 +1,10 @@
 """Local identity workstation integration, not full HTTP verification."""
 import json
 import unittest
+from pathlib import Path
 import source_test_bootstrap  # production entry, once per test interpreter
 from app import create_app
+from app.deployment import SCREEN_ASSETS
 from app.interfaces.http import SOURCE_VERSION
 
 class DeploymentCheckTests(unittest.TestCase):
@@ -30,6 +32,9 @@ class DeploymentCheckTests(unittest.TestCase):
         source = app.static['/static/deployment-check.js'][1]
         for token in (b'fetch(',b'XMLHttpRequest',b'localStorage',b'sessionStorage',b'innerHTML',b'navigator.sendBeacon'):
             self.assertNotIn(token, source)
+        # The browser page, the package and the server list the same screenshots.
+        names = [Path(asset).stem.removeprefix('screen-') for asset in SCREEN_ASSETS]
+        self.assertIn('[' + ','.join(f"'{name}'" for name in names) + "].map(n=>'app/static/screen-'", source.decode())
         self.assertEqual(app.release_status(), {'releases': [], 'flashing_enabled': False})
 
     def test_reported_mixed_state_is_preserved(self):

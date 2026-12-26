@@ -54,17 +54,29 @@ struct Radio final : mesh::LoRaRadio {
 };
 struct LoraAir {
     std::vector<Radio*> radios;
+    // Who hears whom, and how well (dB); empty: everyone, at 8 dB.
+    struct Link {
+        std::size_t from, to;
+        int snr;
+    };
+    std::vector<Link> links;
+    int heard(const Radio* from, const Radio* to) const {
+        if (links.empty()) return 8;
+        for (const auto& l : links)
+            if (radios[l.from] == from && radios[l.to] == to) return l.snr;
+        return -128;
+    }
 };
 bool Radio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     if (!on) return false;
     pending_done = true;
     for (auto* r : air->radios)
-        if (r != this && r->on && r->p.frequency_hz == p.frequency_hz) {
+        if (r != this && r->on && r->p.frequency_hz == p.frequency_hz && air->heard(this, r) > -128) {
             Frame f{};
             std::memcpy(f.data.data(), d, n);
             f.size = n;
             f.rssi_dbm = -72;
-            f.snr_db = 8;
+            f.snr_db = static_cast<std::int8_t>(air->heard(this, r));
             r->inbox.push_back(f);
         }
     return true;
@@ -248,6 +260,9 @@ void tour(Model model, KeyLabels keys) {
     if (a.d.choose("My network")) {
         a.tick();
         shot(a, "12-network");
+        for (int i = 0; i < 9; ++i) a.key(Key::down);
+        shot(a, "12-network-end");
+        for (int i = 0; i < 9; ++i) a.key(Key::up);
         if (a.d.choose("Make")) {
             a.tick();
             shot(a, "13-tag");
@@ -264,7 +279,7 @@ void tour(Model model, KeyLabels keys) {
     if (a.d.choose("LongFast")) {
         a.type("Anyone near the north lot?");
         a.key(Key::select);
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < 100; ++i) {  // until Alex's device has passed it on
             a.tick(100);
             b.tick(100);
         }
@@ -333,6 +348,61 @@ void private_tour(Model model, KeyLabels keys) {
     if (a.d.choose("My network") && a.d.choose("Go back")) shot(a, "30-leave");
 }
 
+// v0.1.249: the join link on the screen, for a phone's camera.
+void join_code(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x72, model, keys);
+    setup(a, "Sam", false);
+    if (a.d.choose("My network") && a.d.choose("Show a code")) shot(a, "32-code");
+}
+
+// v0.1.249: started with saved data from a newer version.
+void unreadable_data(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x70, model, keys), b(air, lair, 0x71, model, keys);
+    setup(a, "Sam", false);
+    b.d.store.bytes = sim::from_a_newer_version(a.d.store.bytes);
+    b.d.app.show();
+    b.tick();
+    shot(b, "31-unreadable");
+}
+
+// v0.1.250: four devices in a row; which way messages from the first take to
+// the last, and what is seen while the question is out and without an answer.
+void way_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x81, model, keys), b(air, lair, 0x82, model, keys), c(air, lair, 0x83, model, keys),
+        d(air, lair, 0x84, model, keys);
+    lair.links = {{0, 1, 6}, {1, 0, 7}, {1, 2, -9}, {2, 1, -10}, {2, 3, -15}, {3, 2, -13}};
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 20; ++i)
+            for (Dev* x : {&a, &b, &c, &d}) x->tick(50);
+    };
+    setup(a, "Sam", false);
+    setup(b, "Hilltop", false);
+    setup(c, "Mia", false);
+    setup(d, "Alex", false);
+    run(60);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("My network") || !a.d.choose("People nearby") || !a.d.choose("Alex")) return;
+    shot(a, "33-way-contact");
+    if (!a.d.choose("Show the way")) return;
+    a.tick();
+    shot(a, "34-way-asking");
+    run(12);
+    shot(a, "35-way");
+    lair.links.clear();
+    lair.links = {{1, 2, 1}};
+    run(20);
+    a.key(Key::select);
+    run(70);
+    shot(a, "36-way-no-answer");
+}
+
 // v0.1.232: two devices switch LoRa to MeshCore and find each other.
 void meshcore_tour(Model model, KeyLabels keys) {
     sim::Air air;
@@ -385,6 +455,38 @@ void meshcore_tour(Model model, KeyLabels keys) {
     a.d.app.show();
     a.tick();
     shot(a, "21-meshcore-home-channels");
+    // v0.1.250: a private channel, made, shown as a code, and shared with Alex.
+    const auto home = [](CoreDev& x) {
+        for (int i = 0; i < 12; ++i) x.key(Key::back);
+        x.d.app.show();
+        x.tick();
+    };
+    if (a.d.choose("My network") && a.d.choose("MeshCore channels")) {
+        a.key(Key::down);
+        for (int i = 0; i < 6; ++i) a.key(Key::erase);
+        a.type("Family");
+        shot(a, "37-private-channel-name");
+        a.key(Key::select);
+        shot(a, "38-private-channel");
+        a.key(Key::select);
+        shot(a, "39-private-channel-code");
+    }
+    home(a);
+    if (a.d.choose("Alex") && a.d.choose("Invite to my channel")) {
+        shot(a, "40-channel-invite");
+        if (a.d.choose("Family"))
+            for (int i = 0; i < 20; ++i) {
+                a.tick(500);
+                b.tick(500);
+            }
+    }
+    home(b);
+    if (b.d.choose("Sam") && b.d.choose("Message")) {
+        shot(b, "41-channel-invitation");
+        b.key(Key::back);
+        // The way MeshCore messages take: Sam answered, so it is known.
+        if (b.d.choose("Show the way")) shot(b, "42-meshcore-way");
+    }
 }
 }  // namespace
 
@@ -530,9 +632,16 @@ int main(int argc, char** argv) {
     private_tour(Model::pager, pager_keys);
     meshcore_tour(Model::tdeck_plus, deck_keys);
     private_tour(Model::tdeck_plus, deck_keys);
+    way_tour(Model::pager, pager_keys);
+    way_tour(Model::tdeck_plus, deck_keys);
+    unreadable_data(Model::pager, pager_keys);
+    unreadable_data(Model::tdeck_plus, deck_keys);
+    join_code(Model::pager, pager_keys);
+    join_code(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (71: the compact device tools
+    // Every scripted screen must have rendered (97: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
-    // tour, the MeshCore tour and the private network tour).
-    return written.size() == 71 ? 0 : 1;
+    // tour, the MeshCore tour, the private network tour, the way to a person,
+    // the question about unreadable data and the join code).
+    return written.size() == 97 ? 0 : 1;
 }

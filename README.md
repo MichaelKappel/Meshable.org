@@ -1,4 +1,4 @@
-# Meshable OS — v0.1.247 development handoff
+# Meshable OS — v0.1.250 development handoff
 
 Messages without the internet, for people who know nothing about mesh networks. Meshable OS turns a **LILYGO T-LoRa Pager** or **T-Deck Plus** into a messenger that reaches others by Bluetooth or by LoRa radio, and speaks both **Meshtastic** and **MeshCore**, one network at a time. It installs from the browser at **https://meshable.org/install**.
 
@@ -8,12 +8,14 @@ Messages without the internet, for people who know nothing about mesh networks. 
 
 - **Set up in two questions:** your name and where you are. No knowledge of channels, presets or keys needed.
 - **Meet by Bluetooth:** put two devices side by side, compare a code, and you are in each other's contacts.
-- **Message over LoRa:** private messages with delivery marks that say how sure they are, a channel for everyone, and optional relaying on Meshtastic; people nearby, private messages, the public channel and hashtag channels on MeshCore.
+- **Message over LoRa:** private messages with delivery marks that say how sure they are, and a channel for everyone. Devices pass messages on for each other, so they reach farther than one radio. On MeshCore: people nearby, private messages, the public channel, hashtag channels and private channels.
+- **See the way:** a contact's page lists the devices your messages travel over and how strong each link is (new, not tried on a device yet).
 - **A network of your own:** start a private network and invite people from their contact page; the key goes to them alone (new, not tried on a device yet).
-- **Tap to join:** the Pager writes and reads NFC tags that carry a network and a contact; phones open the same link.
+- **Tap or scan to join:** the Pager writes and reads NFC tags that carry a network and a contact, and both devices show the same invitation as a QR code for a phone camera (new, not tried on a device yet).
 - **Your identity on a card:** an SD card carries name, contacts, keys and settings from one device to the next.
 - **Made to be read:** one large text size, colour by section, keys lit with the screen, touch that never acts on the first tap.
 - **Heard and felt:** a chime when a message arrives, also with the screen off; the Pager vibrates too (new, not tried on a device yet).
+- **Updates keep your data:** the installer looks at the device first, refuses the wrong one, and proves afterwards that contacts and settings did not change (new, not tried on a device yet).
 
 Not there yet: GPS, and using two networks at once. Bridging networks automatically is ruled out on purpose.
 
@@ -21,7 +23,7 @@ Not there yet: GPS, and using two networks at once. Bridging networks automatica
 
 Installs from the website, starts, charging display and Bluetooth on the Pager LR1121; private messages both ways between a Pager and a T-Deck Plus; touch on the T-Deck Plus. LoRa between devices, stock Meshtastic and MeshCore nodes, NFC and SD identities are tested against simulators and published vectors and still wait for a report from the air. The current list is in [progress](.uai/progress.uai#seen-on-real-devices-owner).
 
-Newest version: LoRa works with Bluetooth switched off (it did not before), you can start a private network and invite people to it, and the marks beside a message say whether its delivery is proven. What each version changed is in the [version record](docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211).
+Newest version: Show the way on a contact, private MeshCore channels with codes the MeshCore phone app reads, and a LoRa radio that fails is started again with pauses instead of without rest. What each version changed is in the [version record](docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211).
 
 **You have one of these devices?** Install, then tell us [what worked](https://meshable.org/support). Reports decide what is marked Verified.
 

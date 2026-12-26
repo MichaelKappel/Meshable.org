@@ -341,7 +341,12 @@ struct Header {
     bool via_mqtt() const noexcept { return flags & 0x10; }
     // Heard from the sender itself: no hop used up. False when not known
     // (firmware before 2.3 does not say where the count started).
-    bool direct() const noexcept { return (flags >> 5) && (flags >> 5) == hop_limit(); }
+    bool direct() const noexcept { return hop_start() && hop_start() == hop_limit(); }
+    std::uint8_t hop_start() const noexcept { return flags >> 5; }
+    // How many devices passed it on before us; -1 when not known.
+    int hops_used() const noexcept {
+        return hop_start() && hop_start() >= hop_limit() ? hop_start() - hop_limit() : -1;
+    }
 };
 inline std::uint8_t flags(std::uint8_t hop_limit, bool want_ack) noexcept {
     return static_cast<std::uint8_t>((hop_limit & 7) | (want_ack ? 0x08 : 0) |
@@ -522,6 +527,7 @@ inline std::size_t data_size(const Data& d) noexcept {
         n += 1 + varint(d.payload_size) + d.payload_size;
     if (d.want_response) n += 2;
     if (d.request_id) n += 5;
+    if (d.bitfield) n += 1 + varint(d.bitfield);
     return n;
 }
 inline std::size_t encode_data(const Data& d, std::uint8_t* out, std::size_t cap) noexcept {
@@ -530,6 +536,7 @@ inline std::size_t encode_data(const Data& d, std::uint8_t* out, std::size_t cap
     if (d.payload_size || d.portnum == port_routing) w.field_bytes(2, d.payload, d.payload_size);
     if (d.want_response) w.field_varint(3, 1);
     if (d.request_id) w.field_fixed32(6, d.request_id);
+    if (d.bitfield) w.field_varint(9, d.bitfield);  // only in what we pass on
     return w.ok() ? w.size() : 0;
 }
 

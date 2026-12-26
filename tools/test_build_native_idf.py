@@ -36,6 +36,16 @@ class NativeBuildTests(unittest.TestCase):
             from test_native_flash_plan import fixture
             fixture(p,config)
             self.assertEqual(len(check_outputs(p,config)),7) # synthetic receipt-format fixture, never evidence
+            # v0.1.249: the image must name this version and the board it was built for.
+            from test_native_flash_plan import named_image, synthetic_image
+            from version import project_version
+            good=(p/'meshable_native_probe.bin').read_bytes()
+            for wrong in (named_image(project_version()+'-deck'),named_image('0.1.1-pager'),named_image('1'),
+                          named_image(project_version()+'-pager','other'),synthetic_image()):
+                (p/'meshable_native_probe.bin').write_bytes(wrong)
+                with self.assertRaisesRegex(ValueError,'does not name itself'):
+                    check_outputs(p,config)
+            (p/'meshable_native_probe.bin').write_bytes(good)
             elf[18] = 0; (p/'meshable_native_probe.elf').write_bytes(elf)
             with self.assertRaisesRegex(ValueError,'Xtensa'):
                 check_outputs(p,config)

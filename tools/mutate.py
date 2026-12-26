@@ -110,8 +110,10 @@ class Runner:
             if build.returncode:
                 return "invalid"
             try:
-                if subprocess.run([str(out)], cwd=cwd, capture_output=True, timeout=self.limit,
-                                  preexec_fn=self.guard).returncode:
+                # Output is thrown away: a mutant that prints without end once
+                # filled the memory of this tool until the system stopped it.
+                if subprocess.run([str(out)], cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=self.limit, preexec_fn=self.guard).returncode:
                     return "killed"
             except subprocess.TimeoutExpired:
                 return "killed"

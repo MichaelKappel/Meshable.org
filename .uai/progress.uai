@@ -4,7 +4,7 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [operations](operations.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Source, diagnostic and portal 0.1.247. This record says what is true now. What each round did, with the owner's words and the evidence of that day, is in the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211); add new rounds there and only refresh this page.
+Source, diagnostic and portal 0.1.250. This record says what is true now. What each round did, with the owner's words and the evidence of that day, is in the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211); add new rounds there and only refresh this page.
 
 ## Current root milestone
 
@@ -14,11 +14,12 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 
 - **Devices.** One Pager build that finds its radio at the first LoRa start: LR1121 or SX1262 get LoRa; SX1280, CC1101 and SI4432 Pagers run with LoRa off. One T-Deck Plus build (SX1262; 915, 868 and 433 MHz editions). The original T-Deck is listed as unverified.
 - **Contacts and messages** ([app](../docs/long-term-memory/architecture/bluetooth-contacts.md#implemented-contract)): Bluetooth pairing by comparing a code, first-run setup, delivery marks, colour by section, one legible size.
-- **Meshtastic over LoRa** ([design](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)): Everyone channel, private messages with keys and ACK proofs, optional relaying (off by default). Private networks, with tamper protection (AEAD) if wanted, and invitations to them; marks that say whether a delivery is proven ([design](../docs/long-term-memory/architecture/private-networks-and-delivery.md#implemented-contract)). Works with Bluetooth off since v0.1.247, not before.
-- **MeshCore over LoRa instead** ([design](../docs/long-term-memory/architecture/meshcore.md#files)): one network at a time, as a companion that never repeats: people nearby, private messages, Public and up to four hashtag channels. USA/Canada preset only.
-- **NFC join tags** on the Pager, and join links on the website.
+- **Meshtastic over LoRa** ([design](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)): Everyone channel, private messages with keys and ACK proofs, passing on for others, by default, by the current stock rules ([design](../docs/long-term-memory/architecture/passing-messages-on.md#implemented-contract)), and Show the way: which devices a message to a contact travels over, with the signal of each link (trace route; on MeshCore the learned route). Private networks, with tamper protection (AEAD) if wanted, and invitations to them; marks that say whether a delivery is proven ([design](../docs/long-term-memory/architecture/private-networks-and-delivery.md#implemented-contract)). Works with Bluetooth off since v247, not before.
+- **MeshCore over LoRa instead** ([design](../docs/long-term-memory/architecture/meshcore.md#files)): one network at a time, as a companion, which passes messages on only on the frequencies without repeaters: people nearby, private messages, Public, up to four hashtag channels and up to four private ones, shared by invitation or QR code in the MeshCore apps' own format. USA/Canada presets only, with and without repeaters.
+- **Inviting:** NFC join tags on the Pager, a QR code on the screen of both devices for a phone camera (since v249), and join links on the website ([design](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#the-link-as-a-qr-code-on-the-screen-v01249)).
+- **Updating** ([design](../docs/long-term-memory/architecture/web-installer.md#implemented-contract)): the installer looks at the device first, refuses locked chips and the wrong board, keeps saved data and proves it. The firmware leaves saved data it cannot read alone and asks.
 - **SD card identities** ([design](../docs/long-term-memory/architecture/sd-first-state.md#sd-card-identities)): each card is a complete identity; no card uses the base identity in the device.
-- **Start-up** ([design](../docs/long-term-memory/architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245)): screen before radio, start reason kept over a restart, LoRa paused after three unexpected restarts in a row; keyboard light; device settings kept.
+- **Start-up** ([design](../docs/long-term-memory/architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245)): screen before radio, start reason kept over a restart, LoRa paused after three unexpected restarts in a row; a radio chip that fails is started again with growing pauses (since v0.1.250, before without any); keyboard light; device settings kept.
 - **Sound, vibration, typing** ([design](../docs/long-term-memory/architecture/sounds-and-typing.md#implemented-contract)): chimes for messages, pairing codes, channels and the countdown, vibration on the Pager, volume and vibration in the list; the Pager types every symbol printed on its keys and capitals. Not tried on a device yet.
 - **Not there yet:** GNSS, motion sensor, processor sleep, simultaneous networks.
 
@@ -34,17 +35,20 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 | 2026-12-22 | v236, both | A private message each way, both shown Delivered, over Bluetooth (concluded on 2026-12-24: LoRa only ran as its fallback). Touch works on the T-Deck Plus. A tap meant for US chose EU (two-step touch since v237). |
 | 2026-12-23 | v243, Pager LR1121 on Meshtastic | Installed and started; restarted twice by itself at 8% battery, once with a half-drawn screen; keys dark. Most likely the supply voltage dropped (inference). Answered by v245. |
 
-**Not reported from a device yet:** v237 and later on the T-Deck Plus, everything new since v244 (sound, vibration, symbols in v246; LoRa with Bluetooth off, private networks and invitations in v0.1.247), LoRa between two devices as proven LoRa, any stock Meshtastic or MeshCore node, relaying, NFC, SD identities, the CHARGING change, any SX1262 Pager.
+**Not reported from a device yet:** v237 and later on the T-Deck Plus, everything new since v244 (sound, vibration, symbols in v246; LoRa with Bluetooth off, private networks and invitations in v247; passing on by default in v248; the QR code and the question about unreadable data in v249; Show the way, private MeshCore channels and the restart rule for a failing radio in v0.1.250), the installer's device check, LoRa between two devices as proven LoRa, any stock Meshtastic or MeshCore node, relaying, NFC, SD identities, the CHARGING change, any SX1262 Pager.
 
 ### Where the copies are
 
 - **Deliveries:** one root ZIP per round. Its SHA-256 is recorded by the next round in the [version evidence](../docs/long-term-memory/research/version-transition.txt).
-- **Public repository** (read 2026-12-24, 17:35, main at ebda25f): titled v244 but mixed. Eleven files are older copies, among them five of these records (some still say v221), `version.hpp` (v240) and the version evidence. Cause: until 2026-12-24 every file in the ZIP had the same date, so Git did not notice changes that keep a file's size. Fixed in `tools/package.py`; the next check-in from a ZIP made after that carries the correct files. **Until then start from the ZIP, not from a clone** ([how to tell](operations.uai#picking-the-project-up)).
-- **Live site** (read 2026-12-24, 17:35): still v243, build fb64d3537ae2; its home page says no firmware is ready. v244 and later have not been deployed, so no device can have them from the site.
+- **Public repository** (read 2026-12-25, 13:00, main at 681f69e, checked in by the owner on 2026-12-24 at 21:01): v247, complete, v248 and v249 not checked in yet: its version check and handoff check pass, and every file of the ZIP is there unchanged. One old folder is left that no build uses, `firmware/boards/lilygo/tlora-pager-lr1121/audio`. Check-ins up to v244 missed files whose size had not changed; fixed in `tools/package.py` ([how to tell](operations.uai#picking-the-project-up)).
+- **Live site** (read 2026-12-25, 13:00): still v243, build fb64d3537ae2. v244 and later have not been deployed, so no device can have them from the site.
 
 ### Last rounds
 
-- **v0.1.247** (2026-12-24): LoRa works without Bluetooth (it never did), private networks with tamper protection and invitations, proven deliveries, seeded random numbers, a second manual chapter for real devices. [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211).
+- **v0.1.250** (2026-12-25): Show the way on both networks, traces answered and added to on the way, private MeshCore channels, own MeshCore contact as a QR code; a radio chip that stops answering no longer restarted without rest; regions and presets the chip cannot do refused. [Way](../docs/long-term-memory/architecture/passing-messages-on.md#showing-the-way-v01250), [channels](../docs/long-term-memory/architecture/meshcore.md#private-channels-v01250).
+- **v249** (2026-12-25): the installer checks the device before it writes and proves that saved data stays, no silent erase of saved data, QR code to invite a phone, names of people heard kept, recovery and support pages for real devices. [Design](../docs/long-term-memory/architecture/web-installer.md#implemented-contract).
+- **v248** (2026-12-24, owner request): messages are passed on for others by the rules of each network, own messages are repeated until someone passes them on, everything on a Pager list can be read, unsent words stay in their chat. [Design](../docs/long-term-memory/architecture/passing-messages-on.md#implemented-contract).
+- **v247** (2026-12-24): LoRa works without Bluetooth (it never did), private networks with tamper protection and invitations, proven deliveries, seeded random numbers, a second manual chapter for real devices. [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211).
 - **v246** (2026-12-24): sounds on both devices, vibration and full typing on the Pager, images built for size. [Design](../docs/long-term-memory/architecture/sounds-and-typing.md#implemented-contract).
 - **v245** (2026-12-23): start reason, screen before radio, keyboard light, kept settings; a restart loop on MeshCore with saved people fixed; `tools/stack_depth.py`. [Section 14](../docs/long-term-memory/reports/code-quality-review.md#14-follow-up-in-01245-owner-2026-12-23-restarts-with-a-half-drawn-screen-dark-keyboard). 2026-12-24, same version: memory and handoff brought up to date, ZIP file dates fixed.
 - **v244**: mutation testing found four ways to lose messages, all fixed; the page restarts the device after an install. [Section 13](../docs/long-term-memory/reports/code-quality-review.md#13-follow-up-in-01244-owner-2026-12-23-enterprise-quality-and-automated-test-deep-dive).
@@ -56,15 +60,16 @@ Older rounds: [version record](../docs/long-term-memory/implementation-history/v
 
 ## Verification
 
-Run for v0.1.247 on 2026-12-24, in the agent workspace; nothing here is a device or on-air test:
+Run for v0.1.250 on 2026-12-25, in the agent workspace; nothing here is a device or on-air test:
 
-- `tools/check_project.py` passed in the release, ubsan, asan and coverage profiles and with Clang: 103 host tests, 336 tool tests, 243 website tests (3 skipped), all website script checks. Line coverage 95.6% of 22,409 lines.
+- `tools/check_project.py` passed in the release, ubsan, asan and coverage profiles and with Clang: 112 host tests, 337 tool tests, 244 website tests (3 skipped), all 17 website script checks. Line coverage 96.4% of 23,970 lines.
 - The tool tests that need an ordinary user (65, skipped for root) passed as one.
-- `tools/check_browser.py` passed, with 14 installer scenarios in Chromium on a simulated chip; the installer also with this round's real images of both devices.
-- ESP-IDF 5.5.6 builds of both devices without compiler warnings: Pager 880,432 bytes (16% free), T-Deck Plus 765,232 bytes (27% free). The host's full build workshop accepted both as an unprivileged user.
-- Whole simulated devices: with Bluetooth off, a private message and an invitation cross LoRa, are confirmed as proven, and a listener sees no key.
-- Emulator (QEMU ESP32-S3): random numbers are seeded in 6 to 10 ms and differ from start to start; MeshCore with saved people starts, 4,544 bytes of its stack free; a device that faults after every radio start leaves LoRa off after three restarts.
-- Planted bugs (`tools/mutate.py`): 85% found in `drbg.hpp`, 89% in the repeated receipts, 83% to 100% in the frequency rules; what was left changes nothing a user could notice.
+- `tools/check_browser.py` passed, with 18 installer scenarios in Chromium on a simulated chip; the installer also with this round's real images of both devices.
+- ESP-IDF 5.5.6 builds of both devices without compiler warnings: Pager 905,504 bytes (14% free), T-Deck Plus 789,920 bytes (25% free). The host's full build workshop accepted both as an unprivileged user.
+- Emulator (QEMU ESP32-S3): storage in a newer format is left unchanged and can be started over; MeshCore with saved people runs with 5,024 bytes of its stack free; a device that faults after every radio start leaves LoRa off after three restarts.
+- Trace lists against bytes made with the official `meshtastic` Python classes; the MeshCore links against the examples in MeshCore's own documentation.
+- Every region and preset the pickers offer, through both radio drivers on simulated chips: all start, or the driver says beforehand that they cannot.
+- Planted bugs (`tools/mutate.py`): all found in the restart rule, 92% in the trace list, 88% in the channel links before the last tests were added; what is left changes nothing that shows.
 
 Test inventory and rules: [test plan](test-plan.uai).
 

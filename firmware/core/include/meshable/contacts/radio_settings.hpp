@@ -182,9 +182,19 @@ struct Preset {
     const char* name;
     MeshCoreSettings settings;
 };
-inline constexpr std::array<Preset, 1> presets{{
+inline constexpr std::array<Preset, 2> presets{{
     {"USA/Canada (Recommended)", {910525, 62500, 7, 5}},
+    {"USA/Canada, no repeaters", {918000, 62500, 7, 5}},
 }};
+
+// MeshCore leaves passing messages on to repeaters: a personal device that
+// did it too would fill the channel and lead routes through someone's
+// pocket. Only on these frequencies, kept for groups without a repeater, do
+// personal devices do it (companion_radio repeat_freq_ranges, 0ec9083,
+// 2026-12-10).
+inline bool without_repeaters(const MeshCoreSettings& s) noexcept {
+    return s.frequency_khz == 433000 || s.frequency_khz == 869495 || s.frequency_khz == 918000;
+}
 
 inline bool valid_bandwidth(std::uint32_t hz, bool wide) noexcept {
     constexpr std::uint32_t sub_ghz[] = {7800,  10400, 15600,  20800,  31250,

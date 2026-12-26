@@ -112,7 +112,7 @@ class PortalTests(unittest.TestCase):
     def test_build_readiness_workshop(self):
         status, headers, body = self.request('/build-readiness')
         self.assertEqual(status, '200 OK')
-        for item in (b'review_public_overlay.py', b'--preflight-only', b'public_native_summary.py', b'G0 review pending', b'no deletion inferred', b'<!-- SOURCE_VERSION -->'):
+        for item in (b'review_public_overlay.py', b'--preflight-only', b'public_native_summary.py', b'A build is not a release approval', b'no deletion inferred', b'a failed build stays a failed build', b'<!-- SOURCE_VERSION -->'):
             if item == b'<!-- SOURCE_VERSION -->':
                 self.assertNotIn(item, body)
             else:
@@ -123,7 +123,7 @@ class PortalTests(unittest.TestCase):
 
     def test_private_native_workshop_and_real_provider_truth_boundary(self):
         body = self.request('/build-readiness')[2]
-        for text in (b'native_build_host.py', b'--acquire', b'--device-free', b'workshop-failed.json', b'operator assertion', b'never a release'):
+        for text in (b'native_build_host.py', b'--acquire', b'--device-free', b'workshop-failed.json', b'operator assertion', b'They are never a release by themselves'):
             self.assertIn(text, body)
         body = self.request('/docs/developer')[2]
         for text in (b'MESHABLE_TEST_REAL_MBEDTLS=ON', b'real_host_mbedtls_workspace_integration', b'fail configuration', b'not the ESP-IDF fork'):
@@ -132,7 +132,7 @@ class PortalTests(unittest.TestCase):
 
     def test_g1_and_real_primitive_evidence_boundary(self):
         body = self.request('/build-readiness')[2]
-        for item in (b'id="return-evidence"', b'id="g1-evidence"', b'SD detect index 10', b'SD enable index 12', b'No hardware enablement', b'never edit a receipt'):
+        for item in (b'id="return-evidence"', b'id="g1-evidence"', b'expander\xe2\x80\x99s number 10 and card power number 12', b'no hardware enablement', b'never edit a receipt'):
             self.assertIn(item, body)
         self.assertIn(b'--require-gcm-self-test', self.request('/docs/developer')[2])
         self.assertEqual(json.loads(self.request('/api/v1/releases')[2]), {'releases': [], 'flashing_enabled': False})
@@ -247,7 +247,7 @@ class PortalTests(unittest.TestCase):
                 self.assertIn(('/static/'+name+'?v='+identity['build_id']).encode(),page)
         home=self.request('/')[2]
         self.assertIn(('/static/meshable-hero.webp?v='+identity['build_id']).encode(),home)
-        self.assertIn(b'no live bridging',home)
+        self.assertIn(b'never carries messages from one to the other',home)
         self.assertEqual(self.request('/favicon.ico')[2],self.request('/static/favicon-32.png')[2])
         self.assertNotIn(b'/static/meshable-logo.png',self.request('/docs/offline')[2])
 
@@ -372,8 +372,8 @@ class PortalTests(unittest.TestCase):
 
     def test_native_research_build_and_runtime_guidance(self):
         body = self.request('/build-readiness')[2]
-        self.assertIn(b'Windows developers can use an authorized WSL2', body)
-        self.assertIn(b'intermediate publication is not required', body)
+        self.assertIn(b'on Windows use WSL2', body)
+        self.assertIn(b'sdkconfig.deck', body)
         body = self.request('/docs/developer')[2]
         self.assertIn(b'rejects late or uncertain I2C reads', body)
         self.assertIn(b'without suppressing reception or independent alerts', body)
@@ -387,5 +387,5 @@ class PortalTests(unittest.TestCase):
             self.assertIn(text, body)
         _, _, body = self.request('/api/v1/capabilities')
         self.assertIn(b'receipt-bound six-unit stack report checks', body)
-        self.assertIn(b'v192 ESP32-S3 repeat compilation', body)
+        self.assertIn(b'A build is not a release approval', body)
         self.assertIn(b'"flashing_enabled": false', self.request('/api/v1/releases')[2])

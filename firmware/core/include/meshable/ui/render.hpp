@@ -1,6 +1,7 @@
 #pragma once
 #include "font.hpp"
 #include "markup.hpp"
+#include "page.hpp"
 #include "theme.hpp"
 #include <algorithm>
 #include <array>
@@ -31,6 +32,8 @@ inline constexpr Tier pager_compact{480, 222, 60, 13, 8, 16, 0, 4, &text8x16, 1}
 inline constexpr Tier pager_legible{480, 222, 40, 8, 12, 27, 2, 4, &legible, 2};
 // T-Deck Plus: 40 x 15 cells of Spleen 8x16 on 320 x 240 (from v0.1.218).
 inline constexpr Tier deck{320, 240, 40, 15, 8, 16, 0, 3, &text8x16, 1};
+static_assert(row_height(pager_legible.rows) == pager_legible.cell_h &&
+              row_height(13) == deck.cell_h && row_height(deck.rows) == deck.cell_h);
 
 namespace detail {
 enum class Span : std::uint8_t { none, chip, bubble };
@@ -134,6 +137,7 @@ inline void render_row(const Tier& tier, const Theme& theme, std::string_view te
                        std::uint8_t tone = 0) noexcept {
     using detail::Cell;
     using detail::Span;
+    if (role == Role::code) return paint_code(text, theme, tier.width, first, count, out);
     const auto style = theme.style(role, tone);
     const std::size_t width = tier.width, cols = std::min<std::size_t>(tier.cols, 64);
     const Font& font = *tier.font;

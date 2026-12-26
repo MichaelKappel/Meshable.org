@@ -195,6 +195,8 @@ void routing() {
     // An identity without a name cannot be encoded: refused, the old one stays.
     CHECK(!s.save(named("")) && s.load(got) == StoreRead::ok && got.name.view() == "Card");
     CHECK(s.save_blob("contacts", &one, 1) && s.load(got) == StoreRead::corrupt);
+    // Starting over empties the card's identity, not the device's (v0.1.249).
+    CHECK(s.start_over() && s.dirty() && s.size() == 0 && s.load(got) == StoreRead::empty);
     // A key of another length is no key.
     CHECK(s.save_blob("meshkey", &one, 1) && !s.load_secret(key));
     key.fill(7);

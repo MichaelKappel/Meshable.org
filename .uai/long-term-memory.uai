@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.247 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.250 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -18,7 +18,7 @@ supersedes: prior body in 0.1.5 archive
 
 stable_id: dualmesh.code-map
 path: docs/long-term-memory/architecture/code-map.md
-sha256: 4a1d5d8f4558d2c24f8564290f366bba566d9fdb0bd3a690b821631aaa730566
+sha256: 7fa771513d847a376c27eb40f4afe42374bd4ddf53c674ca5b05597d9b786f16
 label: [Actual component map](../docs/long-term-memory/architecture/code-map.md#actual-components)
 routing_summary: Route and core implementation lookup
 authority: inspected source and local tests
@@ -54,7 +54,7 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: e82ef96af6a955aa7914ad124dd83c429c5b93eb3e73035bbac2caf4f0d64da3
+sha256: 9e27e9c7d2681040792eb9b707c5ffef513addecc81c92a17d8e484f3c8dfbc1
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
@@ -2485,10 +2485,31 @@ source_identity: v191-based batch evidence consolidated into v192
 
 stable_id: dualmesh.native-pager-runtime
 path: docs/long-term-memory/architecture/native-pager-runtime.md
-sha256: d8838c266e8ecd53a2b49ec1e552838c54736169ead11df59ff954ea3d7ad252
+sha256: ab0a9905e79c80c694cca03adf5f22d2fbd905035c1d2303a901cae6bf245215
 label: [Native Pager UI runtime and I2C allocation](../docs/long-term-memory/architecture/native-pager-runtime.md#implemented-v196-checkpoint)
 routing_summary: Concrete SDK adapter graph, offline UI, resource lifetime and remaining physical startup
 authority: implemented source and SDK-double tests; physical evidence pending
+
+stable_id: dualmesh.web-installer
+path: docs/long-term-memory/architecture/web-installer.md
+sha256: 468d09b5f4e913a34cb2411e4cbbba8ac584b24c0338f8aac831c8f017e0ded0
+label: [Web installer checks](../docs/long-term-memory/architecture/web-installer.md#implemented-contract)
+routing_summary: What the installer looks at before it writes, how it tells the boards apart, how saved data is proven unchanged, saved data the firmware cannot read, what report A09 asks and was not adopted
+authority: report A09 checked against esptool-js, ESP-IDF and the owner's install logs
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: simulated chip and real images; not run on a device
+
+stable_id: dualmesh.passing-messages-on
+path: docs/long-term-memory/architecture/passing-messages-on.md
+sha256: fe2e1b8a685391fac044ee4dd6f45d9efb76cbf973f3dbbd062a9cfc68de9672
+label: [Passing messages on](../docs/long-term-memory/architecture/passing-messages-on.md#implemented-contract)
+routing_summary: When a device relays for others on Meshtastic and MeshCore, own repeats, answer hops, battery rest, what is left out
+authority: owner request of 2026-12-24; rules from the upstream sources
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: host and target builds only; not run on a device
+review_status: pending human review
+source_identity: v0.1.250 workspace
+supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
 path: docs/long-term-memory/architecture/private-networks-and-delivery.md
@@ -2499,7 +2520,7 @@ authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.247 workspace
+source_identity: v0.1.250 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing
@@ -2527,7 +2548,7 @@ source_identity: meshable-os 0.1.213 local continuation
 
 stable_id: dualmesh.meshtastic-lora-and-join
 path: docs/long-term-memory/architecture/meshtastic-lora-and-join.md
-sha256: 73b56e69f943333a2e9919570fed868fcc05ae98a3b8318ee3794dbab586bf35
+sha256: 299baf007820b15b4cc444d52824cd5b8d7e70442a2c013be31d207ea187c6cb
 label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)
 routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), v222 PKI direct messages (X25519, SHA-256, AES-256-CCM), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
@@ -2538,7 +2559,7 @@ source_identity: meshable-os 0.1.224 local continuation
 
 stable_id: dualmesh.meshcore
 path: docs/long-term-memory/architecture/meshcore.md
-sha256: 38a74e7cb16120fe2f4093f3013357bea0172bab43b2696091975c888a60537c
+sha256: 538eb7924d5764409190e17bf160c70bd1a9f6a05e123d67490b2166b097c0ee
 label: [MeshCore messaging](../docs/long-term-memory/architecture/meshcore.md#files)
 routing_summary: v232 built-in MeshCore companion: Ed25519 (orlp layout) and key exchange, AES-128-ECB with 2-byte MAC, packets, adverts, private messages with ACKs and learned routes, Public channel, one network at a time ("LoRa uses"), contacts from adverts, saved peers and clock, verification and next steps
 authority: owner request 2026-12-22 ("finish implementing the meshcore network functionality"); implemented source, orlp and Python oracles, host simulations and ESP-IDF target builds
@@ -2549,7 +2570,7 @@ source_identity: v232 workspace
 
 stable_id: dualmesh.batch-1c44-reports-intake
 path: docs/long-term-memory/research/batch-1c44-reports-intake.md
-sha256: dc4d0d7debadc0339f9634df2a243571803de6dd0c70341c4d52baf01c2a736e
+sha256: 5a6bcf978e2fd706b7bd43e6e8dd198b6310bd17eff153c017ad9c3a424f8bfe
 label: [Research batch MRR-1c44de4c, A01-A10](../docs/long-term-memory/research/batch-1c44-reports-intake.md#finding-dispositions)
 routing_summary: ten research reports (AEAD, PKI/ACK proofs, MeshCore protocol and operations, Meshtastic routing, field tests, keyboard, ESP32-S3 crypto, installer keep-data, regulation): exact byte inventory, reading coverage, primary-source checks, 124 finding dispositions, owner routing
 authority: owner-supplied reports 2026-12-20 (UAIX integrate-accepted, guidance verified live); claims checked against meshtastic/firmware develop 0144c00a and protobufs 5aea5202
@@ -2595,7 +2616,7 @@ source_identity: meshable-os 0.1.213 memory-only intake
 
 stable_id: dualmesh.ui-foundation
 path: docs/long-term-memory/architecture/ui-foundation.md
-sha256: d7e1f8f9dabf371cfafc7d1af6bb767099574f1a1cedda5ca6669fd963d7b912
+sha256: bb223769f8469c70d82db5fab7ae012fd94426fbfacdcd7b4d4d277786e5bd12
 label: [Shared UI foundation](../docs/long-term-memory/architecture/ui-foundation.md#what-exists-now)
 routing_summary: v0.1.214 theme roles, fonts, device tiers, strip renderer, page layout; Pager legible contacts, T-Deck port and glyph fix, SD setup list item, screenshot goldens, next steps
 authority: owner UI/UX answers 2026-12-19 and implemented source; host tests and ESP-IDF builds in this round

@@ -390,6 +390,12 @@ std::size_t sent_id(const SimRadio& r, std::uint32_t id) {
             ++n;
     return n;
 }
+// The last of them.
+std::vector<std::uint8_t> last_id(const SimRadio& r, std::uint32_t id) {
+    for (auto f = r.sent.rbegin(); f != r.sent.rend(); ++f)
+        if (meshtastic::get_header(f->data()).id == id) return *f;
+    return std::vector<std::uint8_t>(20);
+}
 template <class F>
 bool any_event(Node& n, F f) {
     Node::Event e{};
@@ -425,7 +431,9 @@ void relaying() {
     CHECK(a.send_text(meshtastic::broadcast, "far", 0x1111, 1));
     run_all(abc, now, 5000);
     CHECK(!any_event(c, [](const Node::Event& e) { return e.kind == Node::EventKind::text; }));
-    CHECK(radios[1].sent.empty() && b.stats().relayed == 0);
+    run_all(abc, now, 20000);  // A's own repeats, which nobody passes on either
+    CHECK(sent_id(radios[1], 0x1111) == 0 && b.stats().relayed == 0);
+    CHECK(sent_id(radios[0], 0x1111) == Node::text_tries);
     // Relay on: B repeats A's channel message, unchanged but for the header.
     b.set_relay(true);
     CHECK(b.relaying() && b.config().user.role == meshtastic::role_client);
@@ -435,9 +443,8 @@ void relaying() {
         return e.kind == Node::EventKind::text && e.from == 0x10101 &&
                std::string(e.text.chars.data()) == "far";
     }));
-    CHECK(b.stats().relayed == 1 && radios[1].sent.size() == 1 && sent_id(radios[1], 0x2222) == 1);
-    const auto& original = radios[0].sent.back();
-    const auto& repeated = radios[1].sent.back();
+    CHECK(sent_id(radios[1], 0x2222) == 1 && sent_id(radios[0], 0x2222) == 1);
+    const auto original = last_id(radios[0], 0x2222), repeated = last_id(radios[1], 0x2222);
     CHECK(original.size() == repeated.size());
     CHECK(std::equal(original.begin(), original.begin() + 12, repeated.begin()));  // to, from, id
     CHECK((repeated[12] & 7) == (original[12] & 7) - 1 &&
@@ -482,7 +489,9 @@ void relaying() {
     CHECK(b.config().user.role == meshtastic::role_client_mute);
 }
 
-// Two relays in range of each other: the first to repeat cancels the other.
+// Two relays in range of each other: a text goes out twice at most, since one
+// copy may be lost and nobody would notice (stock RepeatScalingModule).
+// Who may be spared and when is in test_mesh_relay.cpp.
 void relay_contention() {
     Air air;
     SimRadio ra, rb, rc, rd;
@@ -497,16 +506,17 @@ void relay_contention() {
     CHECK(c.start(config(0x3000c, "C"), now) && d.start(config(0x4000d, "D"), now));
     b.set_relay(true);
     c.set_relay(true);
+    run_all({&a, &b, &c, &d}, now, 100000);  // everyone's first announcement is over
     for (std::uint32_t k = 0; k < 4; ++k) {
         CHECK(a.send_text(meshtastic::broadcast, "both", 0x5000 + k, 20 + k));
-        run_all({&a, &b, &c, &d}, now, 8000);
+        run_all({&a, &b, &c, &d}, now, 30000);  // apart, so the channel stays quiet
         CHECK(any_event(d, [k](const Node::Event& e) {
             return e.kind == Node::EventKind::text && e.id == 0x5000 + k;
         }));
     }
     for (std::uint32_t k = 0; k < 4; ++k)
-        CHECK(sent_id(rb, 0x5000 + k) + sent_id(rc, 0x5000 + k) == 1);
-    CHECK(b.stats().relays_cancelled + c.stats().relays_cancelled >= 4);
+        CHECK(sent_id(rb, 0x5000 + k) == 1 && sent_id(rc, 0x5000 + k) == 1);
+    CHECK(a.stats().passed_on == 4 && a.stats().repeats == 0);
 }
 
 // Next-hop packets are left to their relay; relays never block own messages.
@@ -521,10 +531,11 @@ void relay_limits() {
     CHECK(a.start(config(0x1000a, "A"), now) && b.start(config(0x2000b, "B"), now));
     b.set_relay(true);
     rb.configured = false;  // B hears nothing live; frames are handed to it
-    for (std::uint32_t k = 0; k < 4; ++k)
+    for (std::uint32_t k = 0; k < 6; ++k)
         CHECK(a.send_text(meshtastic::broadcast, "x", 0x6000 + k, 30 + k));
     run(a, b, now, 3000);
-    CHECK(ra.sent.size() >= 4);
+    REQUIRE(ra.sent.size() >= 6);
+    a.stop();
     rb.configured = true;
     auto frame = [&](std::size_t i, std::uint8_t next_hop) {
         LoRaRadio::Frame f{};
@@ -536,20 +547,21 @@ void relay_limits() {
     };
     rb.inbox.push_back(frame(0, 0x77));  // meant for another relay
     rb.inbox.push_back(frame(1, 0x0b));  // meant for B (0x2000b)
-    rb.inbox.push_back(frame(2, 0));     // no preference: flood
-    rb.inbox.push_back(frame(3, 0));     // a third relay: over the limit
     b.service(now);
-    CHECK(b.stats().relays_skipped == 1);  // two waiting relays at most
+    for (std::size_t i = 2; i < 6; ++i)  // no preference: flood, and one over the limit
+        rb.inbox.push_back(frame(i, 0));
+    b.service(now);
+    CHECK(b.stats().relays_skipped == 1);  // four waiting relays at most
     // B's own messages always find room: waiting relays give way.
     unsigned queued = 0;
-    for (std::uint32_t k = 0; k < 7; ++k)
+    for (std::uint32_t k = 0; k < 9; ++k)
         queued += b.send_text(meshtastic::broadcast, "own", 0x7000 + k, 40 + k) ? 1 : 0;
-    CHECK(queued == 6 && b.stats().relays_skipped == 3);
-    run(a, b, now, 30000);
-    for (std::uint32_t k = 0; k < 4; ++k)
-        CHECK(sent_id(rb, 0x6000 + k) == 0);  // all gave way or were left
+    CHECK(queued == 8 && b.stats().relays_skipped == 5);
+    run(a, b, now, 40000);
     for (std::uint32_t k = 0; k < 6; ++k)
-        CHECK(sent_id(rb, 0x7000 + k) == 1);
+        CHECK(sent_id(rb, 0x6000 + k) == 0);  // all gave way or were left
+    for (std::uint32_t k = 0; k < 8; ++k)     // nobody passes them on: three times each
+        CHECK(sent_id(rb, 0x7000 + k) == Node::text_tries);
 }
 
 // ---- v0.1.222 PKI direct messages --------------------------------------------
@@ -886,7 +898,11 @@ void queue_moves_while_sending() {
                 out.emplace_back(reinterpret_cast<const char*>(p.data.payload),
                                  p.data.payload_size);
         }
-        return out;
+        // In the order of their first time on the air; repeats left out.
+        std::vector<std::string> once;
+        for (const auto& t : out)
+            if (std::find(once.begin(), once.end(), t) == once.end()) once.push_back(t);
+        return once;
     };
     {
         // An unanswered private message gives up while the next one is sent.
@@ -910,7 +926,7 @@ void queue_moves_while_sending() {
         while (texts(r).size() < 2)
             step(50);
         CHECK(a.send_text(meshtastic::broadcast, "second", 3, 3));
-        step(3000);  // the private message's time is up now
+        step(6000);  // the private message's time is up now
         r.hold = false;
         step(3000);
         CHECK((texts(r) == std::vector<std::string>{"nobody home", "first", "second"}));
@@ -988,7 +1004,7 @@ void node_details() {
     const std::string longest(meshtastic::max_payload - 5, 'l');  // port, tag and length of two
     CHECK(!a.send_text(everyone, (longest + "l").c_str(), 3, 3) &&
           a.send_text(everyone, longest.c_str(), 3, 3));
-    run(a, b, now, 5000);
+    run(a, b, now, 40000);
     // Several private messages arrive while ours wait: the acknowledgements
     // go first, in their own order, and ours keep theirs.
     ra.sent.clear();
@@ -1010,12 +1026,13 @@ void node_details() {
         else if (p.data.portnum == meshtastic::port_routing)
             order.push_back("ack " + std::to_string(p.data.request_id));
     }
-    CHECK(order.size() == 5 && std::count(order.begin(), order.end(), "ack 20") == 1 &&
+    CHECK(order.size() >= 5 && std::count(order.begin(), order.end(), "ack 20") == 1 &&
           std::count(order.begin(), order.end(), "ack 21") == 1);
     order.erase(std::remove_if(order.begin(), order.end(),
                                [](const std::string& o) { return o[0] == 'a'; }),
                 order.end());
     std::sort(order.begin(), order.end());
+    order.erase(std::unique(order.begin(), order.end()), order.end());  // repeats
     CHECK((order == std::vector<std::string>{"own 1", "own 2", "own 3"}));
 
     // Nobody reads the events for a while: results are kept, arrival notices
@@ -1410,7 +1427,8 @@ void ack_proof_nodes() {
 // receipts, which count as none.
 void lost_receipts() {
     for (const bool pki : {true, false})
-        for (const bool other_channel : {false, true}) {
+        for (const auto& [other_channel, all_lost] :
+             {std::pair{false, false}, {true, false}, {false, true}}) {
             if (!pki && other_channel) continue;  // never received at all
             Air air;
             SimRadio ra, rb;
@@ -1463,27 +1481,38 @@ void lost_receipts() {
             rb.inbox.push_back(copy);
             run(a, b, now, 500);
             CHECK(b.stats().acks_repeated == 0);
-            run(a, b, now, Node::ack_timeout_ms);
+            unsigned given = 1;
+            if (all_lost) {  // every receipt for all three tries
+                for (int i = 0; i < 500; ++i) {
+                    run(a, b, now, 50);
+                    ra.inbox.clear();
+                }
+                count();
+                CHECK(sent_id(ra, 0x4242) == Node::text_tries);
+                CHECK(failed == 1 && !delivered && b.stats().acks_repeated == 2);
+                // The app sends the same message, under the same number, again.
+                CHECK(a.send_text(0x2000b, "did you get it", 0x4242, 1));
+                given = 3;
+            }
+            // Repeated by itself, as nobody passed it on (v0.1.248).
+            run(a, b, now, all_lost ? 3000 : 6000);
             count();
-            CHECK(failed == 1 && !delivered);
-            // The app sends the same message, under the same number, again.
-            CHECK(a.send_text(0x2000b, "did you get it", 0x4242, 1));
+            CHECK(texts == 1 && delivered == 1 && failed == all_lost && proven == pki);
+            CHECK(b.stats().acks_repeated == given);
             run(a, b, now, 3000);
-            count();
-            CHECK(texts == 1 && delivered == 1 && proven == pki && b.stats().acks_repeated == 1);
             // Heard at once again it is not answered twice, and never shown twice;
             // through a relay it counts after a while.
-            for (const auto& [wait, direct, repeats] : {std::tuple{std::uint64_t{0}, true, 2u},
-                                                        {0, true, 2u},
-                                                        {2000, false, 2u},
-                                                        {8000, false, 3u},
-                                                        {2000, true, 4u}}) {
+            for (const auto& [wait, direct, more] : {std::tuple{std::uint64_t{0}, true, 1u},
+                                                     {0, true, 1u},
+                                                     {2000, false, 1u},
+                                                     {8000, false, 2u},
+                                                     {2000, true, 3u}}) {
                 run(a, b, now, wait);
                 std::copy(first.begin(), first.end(), copy.data.begin());
                 if (!direct) copy.data[12] = static_cast<std::uint8_t>(copy.data[12] - 1);
                 rb.inbox.push_back(copy);
                 run(a, b, now, 50);
-                CHECK(b.stats().acks_repeated == repeats);
+                CHECK(b.stats().acks_repeated == given + more);
             }
             run(a, b, now, 3000);
             count();

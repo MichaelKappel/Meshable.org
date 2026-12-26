@@ -11,8 +11,9 @@ class NativeReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             base=Path(td);build=base/'build';build.mkdir();config=base/'sdkconfig'
             config.write_text('CONFIG_IDF_TARGET="esp32s3"\nCONFIG_SPIRAM=y\nCONFIG_SPIRAM_MODE_QUAD=y\nCONFIG_ESPTOOLPY_FLASHSIZE_16MB=y\nCONFIG_APP_REPRODUCIBLE_BUILD=y\nCONFIG_FATFS_LFN_HEAP=y\nCONFIG_FATFS_MAX_LFN=64\nCONFIG_FATFS_VOLUME_COUNT=1\nCONFIG_MBEDTLS_AES_C=y\nCONFIG_MBEDTLS_GCM_C=y\nCONFIG_MBEDTLS_HKDF_C=y\n')
-            from test_native_flash_plan import synthetic_image
-            app=synthetic_image()
+            from test_native_flash_plan import named_image
+            from version import project_version
+            app=named_image(project_version()+'-pager')
             binfile=build/'meshable_native_probe.bin';binfile.write_bytes(app)
             elf=bytearray(52);elf[:6]=b'\x7fELF\x01\x01';struct.pack_into('<H',elf,18,94)
             (build/'meshable_native_probe.elf').write_bytes(elf)
@@ -42,9 +43,9 @@ class NativeReceiptTests(unittest.TestCase):
                 first=prepare(a,base); second=prepare(b,base)
                 self.assertEqual(first.read_bytes(),second.read_bytes())
                 with self.assertRaises(ValueError):prepare(a,base)
-            boot=build/'bootloader/bootloader.bin'; boot.write_bytes(app+b'tamper')
+            boot=build/'bootloader/bootloader.bin'; loader=boot.read_bytes(); boot.write_bytes(loader+b'tamper')
             with self.assertRaisesRegex(ValueError,'artifact|image'):verify_receipt(base)
-            boot.write_bytes(app)
+            boot.write_bytes(loader)
             r.write_text(json.dumps(obj));binfile.write_bytes(app+b'bad')
             with self.assertRaisesRegex(ValueError,'artifact|image'):verify_receipt(base)
             binfile.write_bytes(app);log.write_text('tampered')

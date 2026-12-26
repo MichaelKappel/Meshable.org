@@ -44,6 +44,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(self.portal.request(base+'bootloader.bin','HEAD')[2],b'')
             self.assertEqual(self.portal.request(base+'bootloader.bin','POST')[0],'405 Method Not Allowed')
             self.assertIn(b'Experimental firmware available',self.portal.request('/releases')[2])
+            self.assertIn(b'id="new"',self.portal.request('/releases')[2])
         self.assertEqual(self.portal.request(base+'bootloader.bin')[0],'404 Not Found')
 
     def test_deck_installer_is_separate(self):
@@ -121,7 +122,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(re.findall(rb'<script[^>]+src="(?!/static/)[^"]*"', body), [], path)
 
     def test_recovery_and_releases(self):
-        self.assertIn(b'Protect your device', self.portal.request('/recovery')[2])
+        self.assertIn(b'Recover your device', self.portal.request('/recovery')[2])
         self.assertIn(b'No firmware releases yet', self.portal.request('/downloads')[2])
         self.assertIn(b'No firmware releases yet', self.portal.request('/releases')[2])
 
@@ -159,7 +160,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn(b'Blocked by this preview', page)
         self.assertIn('serial=(self)', headers['Permissions-Policy'])
         _, _, releases = self.portal.request('/releases')
-        for label in (b'Native tests only', b'ESP32 compilation', b'Physical recovery', b'Locked'):
+        for label in (b'Compiled twice by this website', b'Not reported yet', b'not validated on every board', b'Approved releases</dt><dd>None'):
             self.assertIn(label, releases)
         self.assertIn(b'"flashing_enabled": false', self.portal.request('/api/v1/releases')[2])
 

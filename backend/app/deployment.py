@@ -8,7 +8,7 @@ FIXED = ('.htaccess', 'DEPLOY.md', 'START-HERE.md', 'passenger_wsgi.py', 'requir
          'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'review_candidate.py', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'verify_deployment.py')
 SUFFIXES = frozenset(('.py', '.html', '.css', '.js'))
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
-SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-chat', 'deck-sound', 'deck-join', 'deck-private-chat'))
+SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation'))
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
 MANIFEST = 'DEPLOYMENT-ID.txt'
@@ -59,6 +59,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/static/join.js',
     'app/static/installer.js',
     'app/static/flash-console.js',
+    'app/static/device-check.js',
     'app/static/experimental-install.js',
     'app/static/esptool-js-0-7-1.js',
     'app/static/esptool-js-licenses.txt',

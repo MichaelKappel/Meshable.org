@@ -25,7 +25,7 @@
       <li>Choose <strong>Join</strong>. The person who made the tag is added to your contacts and you can message them right away.</li>
     </ol>
     <p><strong>Private messages.</strong> From v0.1.222, a message to one person over Meshtastic is encrypted for that person alone, the way current Meshtastic apps do it: the two devices swap public keys automatically the first time (it takes a few seconds), and the chat then shows a lock. Without this, current Meshtastic devices refuse direct messages. Messages to everyone on a channel can still be read by everyone on that channel.</p>
-    <p><strong>Reach farther.</strong> From v0.1.221, <em>Help relay messages</em> under My network and tags lets your Pager or T-Deck Plus repeat the Meshtastic messages it hears, so people out of each other's range can still reach one another through you. It is off by default because it uses more battery and airtime. Messages stay encrypted; your device only passes them on.</p>
+    <p><strong>Reach farther.</strong> Your Pager or T-Deck Plus passes on the Meshtastic messages it hears, so people out of each other's range still reach one another through you. Private messages stay private; your device cannot read them. Before v0.1.248 you had to turn on <em>Help relay messages</em> yourself. <a href="/docs/private-networks#farther">How messages travel farther</a>.</p>
     <p><strong>The T-Deck Plus has no NFC reader.</strong> <a href="/bluetooth#pair">Pair it</a> with a device that is already on the network. From v0.1.247 the owner of that device can then <a href="/docs/private-networks#invite">invite it</a>, private key included.</p>
   </section>
   <section id="phone"><p class="eyebrow">03 / Phone</p><h2>Join with a phone</h2>
@@ -34,6 +34,7 @@
   </section>
   <section id="make"><p class="eyebrow">04 / Organizers</p><h2>Make a network tag</h2>
     <p>Make a tag for a group: everyone taps it, Pagers included, and joins the same network. Pagers can also make tags themselves that add their owner as a contact (<strong>My network and tags</strong> → <strong>Make a tag to invite people</strong>).</p>
+    <p>No tag at hand, or a T-Deck Plus? Choose <strong>Show a code to invite people</strong> in the same menu (from v0.1.249) and let a phone camera read the screen. <a href="/docs/private-networks#code">See how it looks</a></p>
     <label for="make-region">Where will it be used?</label>
     <select id="make-region"></select>
     <label for="make-preset">Radio preset</label>

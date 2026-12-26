@@ -7,6 +7,9 @@
 #include <cstring>
 #include <deque>
 #include <optional>
+#include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace sim {
@@ -21,15 +24,23 @@ struct AirRadio final : meshable::mesh::LoRaRadio {
     std::deque<Frame> inbox;
     int done{};
     unsigned starts{};  // how often the node (re)configured this radio
+    // A chip in trouble: does not start, stops answering, cannot send.
+    bool dead{}, faulty{}, mute{}, taken{};
     bool configure(const meshable::mesh::meshtastic::LoRaParams& lp) noexcept override {
         ++starts;
+        if (dead) return false;
         p = lp;
         on = true;
         return true;
     }
     bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
-    bool channel_busy() noexcept override { return false; }
+    bool channel_busy() noexcept override { return taken; }
     Event poll(Frame& out) noexcept override {
+        if (faulty) return Event::fault;
+        if (done && mute) {
+            --done;
+            return Event::tx_failed;
+        }
         if (done) {
             --done;
             return Event::tx_done;
@@ -44,13 +55,21 @@ struct AirRadio final : meshable::mesh::LoRaRadio {
 };
 struct Ether {
     std::vector<AirRadio*> radios;
+    // Pairs out of each other's range, both directions.
+    std::vector<std::pair<const AirRadio*, const AirRadio*>> apart;
+    bool hears(const AirRadio* a, const AirRadio* b) const {
+        for (const auto& [x, y] : apart)
+            if ((x == a && y == b) || (x == b && y == a)) return false;
+        return true;
+    }
 };
 inline bool AirRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     if (!on) return false;
     ++done;
+    if (mute) return true;
     for (auto* r : ether->radios)
         if (r != this && r->on && in_range && r->in_range && r->p.frequency_hz == p.frequency_hz &&
-            r->p.sync_word == p.sync_word && r->inbox.size() < 32) {
+            r->p.sync_word == p.sync_word && ether->hears(this, r) && r->inbox.size() < 32) {
             Frame f{};
             std::memcpy(f.data.data(), d, n);
             f.size = n;
@@ -141,6 +160,105 @@ inline bool pair(Phone& a, Phone& b) {
     home(a);
     home(b);
     return a.app->state().book.size() == 1 && b.app->state().book.size() == 1;
+}
+
+// Three devices as they come out of setup, in a row: the first and the last
+// only meet through the one between them.
+struct Row {
+    Air air;
+    Ether ether;
+    Phone a{air, ether, 0x10, Model::pager}, b{air, ether, 0x20, Model::tdeck_plus},
+        c{air, ether, 0x30, Model::pager};
+    Row() {
+        ether.apart = {{&a.mt_radio, &c.mt_radio}, {&a.mc_radio, &c.mc_radio}};
+        // Bluetooth stays off: LoRa has to do it.
+        for (auto* p : {&a, &b, &c})
+            p->link.in_range = false;
+    }
+    void run(std::uint64_t ms) {
+        for (std::uint64_t t = 0; t < ms; t += 20)
+            for (auto* p : {&a, &b, &c})
+                p->tick(20);
+    }
+    void start(Phone& p, const char* name) {
+        p.tick(10);
+        p.key(Key::select);
+        p.type(name);
+        p.key(Key::select);
+        CHECK(p.choose("US"));
+        p.key(Key::select);
+        CHECK(p.app->view() == App::View::list);
+    }
+    void all() {
+        start(a, "Ann");
+        start(b, "Ben");
+        start(c, "Cat");
+    }
+};
+inline const Entry* last(const Phone& p) {
+    const auto& chat = p.app->chat();
+    return chat.size() ? chat.at(chat.size() - 1) : nullptr;
+}
+inline bool reads(const Phone& p, const char* text) {
+    const auto* e = last(p);
+    return e && e->text.view() == text;
+}
+inline void everyone(Phone& p, const char* text) {
+    home(p);
+    CHECK(p.choose("LongFast"));
+    p.type(text);
+    p.key(Key::select);
+}
+
+inline void use_meshcore(Phone& p, const char* preset) {
+    home(p);
+    CHECK(p.choose("My network and tags") && p.choose("Region and radio settings") &&
+          p.choose("MeshCore:") && p.choose(preset));
+    home(p);
+}
+
+// Everything on the current page can be brought into view on eight rows, by
+// going on past the last choice.
+inline void readable(Phone& p, const char* where) {
+    const auto shown = [&](std::size_t rows) {
+        p.app->set_rows(rows);
+        meshable::ui::Screen s{};
+        p.app->draw(s);
+        std::set<std::string> out;
+        for (std::size_t i = 1; i + 1 < s.count; ++i) {
+            char t[meshable::ui::line_bytes + 1];
+            meshable::ui::plain(s.rows[i].text.data(), t, sizeof t);
+            std::string line = t;
+            while (!line.empty() &&
+                   (line.back() == ' ' || line.back() == 'v' || line.back() == '^'))
+                line.pop_back();
+            if (line.size() > 2) out.insert(line.substr(1));  // without the cursor
+        }
+        return out;
+    };
+    auto whole = shown(15);
+    std::set<std::string> seen;
+    const auto look = [&] {
+        for (const auto& l : shown(8))
+            seen.insert(l);
+    };
+    for (int i = 0; i < 40; ++i)
+        p.key(Key::up);
+    look();
+    for (int i = 0; i < 40; ++i) {
+        p.key(Key::down);
+        look();
+    }
+    // A row says a little more at its end while it is the chosen one.
+    const auto read = [&](const std::string& line) {
+        const auto at = seen.lower_bound(line);
+        return at != seen.end() && at->compare(0, line.size(), line) == 0;
+    };
+    for (const auto& l : whole)
+        if (!meshable_test::record(read(l), "readable", __FILE__, __LINE__))
+            std::fprintf(stderr, "%s: cannot read \"%s\"\n", where, l.c_str());
+    for (int i = 0; i < 40; ++i)
+        p.key(Key::up);
 }
 
 }  // namespace sim

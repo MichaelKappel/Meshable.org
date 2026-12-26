@@ -249,16 +249,33 @@ void record_v2() {
     CHECK(!back.book.at(1)->paired() && back.book.find_node(0x04030201));
     // Empty addresses never match a Bluetooth lookup.
     CHECK(!back.book.find(Address{}));
-    // v0.1.221 "Help relay messages" is flag 16 of the same record version.
-    // Off (the default) keeps the bytes exactly as before, so older firmware
-    // still loads them; on sets only that bit.
-    CHECK(!back.relay && buf[3] == 2 && (buf[4] & 16) == 0);
+    // v0.1.221 "Help relay messages" is flag 16 of the same record version, on
+    // by default since v0.1.248; turned off is flag 128, which older firmware
+    // refuses. Neither flag: an older record, where nobody had chosen.
+    CHECK(back.relay && buf[3] == 2 && (buf[4] & 144) == 16);
+    const auto with_flags = [&](std::uint8_t clear, std::uint8_t set) {
+        std::vector<std::uint8_t> r(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(n));
+        r[4] = static_cast<std::uint8_t>((r[4] & ~clear) | set);
+        const auto crc = crc32(r.data(), r.size() - 4);
+        for (unsigned i = 0; i < 4; ++i)
+            r[r.size() - 4 + i] = static_cast<std::uint8_t>(crc >> (8 * i));
+        return r;
+    };
+    Saved older{};
+    auto undecided = with_flags(144, 0);
+    CHECK(decode(undecided.data(), undecided.size(), older) == Load::ok && older.relay);
+    auto both = with_flags(0, 144);
+    CHECK(decode(both.data(), both.size(), older) == Load::corrupt);
+    Saved quiet = s;
+    quiet.relay = false;
+    std::vector<std::uint8_t> off(saved_max);
+    CHECK(encode(quiet, off.data(), off.size()) == n && off[4] == ((buf[4] & ~16) | 128));
+    CHECK(decode(off.data(), n, older) == Load::ok && !older.relay && older.lora == back.lora);
     Saved relaying = s;
-    relaying.relay = true;
     std::vector<std::uint8_t> on(saved_max);
     const auto m = encode(relaying, on.data(), on.size());
     REQUIRE(m == n);
-    CHECK(on[4] == (buf[4] | 16));
+    CHECK(on[4] == buf[4]);
     CHECK(std::equal(on.begin() + 5, on.begin() + static_cast<std::ptrdiff_t>(n) - 4,
                      buf.begin() + 5));
     Saved relay_back{};
@@ -291,13 +308,6 @@ void record_v2() {
     sealed.channel = Channel{};
     sealed.channel.aead = true;
     CHECK(!encode(sealed, sealed_on.data(), sealed_on.size()));
-    // Unknown flags are still refused.
-    std::vector<std::uint8_t> bad(on.begin(), on.begin() + static_cast<std::ptrdiff_t>(m));
-    bad[4] |= 128;
-    const auto bad_crc = crc32(bad.data(), bad.size() - 4);
-    for (unsigned i = 0; i < 4; ++i)
-        bad[bad.size() - 4 + i] = static_cast<std::uint8_t>(bad_crc >> (8 * i));
-    CHECK(decode(bad.data(), bad.size(), relay_back) == Load::corrupt);
     // A version 1 record (v0.1.214) still loads, with public channel defaults.
     std::vector<std::uint8_t> v1{'M', 'B', 'K', 1, 3, 1, 0, 0};
     v1.insert(v1.end(), s.id.begin(), s.id.end());
@@ -429,6 +439,7 @@ struct Radio final : mesh::LoRaRadio {
     mtm::LoRaParams p{};
     bool on{};
     bool wide{true};  // false models an SX1262 (no 2.4 GHz)
+    bool no_turbo{};  // an LR1121: no 1625 kHz
     int done{};
     std::vector<Frame> inbox;
     bool configure(const mtm::LoRaParams& lp) noexcept override {
@@ -450,7 +461,10 @@ struct Radio final : mesh::LoRaRadio {
     }
     void sleep() noexcept override { on = false; }
     std::int8_t max_power_dbm(bool) const noexcept override { return 22; }
-    bool supports_wide() const noexcept override { return wide; }
+    bool can(const mesh::meshtastic::LoRaParams& lp) const noexcept override {
+        return (wide || !lp.wide) && lp.bandwidth_hz != 15600 &&
+               !(no_turbo && lp.bandwidth_hz == 1625000);
+    }
 };
 struct Air {
     std::vector<Radio*> radios;
@@ -599,7 +613,14 @@ void end_to_end() {
     CHECK(a.app.view() == App::View::network);
     screen = a.screen();
     CHECK(has(screen, "Channel: LongFast") && has(screen, "public") &&
-          has(screen, "Your Meshtastic ID: !"));
+          !has(screen, "Your Meshtastic ID: !"));
+    // The lines that do not fit are read by going on past the last choice.
+    for (int i = 0; i < 20; ++i)
+        a.app.input(Key::down, 0, now);
+    CHECK(has(a.screen(), "Your Meshtastic ID: !") && has(a.screen(), "Passed on for others: 0"));
+    for (int i = 0; i < 20; ++i)
+        a.app.input(Key::up, 0, now);
+    CHECK(a.screen() == screen);
     a.app.input(Key::down, 0, now);  // Make a tag
     a.app.input(Key::select, 0, now);
     CHECK(a.app.tag_stage() == App::TagStage::writing && has(a.screen(), "Hold a blank NTAG tag"));
@@ -706,6 +727,7 @@ void end_to_end() {
     a.app.input(Key::select, 0, now);  // My network
     CHECK(a.app.view() == App::View::network);
     a.app.input(Key::down, 0, now);
+    a.app.input(Key::down, 0, now);
     a.app.input(Key::down, 0, now);  // Start a private network
     a.app.input(Key::select, 0, now);
     CHECK(has(a.screen(), "Start a private network?") &&
@@ -725,8 +747,8 @@ void end_to_end() {
     a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);  // My network
     CHECK(a.app.view() == App::View::network);
-    a.app.input(Key::up, 0, now);
-    a.app.input(Key::up, 0, now);
+    for (int i = 0; i < 3; ++i)
+        a.app.input(Key::up, 0, now);
     a.app.input(Key::down, 0, now);  // Make a tag
     a.app.input(Key::select, 0, now);
     CHECK(a.app.tag_stage() == App::TagStage::key_choice &&
@@ -834,6 +856,19 @@ void tag_failures() {
     CHECK(!has(e.screen(), "# LongFast"));
 }
 
+// Opens the row that says `words`, wherever the menu puts it (v0.1.249; the
+// steps used to be counted, and every new row moved them).
+template <class D>
+void open_row(D& d, const char* words, std::uint64_t now) {
+    const std::string row = std::string("> ") + words;
+    for (int i = 0; i < 40; ++i)
+        d.app.input(Key::up, 0, now);
+    for (int i = 0; i < 40 && !has(d.screen(), row.c_str()); ++i)
+        d.app.input(Key::down, 0, now);
+    CHECK(has(d.screen(), row.c_str()));
+    d.app.input(Key::select, 0, now);
+}
+
 // A radio without 2.4 GHz (SX1262): the setup picker refuses the 2.4 GHz
 // region with an explanation, and a sub-GHz region still works.
 void narrow_radio() {
@@ -855,17 +890,34 @@ void narrow_radio() {
     CHECK(has(d.screen(), "Where are you?"));
     for (std::size_t i = 0; i < wide_at; ++i)
         d.app.input(Key::down, 0, now);
-    CHECK(has(d.screen(), "has no 2.4 GHz"));
+    CHECK(has(d.screen(), "has no such band"));
     d.app.input(Key::select, 0, now);
     CHECK(has(d.screen(), "Where are you?") && !d.app.state().settings.meshtastic.set());
     for (std::size_t i = 0; i < wide_at - 1; ++i)
         d.app.input(Key::up, 0, now);  // first region: US
-    CHECK(!has(d.screen(), "has no 2.4 GHz"));
+    CHECK(!has(d.screen(), "has no such band"));
     d.app.input(Key::select, 0, now);
     CHECK(has(d.screen(), "You are ready"));
     d.app.input(Key::select, 0, now);
     tick({&d}, now, 100);
     CHECK(d.radio.on && !d.radio.p.wide && d.app.lora_state() == App::Lora::on);
+
+    // The same in the settings, and for a preset the radio cannot do (v0.1.250):
+    // the 2 m amateur regions and the widest 2.4 GHz presets fit no chip here.
+    d.radio.no_turbo = d.radio.wide = true;
+    open_row(d, "My network", now);
+    open_row(d, "Region and radio settings", now);
+    open_row(d, "Meshtastic region", now);
+    open_row(d, "ITU2_2M", now);
+    CHECK(has(d.screen(), "not on this radio") && d.app.view() == App::View::pick);
+    open_row(d, "LORA_24", now);
+    CHECK(d.app.state().settings.meshtastic.region == 13);
+    open_row(d, "Meshtastic preset", now);
+    open_row(d, "Short Turbo", now);
+    CHECK(has(d.screen(), "Not possible on this radio.") &&
+          d.app.state().settings.meshtastic.preset == meshtastic::long_fast);
+    open_row(d, "Short Fast", now);
+    CHECK(d.app.state().settings.meshtastic.preset == meshtastic::short_fast);
 }
 
 // v0.1.218 regression: on a new device Bluetooth is off, so no device ID
@@ -985,24 +1037,31 @@ void mesh_key() {
 
 }  // namespace
 
-// v0.1.221: "Help relay messages" in My network, off by default, saved and
-// applied to the running node without restarting the radio.
+// v0.1.221: "Help relay messages" in My network, saved and applied to the
+// running node without restarting the radio. On by default since v0.1.248, as
+// on every Meshtastic device.
 void relay_option() {
     Air air;
     Device a(33, air);
     std::uint64_t now = 1000;
     setup(a, "Ann", 1, now);
     tick({&a}, now, 200);
-    CHECK(a.app.lora_state() == App::Lora::on && !a.node.relaying() && !a.app.state().relay);
+    CHECK(a.app.lora_state() == App::Lora::on && a.node.relaying() && a.app.state().relay);
+    CHECK(a.node.config().user.role == mesh::meshtastic::role_client);
     const auto freq = a.radio.p.frequency_hz;
     a.app.input(Key::down, 0, now);
     a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);  // My network
     CHECK(a.app.view() == App::View::network);
-    for (int i = 0; i < 5; ++i)
+    // Down to the row itself, wherever the menu puts it.
+    for (int i = 0; i < 12 && !has(a.screen(), "> Help relay messages"); ++i)
         a.app.input(Key::down, 0, now);
     auto screen = a.screen();
-    CHECK(has(screen, "> ") && has(screen, "Help relay messages") && has(screen, "OFF"));
+    CHECK(has(screen, "> Help relay messages") && has(screen, "ON"));
+    a.app.input(Key::select, 0, now);
+    CHECK(!a.app.state().relay && has(a.screen(), "Relaying off") && has(a.screen(), "OFF"));
+    tick({&a}, now, 100);
+    CHECK(!a.node.relaying() && a.node.config().user.role == mesh::meshtastic::role_client_mute);
     a.app.input(Key::select, 0, now);
     CHECK(a.app.state().relay);
     CHECK(has(a.screen(), "Relaying: messages you hear"));
@@ -1014,9 +1073,8 @@ void relay_option() {
     tick({&a}, now, 100);
     CHECK(!a.node.relaying() && a.node.running());
     // Saved: a restart keeps the choice.
-    a.app.input(Key::select, 0, now);
     Saved loaded{};
-    CHECK(a.store.load(loaded) == StoreRead::ok && loaded.relay);
+    CHECK(a.store.load(loaded) == StoreRead::ok && !loaded.relay);
 }
 
 // v0.1.232: two devices switch LoRa to MeshCore from the radio settings,
@@ -1041,9 +1099,7 @@ void meshcore_end_to_end() {
         d->app.input(Key::down, 0, now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::select, 0, now);  // My network
-        for (int i = 0; i < 3; ++i)
-            d->app.input(Key::down, 0, now);
-        d->app.input(Key::select, 0, now);  // My radio settings
+        open_row(*d, "Region and radio settings", now);
         CHECK(d->app.view() == App::View::settings);
         auto screen = d->screen();
         CHECK(has(screen, "LoRa uses: Meshtastic") && has(screen, "MeshCore: Not set"));
@@ -1084,9 +1140,7 @@ void meshcore_end_to_end() {
         a.app.input(Key::down, 0, now);  // Everyone, Bob, Pair, My network
     a.app.input(Key::select, 0, now);
     REQUIRE(a.app.view() == App::View::network);
-    for (int i = 0; i < 4; ++i)
-        a.app.input(Key::down, 0, now);  // join, make, radio, lora, nearby
-    a.app.input(Key::select, 0, now);
+    open_row(a, "People nearby", now);
     REQUIRE(a.app.view() == App::View::nearby);
     CHECK(has(a.screen(), "Bob") && has(a.screen(), "MeshCore people you can message"));
     a.app.input(Key::down, 0, now);
@@ -1099,9 +1153,7 @@ void meshcore_end_to_end() {
     for (int i = 0; i < 3; ++i)
         a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);
-    for (int i = 0; i < 4; ++i)
-        a.app.input(Key::down, 0, now);
-    a.app.input(Key::select, 0, now);
+    open_row(a, "People nearby", now);
     const auto adverts = b.core.stats().adverts;
     a.app.input(Key::select, 0, now);
     CHECK(has(a.screen(), "Announced. MeshCore"));
@@ -1170,9 +1222,7 @@ void meshcore_end_to_end() {
     REQUIRE(a.app.view() == App::View::network);
     screen = a.screen();
     CHECK(!has(screen, "Help relay messages") && has(screen, "MeshCore: 910.525 MHz"));
-    a.app.input(Key::down, 0, now);
-    a.app.input(Key::down, 0, now);
-    a.app.input(Key::select, 0, now);  // My radio settings
+    open_row(a, "Region and radio settings", now);
     REQUIRE(a.app.view() == App::View::settings);
     for (int i = 0; i < 3; ++i)
         a.app.input(Key::down, 0, now);
@@ -1206,12 +1256,7 @@ void meshcore_message_length() {
             d.app.input(Key::down, 0, now);
         d.app.input(Key::select, 0, now);
         REQUIRE(d.app.view() == App::View::network);
-        for (int i = 0; i < 6 && d.app.view() != App::View::settings; ++i) {
-            const bool on = has(d.screen(), "MeshCore: 910") || d.core.running();
-            for (int k = 0; k < (on ? 2 : 3); ++k)
-                d.app.input(Key::down, 0, now);
-            d.app.input(Key::select, 0, now);
-        }
+        open_row(d, "Region and radio settings", now);
         REQUIRE(d.app.view() == App::View::settings);
         for (int i = 0; i < row; ++i)
             d.app.input(Key::down, 0, now);
@@ -1307,9 +1352,7 @@ void nearby_and_announce() {
     a.app.input(Key::select, 0, now);  // My network
     REQUIRE(a.app.view() == App::View::network);
     CHECK(has(a.screen(), "People nearby"));
-    for (int i = 0; i < 6; ++i)
-        a.app.input(Key::down, 0, now);  // join, make, public, radio, lora, relay, nearby
-    a.app.input(Key::select, 0, now);
+    open_row(a, "People nearby", now);
     REQUIRE(a.app.view() == App::View::nearby);
     auto screen = a.screen();
     CHECK(has(screen, "People nearby") && has(screen, "Announce me now") && has(screen, "Ben"));
@@ -1332,9 +1375,7 @@ void nearby_and_announce() {
         a.app.input(Key::down, 0, now);  // Everyone, Ben, Pair, My network
     a.app.input(Key::select, 0, now);
     REQUIRE(a.app.view() == App::View::network);
-    for (int i = 0; i < 6; ++i)
-        a.app.input(Key::down, 0, now);
-    a.app.input(Key::select, 0, now);
+    open_row(a, "People nearby", now);
     REQUIRE(a.app.view() == App::View::nearby);
     CHECK(has(a.screen(), "Ben"));
     const auto sent = b.node.stats().received;
@@ -1349,6 +1390,69 @@ void nearby_and_announce() {
     CHECK(has(a.screen(), "Announced."));
 }
 
+// v0.1.249: names of people heard who are not contacts survive a restart. The
+// record is written after a minute, then every ten minutes at most, and a
+// damaged one is ignored.
+void names_survive_a_restart() {
+    Air air;
+    Device a(53, air), b(54, air);
+    std::uint64_t now = 1000;
+    setup(a, "Ann", 1, now);
+    setup(b, "Ben", 1, now);
+    tick({&a, &b}, now, mesh::Node::first_info_ms + 12000);
+    auto& names = a.store.blobs["meshnames"];
+    CHECK(names.empty());
+    tick({&a, &b}, now, 60000);
+    REQUIRE(names.size() == 2 + 4 + 1 + 3);
+    CHECK(names[0] == 1 && names[1] == 1 && names[6] == 3 && names[7] == 'B');
+    CHECK(mesh::meshtastic::get32(names.data() + 2) == b.app.node_number());
+
+    // Someone else comes by: kept, but not at once.
+    const auto first = names;
+    Device d(55, air);
+    setup(d, "Benny", 1, now);
+    tick({&a, &d}, now, 120000);
+    CHECK(names == first);
+    tick({&a, &d}, now, 600000);
+    REQUIRE(names.size() == first.size() + 4 + 1 + 5);
+
+    const auto shows = [&](const std::vector<std::uint8_t>& record, const char* words) {
+        Air quiet;
+        Device c(53, quiet);
+        c.store = a.store;
+        c.store.blobs["meshnames"] = record;
+        c.app.show();
+        tick({&c}, now, 300);
+        c.app.input(Key::down, 0, now);
+        c.app.input(Key::down, 0, now);
+        c.app.input(Key::select, 0, now);
+        open_row(c, "People nearby", now);
+        return has(c.screen(), words);
+    };
+    CHECK(shows(names, "Benny") && shows(names, "earlier"));
+    CHECK(!shows({}, "Benny"));
+    for (std::size_t n = 0; n < names.size(); ++n)  // cut short
+        CHECK(!shows({names.begin(), names.begin() + static_cast<std::ptrdiff_t>(n)}, "Benny"));
+    auto bad = names;
+    bad[0] = 2;
+    CHECK(!shows(bad, "Benny"));
+    bad = names;
+    bad[first.size() + 4] = 21;  // longer than a name can be
+    CHECK(!shows(bad, "Benny"));
+    bad = names;
+    bad[first.size() + 6] = 1;  // a control character
+    CHECK(!shows(bad, "Benny"));
+    bad = names;
+    std::fill_n(bad.begin() + static_cast<std::ptrdiff_t>(first.size()), 4,
+                std::uint8_t{0});  // node 0
+    CHECK(!shows(bad, "Benny"));
+    // More entries than places: the first sixteen, and no overrun.
+    bad = {1, 20};
+    for (std::uint8_t i = 1; i <= 16; ++i)
+        bad.insert(bad.end(), {i, 0, 0, 1, 2, 'N', static_cast<std::uint8_t>('a' + i)});
+    CHECK(shows(bad, "Nb"));
+}
+
 // v0.1.234: join a hashtag channel from My network, talk on it, leave it.
 void hashtag_channel_app() {
     Air air;
@@ -1359,9 +1463,7 @@ void hashtag_channel_app() {
         d->app.input(Key::down, 0, now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::select, 0, now);  // My network
-        for (int i = 0; i < 3; ++i)
-            d->app.input(Key::down, 0, now);
-        d->app.input(Key::select, 0, now);  // radio settings
+        open_row(*d, "Region and radio settings", now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::select, 0, now);  // MeshCore
@@ -1371,12 +1473,7 @@ void hashtag_channel_app() {
         d->app.input(Key::back, 0, now);  // My network
         tick({&a, &b}, now, 300);
         REQUIRE(d->app.view() == App::View::network);
-        for (int i = 0; i < 8; ++i)
-            d->app.input(Key::up, 0, now);
-        for (int i = 0; i < 5; ++i)
-            d->app.input(Key::down, 0, now);  // join, make, radio, lora, nearby, channels
-        CHECK(has(d->screen(), "MeshCore channels"));
-        d->app.input(Key::select, 0, now);
+        open_row(*d, "MeshCore channels", now);
         REQUIRE(d->app.view() == App::View::channels);
         CHECK(has(d->screen(), "Public (always on)"));
         d->app.input(Key::select, 0, now);
@@ -1420,8 +1517,7 @@ void hashtag_channel_app() {
     REQUIRE(blob.size() > 4);
     CHECK(blob[0] == 'M' && blob[1] == 'C' && blob[2] == 'H' && blob[4] == 5 && blob[5] == '#');
     // Leave: gone from the list and from the channel screen.
-    b.app.input(Key::down, 0, now);
-    b.app.input(Key::select, 0, now);  // the #test row
+    open_row(b, "#test ", now);
     CHECK(has(b.screen(), "Left #test."));
     b.app.input(Key::back, 0, now);
     b.app.input(Key::back, 0, now);
@@ -1470,9 +1566,7 @@ void slow_worker_app() {
         d->app.input(Key::down, 0, now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::select, 0, now);
-        for (int i = 0; i < 3; ++i)
-            d->app.input(Key::down, 0, now);
-        d->app.input(Key::select, 0, now);
+        open_row(*d, "Region and radio settings", now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::down, 0, now);
         d->app.input(Key::select, 0, now);
@@ -1528,9 +1622,7 @@ void to_meshcore(Device& d, std::uint64_t& now) {
     d.app.input(Key::down, 0, now);
     d.app.input(Key::down, 0, now);
     d.app.input(Key::select, 0, now);  // My network
-    for (int i = 0; i < 3; ++i)
-        d.app.input(Key::down, 0, now);
-    d.app.input(Key::select, 0, now);  // radio settings
+    open_row(d, "Region and radio settings", now);
     d.app.input(Key::down, 0, now);
     d.app.input(Key::down, 0, now);
     d.app.input(Key::select, 0, now);  // MeshCore
@@ -1562,11 +1654,7 @@ void sd_identities() {
     REQUIRE(a.app.use_meshcore());
     a.app.input(Key::back, 0, now);
     tick({&a}, now, 300);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 5; ++i)
-        a.app.input(Key::down, 0, now);
-    a.app.input(Key::select, 0, now);
+    open_row(a, "MeshCore channels", now);
     REQUIRE(a.app.view() == App::View::channels);
     a.type("walk", now);
     a.app.input(Key::select, 0, now);
@@ -1597,7 +1685,7 @@ void sd_identities() {
     CHECK(!a.app.use_meshcore() && a.node.running() && !a.core.running());
     CHECK(a.node.public_key() == base_key);
     CHECK(has(a.screen(), "SD card out: using the base identity."));
-    CHECK(a.app.hashtag_count() == 0);
+    CHECK(a.app.channel_count() == 0);
     // The card goes back in: the card identity returns whole.
     std::uint32_t g = 0;
     const std::uint8_t* payload = nullptr;
@@ -1608,18 +1696,14 @@ void sd_identities() {
     CHECK(a.ids.identity() == Identity::card && a.app.state().id == card_id);
     CHECK(std::string(a.app.state().name.chars.data()) == "Card");
     CHECK(a.app.use_meshcore() && a.core.running() && !a.node.running());
-    CHECK(a.app.meshcore_key() == card_core && a.app.hashtag_count() == 1);
+    CHECK(a.app.meshcore_key() == card_core && a.app.channel_count() == 1);
     CHECK(has(a.screen(), "Now using the identity on this SD card."));
     for (int i = 0; i < 40; ++i)
         a.app.input(Key::up, 0, now);
     for (int i = 0; i < 3; ++i)
         a.app.input(Key::down, 0, now);  // after Everyone and #walk
     a.app.input(Key::select, 0, now);    // My network
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 2; ++i)
-        a.app.input(Key::down, 0, now);  // join, make, radio
-    a.app.input(Key::select, 0, now);    // radio settings
+    open_row(a, "Region and radio settings", now);
     CHECK(a.app.view() == App::View::settings && has(a.screen(), "Identity: on this SD card"));
     a.app.input(Key::back, 0, now);
     a.app.input(Key::back, 0, now);
@@ -1671,6 +1755,7 @@ int main() {
     meshcore_end_to_end();
     meshcore_message_length();
     nearby_and_announce();
+    names_survive_a_restart();
     hashtag_channel_app();
     slow_worker_app();
     sd_identities();

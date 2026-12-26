@@ -44,6 +44,13 @@ def validate_image(data):
     return bool(data[23])
 
 
+def program_name(data):
+    """The version and name an ESP-IDF image gives itself (esp_app_desc_t), or two empty strings."""
+    if len(data) < 288 or data[32:36] != b'\x32\x54\xcd\xab':
+        return '', ''
+    return tuple(data[at:at+32].split(b'\0')[0].decode('ascii', 'replace') for at in (48, 80))
+
+
 def partition_factory(data, table_offset):
     if not data or len(data) > 4096 or len(data) % 32:
         raise ValueError('Invalid partition table length')

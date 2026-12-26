@@ -6,6 +6,7 @@
 // through sdk_spi_stub::polling_hook (see attach()).
 #include "../native-idf/main/idf_lr1121.hpp"
 #include "../native-idf/main/idf_sx1262.hpp"
+#include "meshable/mesh/meshcore_node.hpp"
 #include <cstring>
 #include <map>
 #include <vector>
@@ -285,6 +286,22 @@ mesh::meshtastic::LoRaParams long_fast_us() {
     p.sync_word = 0x2B;
     p.power_dbm = 30;  // above the chip's limit: clamped
     return p;
+}
+
+// Every region with every preset it offers, and MeshCore's: what the app can
+// ask a radio for (v0.1.250).
+template <typename Check>
+void every_setting(Check check) {
+    namespace mt = contacts::meshtastic;
+    for (const auto& region : mt::regions) {
+        const auto list = mt::presets(region.profile);
+        for (std::size_t i = 0; i < list.size; ++i) {
+            const auto p = mesh::meshtastic::params({region.code, list.codes[i], 0}, {});
+            check(region.code, list.codes[i], p);
+        }
+    }
+    for (const auto& preset : contacts::meshcore::presets)
+        check(0, 0, mesh::core_params(preset.settings));
 }
 
 }  // namespace meshable_sim

@@ -27,14 +27,31 @@ inline constexpr const char* mesh_peers = "meshpeers";
 inline constexpr std::size_t mesh_peer_size = 4 + 32;
 inline constexpr std::size_t mesh_peers_max = 2 + mesh::Node::peers_capacity * mesh_peer_size;
 
+// Names of people heard on Meshtastic who are not contacts (v0.1.249), so they
+// are not numbers again after a restart: version 1 | count | count x (node
+// LE32 | length | name).
+inline constexpr const char* mesh_names = "meshnames";
+inline constexpr std::size_t heard_names = 16;
+inline constexpr std::size_t mesh_names_max = 2 + heard_names * (4 + 1 + name_max);
+
 // MeshCore people, paths and the clock, in CoreNode's own format.
 inline constexpr const char* core_peers = "corepeers";
 inline constexpr std::size_t core_peers_max = mesh::CoreNode::saved_max;
 
+// Names of MeshCore repeaters (v0.1.250), in CoreNode's own format.
+inline constexpr const char* core_places = "corereps";
+inline constexpr std::size_t core_places_max = mesh::CoreNode::places_max;
+
 // Hashtag channels: "MCH" 1, then per slot a length byte and the name (with
 // "#"). Slot 0 is Public and is not saved.
 inline constexpr const char* channels = "corechans";
-inline constexpr std::size_t hashtag_slots = mesh::CoreNode::channels_capacity - 1;
+inline constexpr std::size_t hashtag_slots = 4;
 inline constexpr std::size_t channels_max = 4 + hashtag_slots * (1 + name_max);
+
+// Private MeshCore channels and their keys (v0.1.250), core_channels.hpp.
+inline constexpr const char* channel_keys = "corekeys";
+inline constexpr std::size_t private_slots = 4;
+inline constexpr std::size_t channel_keys_max = 4 + private_slots * (1 + name_max + 16);
+static_assert(hashtag_slots + private_slots + 1 == mesh::CoreNode::channels_capacity);
 
 }  // namespace meshable::contacts::records

@@ -1,17 +1,23 @@
 <section class="panel step flash-review">
   <div class="flash-heading"><h2>Before you install</h2><span class="flash-version">v<!-- EXP_VERSION --></span></div>
   <p class="flash-model"><!-- TITLE --></p>
-  <p>Use Chrome or Edge on desktop with HTTPS. This offline preview has no radio service. Installation can fail and require recovery.</p>
+  <p>Experimental firmware: an installation can fail and require recovery. Use Chrome or Edge on a computer. The installer looks at your device first, shows what it found and asks before it changes anything.</p>
   <p class="flash-warning"><!-- WARNING --></p>
-  <p class="flash-links"><a href="<!-- RECOVERY -->">Recovery instructions</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/portable-profiles#backup">Back up your identity cards</a></p>
+  <p class="flash-links"><a href="<!-- RECOVERY -->">Recovery instructions</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/portable-profiles#backup">Back up your identity cards</a> · <a href="/docs/device#update">What an update keeps</a></p>
   <div class="flash-heading"><h3>Installation checks</h3><span id="check-count">0 of 4</span></div>
   <label class="check"><input type="checkbox" data-install-check autocomplete="off"> <!-- CONFIRMATION --></label>
   <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I accept that the installed firmware is replaced and that settings, messages and keys may be lost.</label>
   <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I have reliable USB power, a data cable and a recovery plan.</label>
   <label class="check"><input type="checkbox" data-install-check autocomplete="off"> I understand the risks and accept responsibility for this experimental installation to the extent allowed by law.</label>
-  <label class="check keep"><input type="checkbox" id="keep-data" checked autocomplete="off"> Keep contacts and settings when Meshable is already installed (update). The installer checks the device's partition layout first and erases everything only if it differs. Untick for a fresh install.</label>
+  <label class="check keep"><input type="checkbox" id="keep-data" checked autocomplete="off"> Keep contacts and settings (update). Untick to erase everything for a fresh start.</label>
   <p id="experimental-status" role="status">Complete the four checks to verify the firmware before connecting.</p>
   <button type="button" class="secondary" id="retry-installer" hidden>Retry USB installer</button>
+  <div id="device-review" class="device-card" role="group" aria-labelledby="review-title" hidden>
+    <h3 id="review-title">Your device</h3>
+    <dl id="review-facts" class="device-facts"></dl>
+    <p id="review-note" class="flash-warning" hidden></p>
+    <p class="hero-actions device-buttons" id="review-buttons" hidden><button type="button" id="review-go" class="action">Install</button><button type="button" id="review-cancel" class="secondary">Cancel</button></p>
+  </div>
   <div id="experimental-connect" data-board="<!-- BUILD -->" data-device="<!-- KEY -->" data-version="<!-- EXP_VERSION -->" hidden data-manifest="<!-- EXP_MANIFEST -->"></div>
   <details id="after-install"><summary>After installation</summary><p><!-- AFTER --></p>
     <div id="install-outcome" hidden>
@@ -21,4 +27,5 @@
   </details>
   <!-- TRIAL -->
 </section>
+<script src="/static/device-check.js" defer></script>
 <script src="/static/experimental-install.js" defer></script>

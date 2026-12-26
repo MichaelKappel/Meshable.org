@@ -1,4 +1,4 @@
-# Meshable v0.1.247 — checking a ZIP in to GitHub
+# Meshable v0.1.250 — checking a ZIP in to GitHub
 
 The ZIP is the complete project root, with `.uai/`, `.github/`, `backend/`, `docs/`, `firmware/`, `simulator/` and `tools/` side by side and no folder around them. The repository is https://github.com/MichaelKappel/Meshable.org. Only the owner checks in; nothing here gives an agent that right.
 

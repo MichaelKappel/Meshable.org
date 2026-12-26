@@ -378,9 +378,18 @@ void meshtastic_stack() {
             std::uint8_t out[400];
             CHECK(meshtastic::encode_data(*data, out, sizeof out) == meshtastic::data_size(*data));
             meshtastic::decode_user(data->payload, data->payload_size);
+            meshtastic::decode_route(data->payload, data->payload_size);
             meshtastic::decode_routing_error(data->payload, data->payload_size);
         }
         meshtastic::decode_user(d.data(), d.size());
+        if (const auto way = meshtastic::decode_route(d.data(), d.size())) {
+            // What was read can be written, and reads the same.
+            std::uint8_t out[meshtastic::route_bytes_max];
+            const auto n = meshtastic::encode_route(*way, out, sizeof out);
+            const auto again = meshtastic::decode_route(out, n);
+            CHECK(again && again->there.nodes == way->there.nodes &&
+                  again->back.signal == way->back.signal);
+        }
         meshtastic::decode_routing_error(d.data(), d.size());
     }
     CHECK(parsed > 0);

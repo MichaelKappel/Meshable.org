@@ -36,7 +36,11 @@ int main() {
         IdfPagerRadio radio{board};
         CHECK(radio.kind() == Kind::unknown);
         CHECK(radio.configure(p) && radio.kind() == Kind::lr1121 && last_log == "LR1121");
-        CHECK(radio.supports_wide() && radio.max_power_dbm(false) == 22 &&
+        auto wide = p;
+        wide.wide = true;
+        wide.frequency_hz = 2403000000u;
+        wide.bandwidth_hz = 812500;
+        CHECK(radio.can(p) && radio.can(wide) && radio.max_power_dbm(false) == 22 &&
               radio.max_power_dbm(true) == 13);
         CHECK(lr.mode == SimLr1121::Mode::rx);
         const std::uint8_t one[] = {1};
@@ -57,7 +61,11 @@ int main() {
         attach(&sx, nullptr);
         IdfPagerRadio radio{board};
         CHECK(radio.configure(p) && radio.kind() == Kind::sx1262 && last_log == "SX1262");
-        CHECK(!radio.supports_wide() && radio.max_power_dbm(false) == 22);
+        auto wide = p;
+        wide.wide = true;
+        wide.frequency_hz = 2403000000u;
+        wide.bandwidth_hz = 812500;
+        CHECK(radio.can(p) && !radio.can(wide) && radio.max_power_dbm(false) == 22);
         CHECK(sx.sent({0x97, 0x06, 0x00, 0x01, 0x40}) && sx.mode == SimSx1262::Mode::rx);
         CHECK(radio.poll(f) ==
               Event::none);  // the LR1121 driver's wrong-chip result is not a fault

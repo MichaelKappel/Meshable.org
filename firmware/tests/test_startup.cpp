@@ -59,7 +59,6 @@ struct Radio final : mesh::LoRaRadio {
     Event poll(Frame&) noexcept override { return Event::none; }
     void sleep() noexcept override {}
     std::int8_t max_power_dbm(bool) const noexcept override { return 22; }
-    bool supports_wide() const noexcept override { return true; }
 };
 // A device set to Meshtastic in the US, as the owner's.
 struct Device {

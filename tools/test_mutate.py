@@ -1,4 +1,6 @@
 """The mutation tool plants what it says, where it says, and nothing in text or comments."""
+import os
+import shutil
 import unittest
 
 from tools import mutate
@@ -30,6 +32,18 @@ class MutateTests(unittest.TestCase):
     def test_only_named_lines(self):
         text = 'int a = b + 1;\nint c = d + 1;\n'
         self.assertEqual({line for line, _, _ in self.pairs(text, {2})}, {2})
+
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('g++'), 'needs g++')
+    def test_a_test_that_prints_without_end_is_only_killed(self):
+        # v0.1.250: its output was collected, until the system ran out of memory.
+        header = 'firmware/core/include/meshable/contacts/radio_starts.hpp'
+        runner = mutate.Runner(header, ['endless'], 2)
+        try:
+            (runner.tree('w') / 'firmware/tests/endless.cpp').write_text(
+                '#include <cstdio>\nint main() { for (;;) std::puts("more"); }\n', encoding='utf-8')
+            self.assertEqual(runner.run('w', (mutate.ROOT / header).read_text(encoding='utf-8')), 'killed')
+        finally:
+            shutil.rmtree(runner.temp, ignore_errors=True)
 
 
 if __name__ == '__main__':

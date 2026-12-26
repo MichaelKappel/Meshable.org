@@ -694,7 +694,8 @@ void contact_book_and_record() {
         CHECK(load(two, out) && out.book.size() == 2);
     }
     // Each switch on its own.
-    for (int bit = 1; bit < 64; bit *= 2) {
+    for (int bit = 1; bit < 256; bit *= 2) {
+        if (bit == 64) continue;  // the channel's, only with a private key
         Saved t{};
         if (bit != 1) t.has_identity = false;
         if (bit == 1) {
@@ -709,7 +710,8 @@ void contact_book_and_record() {
         t.meshcore = bit == 32;
         Bytes b(saved_max);
         const auto k = encode(t, b.data(), b.size());
-        CHECK(k && b[4] == bit);
+        // Passing on is flag 16 when on and 128 when turned off.
+        CHECK(k && b[4] == (bit | (t.relay ? 16 : 128)));
         Saved u{};
         CHECK(decode(b.data(), k, u) == Load::ok && u.has_identity == t.has_identity &&
               u.bluetooth == t.bluetooth && u.setup_done == t.setup_done && u.lora == t.lora &&

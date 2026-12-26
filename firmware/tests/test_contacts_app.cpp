@@ -544,6 +544,75 @@ void storage_problems_are_reported() {
     CHECK(std::string(badge) == "BT ERROR");
 }
 
+// v0.1.249: a record from a newer version, as after installing an older one.
+// It stays byte for byte as it was until the user gives it up.
+void a_newer_record_is_never_overwritten() {
+    Air air;
+    Device a(air, 0x10, Model::pager);
+    a.app.set_first_run_setup(true);
+    a.app.show();
+    a.tick();
+    a.key(Key::back);  // leave the setup: the name is saved
+    a.choose("Turn Bluetooth on");
+    a.tick();
+    CHECK(!a.store.bytes.empty());
+    const auto kept = from_a_newer_version(a.store.bytes);
+    Saved s{};
+    CHECK(decode(kept.data(), kept.size(), s) == Load::newer && s.name.empty());
+
+    for (const Model model : {Model::pager, Model::tdeck_plus}) {
+        Device b(air, 0x20, model, model == Model::pager ? pager_keys : deck_keys);
+        b.app.set_first_run_setup(true);
+        b.store.bytes = kept;
+        b.app.show();
+        b.tick();
+        // Asked before the setup, whose first answer would be saved over it.
+        CHECK(b.app.view() == App::View::unreadable && !b.app.storage_ok());
+        CHECK(b.shows("Saved data not readable") && b.shows("on this device."));
+        CHECK(b.shows("> ") && b.shows("Go on, but save nothing"));
+        for (const auto rows : {std::size_t{8}, std::size_t{13}}) {
+            b.app.set_rows(rows);
+            meshable::ui::Screen screen{};
+            b.app.draw(screen);
+            CHECK(screen.count <= rows && !screen.hidden_below);
+        }
+        b.key(Key::select);
+        CHECK(b.app.view() == App::View::setup);
+        b.key(Key::back);
+        b.choose("Turn Bluetooth on");
+        for (int i = 0; i < 50; ++i)
+            b.tick(100);
+        CHECK(b.store.bytes == kept && b.store.saves == 0 && b.store.others == 0);
+        b.app.hide();
+        b.app.show();
+        CHECK(b.app.view() == App::View::list);  // asked once per start
+        CHECK(b.choose("My radio settings") && b.shows("Nothing is saved: storage unreadable"));
+    }
+
+    // Opened later, as the T-Deck Plus opens it: still the first question.
+    Device c(air, 0x30, Model::tdeck_plus, deck_keys);
+    c.store.bytes = kept;
+    c.tick();
+    CHECK(c.app.view() == App::View::list);
+    c.app.show();
+    CHECK(c.app.view() == App::View::unreadable);
+    // Erasing needs the other row. A failure is said, and nothing is lost.
+    c.key(Key::down);
+    c.store.fail_save = true;
+    c.key(Key::select);
+    c.tick();
+    CHECK(c.app.view() == App::View::unreadable && c.shows("Could not erase the saved data."));
+    CHECK(c.store.bytes == kept);
+    c.store.fail_save = false;
+    c.key(Key::select);
+    c.tick();
+    CHECK(c.app.view() == App::View::list && c.app.storage_ok() && c.store.bytes.empty());
+    CHECK(!c.shows("base identity"));
+    c.choose("Turn Bluetooth on");
+    c.tick();
+    CHECK(c.store.load(s) == StoreRead::ok && s.has_identity);
+}
+
 void contacts_full_blocks_pairing() {
     Air air;
     Device a(air, 0x10, Model::pager);
@@ -700,6 +769,7 @@ int main() {
     unsolicited_events_are_refused();
     heard_on_lora_counts_as_working();
     storage_problems_are_reported();
+    a_newer_record_is_never_overwritten();
     contacts_full_blocks_pairing();
     extra_item_and_screens_stay_clean();
     chimes_and_the_sound_row();

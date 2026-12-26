@@ -115,13 +115,37 @@ int main() {
         CHECK(!store.load_blob("nosuchkey", out, n) && !store.save_blob("nosuchkey", one, 1));
     }
     {
-        // Standard ESP-IDF recovery: full or newer-format partitions are erased
-        // and initialized again; any other init error leaves the store closed.
+        // Full or newer-format partitions are never erased on the way (v0.1.249):
+        // the app is told and asks. Any other error only closes the store.
         for (const esp_err_t e : {ESP_ERR_NVS_NO_FREE_PAGES, ESP_ERR_NVS_NEW_VERSION_FOUND}) {
             reset();
             nvs::init_result = e;
             IdfContactStore store;
-            CHECK(store.open() && nvs::erases == 1);
+            contacts::Saved s{};
+            CHECK(!store.open() && !store.open() && nvs::erases == 0 && !store.ready());
+            CHECK(store.load(s) == StoreRead::newer && !store.save(sample()));
+            CHECK(store.start_over() && nvs::erases == 1 && store.ready());
+            CHECK(store.load(s) == StoreRead::empty && store.save(sample()));
+        }
+        {
+            // Readable NVS, a record from a newer version: only our own records go.
+            reset();
+            IdfContactStore store;
+            contacts::Saved s{};
+            std::array<std::uint8_t, 32> key{};
+            key[0] = 1;
+            CHECK(!store.start_over());  // not opened
+            CHECK(store.open() && store.save(sample()) && store.save_secret(key));
+            auto& c = nvs::contacts;
+            c.bytes[3] = 3;
+            const auto crc = contacts::crc32(c.bytes.data(), c.length - 4);
+            for (unsigned i = 0; i < 4; ++i)
+                c.bytes[c.length - 4 + i] = static_cast<std::uint8_t>(crc >> (8 * i));
+            CHECK(store.load(s) == StoreRead::newer);
+            CHECK(store.start_over() && nvs::erases == 0);
+            CHECK(store.load(s) == StoreRead::empty && !store.load_secret(key));
+            c.open_fail = true;
+            CHECK(!store.start_over());
         }
         reset();
         nvs::init_result = ESP_ERR_INVALID_STATE;

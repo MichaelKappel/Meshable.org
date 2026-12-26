@@ -37,6 +37,7 @@ struct Rig {
     SimBoard board;
     IdfLr1121 radio{board};
     Rig() { attach(nullptr, &chip); }
+    ~Rig() { attach(nullptr, nullptr); }
 };
 }  // namespace
 
@@ -67,6 +68,34 @@ int main() {
                                           (1u << 6) | (1u << 7) | (1u << 10));
         CHECK(r.chip.sent({0x01, 0x13, mask[0], mask[1], mask[2], mask[3], 0, 0, 0, 0}));
         CHECK(r.chip.mode == SimLr1121::Mode::rx && r.chip.sent({0x02, 0x09, 0xFF, 0xFF, 0xFF}));
+    }
+    {
+        // Every region and preset starts, but for the bandwidths this chip does
+        // not have: 15.6 kHz (amateur presets) and 1625 kHz (2.4 GHz turbo).
+        // Those are refused as settings, not reported as a fault.
+        unsigned tried = 0, refused = 0;
+        every_setting([&](unsigned, unsigned, const auto& p) {
+            REQUIRE(p.has_value());
+            Rig r;
+            if (p->bandwidth_hz == 15600 || p->bandwidth_hz == 1625000) {
+                ++refused;
+                CHECK(!r.radio.can(*p) && !r.radio.configure(*p) && !r.radio.faulted());
+                return;
+            }
+            ++tried;
+            CHECK(r.radio.can(*p) && r.radio.configure(*p));
+            const auto f = SimLr1121::be32(p->frequency_hz);
+            CHECK(r.chip.sent({0x02, 0x0B, f[0], f[1], f[2], f[3]}));
+            const auto* cal = r.chip.last(0x0111);
+            if (p->wide) {
+                CHECK(!cal);
+            } else {
+                REQUIRE(cal && cal->size() == 4);
+                CHECK((*cal)[2] * 4000000u < p->frequency_hz &&
+                      (*cal)[3] * 4000000u > p->frequency_hz);
+            }
+        });
+        CHECK(tried > 100 && refused > 0);
     }
     {
         // Low power uses the low-power PA; 2.4 GHz uses the high-frequency PA and no image

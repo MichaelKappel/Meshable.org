@@ -175,6 +175,19 @@ public:
             fail(Fault::charger);
             return state_;
         }
+        // Passing on for others rests while the battery is nearly empty. This
+        // runs with the screen dark as well.
+        // The monitor takes no time older than its last one, so ask the clock.
+        auto* contacts_app = owner_.bluetooth();
+        const auto sampled_at =
+            contacts_app && tick.power == pager_monitor::Poll::sampled ? sample() : std::nullopt;
+        if (sampled_at) {
+            const auto view = monitor_.view(*sampled_at);
+            const auto level = view.level();
+            const auto charger = view.charger_display();
+            if (level)
+                contacts_app->set_battery(level->percent, charger && charger->external_power());
+        }
         // The first completed attempt, good or not, admits the keypad and
         // pixels. A missing or unprovisioned battery must not block the UI.
         if ((tick.power == pager_monitor::Poll::sampled ||

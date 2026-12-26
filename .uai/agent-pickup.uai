@@ -6,7 +6,7 @@ Shared knowledge: see [architecture](architecture.uai), [constraints](constraint
 
 Setup and future update URL: https://uaix.org/en-us/tools/ai-memory-package-wizard/?memory=docs-folder&file-handoff=1&loops=1
 
-Package meshable-os 0.1.247; diagnostic 0.1.247; portal 0.1.247.
+Package meshable-os 0.1.250; diagnostic 0.1.250; portal 0.1.250.
 
 1. [Check the copy you have](operations.uai#picking-the-project-up): ZIP hash, `tools/version.py check`, `tools/verify_handoff.py`.
 2. Read [AGENTS.md](../AGENTS.md), [startup](startup-packet.uai), the protected anchors, [progress](progress.uai#current-root-milestone) and [next actions](next-actions.uai#current-maintenance-priority).

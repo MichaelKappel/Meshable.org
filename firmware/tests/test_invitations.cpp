@@ -36,10 +36,6 @@ struct World {
     }
 };
 
-const Entry* last(const Phone& p) {
-    const auto& chat = p.app->chat();
-    return chat.size() ? chat.at(chat.size() - 1) : nullptr;
-}
 bool same_channel(const World& w) {
     return w.pager.app->state().channel == w.deck.app->state().channel;
 }
@@ -393,7 +389,7 @@ void licensed_region() {
     w.pair();
     auto& a = w.pager;
     CHECK(a.choose("My network and tags") && !a.shows("Start a private network") &&
-          a.shows("public"));
+          a.shows("public") && !a.shows("Help relay messages") && !a.shows("Passed on for others"));
     // A private network from before keeps its key, but is not shown as private.
     w.home(a);
     CHECK(a.choose("My network and tags") && a.choose("Region and radio settings"));

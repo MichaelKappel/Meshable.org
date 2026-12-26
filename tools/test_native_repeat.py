@@ -63,7 +63,7 @@ class NativeRepeatTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'input mismatch'):compare_receipts(a,b)
             write(b,obj)
             binfile=b/'build/meshable_native_probe.bin'
-            altered=bytearray(binfile.read_bytes()[:-32]); altered[32]^=1; altered[-1]^=1
+            altered=bytearray(binfile.read_bytes()[:-32]); altered[200]^=1; altered[-1]^=1
             binfile.write_bytes(altered+hashlib.sha256(altered).digest())  # valid but different envelope
             obj['artifacts']=check_outputs(b/'build',b/'sdkconfig');write(b,obj)
             verify_receipt(b)

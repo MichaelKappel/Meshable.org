@@ -65,9 +65,34 @@ class ManualTests(unittest.TestCase):
             self.assertIn(f'<h1>{title}</h1>', chapter)
             self.assertIn(f'href="{path}" aria-current="page"', chapter)
             self.assertIn(SOURCE_VERSION, chapter)
-            self.assertEqual('Host simulator only' in chapter, slug not in ('device', 'private-networks'))
+            self.assertEqual('Host simulator only' in chapter, slug not in ('device', 'private-networks', 'developer'))
             self.assertEqual(title.startswith('Simulator: '), slug in ('getting-started', 'messaging', 'controls', 'storage'))
             self.assertNotIn('<!-- MANUAL_', chapter)
+    def test_way_channels_and_developer_start(self):
+        # v0.1.250: what the device says stands in the manual as it is written there.
+        chapter = self.portal.page('/docs/private-networks')
+        for anchor in ('way', 'meshcore-farther', 'meshcore-channels'):
+            self.assertEqual(chapter.count(f'id="{anchor}"'), 1)
+        app = (ROOT / 'firmware/core/include/meshable/contacts/app.hpp').read_text(encoding='utf-8')
+        for words in ('Show the way', 'unknown device', 'Find a new way', 'New private channel', 'Invite to my channel',
+                      'Show as a QR code', 'My MeshCore contact as QR code', 'MeshCore channels', 'No answer'):
+            self.assertIn(words, chapter)
+            self.assertIn(words, app)
+        self.assertNotIn('MeshCore has no private channels', chapter)
+        developer = self.portal.page('/docs/developer')
+        for anchor in ('start-here', 'where', 'testing-radio', 'sdk', 'before-you-send', 'reference'):
+            self.assertEqual(developer.count(f'id="{anchor}"'), 1)
+        for path in ('tools/format_cpp.py', 'tools/check_project.py', 'tools/check_browser.py', 'tools/coverage.py',
+                     'tools/mutate.py', 'tools/ui_screens.py', 'backend/run.py', 'firmware/tests/mesh_bench.hpp',
+                     'firmware/tests/phone_sim.hpp', 'firmware/tests/test_mesh_relay.cpp', 'firmware/tests/test_trace.cpp',
+                     'firmware/tests/test_meshtastic.cpp', 'firmware/tests/test_meshcore.cpp'):
+            self.assertIn(path.rsplit('/', 1)[-1].replace('.cpp', ''), developer)
+            self.assertTrue((ROOT / path).is_file(), path)
+        # Newest first, and the version on this page is the newest.
+        listed = re.findall(r'<dt>v(0\.1\.\d+)</dt>', self.portal.page('/releases'))
+        self.assertEqual(listed[0], SOURCE_VERSION)
+        self.assertEqual(listed, sorted(listed, key=lambda v: [int(n) for n in v.split('.')], reverse=True))
+
     def test_device_chapter(self):
         # v0.1.246: the chapter about real devices comes first, with the
         # device's own chimes and the symbols printed on the Pager's keys.
@@ -96,15 +121,16 @@ class ManualTests(unittest.TestCase):
     def test_private_networks_chapter(self):
         chapter = self.portal.page('/docs/private-networks')
         body = chapter.split('<article class="panel prose">')[1].split('</article>')[0]
-        for anchor in ('marks', 'lora', 'start', 'protection', 'invite', 'leave', 'limits'):
+        for anchor in ('marks', 'lora', 'farther', 'meshcore-farther', 'start', 'protection', 'invite', 'leave', 'limits'):
             self.assertEqual(body.count(f'id="{anchor}"'), 1)
         self.assertIn('not tried on a device yet', chapter)
         # What the chapter tells people to choose is what the device shows.
-        app = (ROOT / 'firmware/core/include/meshable/contacts/app.hpp').read_text(encoding='utf-8')
+        app = ''.join((ROOT / 'firmware/core/include/meshable/contacts' / name).read_text(encoding='utf-8') for name in ('app.hpp', 'radio_settings.hpp'))
         for words in ('My network and tags', 'Start a private network', 'Yes, for all Meshtastic devices', 'with tamper protection',
-                      'Tamper protection', 'Invite to my network', 'Yes, send the invitation', 'Join', 'Go back to the public channel'):
+                      'Tamper protection', 'Help relay messages', 'USA/Canada, no repeaters', 'Region and radio settings', 'Invite to my network', 'Yes, send the invitation', 'Join', 'Go back to the public channel'):
             self.assertIn(f'<strong>{words}</strong>', body)
             self.assertRegex(app, '"(Yes, )?' + re.escape(words) + '"')
+        self.assertIn('Passed on for others: %u', app)
         guide = self.portal.page('/docs/offline')
         self.assertIn('id="chapter-private-networks--marks"', guide)
 

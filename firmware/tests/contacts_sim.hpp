@@ -4,6 +4,10 @@
 // pairing mode, a numeric code on both sides, bonds on both sides after both
 // confirm, and messages accepted only from bonded, trusted, in-range peers.
 #include "meshable/contacts/app.hpp"
+#include <algorithm>
+#include <array>
+#include <map>
+#include <string>
 #include <deque>
 #include <vector>
 
@@ -247,12 +251,42 @@ class MemoryStore final : public Store {
 public:
     std::vector<std::uint8_t> bytes;
     bool fail_save = false, fail_load = false;
-    unsigned saves = 0;
+    unsigned saves = 0, others = 0;  // others: keys and learned records
+    std::map<std::string, std::vector<std::uint8_t>> blobs;
+    std::array<std::uint8_t, 32> secret{};
+    bool kept = false;  // `secret` was saved
     StoreRead load(Saved& out) noexcept override {
         if (fail_load) return StoreRead::error;
         if (bytes.empty()) return StoreRead::empty;
-        return decode(bytes.data(), bytes.size(), out) == Load::ok ? StoreRead::ok
-                                                                   : StoreRead::corrupt;
+        return store_read(decode(bytes.data(), bytes.size(), out));
+    }
+    bool start_over() noexcept override {
+        if (fail_save) return false;
+        bytes.clear();
+        blobs.clear();
+        kept = false;
+        return true;
+    }
+    bool load_secret(std::array<std::uint8_t, 32>& out) noexcept override {
+        out = secret;
+        return kept;
+    }
+    bool save_secret(const std::array<std::uint8_t, 32>& in) noexcept override {
+        ++others;
+        secret = in;
+        return kept = true;
+    }
+    bool load_blob(const char* name, std::uint8_t* out, std::size_t& size) noexcept override {
+        const auto at = blobs.find(name);
+        if (at == blobs.end() || at->second.size() > size) return false;
+        size = at->second.size();
+        std::copy(at->second.begin(), at->second.end(), out);
+        return true;
+    }
+    bool save_blob(const char* name, const std::uint8_t* d, std::size_t n) noexcept override {
+        ++others;
+        blobs[name].assign(d, d + n);
+        return true;
     }
     bool save(const Saved& state) noexcept override {
         if (fail_save) return false;
@@ -264,6 +298,16 @@ public:
         return true;
     }
 };
+
+// The record as a later firmware with another format would leave it: whole,
+// but nothing this version can read.
+inline std::vector<std::uint8_t> from_a_newer_version(std::vector<std::uint8_t> record) {
+    record[3] = 3;
+    const auto crc = crc32(record.data(), record.size() - 4);
+    for (unsigned i = 0; i < 4; ++i)
+        record[record.size() - 4 + i] = static_cast<std::uint8_t>(crc >> (8 * i));
+    return record;
+}
 
 // What a person does with a device: press keys, type, read the screen and
 // choose the row that says something. D has the_app(), now and tick().

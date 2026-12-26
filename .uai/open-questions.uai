@@ -14,8 +14,8 @@ For the owner (asked in [next actions](next-actions.uai#owner-tests-most-useful-
 - Does LoRa carry a message between two devices, and with stock Meshtastic and MeshCore nodes? Do acknowledgements reach the LR1121 Pager (upstream #1376)?
 - Do the symbols printed on the Pager's keys match what ALT types? How loud should 60% be, and is the motor strong enough? Is 35 cm the usual reading distance?
 - Is the battery cell rated for 4.288 V charging, as the vendor sets? Until its datasheet says so, 4.208 V stays.
-- Decisions made by the agent and waiting for a word from the owner: the charge policy (v211); LoRa off after three restarts in a row (v245); sound, vibration and key choices (v246); private network and mark choices (v0.1.247) ([decisions](decisions.uai#current-owner-approved-build-direction)).
-- May the older fixture code leave the Pager image (16% of the partition is free in v0.1.247)?
+- Decisions made by the agent and waiting for a word from the owner: the charge policy (v211); LoRa off after three restarts in a row (v245); sound, vibration and key choices (v246); private network and mark choices (v247); passing on resting below 15% battery (v0.1.248) ([decisions](decisions.uai#current-owner-approved-build-direction)).
+- May the older fixture code leave the Pager image (15% of the partition is free in v0.1.248)?
 
 For the agent:
 

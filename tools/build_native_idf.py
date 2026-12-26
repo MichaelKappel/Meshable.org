@@ -90,7 +90,7 @@ def inventory():
     return {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(set(paths))}
 
 
-def check_outputs(build, config):
+def check_outputs(build, config, *, historical=False):
     from native_flash_plan import inspect, FILES, regular
     build = Path(build).resolve(); config = Path(config)
     config = regular(config.parent.resolve(), config.name, 2*1024*1024)
@@ -119,6 +119,13 @@ def check_outputs(build, config):
     if len(e) != 52 or e[:6] != b'\x7fELF\x01\x01' or struct.unpack_from('<H', e, 18)[0] != 94:
         raise ValueError('Not a little-endian 32-bit Xtensa ELF')
     inspect(build, config)
+    # What the installer will read from the device. A build tree configured for
+    # the other board or an older version stops here, not on someone's device.
+    from app.domain.flash_validation import program_name
+    from version import project_version
+    expected=(project_version()+('-deck' if deck else '-pager'), 'meshable_native_probe')
+    if not historical and program_name(app.read_bytes()) != expected:
+        raise ValueError('Image does not name itself '+' '.join(expected))
     artifacts = {p.name: {'sha256': digest(p), 'bytes': p.stat().st_size} for p in (app, elf, config)}
     for rel in FILES.keys() | {'flasher_args.json', MAP}:
         p = regular(build, rel, 128*1024*1024 if rel == MAP else 16*1024*1024)

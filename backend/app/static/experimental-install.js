@@ -24,7 +24,7 @@
   const prefix = '/api/v1/experimental/' + (board==='deck'?'deck/':'');
   const names = ['bootloader.bin','partition-table.bin','meshable_native_probe.bin'];
   const labels = ['Bootloader','Partition table','Meshable OS'];
-  const ui = window.flashConsole;
+  const ui = window.flashConsole, check = window.deviceCheck;
   const ready = () => checks.length===4 && checks.every(c=>c.checked);
   let generation=0, active, writing=false;
   function updateCount(){
@@ -80,46 +80,75 @@
     await wait(200);
     await port.setSignals({dataTerminalReady:false,requestToSend:false}).catch(()=>{});
   }
-  async function flash(tool,parts,files,attempt) {
+  // Shows what was found and waits for one of two buttons, whose words say what
+  // happens to saved data (v0.1.249; before, a browser question).
+  function review(found) {
+    const card=id('device-review'), facts=id('review-facts'), go=id('review-go'), stop=id('review-cancel');
+    facts.replaceChildren();
+    for(const {name,value,style} of found.facts){
+      const dt=document.createElement('dt'), dd=document.createElement('dd');
+      dt.textContent=name;dd.textContent=value;dd.className=style;
+      facts.append(dt,dd);
+      ui.line('DEVICE',name+': '+value,style==='stop'?'error':style==='warn'?'warn':'ok');
+    }
+    id('review-note').textContent=found.stop||found.warning;
+    id('review-note').hidden=!(found.stop||found.warning);
+    id('review-title').textContent=found.stop?'Not on this device':'Your device';
+    go.textContent=found.erase?'Erase everything and install':'Update and keep my data';
+    go.className=found.erase?'danger':'action';
+    id('review-buttons').hidden=!!found.stop;
+    card.hidden=false;
+    card.scrollIntoView({block:'nearest'});
+    if(found.stop)return Promise.resolve(false);
+    ui.stage(1,'Waiting for your decision',0);
+    status.textContent='Compare what the installer found with the device in your hand, then decide.';
+    return new Promise(done=>{
+      const end=answer=>{id('review-buttons').hidden=true;go.onclick=stop.onclick=null;done(answer);};
+      go.onclick=()=>end(true);stop.onclick=()=>end(false);
+    });
+  }
+  async function flash(tool,parts,files,saved,attempt) {
     if (!ready() || attempt!==generation) return;
     if (!ui.lock()) return ui.line('USB','Stop monitoring before installing.','warn');
     const target=id('guide-device').selectedOptions[0].textContent;
-    // Update (v0.1.219): keep contacts, device ID and settings when the device
-    // already has exactly this partition layout; otherwise erase everything.
     const keep=id('keep-data')?.checked!==false;
-    let transport, port, erased=false, verified=false, phase='USB connection';
+    let transport, port, loader, awake, before=null, erased=false, verified=false, refused='', phase='USB connection';
+    // Computed by the chip: the saved data itself never leaves the device.
+    const digest=()=>loader.flashMd5sum(saved.offset,saved.bytes);
     container.hidden=true;
+    id('device-review').hidden=true;
     checks.forEach(c=>c.disabled=true);
+    id('keep-data').disabled=true;
     try {
       ui.stage(1,'Select the USB port');
       port=await navigator.serial.requestPort();
       ui.line('USB','Port selected. Connecting to bootloader…');
       transport=new tool.Transport(port,false);
       const terminal={clean(){},write:text=>ui.line('LOADER',text),writeLine:text=>ui.line('LOADER',text)};
-      const loader=new tool.ESPLoader({transport,baudrate:115200,terminal});
+      loader=new tool.ESPLoader({transport,baudrate:115200,terminal});
       const chip=await loader.main();
       if(loader.chip?.CHIP_NAME!=='ESP32-S3') throw Error('Unexpected chip. ESP32-S3 required.');
-      ui.line('CHIP',chip+' · check the exact board on the device.','ok');
+      ui.line('CHIP',chip,'ok');
       phase='final firmware check';
       const fresh=await (await request(path,AbortSignal.timeout(20000))).json();
       if(!valid(fresh)||JSON.stringify(fresh.builds[0].parts)!==JSON.stringify(parts))
         throw Error('Build changed. Reload before installing.');
-      let erase=true;
-      if(keep){
-        phase='layout check';
-        ui.line('KEEP','Reading the partition layout on the device…');
-        const current=await loader.readFlash(parts[1].offset,parts[1].bytes);
-        const same=current?.length===files[1].data.length&&files[1].data.every((b,i)=>current[i]===b);
-        erase=!same;
-        ui.line('KEEP',same?'Same layout: contacts, device ID and settings stay on the device.':
-          'Different layout on the device: this install must erase everything.',same?'ok':'warn');
+      phase='device check';
+      ui.stage(1,'Looking at the device');
+      const found=await check.inspect(loader,{board,version,parts,files,keep}), erase=found.erase;
+      if(!await review(found)||!ready()||attempt!==generation){
+        // Out of the loader, back to what the device had.
+        await restart(loader,port).catch(()=>{});
+        refused=found.stop?'Not installed.':'Cancelled.';
+        throw Error(found.stop||'You chose Cancel.');
       }
-      const question=erase?
-        'Erase the entire flash and install Meshable '+version+' on '+target+'? All existing firmware, keys, messages and settings will be lost. The ESP32-S3 chip cannot identify the board variant.':
-        'Update '+target+' to Meshable '+version+' and keep contacts, the device ID and settings? The bootloader, partition table and app are replaced; saved data is not erased. The ESP32-S3 chip cannot identify the board variant.';
-      if (!ready() || attempt!==generation || !window.confirm(question))
-        throw Error(erase?'Cancelled before erase.':'Cancelled before update.');
+      // Still there after the wait? Until this answers, nothing has been changed.
+      phase='USB connection';
+      if(erase)await loader.readReg(STRAP);
+      else before=await digest();
       writing=true;
+      // A computer that falls asleep would cut the write short.
+      awake=await navigator.wakeLock?.request('screen').catch(()=>null);
       status.textContent='Keep USB connected and leave this tab open until verification finishes.';
       if(erase){
         phase='erase'; erased=true;
@@ -130,18 +159,21 @@
       }else{
         erased=true;  // writing starts now: a stop leaves the device needing a retry
         ui.stage(2,'Keeping saved data');
-        ui.line('KEEP','No full erase: only the three images are rewritten.','ok');
+        ui.line('KEEP','No full erase: only the bootloader and Meshable OS are rewritten.','ok');
       }
       phase='write';
+      // The layout is the same when data stays, so it is left alone: a cable
+      // pulled while that one sector is written would lose the way to the data.
+      const todo=files.map((file,i)=>({file,label:labels[i]})).filter((x,i)=>erase||i!==1);
       let last=-1, bucket=-1;
       ui.stage(3,'Writing bootloader',0);
-      await loader.writeFlash({fileArray:files,flashMode:'keep',flashFreq:'keep',flashSize:'keep',
+      await loader.writeFlash({fileArray:todo.map(x=>x.file),flashMode:'keep',flashFreq:'keep',flashSize:'keep',
         eraseAll:false,compress:true,reportProgress(i,n,total){
-          if(!files[i]||!(total>0))return;
+          if(!todo[i]||!(total>0))return;
           const pct=Math.min(100,Math.max(0,Math.floor(100*n/total)));
-          ui.stage(3,(i+1)+'/3 · '+labels[i],pct);
+          ui.stage(3,(i+1)+'/'+todo.length+' · '+todo[i].label,pct);
           if(last!==i || Math.floor(pct/10)!==bucket){
-            ui.line('WRITE',labels[i]+' @ 0x'+files[i].address.toString(16)+' · '+pct+'%');
+            ui.line('WRITE',todo[i].label+' @ 0x'+todo[i].file.address.toString(16)+' · '+pct+'%');
             last=i;bucket=Math.floor(pct/10);
           }
         }});
@@ -152,10 +184,13 @@
         if(digest.toLowerCase()!==p.md5) throw Error('Readback mismatch for '+labels[i]);
         ui.line('VERIFY',labels[i]+' · chip checksum matched.','ok');
       }
+      const intact=erase||await digest()===before;
+      if(!erase)ui.line('VERIFY','Contacts and settings · '+(intact?'unchanged.':'changed during the update. Check them on the device.'),intact?'ok':'error');
       verified=true;writing=false;
       id('after-install').open=true;
       showOutcome(target);
-      status.textContent='Installed and verified. The device restarts now: look at its screen, then tell us below whether Meshable started. If the screen stays dark, tap RST once.';
+      status.textContent='Installed and verified'+(erase?'':intact?'; contacts and settings are unchanged':', but contacts and settings changed: check them on the device')+
+        '. The device restarts now: look at its screen, then tell us below whether Meshable started. If the screen stays dark, tap RST once.';
       try {
         await ui.restartAndWatch(port, async()=>{await restart(loader,port);await Promise.race([transport.disconnect().catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);transport=null;});
       } catch(e) {
@@ -165,18 +200,21 @@
       }
     } catch(e) {
       const message=verified?'Installed and verified. Check the device screen.':
-        erased?'Stopped during '+phase+'. Keep the device in recovery mode and retry after checking USB.':
-        (e.name==='NotFoundError'?'USB selection cancelled.':phase+' stopped. Release BOOT and press RST if needed.')+' No erase started.';
+        erased?'Stopped during '+phase+'. The device cannot start until the installation is complete: check USB and install again.'+
+          (before!==null?' Contacts and settings are still there: leave "Keep contacts and settings" ticked.':''):
+        (refused||(e.name==='NotFoundError'?'USB selection cancelled.':'The '+phase+' stopped. Release BOOT and press RST if the screen stays dark.'))+' Nothing was changed.';
       ui.line(verified?'USB':'STOP',message+' '+String(e.message||'').slice(0,200),verified?'warn':'error');
       ui.stage(-1,message,0);
       status.textContent=message;
     } finally {
       writing=false;
+      awake?.release().catch(()=>{});
       // Closing waits for the USB streams; a pulled cable must not leave this
       // page locked.
       if(transport)await Promise.race([transport.disconnect().catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);
       ui.unlock();
       checks.forEach(c=>{c.disabled=false;c.checked=false;});
+      id('keep-data').disabled=false;
       container.replaceChildren();
       updateCount();
       generation++;
@@ -213,18 +251,19 @@
         files.push({address:p.offset,data:bytes});
         ui.line('CHECK',labels[i]+' · '+p.bytes.toLocaleString()+' bytes · SHA-256 matched.','ok');
       }
+      const {saved}=check.plan(board,version,parts,files);
+      ui.line('CHECK','Meshable '+version+' for the '+check.name(board)+' · saved data lies outside all three images.','ok');
       status.textContent='Loading USB tools…';
       const tool=await Promise.race([import('/static/esptool-js-0-7-1.js'),
         new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Timeout')),{once:true}))]);
       if(attempt!==generation||!ready()||signal.aborted)return;
       if(!tool.ESPLoader||!tool.Transport)throw Error('USB tool unavailable.');
       const button=document.createElement('button');
-      button.type='button';button.className='action';button.textContent=id('keep-data')?.checked!==false?'Connect USB and review update':'Connect USB and review erase';
-      button.onclick=()=>flash(tool,parts,files,attempt);
+      button.type='button';button.className='action';button.textContent='Connect USB and look at the device';
+      button.onclick=()=>flash(tool,parts,files,saved,attempt);
       container.append(button);container.hidden=false;
       if(!ui.busy)ui.stage(1,'Ready to connect',0);
-      status.textContent=id('keep-data')?.checked!==false?'Connection may restart the device. You confirm the update after chip detection.':
-        'Connection may restart the device. Confirm the full erase after chip detection.';
+      status.textContent='Connecting may restart the device. The installer looks at it first and asks before it changes anything.';
     } catch(e) {
       if(attempt!==generation)return;
       status.textContent=(signal.aborted?'Download timed out.':e.message)+' No write started.';

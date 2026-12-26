@@ -17,9 +17,14 @@
     bootButton: false,    // held: the next chip reset reads it
     pullAfter: null,      // USB pulled after this many compressed blocks
     flipAt: null,         // this flash byte does not take the write
+    spoilAt: null,        // this byte changes by itself with the next write
+    lies: false,          // a checksum arrives wrong, as over a bad cable
+    psram: 0,             // memory built into the chip: 0 none (Pager), 1 8 MB (T-Deck Plus)
+    flashId: 0x1840ef,    // 16 MB
+    flags: 0, cryptCount: 0,  // the security fuses
     openFails: false,     // another program holds the port
     bootLog: ['ESP-ROM:esp32s3-20210327', 'Meshable display ready: Pager'],
-    mode: 'app', running: 0, erases: 0, writes: [], resets: [], confirms: []
+    mode: 'app', running: 0, erases: 0, writes: [], resets: []
   };
   let strapDownload = false, forced = false, stub = false, deflate = null;
   let regs = new Map(), port = null, ports = [], signals = {dtr: false, rts: false};
@@ -73,7 +78,8 @@
   function readReg(a) {
     if (a === GPIO_STRAP) return strapDownload ? 0 : 8;
     if (a === OPTION1) return forced ? 1 : 0;
-    if (a === 0x60002058) return 0x001840ef;  // flash ID: 16 MB
+    if (a === 0x60002058) return chip.flashId;
+    if (a === 0x60007054) return chip.psram << 3;
     if (a === 0x60002000) return 0;           // SPI command finished
     if (a === 0x40001000) return 9;           // chip magic
     return regs.get(a) ?? 0;
@@ -143,7 +149,7 @@
       const op = f[1], d = Uint8Array.from(f.slice(8));
       switch (op) {
         case 0x08: for (let i = 0; i < 8; i++) this.reply(op, stub ? 0 : 0x20120707); return;
-        case 0x14: return this.reply(op, 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...bytes32(chip.chipId), ...bytes32(0)]);
+        case 0x14: return this.reply(op, 0, [...bytes32(chip.flags), chip.cryptCount, 0, 0, 0, 0, 0, 0, 0, ...bytes32(chip.chipId), ...bytes32(0)]);
         case 0x0a: return this.reply(op, readReg(le(d, 0)));
         case 0x09: writeReg(le(d, 0), le(d, 4), le(d, 8)); return this.reply(op);
         case 0x06: this.reply(op); if (le(d, 0) === 0) { stub = true; this.send(slip([0x4f, 0x48, 0x41, 0x49])); } return;
@@ -154,7 +160,7 @@
         case 0x13: {
           const at = le(d, 0), n = le(d, 4);
           const hex = await window.simMd5(Array.from(chip.flash.subarray(at, at + n)));
-          return this.reply(op, 0, hex.match(/../g).map(x => parseInt(x, 16)));
+          return this.reply(op, 0, hex.match(/../g).map(x => parseInt(x, 16) ^ (chip.lies ? 1 : 0)));
         }
         case 0xd2: this.reading = {at: le(d, 0), end: le(d, 0) + le(d, 4), block: le(d, 8)}; this.reply(op); return this.more();
         default: return this.reply(op);  // RAM upload, SPI set-up, baud rate
@@ -198,6 +204,7 @@
       chip.flash.fill(0xff, offset, end);
       chip.flash.set(image.subarray(0, n), offset);
       if (chip.flipAt !== null && chip.flipAt >= offset && chip.flipAt < offset + n) { chip.flash[chip.flipAt] ^= 1; chip.flipAt = null; }
+      if (chip.spoilAt !== null) { chip.flash[chip.spoilAt] ^= 1; chip.spoilAt = null; }
       chip.writes.push([offset, n]);
     }
   }
@@ -211,6 +218,5 @@
     removeEventListener(name, fn) { listeners.delete(fn); }
   };
   Object.defineProperty(Navigator.prototype, 'serial', {configurable: true, get: () => serial});
-  window.confirm = q => { chip.confirms.push(q); return !chip.refuse; };
   chip.powerOn(false);
 })();

@@ -160,9 +160,10 @@ struct Saved {
     // From record version 2.
     bool setup_done{};
     bool lora{true};  // LoRa radio allowed (it only runs once a region is set)
-    // v0.1.221, flag 16 of record v2: rebroadcast what others send. Off keeps
-    // the record byte-identical to earlier versions (they reject flag 16).
-    bool relay{};
+    // Pass on what others send, as every Meshtastic device does unless told
+    // otherwise. Flag 16 of record v2: on; flag 128 (v0.1.248): the owner
+    // turned it off. Neither: an older record, where off was only the default.
+    bool relay{true};
     // Its tamper protection is flag 64 (v0.1.247), like the others only written
     // when on.
     mesh::meshtastic::Channel channel{};
@@ -206,7 +207,8 @@ inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacit
     w.u8(2);
     w.u8(static_cast<std::uint8_t>((s.has_identity ? 1 : 0) | (s.bluetooth ? 2 : 0) |
                                    (s.setup_done ? 4 : 0) | (s.lora ? 8 : 0) | (s.relay ? 16 : 0) |
-                                   (s.meshcore ? 32 : 0) | (s.channel.aead ? 64 : 0)));
+                                   (s.meshcore ? 32 : 0) | (s.channel.aead ? 64 : 0) |
+                                   (s.relay ? 0 : 128)));
     w.u8(static_cast<std::uint8_t>(s.book.size()));
     w.u16(0);
     w.bytes(s.id.data(), s.id.size());
@@ -235,7 +237,9 @@ inline std::size_t encode(const Saved& s, std::uint8_t* out, std::size_t capacit
     return w.size();
 }
 
-enum class Load : std::uint8_t { ok, corrupt };
+// newer: an intact record in a format this firmware does not know. A change that
+// older firmware must not overwrite raises the record's version number.
+enum class Load : std::uint8_t { ok, corrupt, newer };
 
 namespace detail {
 // Fills `s`, which starts empty; on corrupt data it is left half filled.
@@ -248,8 +252,11 @@ inline Load read_saved(const std::uint8_t* data, std::size_t size, Saved& s) noe
     Reader r(data, size - 4);
     std::uint8_t m{}, b{}, k{}, version{}, flags{}, count{}, len{};
     std::uint16_t reserved{};
-    if (!r.u8(m) || !r.u8(b) || !r.u8(k) || m != 'M' || b != 'B' || k != 'K' || !r.u8(version) ||
-        (version != 1 && version != 2) || !r.u8(flags) || (flags & ~(version == 1 ? 3u : 127u)) ||
+    if (!r.u8(m) || !r.u8(b) || !r.u8(k) || m != 'M' || b != 'B' || k != 'K' || !r.u8(version))
+        return Load::corrupt;
+    if (version > 2) return Load::newer;
+    if (!version || !r.u8(flags) || (version == 1 && (flags & ~3u)) ||
+        (flags & 144) == 144 ||  // on and off at once
         !r.u8(count) || count > ContactBook::capacity || !r.u16(reserved) || reserved ||
         !r.bytes(s.id.data(), s.id.size()) || !r.u8(len) || len > name_max)
         return Load::corrupt;
@@ -257,7 +264,7 @@ inline Load read_saved(const std::uint8_t* data, std::size_t size, Saved& s) noe
     s.bluetooth = flags & 2;
     s.setup_done = version >= 2 && (flags & 4);
     s.lora = version < 2 || (flags & 8);
-    s.relay = version >= 2 && (flags & 16);
+    s.relay = version < 2 || !(flags & 128);
     s.meshcore = version >= 2 && (flags & 32);
     const auto* name = r.take(len);
     if (!name || !printable(name, len)) return Load::corrupt;

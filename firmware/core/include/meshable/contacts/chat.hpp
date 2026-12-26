@@ -26,6 +26,8 @@ struct Entry {
     // paired Bluetooth link, or made with a key only the two devices have. A
     // Meshtastic receipt without that proof could be anyone's on the channel.
     bool proven{};
+    // Another device was heard passing it on (v0.1.248).
+    bool passed_on{};
     std::uint8_t attempts{};
     std::uint32_t token{};
     std::uint64_t id{}, created{}, due{};
@@ -133,6 +135,13 @@ public:
         e->status = Status::sent;
         e->failure = Failure::none;
         return true;
+    }
+
+    // Another device passes it on. Says nothing about who has received it.
+    bool passed_on(std::uint32_t token) noexcept {
+        auto* e = find(token);
+        if (!e || e->passed_on) return false;
+        return e->passed_on = true;
     }
 
     // Out of range or interrupted: retry with backoff until give_up_ms.

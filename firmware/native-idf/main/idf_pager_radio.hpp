@@ -70,7 +70,10 @@ public:
     std::int8_t max_power_dbm(bool wide) const noexcept override {
         return kind_ == Kind::sx1262 ? sx_.max_power_dbm(wide) : lr_.max_power_dbm(wide);
     }
-    bool supports_wide() const noexcept override { return kind_ != Kind::sx1262; }
+    // Before the first start either chip may be fitted.
+    bool can(const mesh::meshtastic::LoRaParams& p) const noexcept override {
+        return (kind_ != Kind::sx1262 && lr_.can(p)) || (kind_ != Kind::lr1121 && sx_.can(p));
+    }
     Kind kind() const noexcept { return kind_; }
 
 private:

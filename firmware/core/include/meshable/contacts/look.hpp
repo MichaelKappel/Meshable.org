@@ -76,6 +76,15 @@ protected:
         ui::para(p, Role::warn, text);
     }
 
+    // The same just above the key hint, where it is seen whatever the page
+    // shows (v0.1.248: below a list it was out of sight on the Pager).
+    static void notice_lines(ui::Page& p, const char* text) noexcept {
+        ui::wrap(text, ui::page_cols, [&](const char* line) {
+            p.add_footer(Role::warn, line);
+            return true;
+        });
+    }
+
     // Count badge for unread messages ("3 new"), right-aligned by the caller.
     static void unread_chip(char* out, std::size_t size, std::size_t n) noexcept {
         if (!n) {
@@ -152,18 +161,20 @@ protected:
     }
 
     // Delivery state beside my last bubble row: an icon, plus words when it
-    // needs attention ("waiting", "not sent").
+    // needs attention ("waiting", "not sent"). A link before the mark: another
+    // device passed it on, and nobody has confirmed it (yet).
     static void status_mark(const Entry& e, char* out, std::size_t size) noexcept {
+        const char hop[] = {e.passed_on ? ui::ic::link : '\0', '\0'};
         switch (e.status) {
             case Status::sent:
-                fit(out, size, " %c%c%c", ui::mk::ink_muted, ui::ic::check, ui::mk::end);
+                fit(out, size, " %c%s%c%c", ui::mk::ink_muted, hop, ui::ic::check, ui::mk::end);
                 return;
             case Status::delivered:  // green: only the contact can have confirmed it
                 fit(out, size, " %c%c%c", e.proven ? ui::mk::ink_ok : ui::mk::ink_muted,
                     ui::ic::checks, ui::mk::end);
                 return;
             case Status::sending:
-                fit(out, size, " %c%c%c", ui::mk::ink_muted, ui::ic::clock, ui::mk::end);
+                fit(out, size, " %c%s%c%c", ui::mk::ink_muted, hop, ui::ic::clock, ui::mk::end);
                 return;
             case Status::waiting:
                 fit(out, size, " %c%c waiting%c", ui::mk::ink(ui::amber), ui::ic::clock,

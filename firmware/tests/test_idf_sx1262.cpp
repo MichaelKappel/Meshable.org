@@ -30,6 +30,7 @@ struct Rig {
     SimBoard board;
     IdfSx1262 radio{board, pins};
     Rig() { attach(&chip, nullptr); }
+    ~Rig() { attach(nullptr, nullptr); }
 };
 }  // namespace
 
@@ -62,6 +63,43 @@ int main() {
         CHECK(r.chip.reg[0x08E7] == 0x38);                   // OCP 140 mA, after SetPaConfig
         CHECK(r.chip.sent({0x08, 0x02, 0x77, 0x02, 0x77, 0, 0, 0, 0}));  // IRQ mask on DIO1
         CHECK(r.chip.mode == SimSx1262::Mode::rx && r.chip.sent({0x82, 0xFF, 0xFF, 0xFF}));
+    }
+    {
+        // Every region and preset below 1 GHz starts, is calibrated for a band
+        // around its channel, in odd steps as in the datasheet's table, and
+        // gets the frequency and bandwidth it asked for. 2.4 GHz and the 2 m
+        // amateur bands are refused, and the pickers know it.
+        unsigned tried = 0, bands = 0;
+        std::map<std::vector<std::uint8_t>, unsigned> seen;
+        every_setting([&](unsigned, unsigned, const auto& p) {
+            REQUIRE(p.has_value());
+            Rig r;
+            if (p->wide || p->frequency_hz < 150000000u) {
+                CHECK(!r.radio.can(*p) && !r.radio.configure(*p) && !r.radio.faulted());
+                return;
+            }
+            ++tried;
+            CHECK(r.radio.can(*p) && r.radio.configure(*p));
+            const auto* cal = r.chip.last(0x98);
+            const auto* f = r.chip.last(0x86);
+            const auto* mod = r.chip.last(0x8B);
+            REQUIRE(cal && f && mod && cal->size() == 3 && f->size() == 5 && mod->size() == 5);
+            const double mhz = p->frequency_hz / 1e6;
+            CHECK((*cal)[1] % 2 == 1 && (*cal)[2] % 2 == 1);
+            CHECK((*cal)[1] * 4.0 < mhz && (*cal)[2] * 4.0 > mhz);
+            bands += !seen[{(*cal)[1], (*cal)[2]}]++;
+            const std::uint32_t word = std::uint32_t{(*f)[1]} << 24 | std::uint32_t{(*f)[2]} << 16 |
+                                       std::uint32_t{(*f)[3]} << 8 | (*f)[4];
+            const double off = word * 32e6 / 33554432.0 - p->frequency_hz;
+            CHECK(off > -1.0 && off < 1.0);
+            // Table 13-47: 0x01 is 15.63 kHz, 0x03 62.5, then doubling.
+            const std::map<std::uint32_t, unsigned> width = {
+                {15600, 1}, {62500, 3}, {125000, 4}, {250000, 5}, {500000, 6}};
+            CHECK(width.count(p->bandwidth_hz) && width.at(p->bandwidth_hz) == (*mod)[2]);
+            CHECK((*mod)[1] == p->spreading_factor && (*mod)[3] + 4 == p->coding_rate &&
+                  (*mod)[4] == p->low_data_rate);
+        });
+        CHECK(tried > 100 && bands >= 5);
     }
     {
         // 500 kHz clears the sensitivity bit; low power is kept, not clamped up.

@@ -31,6 +31,15 @@ pager_tools_pages
 pager_chords
 sound_contract
 invitation_contract
+mesh_relay_contract
+core_relay_contract
+passing_on_devices
+trace_route
+show_way
+private_channels
+radio_trouble
+idf_boot_log
+qr_codes
 pki_crypto
 meshtastic_core
 contacts_join_lora

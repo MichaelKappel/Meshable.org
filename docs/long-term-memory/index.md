@@ -4,6 +4,7 @@ Design records of what runs on the devices today:
 
 - [Code map](architecture/code-map.md#what-runs-on-the-devices-today)
 - [Start-up, restarts, keyboard light, settings](architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245)
+- [Passing messages on: Meshtastic and MeshCore rules](architecture/passing-messages-on.md#implemented-contract)
 - [Private networks, invitations, proven deliveries, random numbers](architecture/private-networks-and-delivery.md#implemented-contract)
 - [Sounds, vibration, typing on the Pager](architecture/sounds-and-typing.md#implemented-contract)
 - [Bluetooth contacts](architecture/bluetooth-contacts.md#implemented-contract)

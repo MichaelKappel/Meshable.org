@@ -4,7 +4,7 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [operations](operations.uai), [risk-register](risk-register.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Source and diagnostic 0.1.247; portal 0.1.247. Read before you change:
+Source and diagnostic 0.1.250; portal 0.1.250. Read before you change:
 
 | Part | Record |
 | --- | --- |

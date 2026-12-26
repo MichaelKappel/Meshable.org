@@ -5,7 +5,8 @@ Authority: owner request 2026-12-22 ("Let's finish implementing the meshcore net
 The LoRa radio on the Pager (LR1121 or SX1262) and the T-Deck Plus (SX1262)
 can run MeshCore instead of Meshtastic. It works as a built-in MeshCore
 companion: the same role as the MeshCore companion radio firmware that the
-phone app talks to. It never repeats other nodes' packets.
+phone app talks to. It passes others' packets on only on MeshCore's
+frequencies for groups without a repeater ([rules](passing-messages-on.md#implemented-contract)).
 
 Source of facts: meshcore-dev/MeshCore at commit 0ec908371c9e (2026-12-10,
 MIT), cloned and read directly. Nothing was copied (see
@@ -159,7 +160,7 @@ THIRD_PARTY_NOTICES.md).
   the plain ACK (`BaseChatMesh::sendAckTo`). The node now accepts it as
   delivery.
 - **Route on the contact screen.** "Route: in range, direct", "Route: N
-  hops via repeaters", or "Route: not learned yet", from the learned out
+  other devices", or "Route: not learned yet", from the learned out
   path.
 - **Checked and left alone, as companions do:** telemetry requests (the
   companion default is deny, so no answer), zero-hop CONTROL discovery
@@ -171,6 +172,36 @@ THIRD_PARTY_NOTICES.md).
   `hashtag_channel_app` (join with an invalid character, already joined,
   talk, saved blob, leave); gallery 54 screens (`20-meshcore-channels`,
   `21-meshcore-home-channels`).
+
+## Private channels (v0.1.250)
+
+A channel with a key of its own, beside Public and the hashtag channels: four at
+most, in slots 5 to 8.
+
+- **Made here** with 16 random bytes, under a name the user types. The key is the
+  whole secret; the name is only what people call it.
+- **Shared** as the MeshCore apps share channels (`docs/qr_codes.md`):
+  `meshcore://channel/add?name=...&secret=<32 hex>`, as a QR code or as a private
+  message from a contact's page. The key travels to that contact alone: by paired
+  Bluetooth, or sealed over LoRa; without their key the message waits
+  (`holds_key`). The chat shows "Invitation to my channel", not the link.
+- **Joined** from the message or the contact's page. A link with the Public key
+  or one already there offers nothing; a link for a topic whose name gives the
+  same key joins the topic. Fields we do not know, such as a region's scope, are
+  left out.
+- **Kept** in the record "corekeys" ("MCK" 1; per slot length, name, key), not in
+  "corechans": versions before v0.1.250 rewrite that one without what they do not
+  know. Both travel with an SD identity.
+- **Left** after a question, with its key and messages.
+- **Our own contact** as a QR code (`meshcore://contact/add?...&type=1`) on My
+  network, so that a phone can add this device before hearing it.
+
+Code: [`contacts/core_channels.hpp`](../../../firmware/core/include/meshable/contacts/core_channels.hpp).
+Tests: [`test_private_channels.cpp`](../../../firmware/tests/test_private_channels.cpp).
+Whether the phone app reads our codes from the screen is not known yet.
+
+Found on the way: Backspace in a channel name deleted the whole name, because a
+text was assigned a part of itself (since v0.1.234).
 
 ## Crypto off the UI loop
 
@@ -263,9 +294,11 @@ fixes are the ones measured at v228 (`-fno-var-tracking`, `-g0`), splitting
 ## Next steps
 
 - Done in v0.1.233: People nearby and Announce me now (above).
-- Rooms, repeater login, signed or CLI text, group data, trace, private
-  channels (a 16-byte secret to type or receive), message times from
-  MeshCore timestamps, the EU/UK Narrow preset (after A10).
+- Done in v0.1.250: private channels (above) and the way messages take
+  ([passing messages on](passing-messages-on.md#showing-the-way-v01250)).
+- Rooms, repeater login, signed or CLI text, group data, MeshCore's trace
+  packet, message times from MeshCore timestamps, the EU/UK Narrow preset
+  (after A10).
 - Hardware: nothing has been tested on air. Upstream reports an ACK
   transmit problem on the LR1121 Pager under MeshCore (#1376, research
   NET-06), so watch for it.

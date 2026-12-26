@@ -67,7 +67,15 @@ protected:
     ~Link() = default;
 };
 
-enum class StoreRead : std::uint8_t { empty, ok, corrupt, error };
+// newer: saved data is there and whole, but this firmware cannot read it. It
+// must stay as it is until the user decides (v0.1.249).
+enum class StoreRead : std::uint8_t { empty, ok, corrupt, error, newer };
+// What a decoded record means for the store that held it.
+constexpr StoreRead store_read(Load load) noexcept {
+    return load == Load::ok      ? StoreRead::ok
+           : load == Load::newer ? StoreRead::newer
+                                 : StoreRead::corrupt;
+}
 // device: the base identity in internal storage. card: the identity on the
 // SD card. card_unreadable: a card is in but its identity could not be read,
 // so the base identity is used and the card is left untouched.
@@ -77,6 +85,9 @@ class Store {
 public:
     virtual StoreRead load(Saved& out) noexcept = 0;
     virtual bool save(const Saved& state) noexcept = 0;
+    // The user chose to give up what is stored here: contacts, keys, settings.
+    // Afterwards the store reads as empty and can be saved to.
+    virtual bool start_over() noexcept { return false; }
     // The Meshtastic private key (v0.1.222), kept apart from the contacts
     // record so firmware that reads only the record is unaffected. Hosts with
     // nowhere to keep it return false: the app then uses the key for this run

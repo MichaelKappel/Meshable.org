@@ -32,6 +32,7 @@ enum class Role : std::uint8_t {
     focus,   // the item Select acts on (Navigate)
     edit,    // the field keys type into (Edit)
     hint,    // key hints at the bottom, keys drawn as keycaps
+    code,    // a strip of a QR code (qr_rows.hpp), not text
 };
 
 struct Style {
@@ -72,6 +73,7 @@ struct Theme {
             case Role::edit:
                 return {text, field(), hue(tone), false, true, false};
             case Role::text:
+            case Role::code:
                 break;
         }
         return {text, surface, 0, false, false, false};

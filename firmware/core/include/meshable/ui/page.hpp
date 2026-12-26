@@ -1,5 +1,6 @@
 #pragma once
 #include "markup.hpp"
+#include "qr.hpp"
 #include "theme.hpp"
 #include "../reset.hpp"
 #include <array>
@@ -36,7 +37,7 @@ struct Line {
 };
 
 struct Page {
-    static constexpr std::size_t capacity = 40, footers = 2, none = static_cast<std::size_t>(-1);
+    static constexpr std::size_t capacity = 40, footers = 4, none = static_cast<std::size_t>(-1);
     Line title, hint;
     std::array<Line, capacity> body{};
     std::array<bool, capacity> soft{};  // spacing the layout may drop
@@ -48,6 +49,7 @@ struct Page {
     bool pack_bottom{};        // short bodies sit just above the footer (chat)
     int scroll{};              // reader's offset from the anchored window, in lines
     std::uint8_t tone{mint};   // section hue: title band, focus, strong text
+    const qr::Code* code{};    // shown instead of the body, hint and footers
 
     void clear() noexcept { reset(*this); }
     // Returns the new line's index, or none when the body is full.
@@ -105,11 +107,18 @@ inline Window window(const Page& page, std::size_t rows) noexcept {
     return w;
 }
 
+inline bool code_screen(const Page& page, std::size_t rows, Screen& out) noexcept;  // qr_rows.hpp
+
 // Fits `page` into `rows` rows (4..15): title first, hint last, footers just
-// above the hint, body in between.
+// above the hint, body in between. A page with a code shows that below its
+// title, and its body only where the code does not fit.
 inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
     const Window w = window(page, rows);
     reset(out);
+    if (page.code && page.code->size) {
+        if (code_screen(page, w.rows, out)) return;
+        reset(out);
+    }
     out.count = w.rows;
     out.tone = page.tone;
     out.rows[0] = page.title;
@@ -156,11 +165,11 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
     if (out.hidden_below) cue(w.view, 'v');
 }
 
-// Adds `text` as word-wrapped lines of at most 40 columns (plain text only).
-// Returns the number of lines added.
-// `width` below 40 leaves room before the scroll cue in the last column.
-inline std::size_t para(Page& page, Role role, const char* text,
-                        std::size_t width = page_cols) noexcept {
+// Breaks `text` between words into lines of at most `width` columns (plain
+// text only) and hands each to `line`, until that returns false. Returns the
+// number of lines taken.
+template <typename Add>
+std::size_t wrap(const char* text, std::size_t width, Add add) noexcept {
     if (width == 0 || width > page_cols) width = page_cols;
     std::size_t added = 0;
     while (text && *text) {
@@ -177,11 +186,17 @@ inline std::size_t para(Page& page, Role role, const char* text,
         }
         char line[page_cols + 1]{};
         std::memcpy(line, text, take);
-        if (page.add(role, line) == Page::none) break;
+        if (!add(line)) break;
         ++added;
         text += take;
     }
     return added;
+}
+// Adds `text` as word-wrapped lines; returns how many. `width` below 40 leaves
+// room before the scroll cue in the last column.
+inline std::size_t para(Page& page, Role role, const char* text,
+                        std::size_t width = page_cols) noexcept {
+    return wrap(text, width, [&](const char* line) { return page.add(role, line) != Page::none; });
 }
 // Fills `line` with `left` and `right` aligned to the far edge (40 columns),
 // clipping `left` first. Both may carry markup.
@@ -220,3 +235,5 @@ addf(Page& page, Role role, const char* format, ...) noexcept {
     return page.add(role, n > 0 ? scratch : "");
 }
 }  // namespace meshable::ui
+
+#include "qr_rows.hpp"  // defines code_screen

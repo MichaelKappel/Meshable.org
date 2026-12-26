@@ -616,6 +616,120 @@ void adverts_filtered() {
     CHECK(!n.find(kb.pub));
 }
 
+// Repeaters give names to routes (v0.1.250): only with a true signature, only
+// when nothing else waits, and never as people.
+void repeater_names() {
+    const auto kb = keys_from(b_seed);
+    SimRadio r;
+    Air air;
+    r.air = &air;
+    CoreNode n(r);
+    REQUIRE(n.start(core_config(kb, "Bob"), 0));
+    std::uint64_t t = 0;
+    auto deliver = [&](const mc::Packet& p) {
+        LoRaRadio::Frame f{};
+        const auto v = frame(p);
+        std::memcpy(f.data.data(), v.data(), v.size());
+        f.size = v.size();
+        r.inbox.push_back(f);
+        n.service(t += 10);
+    };
+    // Seeds counted up until the IDs start as wanted.
+    unsigned used = 0;
+    const auto key = [&](int first) {
+        for (;;) {
+            char seed[65];
+            std::snprintf(seed, sizeof seed, "%04x5a%058x", ++used, 0u);
+            const auto k = keys_from(seed);
+            if (k.pub[0] != 0 && k.pub[0] != 0xff && (first < 0 || k.pub[0] == first)) return k;
+        }
+    };
+    const auto hill = key(-1);
+    const auto id = hill.pub.data();
+    mc::Packet p{};
+    mc::make_advert(p, hill.pub, hill.prv, golden_ts, mc::advert_repeater, "Hilltop");
+    auto forged = p;
+    forged.payload[40] ^= 1;
+    deliver(forged);
+    CHECK(n.name_of(id, 1).empty() && n.stats().adverts_bad == 1 && !n.places_epoch());
+    deliver(p);
+    CHECK(n.name_of(id, 1).view() == "Hilltop" && n.name_of(id, 3).view() == "Hilltop");
+    CHECK(n.places_epoch() == 1 && !n.find(hill.pub));
+    // An older one says nothing new and is not worth checking; a newer renames.
+    auto old = p;
+    mc::make_advert(old, hill.pub, hill.prv, golden_ts - 1, mc::advert_repeater, "Before");
+    old.payload[40] ^= 1;
+    deliver(old);
+    CHECK(n.stats().adverts_bad == 1 && n.name_of(id, 1).view() == "Hilltop");
+    mc::make_advert(p, hill.pub, hill.prv, golden_ts + 1, mc::advert_repeater, "Hilltop");
+    deliver(p);
+    CHECK(n.places_epoch() == 1);
+    mc::make_advert(p, hill.pub, hill.prv, golden_ts + 2, mc::advert_room,
+                    "A room with a very long name");
+    deliver(p);
+    CHECK(n.places_epoch() == 2 && n.name_of(id, 2).view() == "A room with a very l");
+    // Sensors do not pass anything on.
+    const auto other = key(-1);
+    mc::make_advert(p, other.pub, other.prv, golden_ts, mc::advert_sensor, "Rain");
+    deliver(p);
+    CHECK(n.name_of(other.pub.data(), 3).empty());
+    // Two that start alike: no name, rather than a wrong one. A person counts too.
+    const auto twin = key(hill.pub[0]);
+    mc::make_advert(p, twin.pub, twin.prv, golden_ts, mc::advert_chat, "Twin");
+    deliver(p);
+    CHECK(n.name_of(id, 1).empty() && n.name_of(id, 3).view() == "A room with a very l" &&
+          n.name_of(twin.pub.data(), 3).view() == "Twin");
+    // The list is bounded: the one not heard for the longest time makes room.
+    std::vector<meshable::mesh::ed25519::PublicKey> many;
+    for (std::size_t i = 0; i < CoreNode::places_capacity; ++i) {
+        const auto k = key(-1);
+        many.push_back(k.pub);
+        char name[8];
+        std::snprintf(name, sizeof name, "R%u", static_cast<unsigned>(i));
+        mc::make_advert(p, k.pub, k.prv, golden_ts, mc::advert_repeater, name);
+        deliver(p);
+    }
+    CHECK(n.name_of(id, 3).empty());
+    for (std::size_t i = 0; i < many.size(); ++i)
+        CHECK(n.name_of(many[i].data(), 3).view() == "R" + std::to_string(i));
+    // Across a restart, and not from a damaged record.
+    std::uint8_t b[CoreNode::places_max];
+    const auto size = n.save_places(b, sizeof b);
+    CHECK(size == 5 + 12 * 4 + 10 * 2 + 2 * 3 && !n.save_places(b, sizeof b - 1));
+    CoreNode again(r);
+    again.restore_places(b, size);
+    CHECK(again.name_of(many[11].data(), 3).view() == "R11" && !again.places_epoch());
+    for (std::size_t cut = 0; cut < size; ++cut) {
+        CoreNode part(r);
+        part.restore_places(b, cut);
+        CHECK(part.name_of(many[10].data(), 3).empty());  // the last in the record
+    }
+    b[3] = 2;
+    CoreNode later(r);
+    later.restore_places(b, size);
+    CHECK(later.name_of(many[0].data(), 3).empty());
+    // Another identity starts without them.
+    CHECK(n.forget_identity() && n.name_of(many[0].data(), 3).empty());
+}
+
+void forgets_a_route() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Sim s(true);
+    REQUIRE(s.a.start(core_config(ka, "Alice", golden_ts), s.now));
+    REQUIRE(s.b.start(core_config(kb, "Bob"), s.now));
+    s.run(32000);
+    CHECK(!s.a.forget_route(kb.pub));  // none yet
+    REQUIRE(s.a.send_text(kb.pub, "x", 1));
+    s.run(8000);
+    REQUIRE(s.a.find(kb.pub) && s.a.find(kb.pub)->route_known());
+    const auto epoch = s.a.epoch();
+    CHECK(s.a.forget_route(kb.pub) && !s.a.find(kb.pub)->route_known() && s.a.epoch() != epoch);
+    CHECK(!s.a.forget_route(kb.pub) && !s.a.forget_route(ka.pub));
+    REQUIRE(s.a.send_text(kb.pub, "y", 2));
+    s.run(8000);
+    CHECK(s.a.find(kb.pub)->route_known());
+}
+
 void saved_peers_and_clock() {
     const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
     Sim s(true);
@@ -708,7 +822,8 @@ void hashtag_channels() {
     CHECK(!s.a.send_channel(1, "nobody", 1));  // not joined
     REQUIRE(s.a.set_channel(1, "#test"));
     REQUIRE(s.b.set_channel(3, "#test"));  // slots are local
-    CHECK(!s.a.set_channel(0, "#x") && !s.a.set_channel(5, "#x") && !s.a.set_channel(2, "nohash"));
+    CHECK(!s.a.set_channel(0, "#x") && !s.a.set_channel(CoreNode::channels_capacity, "#x") &&
+          !s.a.set_channel(2, "nohash"));
     REQUIRE(s.a.send_channel(1, "on topic", 21));
     s.run(4000);
     CHECK(Sim::find(s.ea, CoreNode::EventKind::delivered, 21) != nullptr);
@@ -1223,6 +1338,8 @@ int main() {
     companions_meet_and_message(true);
     retries_then_failure();
     adverts_filtered();
+    repeater_names();
+    forgets_a_route();
     saved_peers_and_clock();
     refuses_bad_config();
     hashtag_channels();

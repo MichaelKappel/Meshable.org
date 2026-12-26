@@ -4,7 +4,7 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Project: Meshable (umbrella brand), Meshable OS (firmware), Meshable Core (portable engine), Meshable Flash (installer). Former names: DualMesh OS / DualMesh. A Built to Resist project; primary domain meshable.org. Package identity: meshable-os / development handoff 0.1.247 (portal 0.1.247; diagnostic source 0.1.247). Internal C++ names and record IDs beginning with dualmesh are kept on purpose; new code uses the `meshable` namespace.
+Project: Meshable (umbrella brand), Meshable OS (firmware), Meshable Core (portable engine), Meshable Flash (installer). Former names: DualMesh OS / DualMesh. A Built to Resist project; primary domain meshable.org. Package identity: meshable-os / development handoff 0.1.250 (portal 0.1.250; diagnostic source 0.1.250). Internal C++ names and record IDs beginning with dualmesh are kept on purpose; new code uses the `meshable` namespace.
 
 Devices: LILYGO T-LoRa Pager (all radio editions; flagship: LR1121, target ID lilygo-tlora-pager-lr1121) and T-Deck Plus. Source authority: CMake, the code and its tests. The requesting human is owner and operator; legal ownership was not verified. The owner controls check-ins, hosting, release approval and everything done to a device. The agent inspects, implements, tests and packages; it never publishes, deploys or flashes. No named team or persona profile.
 

@@ -16,11 +16,11 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.247"
+SOURCE_VERSION = "0.1.250"
 PREVIEW_VERSION = SOURCE_VERSION
 MANUAL_CHAPTERS = (
     ('device', 'Using your device', 'Everyday use of a Pager or T-Deck Plus: keys, typing symbols and capitals, messages, sounds, light, networks and identities on microSD.'),
-    ('private-networks', 'Messages and private networks', 'What the marks beside a message mean, LoRa without Bluetooth, private networks with tamper protection, and inviting people to them.'),
+    ('private-networks', 'Messages and private networks', 'What the marks beside a message mean, LoRa without Bluetooth, how other devices pass messages on, and private networks you invite people to.'),
     ('getting-started', 'Simulator: getting started', 'Build and run the simulator, understand versions and choose a safe starting point.'),
     ('messaging', 'Simulator: messages and networks', 'Compose contextual fixed-recipient replies, pause, resume, review, correct queued messages, reopen matching saved conversation drafts, browse unread and clean up reviewed read matches, and manage network selection.'),
     ('controls', 'Simulator: controls, power and alerts', 'Learn logical controls, countdowns, Saver, background messaging, reception health, alert lifecycle and unknown battery status.'),
@@ -90,7 +90,7 @@ class Portal:
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.trial = load(ROOT / 'templates/pager-trial.html')
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
+                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
                          for name in ('join', 'bluetooth', 'portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
@@ -259,9 +259,9 @@ class Portal:
         for d in devices:
             status, manufacturer, name, platform, radio = map(escape, (d.status, d.manufacturer, d.name, d.platform, d.radio))
             label = 'Verified' if d.status == 'verified' else 'Unverified'
-            build_note = ('Experimental build: Meshtastic LoRa, NFC join tags and Bluetooth contacts.' if d.radio.startswith(('LR1121', 'SX1262')) and 'Pager' in d.name
-                          else 'Experimental build: Bluetooth contacts; LoRa off (this radio has no driver yet).' if 'Pager' in d.name
-                          else 'Experimental build: Meshtastic LoRa on the SX1262 and Bluetooth contacts (no NFC reader).')
+            build_note = ('LoRa with Meshtastic or MeshCore, NFC join tags, Bluetooth.' if d.radio.startswith(('LR1121', 'SX1262')) and 'Pager' in d.name
+                          else 'Bluetooth only: this radio has no driver yet.' if 'Pager' in d.name
+                          else 'LoRa with Meshtastic or MeshCore, Bluetooth. No NFC reader.')
             cards.append(f'<article class="panel"><div class="tag {status}">{label}</div><h3>{manufacturer} {name}</h3><p>{platform} &middot; {radio}</p><p>{build_note}</p></article>')
         template = self.template.replace('<!-- DISCOVERY_HEAD -->', discovery.head(path))
         if path == '/install':
@@ -327,7 +327,10 @@ class Portal:
                 if section == 'install':
                     content = content.replace('<!-- EXP_VERSION -->', escape(release['version'])).replace('<!-- EXP_MANIFEST -->', escape(release['manifest'], quote=True))
                 elif section == 'releases':
-                    content = '<section class="page-head"><h1>Experimental firmware available</h1><p>Meshable OS '+escape(release['version'])+' for the LR1121 Pager.</p><a href="/install">Install from the website</a></section>'
+                    # v0.1.250: what is new stays, also once there is something to install.
+                    content = ('<section class="page-head"><h1>Experimental firmware available</h1><p>Meshable OS ' + escape(release['version'])
+                               + ' is built and ready to install. It is not an approved release.</p><a class="action" href="/install">Install from the website</a></section>'
+                               + content[content.index('<section class="panel step" id="new">'):])
             start, _, tail = template.partition('<!-- MAIN_START -->')
             _, _, end = tail.partition('<!-- MAIN_END -->')
             return self.decorate(start + content + end, identity)

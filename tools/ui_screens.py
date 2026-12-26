@@ -25,6 +25,11 @@ SCREENS = (
     ('pager-11-chat', 'screen-pager-chat.png'),
     ('pager-07-pair-code', 'screen-pager-pairing.png'),
     ('pager-12-network', 'screen-pager-network.png'),
+    ('pager-15-channel', 'screen-pager-passed-on.png'),
+    ('pager-31-unreadable', 'screen-pager-unreadable.png'),
+    ('pager-32-code', 'screen-pager-code.png'),
+    ('deck-32-code', 'screen-deck-code.png'),
+    ('deck-12-network', 'screen-deck-network.png'),
     ('pager-22-sound', 'screen-pager-sound.png'),
     ('pager-23-private', 'screen-pager-private.png'),
     ('pager-25-invite', 'screen-pager-invite.png'),
@@ -34,6 +39,10 @@ SCREENS = (
     ('deck-22-sound', 'screen-deck-sound.png'),
     ('deck-28-join', 'screen-deck-join.png'),
     ('deck-29-private-chat', 'screen-deck-private-chat.png'),
+    ('pager-35-way', 'screen-pager-way.png'),
+    ('deck-35-way', 'screen-deck-way.png'),
+    ('pager-38-private-channel', 'screen-pager-channel.png'),
+    ('deck-41-channel-invitation', 'screen-deck-channel-invitation.png'),
 )
 
 

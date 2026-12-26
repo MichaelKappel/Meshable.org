@@ -21,6 +21,7 @@
 #include "meshable/mesh/ed25519.hpp"
 #include "meshable/mesh/sha256.hpp"
 #include "meshable/mesh/meshtastic.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -373,6 +374,39 @@ inline bool route_direct_way(Packet& p, std::uint8_t path_len, const std::uint8_
     return true;
 }
 
+// ---- passing packets on (v0.1.248) ------------------------------------------------------
+// Which hash of a node comes next on a direct packet, and the sizes: from
+// Mesh::onRecvPacket, routeRecvPacket and removeSelfFromPath.
+inline std::size_t path_hash_size(const Packet& p) noexcept {
+    return (p.path_len >> 6) + 1u;
+}
+inline bool next_on_path(const Packet& p, const ed25519::PublicKey& self) noexcept {
+    return p.path_count() && std::memcmp(p.path.data(), self.data(), path_hash_size(p)) == 0;
+}
+// This hop is done: its hash leaves the front of the path.
+inline void leave_path(Packet& p) noexcept {
+    const auto size = path_hash_size(p), rest = path_bytes(p.path_len) - size;
+    for (std::size_t i = 0; i < rest; ++i)
+        p.path[i] = p.path[i + size];
+    --p.path_len;
+}
+// A flood collects who passed it on. False when the path is full.
+inline bool join_path(Packet& p, const ed25519::PublicKey& self) noexcept {
+    const auto size = path_hash_size(p), used = path_bytes(p.path_len);
+    if (used + size > max_path || p.path_count() == 63) return false;
+    std::memcpy(p.path.data() + used, self.data(), size);
+    ++p.path_len;
+    return true;
+}
+// A trace asks each hop on a given path to add the signal it heard: tag u32 |
+// code u32 | flags (low 2 bits: hash size as a power of two) | the hashes.
+// The path bytes carry the signals so far, four per dB.
+inline bool next_on_trace(const Packet& p, const ed25519::PublicKey& self) noexcept {
+    if (p.payload_len < 9 || p.path_len >= max_path) return false;
+    const std::size_t size = std::size_t{1} << (p.payload[8] & 3), at = 9 + p.path_len * size;
+    return at + size <= p.payload_len && std::memcmp(p.payload.data() + at, self.data(), size) == 0;
+}
+
 // ---- adverts ----------------------------------------------------------------------------
 struct Advert {
     ed25519::PublicKey key{};
@@ -435,22 +469,26 @@ inline bool make_advert(Packet& p, const ed25519::PublicKey& pub, const ed25519:
     return true;
 }
 
+// True when the advert is signed by the key it carries.
+inline bool genuine_advert(const Packet& p) noexcept {
+    if (p.type() != type_advert || p.payload_len < 101) return false;
+    ed25519::PublicKey key{};
+    std::memcpy(key.data(), p.payload.data(), 32);
+    std::uint8_t msg[32 + 4 + max_advert_data];
+    const std::size_t an = std::min(p.payload_len - 100, max_advert_data);
+    std::memcpy(msg, p.payload.data(), 36);
+    std::memcpy(msg + 36, p.payload.data() + 100, an);
+    return ed25519::verify(key, msg, 36 + an, p.payload.data() + 36);
+}
 // Checks the signature; false for a bad signature, missing app data or a
 // missing name (the companion ignores adverts without one).
 inline bool read_advert(const Packet& p, Advert& out) noexcept {
-    if (p.type() != type_advert || p.payload_len < 101) return false;
+    if (!genuine_advert(p)) return false;
     out = Advert{};
     std::memcpy(out.key.data(), p.payload.data(), 32);
     out.timestamp = meshtastic::get32(p.payload.data() + 32);
-    const std::uint8_t* sig = p.payload.data() + 36;
     const std::uint8_t* app = p.payload.data() + 100;
-    std::size_t an = p.payload_len - 100;
-    std::uint8_t msg[32 + 4 + max_advert_data];
-    const std::size_t signed_len = an > max_advert_data ? max_advert_data : an;
-    std::memcpy(msg, p.payload.data(), 36);
-    std::memcpy(msg + 36, app, signed_len);
-    if (!ed25519::verify(out.key, msg, 36 + signed_len, sig)) return false;
-    an = signed_len;
+    const std::size_t an = std::min(p.payload_len - 100, max_advert_data);
     const std::uint8_t flags = app[0];
     out.type = flags & 15;
     std::size_t i = 1;

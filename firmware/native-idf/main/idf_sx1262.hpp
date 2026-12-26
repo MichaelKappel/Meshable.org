@@ -45,12 +45,8 @@ public:
             powered_ = configured_ = transmitting_ = false;
         }
         if (!powered_ && !power_up()) return absent_ ? false : fail();
+        if (!can(p)) return false;
         const auto bw = bandwidth_code(p.bandwidth_hz);
-        // Sub-GHz only (150-960 MHz); no 2.4 GHz on this chip.
-        if (p.wide || !bw || p.frequency_hz < 150000000u || p.frequency_hz > 960000000u ||
-            p.spreading_factor < 5 || p.spreading_factor > 12 || p.coding_rate < 5 ||
-            p.coding_rate > 8)
-            return false;
         std::uint8_t cal[2];
         image_band(p.frequency_hz, cal);
         if (!standby() || !command(0x98, cal, 2) || !wait_busy(100)) return fail();
@@ -179,7 +175,12 @@ public:
         powered_ = configured_ = transmitting_ = false;
     }
     std::int8_t max_power_dbm(bool) const noexcept override { return 22; }
-    bool supports_wide() const noexcept override { return false; }
+    // Sub-GHz only (150-960 MHz); no 2.4 GHz on this chip.
+    bool can(const mesh::meshtastic::LoRaParams& p) const noexcept override {
+        return !p.wide && bandwidth_code(p.bandwidth_hz) && p.frequency_hz >= 150000000u &&
+               p.frequency_hz <= 960000000u && p.spreading_factor >= 5 &&
+               p.spreading_factor <= 12 && p.coding_rate >= 5 && p.coding_rate <= 8;
+    }
 
     bool faulted() const noexcept { return fault_; }
     // True after the version register answered with something other than

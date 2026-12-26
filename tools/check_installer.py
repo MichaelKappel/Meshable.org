@@ -2,10 +2,11 @@
 
 The real /install page, its scripts and the vendored esptool-js run against a
 simulated ESP32-S3 (tools/sim_esp32s3.js) and an offer built from synthetic
-images, or from real ones with --images DIR (bootloader.bin,
-partition-table.bin, meshable_native_probe.bin). After every run the whole
-16 MB flash is compared with what it must hold. Needs Playwright and Chromium;
-called by tools/check_browser.py, or run alone.
+images, or from real ones with --images DIR for the Pager and --deck-images
+DIR for the T-Deck Plus (bootloader.bin, partition-table.bin,
+meshable_native_probe.bin). After every run the whole 16 MB flash is compared
+with what it must hold. Needs Playwright and Chromium; called by
+tools/check_browser.py, or run alone.
 """
 import argparse
 import hashlib
@@ -13,6 +14,7 @@ import os
 import random
 import re
 import shutil
+import struct
 import sys
 import zlib
 from pathlib import Path
@@ -30,17 +32,31 @@ class Quiet(WSGIRequestHandler):
         pass
 
 
-def synthetic(seed=244):
-    """Three images that look like the real ones to the flasher: magic byte, mixed content."""
-    rng = random.Random(seed)
-    def body(size):
-        out = bytearray()
-        while len(out) < size:
-            out += rng.randbytes(700) if rng.random() < .6 else bytes([rng.randrange(256)]) * 900
-        return bytes(out[:size])
-    boot = b'\xe9\x03\x02\x4f' + body(20476)
-    table = (b'\xaa\x50\x01\x02' + b'\x00\x90\x00\x00\x00\x60\x00\x00nvs'.ljust(28, b'\0')).ljust(3072, b'\xff')
-    return boot, table, b'\xe9\x05\x02\x4f' + body(300_000 - 4 + 1)
+def body(rng, size):
+    out = bytearray()
+    while len(out) < size:
+        out += rng.randbytes(700) if rng.random() < .6 else bytes([rng.randrange(256)]) * 900
+    return bytes(out[:size])
+
+
+def program(name, version, size=300_001, seed=244):
+    """An image that names itself the way ESP-IDF does, in its first 288 bytes."""
+    head = b'\xe9\x05\x02\x4f'.ljust(24, b'\0') + bytes(8)
+    says = struct.pack('<II8x32s32s16s16s32s', 0xabcd5432, 0, version.encode(), name.encode(), b'', b'', b'v5.5.6')
+    return head + says.ljust(256, b'\0') + body(random.Random(seed), size - 288)
+
+
+def layout(*rows):
+    """A partition table: (type, kind, offset, size, name) rows and their checksum."""
+    entries = b''.join(struct.pack('<HBBII16sI', 0x50aa, t, k, o, n, name.encode(), 0) for t, k, o, n, name in rows)
+    return (entries + b'\xeb\xeb' + b'\xff' * 14 + hashlib.md5(entries, usedforsecurity=False).digest()).ljust(3072, b'\xff')
+
+
+def synthetic(version, board):
+    """Three images that look like the real ones to the installer."""
+    boot = b'\xe9\x03\x02\x4f' + body(random.Random(1), 20476)
+    table = layout((1, 2, 0x9000, 0x6000, 'nvs'), (1, 1, 0xf000, 0x1000, 'phy_init'), (0, 0, 0x10000, 0x100000, 'factory'))
+    return boot, table, program('meshable_native_probe', f'{version}-{board}')
 
 
 def offer(images, version, deck=False):
@@ -62,8 +78,8 @@ def expected(images, before=None):
 
 
 class Bench:
-    def __init__(self, browser, url, images):
-        self.images, self.url, self.problems, self.outside = images, url, [], []
+    def __init__(self, browser, url):
+        self.url, self.problems, self.outside, self.card = url, [], [], ''
         self.context = browser.new_context(viewport={'width': 1200, 'height': 900})
         self.page = self.context.new_page()
         self.page.on('pageerror', lambda e: self.problems.append(str(e)))
@@ -111,14 +127,31 @@ class Bench:
             box.check()
         self.page.locator('#experimental-connect button').wait_for(state='visible', timeout=20000)
 
-    def install(self, keep=True):
+    def connect(self, keep=True):
+        """Up to the installer's findings: the card, its button, and an untouched flash."""
         self.ready(keep)
+        before = self.chip('erases'), self.chip('writes')
         self.page.locator('#experimental-connect button').click()
+        self.card, go = '', self.page.locator('#review-go')
+        for _ in range(300):
+            busy = self.page.evaluate('flashConsole.busy')
+            if go.is_visible() or not busy:
+                break
+            self.page.wait_for_timeout(100)
+        assert before == (self.chip('erases'), self.chip('writes')), 'written before the decision'
+        card = self.page.locator('#device-review')
+        self.card = card.inner_text() if card.is_visible() else ''
+        return go.inner_text() if go.is_visible() else ''
+
+    def install(self, keep=True, go=True):
+        button = self.connect(keep)
+        if button:
+            self.page.locator('#review-go' if go else '#review-cancel').click()
         # Polled from outside: the page's policy forbids the string evaluation
         # that wait_for_function needs.
         for _ in range(900):
             if self.page.evaluate('!flashConsole.busy && !document.querySelector("[data-install-check]:checked")'):
-                return
+                return button
             # Installed: the page follows the boot log until someone stops it.
             if 'Meshable display ready' in self.log():
                 stop = self.page.locator('#monitor-usb')
@@ -154,47 +187,62 @@ def same(got, want, what):
         raise AssertionError(f'{what}: flash differs from 0x{at:x}')
 
 
-def scenarios(browser, url, images, version):
-    """Yields the name of each scenario after it passed."""
-    used = bytearray(b'\xff' * FLASH)                      # a device in use:
-    used[0x8000:0x8000 + len(images[1])] = images[1]       # same layout,
-    used[0x9000:0xF000] = random.Random(1).randbytes(0x6000)  # contacts, keys and settings,
-    used[0x10000:0x60000] = random.Random(2).randbytes(0x50000)  # an older app
-    used = bytes(used)
-    other = used[:0x8000] + b'\xaa\x50' + bytes(3070) + used[0x8C00:]  # other firmware's layout
+KEEP, ERASE = 'Update and keep my data', 'Erase everything and install'
 
-    b = Bench(browser, url, images)
+
+def in_use(images, app):
+    """The flash of a device in use: this layout, saved data and a program."""
+    used = bytearray(b'\xff' * FLASH)
+    used[0x8000:0x8000 + len(images[1])] = images[1]
+    used[0x9000:0xF000] = random.Random(1).randbytes(0x6000)  # contacts, keys and settings
+    used[0x10000:0x10000 + len(app)] = app
+    return bytes(used)
+
+
+def scenarios(browser, url, sets, version):
+    """Yields the name of each scenario after it passed."""
+    images, deck = sets['pager'], sets['deck']
+    used = in_use(images, program('meshable_native_probe', '1', 0x50000, 2))  # as every version before v0.1.249
+    other = used[:0x8000] + layout((1, 2, 0x9000, 0x5000, 'nvs'), (1, 0, 0xe000, 0x2000, 'otadata'),
+                                   (0, 0x10, 0x10000, 0x640000, 'app0')) + used[0x8C00:]
+
+    def bench():
+        return Bench(browser, url)
+
+    b = bench()
     b.open(before=used)
-    b.install()
+    assert b.install() == KEEP
     same(b.flash(), expected(images, used), 'update')
-    assert b.chip('erases') == 0 and 'keep contacts' in b.chip('confirms')[0]
+    assert b.chip('erases') == 0 and [w[0] for w in b.chip('writes')] == [0, 0x10000], b.chip('writes')
+    for words in ('Right for the T-LoRa Pager', 'Meshable before v0.1.249', '16 MB', 'Stay on the device'):
+        assert words in b.card, (words, b.card)
     assert b.chip('mode') == 'app' and b.chip('resets')[-1] == 'usb:app', b.chip('resets')
-    assert b.status().startswith('Installed and verified'), b.status()
+    assert b.status().startswith('Installed and verified; contacts and settings are unchanged'), b.status()
     log = b.log()
-    assert 'Same layout' in log and log.count('chip checksum matched') == 3 and 'Meshable display ready' in log
+    assert log.count('chip checksum matched') == 3 and 'Contacts and settings · unchanged' in log and 'Meshable display ready' in log
     assert not re.search(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', log), 'a MAC address is in the log'
     assert b.page.locator('#install-outcome').is_visible()
     assert f'firmware={version}' in b.page.locator('#report-started').get_attribute('href')
     b.done()
-    yield 'update keeps contacts and settings, restarts the device'
+    yield 'update keeps contacts and settings, proves it, restarts the device'
 
-    b = Bench(browser, url, images)
+    b = bench()
     b.open(before=other)
-    b.install()
+    assert b.install() == ERASE
     same(b.flash(), expected(images), 'other layout')
-    assert b.chip('erases') == 1 and 'Erase the entire flash' in b.chip('confirms')[0]
+    assert b.chip('erases') == 1 and 'the memory is divided differently' in b.card, b.card
     b.done()
-    yield 'another layout is erased only after the question says so'
+    yield 'another layout is erased only after the button says so'
 
-    b = Bench(browser, url, images)
+    b = bench()
     b.open(before=used)
-    b.install(keep=False)
+    assert b.install(keep=False) == ERASE and 'Erased, as you chose' in b.card
     same(b.flash(), expected(images), 'fresh')
-    assert b.chip('erases') == 1 and b.chip('mode') == 'app'
+    assert b.chip('erases') == 1 and b.chip('mode') == 'app' and len(b.chip('writes')) == 3
     b.done()
     yield 'fresh install'
 
-    b = Bench(browser, url, images)
+    b = bench()
     b.open(before=used)
     b.page.evaluate('simChip.powerOn(true); simChip.bootButton = false')  # BOOT held at power-on, then released
     b.install()
@@ -203,35 +251,102 @@ def scenarios(browser, url, images, version):
     b.done()
     yield 'a device put into download mode by hand also restarts'
 
+    # What is on the device now (v0.1.249) decides what the page offers.
+    ours, major = 'meshable_native_probe', version.rsplit('.', 1)[0]
+    for name, app, button, words in (
+            ('the version before', program(ours, major + '.200-pager'), KEEP, f'Meshable {major}.200'),
+            ('a newer version', program(ours, major + '.999-pager'), KEEP, 'going back to an older version'),
+            ('the other board\'s firmware', program(ours, version + '-deck'), KEEP, 'for the T-Deck Plus'),
+            ('an interrupted installation', b'\xff' * 0x50000, KEEP, 'as after an interrupted installation'),
+            ('another program', program('weather_station', '2.1'), ERASE, 'Another program (weather_station)')):
+        b = bench()
+        before = in_use(images, app)
+        b.open(before=before)
+        assert b.install() == button and words in b.card, (name, b.card)
+        same(b.flash(), expected(images, before if button == KEEP else None), name)
+        b.done()
+    yield 'installed now: older, newer, wrong board, interrupted and another program'
+
+    # Chips that must not be written to, and the wrong device: before the
+    # decision nothing is written, whatever the box says.
     for name, chip, words in (
-            ('refused at the question', {'refuse': True}, 'No erase started'),
-            ('no port chosen', {'noPort': True}, 'USB selection cancelled'),
-            ('port in use elsewhere', {'openFails': True}, 'No erase started'),
-            ('another chip', {'chipId': 5}, 'No erase started')):
+            ('development encryption', {'cryptCount': 1}, 'flash encryption'),
+            ('release encryption', {'cryptCount': 7}, 'flash encryption'),
+            ('secure boot', {'flags': 1}, 'secure boot'),
+            ('restricted downloads', {'flags': 4}, 'restricted downloads'),
+            ('too little flash', {'flashId': 0x1740ef}, 'needs 16 MB'),
+            ('flash without an answer', {'flashId': 0}, 'No answer'),
+            ('a T-Deck Plus on the Pager page', {'psram': 1}, 'Looks like a T-Deck Plus')):
         for keep in (True, False):
-            b = Bench(browser, url, images)
+            b = bench()
             b.open(before=used, **chip)
-            b.install(keep)
+            assert b.install(keep) == '' and words in b.card, (name, b.card)
+            same(b.flash(), used, name)
+            assert 'Nothing was changed' in b.status() and b.chip('erases') == 0, (name, b.status())
+            b.done()
+    yield 'locked chips, too little memory and the wrong device: refused, flash untouched'
+
+    b = bench()
+    b.open(before=used, cryptCount=3)  # switched on and off again: open
+    assert b.install() == KEEP and 'Chip lock\nNone' in b.card, b.card
+    b.done()
+    b = bench()
+    b.open(before=used, lies=True)
+    assert b.install() == '' and 'contradicting answers' in b.log() and 'Nothing was changed' in b.status()
+    same(b.flash(), used, 'bad cable')
+    b.done()
+    b = bench()
+    b.open(before=used, spoilAt=0x9123)
+    b.install()
+    assert 'but contacts and settings changed' in b.status() and 'changed during the update' in b.log(), b.status()
+    b.done()
+    yield 'fuses switched off again, contradicting answers and changed saved data are told apart'
+
+    for name, chip, words in (
+            ('no port chosen', {'noPort': True}, 'USB selection cancelled'),
+            ('port in use elsewhere', {'openFails': True}, 'Nothing was changed'),
+            ('another chip', {'chipId': 5}, 'Nothing was changed'),
+            ('cancelled', {}, 'Nothing was changed')):
+        for keep in (True, False):
+            b = bench()
+            b.open(before=used, **chip)
+            assert bool(b.install(keep, go=False)) == (name == 'cancelled')
             same(b.flash(), used, name)
             assert words in b.status(), (name, b.status())
             assert not b.page.locator('#install-outcome').is_visible()
             b.done()
         yield name + ': flash untouched'
 
-    b = Bench(browser, url, images)
+    b = bench()
+    b.open(before=used)
+    for keep in (True, False):
+        assert b.connect(keep)
+        b.page.evaluate('simChip.unplug()')
+        b.page.locator('#review-go').click()
+        for _ in range(200):
+            if not b.page.evaluate('flashConsole.busy'):
+                break
+            b.page.wait_for_timeout(100)
+        assert 'Nothing was changed' in b.status(), b.status()
+        b.page.evaluate('simChip.replug(true); simChip.bootButton = false')
+    same(b.flash(), used, 'unplugged at the question')
+    b.done()
+    yield 'cable pulled while the question waits: nothing changed'
+
+    b = bench()
     b.open(before=used, pullAfter=5)
     b.install()
-    assert 'Stopped during write' in b.status(), b.status()
+    assert 'Stopped during write' in b.status() and 'still there' in b.status(), b.status()
     kept = b.flash()
-    assert kept[0x9000:0xF000] == used[0x9000:0xF000]
+    assert kept[0x8000:0xF000] == used[0x8000:0xF000]
     b.page.evaluate('simChip.replug(true); simChip.bootButton = false')
-    b.install()
+    assert b.install() == KEEP
     same(b.flash(), expected(images, kept), 'retry')
     assert b.status().startswith('Installed and verified') and b.chip('mode') == 'app'
     b.done()
     yield 'cable pulled while writing: told so, saved data intact, retry works'
 
-    b = Bench(browser, url, images)
+    b = bench()
     b.open(before=used, flipAt=0x10000 + 77777)
     b.install()
     assert 'Readback mismatch for Meshable OS' in b.log() and 'Installed' not in b.status(), b.status()
@@ -239,7 +354,7 @@ def scenarios(browser, url, images, version):
     b.done()
     yield 'one wrong bit in flash is caught before the device restarts'
 
-    b = Bench(browser, url, images)
+    b = bench()
     b.page.route('**/meshable_native_probe.bin', lambda r: r.fulfill(body=images[2][:-1] + b'\0'))
     b.open(before=used)
     for box in b.page.locator('[data-install-check]').all():
@@ -252,21 +367,25 @@ def scenarios(browser, url, images, version):
     b.done()
     yield 'a damaged download never reaches USB; retry works'
 
-    b = Bench(browser, url, images)
-    b.open(before=used, query='?device=deck&ready=1')
-    b.install()
-    same(b.flash(), expected(images, used), 'T-Deck')
-    assert 'T-Deck' in b.chip('confirms')[0]
+    used_deck = in_use(deck, program(ours, major + '.200-deck'))
+    b = bench()
+    b.open(before=used_deck, query='?device=deck&ready=1', psram=1)
+    assert b.install() == KEEP and 'Right for the T-Deck Plus' in b.card
+    same(b.flash(), expected(deck, used_deck), 'T-Deck')
     b.done()
-    yield 'T-Deck Plus page'
-
+    b = bench()
+    b.open(before=used_deck, query='?device=deck&ready=1')
+    assert b.install(go=False) == KEEP and 'Go on only if the device in your hand is one' in b.card, b.card
+    same(b.flash(), used_deck, 'Pager on the T-Deck page')
+    b.done()
+    yield 'T-Deck Plus page, and a Pager on it'
 
     # v0.1.245: a device that keeps restarting after the install (the owner's
     # Pager on a nearly empty battery) is followed, and the page says why.
-    b = Bench(browser, url, images)
+    b = bench()
     b.open(before=used, bootLog=boot_log('power on or RST button'))
-    b.ready()
-    b.page.locator('#experimental-connect button').click()
+    b.connect()
+    b.page.locator('#review-go').click()
     b.wait('Start reason: power on')
     phase = b.page.locator('#flash-phase')
     assert 'display ready' in phase.inner_text() and 'HELP' not in b.log()
@@ -286,7 +405,7 @@ def scenarios(browser, url, images, version):
     yield 'a device that keeps restarting: followed, reason shown, advice given once'
 
     # Monitor USB alone follows a restart too, and a pulled cable ends it.
-    b = Bench(browser, url, images)
+    b = bench()
     b.open(before=used, bootLog=boot_log('power on or RST button'))
     b.page.evaluate('simChip.powerOn(false)')
     b.page.locator('#monitor-usb').click()
@@ -305,13 +424,14 @@ def boot_log(reason):
     return ['ESP-ROM:esp32s3-20210327', f'I (300) meshable: Start reason: {reason}', 'Meshable display ready: Pager']
 
 
-def run(playwright, images=None):
+def run(playwright, images=None, deck_images=None):
     sys.path.insert(0, str(ROOT / 'backend'))
     from unittest.mock import patch
     import app
     from app.interfaces import http
-    images = images or synthetic()
-    offers = {deck: offer(images, http.SOURCE_VERSION, deck) for deck in (False, True)}
+    version = http.SOURCE_VERSION
+    sets = {'pager': images or synthetic(version, 'pager'), 'deck': deck_images or synthetic(version, 'deck')}
+    offers = {deck: offer(sets['deck' if deck else 'pager'], version, deck) for deck in (False, True)}
     executable = os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('google-chrome')
     count = 0
     with patch.object(http.Portal, 'experimental_release', lambda self, deck=False: offers[deck]):
@@ -319,7 +439,7 @@ def run(playwright, images=None):
             Thread(target=server.serve_forever, daemon=True).start()
             browser = playwright.chromium.launch(**({'executable_path': executable} if executable else {}))
             try:
-                for name in scenarios(browser, f'http://127.0.0.1:{server.server_port}', images, http.SOURCE_VERSION):
+                for name in scenarios(browser, f'http://127.0.0.1:{server.server_port}', sets, version):
                     print('installer: ' + name, flush=True)
                     count += 1
             finally:
@@ -330,9 +450,10 @@ def run(playwright, images=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--images', type=Path, help='folder with the three real images')
+    parser.add_argument('--images', type=Path, help='folder with the three real Pager images')
+    parser.add_argument('--deck-images', type=Path, help='folder with the three real T-Deck Plus images')
     args = parser.parse_args()
     from playwright.sync_api import sync_playwright
-    chosen = tuple((args.images / n).read_bytes() for n in NAMES) if args.images else None
+    chosen = [d and tuple((d / n).read_bytes() for n in NAMES) for d in (args.images, args.deck_images)]
     with sync_playwright() as p:
-        print(f'{run(p, chosen)} installer scenarios passed.')
+        print(f'{run(p, *chosen)} installer scenarios passed.')
