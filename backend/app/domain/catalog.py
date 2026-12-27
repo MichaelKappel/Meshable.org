@@ -11,21 +11,13 @@ class Device:
 
 
 FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.',
-           'intro': 'Release the button, then press again to act. With firmware v0.1.203 you can also turn '
-                    'the wheel one notch to wake without moving the selection. If the screen lights for only '
-                    'a second on USB, that is outside the normal timeout; report it. From v0.1.211 the top row '
-                    'shows CHARGING, CHARGED or ON BATTERY. From v0.1.213 it also shows BT OFF, BT ON or how many '
-                    'Bluetooth messages are new. From v0.1.214 Bluetooth contacts use one larger text size (8 rows); '
-                    'turn the wheel to scroll when a screen holds more. From v0.1.215 press B to set up '
-                    'messaging: your name and where you are. The Pager then joins the public Meshtastic '
-                    'channel over LoRa, and NFC join tags add a network and a contact in one tap (experimental, '
-                    'not yet tested on hardware). From v0.1.218 the Pager opens straight into Meshable with '
-                    'colour-coded screens; the older Home screen is the Device tools item, and B there brings '
-                    'you back. From v0.1.221 hold ALT and press a second key for the steps that had no key: '
-                    'ALT+Enter confirms, ALT+X discards, ALT+D removes. Each screen shows the key it needs. '
-                    'From v0.1.222 direct Meshtastic messages are private (a lock shows in the chat) and work '
-                    'with current Meshtastic devices. '
-                    'Disconnect if startup fails or the device heats up.',
+           'intro': 'The first press only wakes the screen; press again to act. The Pager opens straight into '
+                    'Meshable. The first start asks two things: your name and where you are. It then joins the '
+                    'public Meshtastic channel over LoRa. The contacts list is home: channels and people, and below '
+                    'them pairing, your network, the time, sound, and Device tools with everything that is not about '
+                    'messages. The top row shows the time and the battery, with CHG while it charges. The bottom row '
+                    'always names the keys that the screen uses. A lock beside a name means that only this person '
+                    'can read what you write. Disconnect if startup fails or the device heats up.',
            'display': ['CAPS → Controls', 'ALT → Back', 'ALT+Enter → Confirm'],
            'control': ['↕ Turn', '● Click'],
            'keyboard': ['Q W E R T Y U I O P', 'A S D F G H J K L ↵', 'ALT Z X C V B N M ⌫'],
@@ -37,52 +29,52 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                                      'Keep the keyboard and wheel released during startup.',
                        'Wheel and Enter': 'Turn to move the highlight. Click the wheel or press Enter to '
                                           'choose the highlighted item.',
-                       'CAPS and ALT': 'CAPS opens Controls. Tap ALT to go back. Hold ALT and press a '
-                                       'second key for actions without a key of their own: ALT+Enter (or ALT '
-                                       'and a wheel click) confirms, ALT+X discards, ALT+D removes or clears, '
-                                       'ALT+S saves a draft, ALT+R resumes one, ALT+N changes the network '
-                                       'view, ALT+E turns Energy Saver on or off, ALT+B the keyboard light '
-                                       '(from v0.1.245) and ALT+Space turns the screen off. The bottom row of each screen names the keys it uses.',
-                       'B · Contacts': 'Meshable opens first (from v0.1.218). The first time it asks '
-                                       'your name and where you are. Then message people over Meshtastic '
-                                       'LoRa or Bluetooth, tap an NFC join tag, or pair with a nearby '
-                                       'Meshable device (P starts pairing). Device tools in the list opens '
-                                       'the older Home screen; press B there to come back.',
-                       'Keyboard light': 'From v0.1.245 the keys are lit while the screen is on, except '
-                                         'with Energy Saver. ALT+B turns the light off or on; so does '
-                                         'Keyboard light in Device tools, Settings. The choice is kept.',
-                       'Letters, symbols and capitals': 'From v0.1.246, while you type: hold ALT and press a '
-                                                        'key for the symbol printed on it (ALT+Q is 1, ALT+V '
-                                                        'is ?), or hold Space a moment and then the key. Tap '
-                                                        'CAPS for one capital, twice for all capitals. '
-                                                        'Backspace removes a character.',
-                       'Sound': 'From v0.1.246 the Pager chimes for a message, a pairing code and a talking '
-                                'channel. Sound in the contacts list changes the volume; after 100% it is off. It '
-                                'also vibrates; Vibration, below Sound, switches that.',
+                       'CAPS and ALT': 'Tap ALT to go back. Hold ALT and press a second key for actions without a '
+                                       'key of their own: ALT+Enter (or ALT and a wheel click) confirms, ALT+X '
+                                       'discards, ALT+D removes or clears, ALT+S saves a draft, ALT+R resumes one, '
+                                       'ALT+N changes the network view, ALT+E turns Energy Saver on or off, ALT+B the '
+                                       'keyboard light, and ALT+Space turns the screen off. CAPS opens Controls in '
+                                       'Device tools.',
+                       'B · Contacts': 'In Device tools, B brings you back to your contacts. In the contacts list, P '
+                                       'starts pairing with a Meshable device beside you.',
+                       'Time': 'The installer page sets the clock over USB, and a clock chip keeps it. Time in the '
+                               'contacts list has the time zone, 12 or 24 hours, and setting it by hand (from '
+                               'v0.1.253).',
+                       'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
+                                            'does not, and a two-minute walk through sound, vibration, light, '
+                                            'wheel, keys, NFC and LoRa.',
+                       'Keyboard light': 'The keys are lit while the screen is on, except with Energy Saver. ALT+B '
+                                         'turns the light off or on; so does Keyboard light in Device tools, '
+                                         'Settings. The choice is kept.',
+                       'Letters, symbols and capitals': 'While you type: hold ALT and press a key for the symbol '
+                                                        'printed on it (ALT+Q is 1, ALT+V is ?), or hold Space a '
+                                                        'moment and then the key. Tap CAPS for one capital, twice '
+                                                        'for all capitals. Backspace removes a character.',
+                       'Sound': 'The Pager chimes for a message, a pairing code and a talking channel. Sound in the '
+                                'contacts list changes the volume; after 100% it is off. It also vibrates; '
+                                'Vibration, below Sound, switches that.',
                        'Screen off': 'The screen goes dark after 60 seconds of inactivity, or 15 seconds '
                                      'with Energy Saver. The Pager still uses battery. This preview has no '
-                                     'full shutdown command. From v0.1.211 it charges from USB at up '
-                                     'to 640 mA.'},
+                                     'full shutdown command. It charges from USB at up to 640 mA.'},
            'help': 'Still dark? Check power, RESET and BOOT',
            'recovery': 'Connect USB-C power. If the Pager remains unresponsive, release the keyboard and '
                        'wheel and tap RESET once. This restarts the device and clears temporary work. BOOT '
                        'is for recovery only. To enter download mode, hold BOOT, tap RESET, then release '
                        'BOOT. To return to Meshable, tap RESET with BOOT released.',
-           'warning': 'Experimental firmware. Charging is limited to 640 mA and 4.208 V. The LoRa radio '
-                      'transmits only after you choose where you are, and only to send your messages, '
-                      'acknowledge messages to you and announce your name every three hours. The NFC reader '
-                      'is powered only while reading or writing a tag. Bluetooth starts once after setup to '
-                      'create this device\'s ID (LoRa needs it) and otherwise only when you turn it on; you can '
-                      'turn it off in Contacts. The charger uses its own defaults until the firmware starts. Use supervised USB '
-                      'power and disconnect on unexpected heat or startup failure.',
+           'warning': 'Experimental firmware. The LoRa radio transmits only after you choose where you are: your '
+                      'messages, answers to others, what your device passes on for them, and your name every few '
+                      'hours. Choose the region that matches your antenna. Charging is limited to 640 mA and '
+                      '4.208 V; until the firmware starts, the charger uses its own defaults. Stay with the device '
+                      'while it is on USB power, and disconnect it if it gets hot or does not start.',
            'after': 'Press RESET with keys released. Meshable opens with a welcome screen: enter your name and '
                     'choose where you are. Turn the wheel to move and press to select. Green BT ON and LORA ON '
                     'chips on the Contacts screen mean both radios are working.'},
  'deck': {'wake': 'Press or roll the trackball, or tap a letter. A new message also lights the screen.',
-          'intro': 'From v0.1.213 the T-Deck Plus opens on contacts; RAM notes are the last item in '
-                   'the list. From v0.1.218 it uses a clearer 8x16 font and colour-coded screens. From v0.1.236 an SD card carries an identity '
-                   'of its own: put one in to use it. The backlight turns off after 60 seconds. The first click, '
-                   'roll or character wakes the screen and is not acted on.',
+          'intro': 'The first press only wakes the screen; press again to act. The T-Deck Plus opens on your '
+                   'contacts. The first start asks two things: your name and where you are. The list starts with '
+                   'channels and people; below them are pairing, your network, the time, sound and the keyboard '
+                   'light. The row at the bottom shows which radios are on, and the time. An SD card carries an '
+                   'identity of its own: put one in to use it. The screen goes dark after 60 seconds.',
           'display': ['Contacts', 'Notes (RAM only)'],
           'control': ['↕ Roll to move', '← Roll left: back', '● Press: choose'],
           'keyboard': ['Q W E R T Y U I O P', 'A S D F G H J K L', 'Z X C V B N M'],
@@ -95,17 +87,22 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                    'roll left to go back. In notes, a click switches between your draft and '
                                    'saved note. On the screen, tap a row to highlight it and tap it again '
                                    'to choose it; swipe to scroll.',
-                      'Keyboard light': 'From v0.1.245 the keys are lit while the screen is on. Turn '
+                      'Time': 'The installer page sets the clock over USB, or the GPS receiver once it sees the '
+                              'sky; only the time is read from it, not where you are. Time in the contacts list has '
+                              'the time zone, 12 or 24 hours, and setting it by hand (from v0.1.253).',
+                      'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
+                                           'does not, and a two-minute walk through sound, light, trackball, keys, '
+                                           'touch and LoRa.',
+                      'Keyboard light': 'The keys are lit while the screen is on. Turn '
                                         'keyboard light off, last in the contacts list, turns it off; the '
                                         'choice is kept. If the keys stay dark, the keyboard may have older '
                                         'software of its own without this command.',
-                      'Sound': 'From v0.1.246 the T-Deck Plus chimes for a message, a pairing code and a '
+                      'Sound': 'The T-Deck Plus chimes for a message, a pairing code and a '
                                'talking channel. Sound in the contacts list changes the volume; after 100% it is off.',
                       'Keyboard and Backspace': 'Type printable characters to edit your draft. Backspace '
                                                 'deletes the last draft character.',
                       'Enter': 'Send a message, accept a pairing code, or in notes save a nonempty draft in '
-                               'memory. Only one note is kept. GNSS is inactive. Bluetooth starts once after '
-                               'setup to create this device\'s ID (LoRa needs it); you can turn it off in Contacts.'},
+                               'memory. Only one note is kept.'},
           'help': 'Still dark? Check the switch and trackball',
           'recovery': 'Check that the switch is on and the trackball is free. Connect USB-C. Holding the '
                       'center button while connecting USB can start download mode. Release it and tap RST to '
@@ -113,7 +110,7 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
           'warning': 'Experimental firmware. The LoRa radio transmits only after you choose where you are: your messages, '
                      'answers to others, what your device passes on for them, and your name every few hours. Choose the '
                      'region that matches your antenna. On the screen, tap a row to highlight it and tap it again to '
-                     'choose it; swipe to scroll. GNSS is not used.',
+                     'choose it; swipe to scroll. The GPS receiver is only read for the time.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '
                    'time): choose Pair a nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
                    'and, without an SD card, your messages.'}}
@@ -140,7 +137,7 @@ _PAGER_SX1262 = ('Same Pager board and pin map as the LR1121 version. From v0.1.
                  'version). Choose the region that matches your antenna: 433, 868, 915 or 920 MHz. The SX1262 has '
                  'no 2.4 GHz, so that region is not offered.')
 _DECK_SAME_BOARD = ('Same T-Deck Plus board and SX1262 radio; choose the region that matches your '
-                    'antenna and frequency. The GNSS module (u-blox MIA-M10Q or L76K) is not used by this preview.')
+                    'antenna and frequency. The GPS module (u-blox MIA-M10Q or L76K) is only read for the time.')
 
 
 def _pager(key, radio, detail, **extra):

@@ -4,6 +4,7 @@
 // anybody on the public channel, can make a device do.
 #include "targets.hpp"
 #include "contacts_sim.hpp"
+#include "meshable/clock/keeper.hpp"
 #include "meshable/contacts/chat_file.hpp"
 #include "meshable/contacts/core_channels.hpp"
 #include "meshable/contacts/identity_store.hpp"
@@ -103,9 +104,9 @@ std::vector<Bytes> card_seeds() {
     return v;
 }
 
-void chats(const std::uint8_t* d, std::size_t n) {
+void chats_of(const std::uint8_t* d, std::size_t n, std::uint8_t version) {
     auto one = std::make_unique<Chat>(), two = std::make_unique<Chat>();
-    if (!chat_file::decode(id_of(1), d, n, *one, 5)) {
+    if (!chat_file::decode(id_of(1), d, n, *one, 5, version)) {
         HOLDS(one->size() == 0);
         return;
     }
@@ -118,6 +119,10 @@ void chats(const std::uint8_t* d, std::size_t n) {
     b.resize(chat_file::encode(id_of(1), *two, b.data(), b.size()));
     HOLDS(a == b);
 }
+void chats(const std::uint8_t* d, std::size_t n) {
+    for (const std::uint8_t version : {std::uint8_t{1}, chat_file::kind.version})
+        chats_of(d, n, version);
+}
 std::vector<Bytes> chat_seeds() {
     auto chat = std::make_unique<Chat>();
     Frame f{};
@@ -128,9 +133,125 @@ std::vector<Bytes> chat_seeds() {
     t.assign("on its way");
     (void)chat->queue(id_of(2), t, 5, 0);
     (void)chat->delivered(*chat->queue(id_of(3), t, 6, 0), true);
+    chat->stamp(clocks::earliest + 5, 0);
     Bytes b(chat_file::kind.payload_max);
     b.resize(chat_file::encode(id_of(1), *chat, b.data(), b.size()));
-    return {b};
+    // The same as v0.1.252 wrote it, without the four bytes of the time.
+    Bytes old(b.begin(), b.begin() + 16);
+    for (std::size_t i = 16; i < b.size();) {
+        const std::size_t length = 36 + b[i + 35];
+        old.insert(old.end(), &b[i], &b[i + 15]);
+        old.insert(old.end(), &b[i + 19], b.data() + i + length);
+        i += length;
+    }
+    return {b, old};
+}
+
+// ---- the clock (v0.1.253) ----------------------------------------------------------
+// Everything it is told from outside, in one input: what the clock chip and the
+// memory over a restart hold, how the user wants to see it, and then the same
+// characters from the USB port and from the GPS receiver.
+struct Desk final : clocks::Board {
+    clocks::pcf85063::Registers registers{};
+    clocks::pcf85063::Reading memory{};
+    clocks::LookRecord look{};
+    Bytes usb, sky;
+    std::size_t usb_at{}, sky_at{}, lines{};
+    bool chip_read(clocks::pcf85063::Registers& out) noexcept override {
+        out = registers;
+        return true;
+    }
+    bool chip_write(std::uint8_t first, const std::uint8_t* p, std::size_t n) noexcept override {
+        HOLDS(first + n <= registers.size());
+        std::copy(p, p + n, registers.begin() + first);
+        return true;
+    }
+    clocks::pcf85063::Reading remembered() noexcept override { return memory; }
+    void remember(clocks::Source, std::uint32_t utc) noexcept override {
+        HOLDS(clocks::plausible(utc));
+    }
+    static std::size_t some(const Bytes& from, std::size_t& at, char* out, std::size_t n) {
+        n = std::min(n, from.size() - at);
+        std::copy_n(from.begin() + static_cast<std::ptrdiff_t>(at), n, out);
+        at += n;
+        return n;
+    }
+    std::size_t computer(char* out, std::size_t n) noexcept override {
+        return some(usb, usb_at, out, n);
+    }
+    bool gps_open(unsigned) noexcept override { return true; }
+    std::size_t gps(char* out, std::size_t n) noexcept override { return some(sky, sky_at, out, n); }
+    bool load_look(std::uint8_t* out, std::size_t n) noexcept override {
+        HOLDS(n == look.size());
+        std::memcpy(out, look.data(), n);
+        return true;
+    }
+    bool save_look(const std::uint8_t* p, std::size_t n) noexcept override {
+        HOLDS(n == look.size());
+        std::memcpy(look.data(), p, n);
+        HOLDS(clocks::decode(look));
+        return true;
+    }
+    void say(const char* line) noexcept override {
+        HOLDS(readable(line) && std::strlen(line) < 95);
+        ++lines;
+    }
+};
+void clock_input(const std::uint8_t* d, std::size_t n) {
+    Desk desk;
+    Bytes head(24);
+    std::copy(d, d + std::min(n, head.size()), head.begin());
+    std::copy(head.begin(), head.begin() + 11, desk.registers.begin());
+    std::copy(head.begin() + 11, head.begin() + 19, desk.look.begin());
+    desk.memory = {static_cast<clocks::Source>(head[19]), card_file::get32(&head[20])};
+    if (n > head.size()) desk.usb = desk.sky = Bytes(d + head.size(), d + n);
+    clocks::Clock clock;
+    clocks::Keeper keeper(clock, desk);
+    std::uint64_t now = 1000;
+    keeper.start(now);
+    for (int i = 0; i < 20; ++i, now += 1000 + (i > 14 ? 3600000 : 0)) {
+        keeper.step(now);
+        const auto utc = clock.at(now);
+        HOLDS(clock.known() ? clocks::plausible(utc) : !utc);
+        HOLDS(clock.look().zone.valid());
+        const auto here = clock.here(now);
+        HOLDS(here.has_value() == (utc && clock.look().zone_known));
+        if (!here) continue;
+        HOLDS(clocks::real_date(here->date.year, here->date.month, here->date.day) &&
+              here->hour < 24 && here->minute < 60 && here->second < 60);
+        char t[24];
+        clocks::time_words(*here, clock.look().hours24, t, sizeof t);
+        HOLDS(readable(t) && std::strlen(t) <= 8);
+        clocks::day_words(*here, clocks::moment_of(utc), clock.look().hours24, t, sizeof t);
+        HOLDS(readable(t) && std::strlen(t) <= 15);
+        const auto back = clocks::utc_of(clock.look().zone,
+                                         clocks::local_seconds(clock.look().zone, utc));
+        HOLDS(back == utc || back + 3600 == utc);
+    }
+    // A time that was taken over stands in the chip, to be read at the next start.
+    if (clock.known() && clock.epoch() > 1) {
+        const auto r = clocks::pcf85063::decode(desk.registers);
+        HOLDS(r.source == clock.source() && r.utc);
+    }
+}
+std::vector<Bytes> clock_seeds() {
+    using namespace clocks;
+    std::vector<Bytes> v;
+    const auto with = [&](std::string_view text) {
+        auto r = pcf85063::encode(Source::typed, earliest + 1000);
+        r[0] = 0;
+        const auto l = encode(Look{{-360, Summer::america}, true, false, false});
+        Bytes b(r.begin(), r.end());
+        b.insert(b.end(), l.begin(), l.end());
+        b.insert(b.end(), {3, 0, 0, 0, 0});
+        b.insert(b.end(), text.begin(), text.end());
+        v.push_back(b);
+    };
+    with("");
+    with("MESHABLE-TIME 1 1798335352 -360 1 12\n");
+    with("$GNRMC,013552.00,A,,,,,,,271226,,,A*79\r\n");
+    with("$GPRMC,013552,A,4150.0,N,08738.0,W,0.01,,271226,,,A*7B\r\nMESHABLE-TIME 1 1798335352 60 2 24\n");
+    return v;
 }
 
 // A card with these records, in the whole store.
@@ -267,6 +388,7 @@ void protobufs(const std::uint8_t* d, std::size_t n) {
               again->back.signal == way->back.signal);
     }
     (void)mt::decode_routing_error(d, n);
+    (void)mt::position_time(d, n);
     const std::uint8_t* rest = nullptr;
     (void)rest;
     std::uint8_t copy[64];
@@ -298,6 +420,8 @@ std::vector<Bytes> data_seeds() {
     u.public_key.fill(9);
     auto n = mt::encode_user(u, b, sizeof b);
     v.push_back(data_of(mt::port_nodeinfo, b, n, 0, true));
+    const std::uint8_t place[] = {0x0d, 1, 2, 3, 4, 0x25, 0xf8, 0x5d, 0x30, 0x6b, 0x28, 2};
+    v.push_back(data_of(mt::port_position, place, sizeof place));
     n = mt::encode_routing_error(0, b, sizeof b);
     v.push_back(data_of(mt::port_routing, b, n, 0x42));
     n = mt::encode_routing_with_proof(0, {1, 2, 3, 4, 5, 6, 7, 8}, b, sizeof b);
@@ -358,11 +482,14 @@ struct Device : sim::Hands<Device> {
     mesh::Node node{mt_radio};
     mesh::CoreNode core{mc_radio};
     std::optional<App> app;
+    clocks::Clock clock;
     std::uint64_t now = 1000;
     void boot() {
-        app.emplace(link, store, Model::pager, Version{0, 1, 252}, pager_keys);
+        app.emplace(link, store, Model::pager, Version{0, 1, 253}, pager_keys);
         app->attach_lora(&node);
         app->attach_meshcore(&core);
+        clock.restore({{-360, clocks::Summer::america}, true, false, false});
+        app->attach_clock(&clock);
         app->set_first_run_setup(true);
         app->show();
         app->service(now);
@@ -652,6 +779,7 @@ const std::vector<fuzz::Target>& fuzz::targets() {
         {"saved-record", sealed_record, saved_seeds, saved_max},
         {"card-and-frame", card_and_frame, card_seeds, 300},
         {"chats", chats, chat_seeds, 2000},
+        {"clock", clock_input, clock_seeds, 300},
         {"identity-card", identity_card, identity_seeds, identity_file::payload_max + 8},
         {"channel-keys", channel_keys, channel_key_seeds, 200},
         {"links", links, link_seeds, 400},

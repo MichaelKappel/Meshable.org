@@ -24,21 +24,22 @@ int main() {
         CHECK(sdk::config.i2c_port == 0 && sdk::config.sda_io_num == 3 &&
               sdk::config.scl_io_num == 2 && !sdk::config.flags.enable_internal_pullup);
         auto h = b.handles();
-        CHECK(h.complete() && h.codec && h.motor && sdk::calls == 7);
+        CHECK(h.complete() && h.codec && h.motor && h.clock && sdk::calls == 8);
         CHECK(sdk::configs[0].device_address == 0x6b && sdk::configs[1].device_address == 0x55 &&
               sdk::configs[2].device_address == 0x34 && sdk::configs[3].device_address == 0x20 &&
-              sdk::configs[4].device_address == 0x18 && sdk::configs[5].device_address == 0x5a);
+              sdk::configs[4].device_address == 0x18 && sdk::configs[5].device_address == 0x5a &&
+              sdk::configs[6].device_address == 0x51);
         for (auto c : sdk::configs)
             CHECK(c.scl_speed_hz == 100000);
         CHECK(b.continuity_epoch(h.keyboard) == 42 && b.externally_inhibited(h.charger, 42) &&
               !b.externally_inhibited(h.gauge, 42) && b.continuity_epoch(h.codec) == 42 &&
-              b.continuity_epoch(h.motor) == 42);
-        CHECK(!b.close(false) && sdk::calls == 7 && !b.open());
-        CHECK(b.close(true) && b.state() == State::retired && sdk::calls == 14);
-        CHECK(sdk::removed[0] == h.motor && sdk::removed[1] == h.codec &&
-              sdk::removed[2] == h.expander && sdk::removed[3] == h.keyboard &&
-              sdk::removed[4] == h.gauge && sdk::removed[5] == h.charger &&
-              !b.handles().complete() && !b.open());
+              b.continuity_epoch(h.motor) == 42 && b.continuity_epoch(h.clock) == 42);
+        CHECK(!b.close(false) && sdk::calls == 8 && !b.open());
+        CHECK(b.close(true) && b.state() == State::retired && sdk::calls == 16);
+        CHECK(sdk::removed[0] == h.clock && sdk::removed[1] == h.motor &&
+              sdk::removed[2] == h.codec && sdk::removed[3] == h.expander &&
+              sdk::removed[4] == h.keyboard && sdk::removed[5] == h.gauge &&
+              sdk::removed[6] == h.charger && !b.handles().complete() && !b.open());
     }
     for (unsigned n = 1; n <= 5; ++n) {
         sdk::reset();
@@ -48,20 +49,22 @@ int main() {
         CHECK(!b.open() && b.state() == State::fault && a.faults == 1 && sdk::calls == n &&
               !b.handles().complete() && !b.close(true));
     }
-    // The sound chip and the motor are parts the Pager works without (v0.1.246).
-    for (const bool motor : {false, true}) {
+    // The sound chip, the motor and the clock chip are parts the Pager works
+    // without.
+    for (const unsigned part : {0u, 1u, 2u}) {
         sdk::reset();
         Authority a;
         IdfPagerI2cBus b(a);
-        sdk::fail_at = motor ? 7 : 6;
+        sdk::fail_at = 6 + part;
         CHECK(b.open() && b.state() == State::ready && !a.faults);
         const auto h = b.handles();
-        CHECK(h.complete() && !h.codec == !motor && !h.motor == motor);
-        CHECK(!b.continuity_epoch(motor ? h.motor : h.codec));
+        CHECK(h.complete() && !h.codec == (part == 0) && !h.motor == (part == 1) &&
+              !h.clock == (part == 2));
+        CHECK(!b.continuity_epoch(part == 0 ? h.codec : part == 1 ? h.motor : h.clock));
         sdk::bus.missing = 1;
         sdk::fail_at = 0;
-        CHECK(b.close(true) && b.state() == State::retired && sdk::removals == 5 &&
-              sdk::removed[1] == h.expander);
+        CHECK(b.close(true) && b.state() == State::retired && sdk::removals == 6 &&
+              sdk::removed[2] == h.expander);
     }
     // ... unless the session ended during that call.
     {
@@ -73,7 +76,7 @@ int main() {
         };
         CHECK(!b.open() && b.state() == State::fault && a.faults == 1);
     }
-    for (unsigned n = 8; n <= 14; ++n) {
+    for (unsigned n = 9; n <= 16; ++n) {
         sdk::reset();
         Authority a;
         IdfPagerI2cBus b(a);
@@ -97,7 +100,7 @@ int main() {
         auto h = b.handles();
         ++a.epoch;
         CHECK(!b.continuity_epoch(h.charger) && b.state() == State::fault && a.faults == 1 &&
-              sdk::calls == 7 && !b.close(true));
+              sdk::calls == 8 && !b.close(true));
     }
     std::cout << "Pager I2C allocator: fixed bus/address/speed, exact resource lifetime, fail-stop "
                  "and release order\n";

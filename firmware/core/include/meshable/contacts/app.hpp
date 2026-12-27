@@ -8,12 +8,15 @@
 // 15 rows (set_rows). Views are described once as ui::Page and laid out per
 // device. One owner task calls service(), input() and draw(); nothing blocks.
 #include "chat.hpp"
+#include "check_pages.hpp"
 #include "core_channels.hpp"
 #include "join.hpp"
+#include "keys.hpp"
 #include "look.hpp"
 #include "nfc.hpp"
 #include "radio_starts.hpp"
 #include "records.hpp"
+#include "time_pages.hpp"
 #include "way.hpp"
 #include "../mesh/meshcore_node.hpp"
 #include "../sound/chime.hpp"
@@ -23,23 +26,9 @@
 #include <cstdio>
 #include <initializer_list>
 #include <new>
+#include <utility>
 
 namespace meshable::contacts {
-
-enum class Key : std::uint8_t { up, down, select, back, erase, character };
-
-// How the host's own controls are named on screen.
-struct KeyLabels {
-    const char* move;
-    const char* select;
-    const char* back;
-    const char* send;
-    const char* older;             // scrolls the conversation back
-    const char* typing = nullptr;  // how to get symbols and capitals, if not by keys alone
-};
-inline constexpr KeyLabels pager_keys{"Wheel", "Enter",    "ALT",
-                                      "Enter", "Wheel up", "ALT+key: 1 ? !  CAPS: Aa"};
-inline constexpr KeyLabels deck_keys{"Roll", "Click", "Left", "Enter", "Up"};
 
 // Capitals on a keyboard that has only small letters: for the next letter, or
 // until switched off. The host decides, the text cursor shows it (v0.1.246).
@@ -69,6 +58,8 @@ public:
         way,        // which devices messages to a contact travel over (v0.1.250)
         channel,    // one private MeshCore channel: share or leave it (v0.1.250)
         clear,      // delete messages: one conversation's, or all (v0.1.252)
+        time,       // what time it is, and the time zone (v0.1.253)
+        check,      // what works on this device (v0.1.254)
         unreadable  // saved data this version cannot read (v0.1.249)
     };
     // `starting`: wanted, but not running yet. `paused`: not started because
@@ -124,7 +115,9 @@ public:
     // Characters go into a message, a name or a channel now.
     bool typing() const noexcept {
         return view_ == View::chat || view_ == View::channels ||
-               (view_ == View::setup && setup_step_ == 1);
+               (view_ == View::setup && setup_step_ == 1) ||
+               (view_ == View::time && time_pages_.typing()) ||
+               (view_ == View::check && check_pages_.typing());
     }
     void show_capitals(Capitals c) noexcept { capitals_ = c; }
     // Sound (v0.1.246). The host owns the speaker: it plays what take_chime()
@@ -171,6 +164,60 @@ public:
     // public key, the MeshCore identity); the inline one by default.
     void attach_worker(mesh::Worker& worker) noexcept { worker_ = &worker; }
     void attach_nfc(Nfc* nfc) noexcept { nfc_ = nfc; }
+    // The device's clock (v0.1.253). Without one, or while it is not set,
+    // messages say how long ago they came.
+    void attach_clock(clocks::Clock* clock) noexcept { clock_ = clock; }
+    // The time for a status row, or nothing while it is not known.
+    void clock_text(char* out, std::size_t size) const noexcept {
+        const auto m = clock_ ? clock_->here(now_) : std::nullopt;
+        if (m)
+            clocks::time_words(*m, clock_->look().hours24, out, size);
+        else if (size)
+            out[0] = 0;
+    }
+    // ---- the device check (v0.1.254) ------------------------------------------
+    // The report the check shows and fills; check_service.hpp feeds it.
+    void attach_checks(checks::Report* report) noexcept { checks_ = report; }
+    // The user is trying this part now: the host makes it heard, felt or seen,
+    // whatever the settings say.
+    bool trying(checks::Part part) const noexcept {
+        return view_ == View::check && active_ && check_pages_.trying(part);
+    }
+    bool take_check_chime() noexcept { return check_pages_.take(CheckPages::Wish::chime); }
+    bool take_check_shake() noexcept { return check_pages_.take(CheckPages::Wish::shake); }
+    bool take_check_done() noexcept { return check_pages_.take(CheckPages::Wish::tell); }
+    // The keyboard light: as the host means it, or blinking while it is tried.
+    bool key_light(bool wanted) const noexcept {
+        return trying(checks::Part::light) ? now_ / 600 % 2 == 0 : wanted;
+    }
+    // A tap at this distance from the middle of the words to tap, in pixels.
+    std::size_t check_column() const noexcept { return check_pages_.target_column(); }
+    void check_touched(int x, int y) noexcept {
+        if (checks_) check_pages_.touched(x, y, *checks_);
+    }
+    // What the report is made of.
+    struct Traffic {
+        std::uint32_t sent{}, heard{};
+    };
+    Traffic radio_traffic() const noexcept {
+        if (core_ && core_->running())
+            return {core_->stats().sent, core_->stats().received + core_->stats().ignored};
+        if (lora_) return {lora_->stats().sent, lora_->stats().received + lora_->stats().ignored};
+        return {};
+    }
+    struct Battery {
+        unsigned percent{};
+        bool external{};
+    };
+    std::optional<Battery> battery() const noexcept { return battery_; }
+    Sound sound_state() const noexcept { return sound_; }
+    unsigned volume() const noexcept { return volume_; }
+    Toggle vibration_state() const noexcept { return vibration_; }
+    KeyLight key_light_state() const noexcept { return key_light_; }
+    bool reads_tags() const noexcept { return nfc_; }
+    Identity identity() const noexcept { return where_; }
+    const clocks::Clock* clock() const noexcept { return clock_; }
+
     // Device builds show a short first-run setup when the app first opens.
     void set_first_run_setup(bool on) noexcept { setup_enabled_ = on; }
 
@@ -203,6 +250,7 @@ public:
     // owner's own messages are sent as always.
     void set_battery(unsigned percent, bool external_power) noexcept {
         battery_low_ = !external_power && percent < (battery_low_ ? 20u : 15u);
+        battery_ = Battery{percent, external_power};
     }
     bool battery_low() const noexcept { return battery_low_; }
     // Shown on the first screen for a while, e.g. why the device restarted.
@@ -429,7 +477,9 @@ public:
             in_flight_ = 0;
         }
         service_lora();
+        service_clock();
         service_tag();
+        service_check();
         if ((power_ == Power::on && !in_flight_) || lora_running()) send_next();
         if (view_ == View::chat && active_) chat_.read(selected_);
         keep_chats();
@@ -507,6 +557,12 @@ private:
             case View::clear:
                 clear_input(key);
                 break;
+            case View::time:
+                time_input(key, c);
+                break;
+            case View::check:
+                check_input(key, c);
+                break;
             case View::unreadable:
                 unreadable_input(key);
                 break;
@@ -569,6 +625,12 @@ public:
             case View::clear:
                 draw_clear(page);
                 break;
+            case View::time:
+                if (clock_) time_pages_.draw(page, *clock_, now_, keys_);
+                break;
+            case View::check:
+                if (checks_) check_pages_.draw(page, *checks_, check_peers(), keys_);
+                break;
             case View::unreadable:
                 draw_unreadable(page);
                 break;
@@ -597,6 +659,8 @@ public:
     std::size_t cursor() const noexcept { return cursor_; }
     const MessageText& draft() const noexcept { return draft_; }
     bool storage_ok() const noexcept { return store_ok_; }
+    // The last save went well, too (v0.1.254).
+    bool saving() const noexcept { return store_ok_ && !save_failed_; }
 
 private:
     struct Candidate {
@@ -614,7 +678,9 @@ private:
         vibration,
         everyone,
         network,
-        channel
+        channel,
+        time,
+        check
     };
 
     // ---- lifecycle ---------------------------------------------------------
@@ -725,6 +791,8 @@ private:
         if (lora_) (void)lora_->forget_identity();
         if (core_) (void)core_->forget_identity();
         stop_tag();
+        check_pages_.leave();
+        service_check();
         power_off();
         return true;
     }
@@ -792,6 +860,9 @@ private:
         auto* core = core_;
         auto* nfc = nfc_;
         auto* worker = worker_;
+        auto* clock = clock_;
+        auto* checks = checks_;
+        const auto battery = battery_;
         const auto arrivals = arrivals_, codes = codes_, wakes = wakes_;
         const auto radio = radio_;
         const bool battery_low = battery_low_;
@@ -811,6 +882,9 @@ private:
         core_ = core;
         nfc_ = nfc;
         worker_ = worker;
+        clock_ = clock;
+        checks_ = checks;
+        battery_ = battery;
         arrivals_ = arrivals;
         codes_ = codes;
         wakes_ = wakes;
@@ -846,7 +920,8 @@ private:
 
     void persist() noexcept {
         if (!store_ok_) return;
-        if (!store_->save(saved_)) note("Could not save contacts.", View::list);
+        save_failed_ = !store_->save(saved_);
+        if (save_failed_) note("Could not save contacts.", View::list);
     }
     // Kept in memory only if this fails.
     void save_blob(const char* name, const std::uint8_t* data, std::size_t size) noexcept {
@@ -1416,9 +1491,9 @@ private:
         return (everyone_item() ? 1 : 0) + channel_count();
     }
     std::size_t items() const noexcept {
-        return first_person_row() + saved_.book.size() + 3 + (extra_ ? 1 : 0) +
-               (sound_ != Sound::absent ? 1 : 0) + (vibration_ != Toggle::absent ? 1 : 0) +
-               (key_light_ != KeyLight::absent ? 1 : 0);
+        return first_person_row() + saved_.book.size() + 3 + (clock_ ? 1 : 0) + (checks_ ? 1 : 0) +
+               (extra_ ? 1 : 0) + (sound_ != Sound::absent ? 1 : 0) +
+               (vibration_ != Toggle::absent ? 1 : 0) + (key_light_ != KeyLight::absent ? 1 : 0);
     }
     Item item(std::size_t i, std::size_t& contact) const noexcept {
         if (everyone_item()) {
@@ -1440,6 +1515,8 @@ private:
                    : i == 1 ? (network_item() ? Item::network : Item::settings)
                             : Item::power;
         i -= 3;
+        if (clock_ && i-- == 0) return Item::time;
+        if (checks_ && i-- == 0) return Item::check;
         if (extra_ && i-- == 0) return Item::extra;
         if (sound_ != Sound::absent && i-- == 0) return Item::sound;
         return i == 0 && vibration_ != Toggle::absent ? Item::vibration : Item::light;
@@ -1499,6 +1576,14 @@ private:
                 break;
             case Item::power:
                 set_bluetooth(power_ == Power::off || power_ == Power::failed);
+                break;
+            case Item::time:
+                view_ = View::time;
+                time_pages_.open(*clock_, saved_.settings.meshtastic.region);
+                break;
+            case Item::check:
+                view_ = View::check;
+                check_pages_.open(*checks_);
                 break;
             case Item::extra:
                 extra_requested_ = true;
@@ -1700,6 +1785,130 @@ private:
         answers(p, {{ui::violet, ui::ic::chat, "Keep them"},
                     {ui::coral, ui::ic::cross, "Delete them"}});
         keys_hint(p, "choose");
+    }
+
+    // ---- the time (v0.1.253) -----------------------------------------------------
+    // Brings what the mesh said to the clock, the clock's time to MeshCore,
+    // which stamps every message with it, and to this run's messages.
+    void service_clock() noexcept {
+        if (!clock_) return;
+        if (lora_)
+            if (const auto told = lora_->take_time()) clock_->heard(told->from, told->utc, now_);
+        const auto utc = clock_->at(now_);
+        if (utc && core_) core_->set_time(utc);
+        chat_.stamp(utc, now_);
+    }
+    void time_input(Key key, char c) noexcept {
+        if (key == Key::up || key == Key::down)
+            move(time_pages_.cursor(), time_pages_.rows(), key == Key::down);
+        else if (!clock_ || !time_pages_.input(key, c, *clock_, now_))
+            view_ = View::list;
+    }
+    // ---- the device check (v0.1.254) ---------------------------------------------
+    // Contacts that can be asked over LoRa for a sign of life: a trace route,
+    // which Meshtastic devices answer by themselves. MeshCore has nothing like
+    // it for a person, so there only what was heard counts.
+    CheckPages::Peers check_peers() const noexcept {
+        CheckPages::Peers out{};
+        for (std::size_t i = 0; i < saved_.book.size() && out.size < out.name.size(); ++i)
+            if (const auto& c = *saved_.book.at(i); askable(c))
+                out.name[out.size++] = c.card.name.chars.data();
+        return out;
+    }
+    bool askable(const Contact& c) const noexcept { return mt_running() && lora_reaches(c); }
+    void check_input(Key key, char c) noexcept {
+        if (!checks_) {
+            view_ = View::list;
+            return;
+        }
+        const auto peers = check_peers();
+        if ((key == Key::up || key == Key::down) && !check_pages_.rolling())
+            move(check_pages_.cursor(), check_pages_.rows(peers), key == Key::down);
+        else if (!check_pages_.input(key, c, *checks_, peers, now_))
+            view_ = View::list;
+    }
+    void service_check() noexcept {
+        using Wish = CheckPages::Wish;
+        if (!checks_) return;
+        if (view_ != View::check) check_pages_.leave();
+        check_pages_.service(now_);
+        if (check_pages_.take(Wish::stop_tag) && nfc_) {
+            nfc_->stop();
+            check_tag_ = false;
+        }
+        if (check_pages_.take(Wish::read_tag) && nfc_) {
+            check_tag_ = nfc_->start_read();
+            if (!check_tag_) check_pages_.tag(Nfc::Result::unavailable, *checks_);
+        }
+        if (check_tag_) {
+            std::array<std::uint8_t, 888> area{};
+            std::size_t size = 0;
+            const auto r = nfc_->poll(area.data(), area.size(), size);
+            if (r != Nfc::Result::pending) {
+                nfc_->stop();
+                check_tag_ = false;
+                check_pages_.tag(r, *checks_);
+            }
+        }
+        if (check_pages_.take(Wish::ask)) {
+            check_node_ = 0;
+            std::size_t left = check_pages_.peer();
+            for (std::size_t i = 0; i < saved_.book.size() && !check_node_; ++i)
+                if (const auto& c = *saved_.book.at(i); askable(c) && left-- == 0)
+                    check_node_ = c.card.node;
+            check_asked_ = false;
+        }
+        if (check_node_) ask_for_check();
+    }
+    // Asks as soon as the node allows it, then waits for what comes of it.
+    void ask_for_check() noexcept {
+        using State = mesh::Node::Trace::State;
+        if (!trying(checks::Part::radio) || !mt_running()) {
+            check_node_ = 0;
+            check_pages_.answered(false, nullptr, *checks_);
+            return;
+        }
+        if (!check_asked_) {
+            check_asked_ = lora_->trace(check_node_);
+            return;
+        }
+        const auto& t = lora_->tracing();
+        if (t.node == check_node_ && t.state == State::waiting) return;
+        const bool known = t.node == check_node_ && t.state == State::known;
+        const auto heard =
+            known ? t.route.back.heard(t.route.back.nodes) : mesh::meshtastic::signal_unknown;
+        const auto node = std::exchange(check_node_, 0u);
+        check_pages_.answered(known || (t.node == node && t.state == State::reached),
+                              heard == mesh::meshtastic::signal_unknown ? nullptr : &heard,
+                              *checks_);
+    }
+    // When a message was written or came: "19:35" or "7:35 PM" where the clock
+    // and the zone are known, else how long ago ("5 min"). Nothing when it is
+    // from before a restart and nobody knew the time then.
+    void when_words(const Entry& e, char* out, std::size_t size) const noexcept {
+        const auto here = clock_ ? clock_->here_at(e.when) : std::nullopt;
+        const auto utc = clock_ ? clock_->at(now_) : 0;
+        if (size) out[0] = 0;
+        if (here)
+            clocks::time_words(*here, clock_->look().hours24, out, size);
+        else if (!e.earlier)
+            clocks::age_words((now_ - e.created) / 1000, out, size);
+        else if (e.when && utc >= e.when)
+            clocks::age_words(utc - e.when, out, size);
+    }
+    // The line above the first message of a day, unless that day is today.
+    // `before`: the message above it, if any.
+    bool day_line(const Entry* before, const Entry& e, char* out, std::size_t size) const noexcept {
+        const auto today = clock_ ? clock_->here(now_) : std::nullopt;
+        const auto day = clock_ ? clock_->here_at(e.when) : std::nullopt;
+        if (!today || !day) return false;
+        const auto last = before ? clock_->here_at(before->when) : std::nullopt;
+        if (last ? last->days == day->days : day->days == today->days) return false;
+        char words[24];
+        clocks::day_words(*day, *today, clock_->look().hours24, words, sizeof words);
+        const auto pad = (ui::page_cols - std::strlen(words)) / 2;
+        fit(out, size, "%*s%s", static_cast<int>(pad), "", words);
+        return true;
     }
 
     // ---- the way to a contact (v0.1.250) ---------------------------------------
@@ -2424,6 +2633,14 @@ private:
                                   ? "Turn Bluetooth on"
                                   : "Turn Bluetooth off");
                     break;
+                case Item::time:
+                    clock_text(right, sizeof right);
+                    at =
+                        menu(p, focus, ui::amber, ui::ic::clock, "Time", *right ? right : "set up");
+                    break;
+                case Item::check:
+                    at = menu(p, focus, ui::amber, ui::ic::checks, "Check this device");
+                    break;
                 case Item::extra:
                     at = menu(p, focus, ui::amber, ui::ic::tools, extra_);
                     break;
@@ -2777,6 +2994,20 @@ private:
         return e.direction == Direction::outgoing ? "Invitation to my network"
                                                   : "Invitation to their network";
     }
+    // One message as the lines it takes: its day where that changes, then the
+    // bubble with the time beside it.
+    void message_lines(std::size_t i, bool channel, Wrapped& w) const noexcept {
+        w = Wrapped{};
+        const auto& e = *chat_.at(i);
+        const Entry* before = nullptr;
+        for (std::size_t k = i; !before && k-- > 0;)
+            if (chat_.at(k)->peer == e.peer) before = chat_.at(k);
+        w.day = day_line(before, e, w.rows[0].data(), w.rows[0].size());
+        w.count = w.day ? 1 : 0;
+        char when[12];
+        when_words(e, when, sizeof when);
+        wrap(e, bubble_text(e, channel), when, channel, w);
+    }
     void draw_chat(ui::Page& p) const noexcept {
         const auto* c = current();
         if (!c) return;
@@ -2807,14 +3038,12 @@ private:
         std::size_t used = 0, skipped = 0, first = none, last = none, drop = 0;
         Wrapped w{};
         for (std::size_t i = chat_.size(); i-- > 0 && used < keep;) {
-            const auto* e = chat_.at(i);
-            if (e->peer != c->card.id) continue;
+            if (chat_.at(i)->peer != c->card.id) continue;
             if (skipped < scroll_) {
                 ++skipped;
                 continue;
             }
-            w = Wrapped{};
-            wrap(*e, bubble_text(*e, channel), channel, w);
+            message_lines(i, channel, w);
             if (last == none) last = i;
             first = i;
             drop = used + w.count > keep ? used + w.count - keep : 0;
@@ -2827,12 +3056,10 @@ private:
         }
         if (chat_.count(c->card.id) == 0) p.add(Role::muted, "No messages yet. Say hello.");
         for (std::size_t i = first; first != none && i <= last; ++i) {
-            const auto* e = chat_.at(i);
-            if (e->peer != c->card.id) continue;
-            w = Wrapped{};
-            wrap(*e, bubble_text(*e, channel), channel, w);
+            if (chat_.at(i)->peer != c->card.id) continue;
+            message_lines(i, channel, w);
             for (std::size_t k = i == first ? drop : 0; k < w.count; ++k)
-                p.add(Role::text, w.rows[k].data());
+                p.add(w.day && k == 0 ? Role::muted : Role::text, w.rows[k].data());
         }
         p.bottom = true;
         p.pack_bottom = true;
@@ -5270,6 +5497,15 @@ private:
     // Conversations on the card (v0.1.252).
     bool chats_loaded_{}, clear_all_{};
     std::uint32_t kept_epoch_{}, kept_erasures_{};
+    // The time (v0.1.253).
+    clocks::Clock* clock_{};
+    TimePages time_pages_{};
+    // The device check (v0.1.254).
+    checks::Report* checks_{};
+    CheckPages check_pages_{};
+    std::uint32_t check_node_{};
+    bool check_asked_{}, check_tag_{}, save_failed_{};
+    std::optional<Battery> battery_{};
 };
 
 }  // namespace meshable::contacts

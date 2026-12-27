@@ -21,11 +21,12 @@ class Boot {
 public:
     explicit Boot(contacts::App& app) noexcept : startup_(trail, app), app_(app) {}
     void begin() noexcept {
-        const auto report = startup_.begin(cause());
+        report_ = startup_.begin(cause());
         char text[160];
-        RestartTrail::describe(report, text, sizeof text);
+        RestartTrail::describe(report_, text, sizeof text);
         ESP_LOGI("meshable", "Start reason: %s", text);
     }
+    const RestartTrail::Report& report() const noexcept { return report_; }
     void step(bool visible) noexcept {
         const auto now = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         startup_.step(visible, now);
@@ -48,6 +49,7 @@ public:
 private:
     contacts::Startup startup_;
     contacts::App& app_;
+    RestartTrail::Report report_{};
     bool stack_logged_{};
     unsigned radio_logged_{};
 };

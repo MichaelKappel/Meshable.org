@@ -34,6 +34,22 @@ class CapabilityTests(unittest.TestCase):
         self.assertNotIn('/status#cap-release', contribute)
         self.assertEqual(next(c for c in CAPABILITIES if c.id == 'release').maturity, 'locked')
 
+    def test_words_match_what_was_seen(self):
+        # v0.1.254: the table is for people who own a device. "Seen" is only
+        # what the owner reported (.uai/progress.uai); all else says plainly
+        # that nobody has tried it, and nothing is written in workshop terms.
+        for c in CAPABILITIES:
+            if c.maturity == 'seen':
+                self.assertIn(c.id, ('messaging', 'controls', 'board', 'native-build'))
+            elif c.id not in ('portal', 'security', 'release'):
+                self.assertRegex(c.evidence, 'device yet|not on a device|untested on', c.id)
+            text = ' '.join((c.title, c.evidence, c.next_step, c.contribution))
+            self.assertLess(len(c.evidence), 460, c.id)
+            for word in ('SDK', 'double', 'receipt-bound', 'epoch', 'synthetic', 'host-tested', 'detached', 'custody', 'G0', 'G1'):
+                self.assertNotIn(word, text)
+            page, _, anchor = c.guide.partition('#')
+            self.assertIn(f'id="{anchor}"' if anchor else '<main', self.portal.page(page))
+
     def test_radio_evidence_is_not_physical_support(self):
         # v0.1.215: a real LR1121 driver and Meshtastic node replace the
         # detached probe, but nothing has been observed over the air.
@@ -41,7 +57,7 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(radio.maturity, 'unvalidated')
         self.assertIn('untested on hardware', radio.evidence)
         self.assertIn('official Meshtastic classes', radio.evidence)
-        self.assertIn('run MeshCore', radio.evidence)
+        self.assertIn('MeshCore\'s own code', radio.evidence)
         self.assertIn('one network at a time', radio.evidence)
         self.assertIn('untested on air', radio.evidence)
         self.assertIn('SX1262', radio.evidence)

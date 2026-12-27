@@ -38,6 +38,11 @@ struct Entry {
     // Bluetooth a message has two while LoRa runs MeshCore. 0: none.
     std::uint32_t also{};
     std::uint64_t id{}, created{}, due{};
+    // When it was written or came, in Unix seconds (v0.1.253); 0: not known.
+    // Of this run, stamp() keeps it in step with the device's clock; `earlier`:
+    // read from a card, which says when.
+    std::uint32_t when{};
+    bool earlier{};
     MessageText text{};
 };
 
@@ -88,6 +93,7 @@ public:
         Entry& e = *make_room();
         e = kept;
         e.created = e.due = now;
+        e.earlier = true;
         if (e.direction == Direction::incoming) {
             remember(e);
             return true;
@@ -226,6 +232,8 @@ public:
         e->failure = Failure::none;
         e->attempts = 0;
         e->created = e->due = now;
+        e->when = 0;
+        e->earlier = false;
         ++epoch_;
         return true;
     }
@@ -302,6 +310,24 @@ public:
             }
         for (auto& s : seen_)
             if (s.peer == from) s.peer = to;
+    }
+
+    // The clock says it is `utc` now (0: it does not know): the messages of
+    // this run get their time from how long ago they were. A card is written
+    // again when one had none or the clock was really wrong, not for a second.
+    void stamp(std::uint32_t utc, std::uint64_t now) noexcept {
+        if (!utc) return;
+        constexpr std::uint32_t small = 60;
+        for (std::size_t i = 0; i < size_; ++i) {
+            auto& e = items_[(head_ + i) % capacity];
+            if (e.earlier) continue;
+            const auto when =
+                static_cast<std::uint32_t>(utc - (now > e.created ? now - e.created : 0) / 1000);
+            const auto off = when > e.when ? when - e.when : e.when - when;
+            if (off <= 1) continue;  // the same moment, rounded another way
+            if (off > small) ++epoch_;
+            e.when = when;
+        }
     }
 
     // The outgoing message with this token, if still kept.

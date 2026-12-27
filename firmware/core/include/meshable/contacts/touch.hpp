@@ -151,6 +151,17 @@ TapResult tap(AppT& app, ui::Screen& screen, std::size_t row, std::uint64_t now_
     return TapResult::none;
 }
 
+// While the touch screen is being tried (v0.1.254) a tap goes to that page
+// with its distance from the words it should have hit. False: not now.
+inline bool check_tap(App& app, ui::Screen& screen, int x, int y) {
+    if (!app.trying(checks::Part::touch)) return false;
+    app.draw(screen);
+    const int row = focus_row(screen), column = static_cast<int>(app.check_column());
+    if (row >= 0)
+        app.check_touched(x - column * 8, y - (row * Gestures::row_px + Gestures::row_px / 2));
+    return true;
+}
+
 // A swipe moves the list: finger up shows what is below, as on a phone.
 template <class AppT>
 void swipe(AppT& app, const Gestures::Result& g, std::uint64_t now_ms) {

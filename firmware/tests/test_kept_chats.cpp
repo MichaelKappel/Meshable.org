@@ -37,9 +37,10 @@ Bytes payload(const DeviceId& owner, const Chat& chat) {
     b.resize(chat_file::encode(owner, chat, b.data(), b.size()));
     return b;
 }
-bool reads(const DeviceId& owner, const Bytes& b, Chat& out) {
+bool reads(const DeviceId& owner, const Bytes& b, Chat& out,
+           std::uint8_t version = chat_file::kind.version) {
     const Bytes exact(b.begin(), b.end());  // ASan sees a read past the end
-    return chat_file::decode(owner, exact.data(), exact.size(), out, 5000);
+    return chat_file::decode(owner, exact.data(), exact.size(), out, 5000, version);
 }
 
 // ---- the file -----------------------------------------------------------------
@@ -50,14 +51,17 @@ void byte_by_byte() {
     const auto token = chat->queue(person(3), words("Yo"), 0x99, 2);
     REQUIRE(token.has_value());
     CHECK(chat->passed_on(*token) && chat->delivered(*token, true));
+    chat->stamp(0x6b2f4d18u, 2);  // both of the same second
     Bytes want(16, 1);
     const Bytes first{2,    0,    0,                                   // unread; received; -
                       0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11,  // number
-                      0xd4, 0xc3, 0xb2, 0xa1};                         // and on MeshCore
+                      0xd4, 0xc3, 0xb2, 0xa1,                          // and on MeshCore
+                      0x18, 0x4d, 0x2f, 0x6b};                         // when it came
     want.insert(want.end(), first.begin(), first.end());
     want.insert(want.end(), 16, 2);
     want.insert(want.end(), {2, 'H', 'i'});
-    want.insert(want.end(), {1 | 4 | 8, 3, 0, 0x99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    want.insert(want.end(),
+                {1 | 4 | 8, 3, 0, 0x99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x18, 0x4d, 0x2f, 0x6b});
     want.insert(want.end(), 16, 3);
     want.insert(want.end(), {2, 'Y', 'o'});
     CHECK(payload(person(1), *chat) == want);
@@ -68,7 +72,8 @@ void byte_by_byte() {
     const auto &in = *back->at(0), &out = *back->at(1);
     CHECK(in.direction == Direction::incoming && in.status == Status::received && in.unread &&
           in.id == 0x1122334455667788u && in.also == 0xa1b2c3d4u && in.peer == person(2) &&
-          in.text.view() == "Hi" && !in.proven && !in.passed_on);
+          in.text.view() == "Hi" && !in.proven && !in.passed_on && in.when == 0x6b2f4d18u &&
+          in.earlier);
     CHECK(out.direction == Direction::outgoing && out.status == Status::delivered && out.proven &&
           out.passed_on && !out.unread && out.id == 0x99 && out.peer == person(3) && out.token);
     CHECK(back->unread() == 1 && back->epoch() == 0 && back->erasures() == 0);
@@ -83,7 +88,7 @@ void byte_by_byte() {
         auto none = std::make_unique<Chat>();
         CHECK(!reads(owner, bytes, *none) && none->size() == 0);
     }
-    const std::size_t seams[] = {16, 16 + 34};  // after the owner, after a message
+    const std::size_t seams[] = {16, 16 + 38};  // after the owner, after a message
     for (std::size_t n = 0; n < want.size(); ++n) {
         auto cut = std::make_unique<Chat>();
         const bool seam = n == seams[0] || n == seams[1];
@@ -99,17 +104,30 @@ void byte_by_byte() {
     };
     CHECK(refuses(16, 16) && refuses(17, 5) && refuses(18, 9));  // no such flag, state, failure
     CHECK(refuses(16, 3) && refuses(17, 1));                     // sent, but received; the reverse
-    CHECK(refuses(47, 0) && refuses(48, 31) && refuses(49, 127));
-    CHECK(refuses(47, 201));
+    CHECK(refuses(51, 0) && refuses(52, 31) && refuses(53, 127));
+    CHECK(refuses(51, 201));
     // The last of each kind is one of them.
     auto last = want;
-    last[50] = 15;
-    last[51] = 4;
-    last[52] = static_cast<std::uint8_t>(Failure::too_long);
+    last[54] = 15;
+    last[55] = 4;
+    last[56] = static_cast<std::uint8_t>(Failure::too_long);
     auto kept = std::make_unique<Chat>();
     REQUIRE(reads(person(1), last, *kept) && kept->size() == 2);
     CHECK(kept->at(1)->status == Status::failed && kept->at(1)->failure == Failure::too_long &&
           kept->at(1)->unread && kept->at(1)->proven);
+
+    // As v0.1.252 wrote them, without the times: read whole, times not known.
+    auto before = want;
+    before.erase(before.begin() + 16 + 38 + 15, before.begin() + 16 + 38 + 19);
+    before.erase(before.begin() + 16 + 15, before.begin() + 16 + 19);
+    auto old = std::make_unique<Chat>();
+    REQUIRE(reads(person(1), before, *old, 1) && old->size() == 2);
+    CHECK(old->at(0)->text.view() == "Hi" && old->at(0)->when == 0 && old->at(0)->earlier &&
+          old->at(1)->text.view() == "Yo" && old->at(1)->peer == person(3));
+    old->stamp(0x6b2f4d18u, 9000);  // nobody knows when that was
+    CHECK(old->at(0)->when == 0 && old->epoch() == 0);
+    auto mixed = std::make_unique<Chat>();
+    CHECK(!reads(person(1), before, *mixed) && mixed->size() == 0);
 }
 
 void every_state() {
@@ -168,12 +186,17 @@ void largest() {
     more.insert(more.end(), b.begin() + 16, b.begin() + 16 + chat_file::message_max);
     auto full = std::make_unique<Chat>();
     CHECK(reads(person(1), more, *full) && full->size() == Chat::capacity);
-    // A later format is told from damage.
-    file[4] = 2;
+    CHECK(f.version == 2);
+    // A later format is told from damage, and so is one that never was.
+    file[4] = 3;
     CHECK(card_file::read(chat_file::kind, file.data(), file.size()).state ==
           card_file::Check::damaged);
     const auto sum = crc32(file.data(), file.size() - 4);
     card_file::put32(file.data() + file.size() - 4, sum);
+    CHECK(card_file::read(chat_file::kind, file.data(), file.size()).state ==
+          card_file::Check::newer);
+    file[4] = 0;
+    card_file::put32(file.data() + file.size() - 4, crc32(file.data(), file.size() - 4));
     CHECK(card_file::read(chat_file::kind, file.data(), file.size()).state ==
           card_file::Check::newer);
 }

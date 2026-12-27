@@ -88,6 +88,18 @@ class ManualTests(unittest.TestCase):
                      'firmware/tests/test_meshtastic.cpp', 'firmware/tests/test_meshcore.cpp'):
             self.assertIn(path.rsplit('/', 1)[-1].replace('.cpp', ''), developer)
             self.assertTrue((ROOT / path).is_file(), path)
+        # The reference table names files and tests that exist (v0.1.253).
+        table = developer[developer.index('id="reference"'):]
+        files = re.findall(r'<code title="([^"]+)">([^<]+)</code>', table)
+        self.assertGreater(len(files), 20)
+        for path, name in files:
+            self.assertTrue((ROOT / path).is_file(), path)
+            self.assertEqual(path.rsplit('/', 1)[-1], name)
+        tests = set(re.findall(r'<code>([a-z0-9_]+)</code>', table))
+        self.assertGreater(len(tests), 25)
+        cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
+        for name in tests:
+            self.assertIn(name, cmake)
         # Newest first, and the version on this page is the newest.
         listed = re.findall(r'<dt>v(0\.1\.\d+)</dt>', self.portal.page('/releases'))
         self.assertEqual(listed[0], SOURCE_VERSION)
@@ -103,7 +115,7 @@ class ManualTests(unittest.TestCase):
             self.assertEqual(body.count(f'id="{anchor}"'), 1)
         self.assertEqual(sorted(re.findall('data-chime="([a-z]+)"', body)), ['channel', 'message', 'paired', 'pairing', 'timer'])
         self.assertIn('src="/static/sounds.js', chapter)
-        self.assertIn('have not been tried on a device yet', chapter)
+        self.assertIn('has only been tested on a computer', chapter)
         # The key map matches the firmware's table, key by key.
         shown = {unescape(k): unescape(s) for k, s in re.findall('<span class="key"><b>(.*?)</b><i>(.*?)</i></span>', body)}
         source = (ROOT / 'firmware/native-idf/main/pager_panel_startup.hpp').read_text(encoding='utf-8')
@@ -117,6 +129,60 @@ class ManualTests(unittest.TestCase):
         self.assertIn('Three calls. Someone is waiting for your answer.', guide)
         self.assertNotIn('data-chime', guide)
         self.assertNotIn('sound-volume"', guide)
+
+    def test_time_section(self):
+        # v0.1.253: what the manual tells people to choose is what the device
+        # and the installer page show, and the numbers are the program's.
+        page = self.portal.page('/docs/device')
+        section = page[page.index('id="time"'):page.index('id="sounds"')]
+        firmware = ROOT / 'firmware/core/include/meshable'
+        pages = (firmware / 'contacts/time_pages.hpp').read_text(encoding='utf-8')
+        for words in ('Time zone', 'Set it by hand'):
+            self.assertIn(f'<strong>{words}</strong>', section)
+            self.assertIn(f'"{words}"', pages)
+        self.assertIn('digits = 12', pages)
+        self.assertIn('twelve numbers', section)
+        self.assertIn('<strong>Monitor USB</strong>', section)
+        self.assertIn('Monitor USB', self.portal.page('/install'))
+        self.assertIn('from your computer', (firmware / 'clock/words.hpp').read_text(encoding='utf-8'))
+        zones = (firmware / 'clock/zones.hpp').read_text(encoding='utf-8')
+        rows = re.findall(r'^    \{"[^"]+", \{-?\d+, Summer::\w+\}\},$', zones, re.M)
+        self.assertIn(f'{len(rows)} time zones', self.portal.page('/releases'))
+        self.assertIn('not to this website', section)
+        self.assertIn('this website does not receive them', self.portal.page('/privacy'))
+
+    def test_device_check(self):
+        # v0.1.254: the firmware's report, the installer page that reads it and
+        # the manual that explains it use the same words.
+        firmware = ROOT / 'firmware/core/include/meshable'
+        report = (firmware / 'check/report.hpp').read_text(encoding='utf-8')
+        script = (ROOT / 'backend/app/static/device-health.js').read_text(encoding='utf-8')
+        def words(name):
+            return re.findall(r'"(\w+)"', report.split(f'{name}[')[1].split('{', 1)[1].split('}')[0])
+        parts, results = words('part_keys'), words('result_keys')
+        self.assertEqual(len(parts), 16)
+        shown = script.split('const parts')[1].split('}));')[0]
+        self.assertEqual(re.findall(r"\b(\w+): '", shown), parts)
+        told = script.split('const results')[1].split('}));')[0]
+        self.assertEqual(sorted(re.findall(r'\b(\w+): \[', told)), sorted(set(results) - {'none'}))
+        request = re.search(r'check\[\] = "([^"]+)"', (firmware / 'clock/usb_line.hpp').read_text(encoding='utf-8'))
+        self.assertIn(f"request: '{request[1]}\\n'", script)
+        page = self.portal.page('/docs/device')
+        section = page[page.index('id="check"'):page.index('id="trouble"')]
+        pages = ''.join((firmware / 'contacts' / name).read_text(encoding='utf-8') for name in ('app.hpp', 'check_pages.hpp'))
+        for name in ('Check this device', 'Start the check'):
+            self.assertIn(f'<strong>{name}</strong>', section)
+            self.assertIn(f'"{name}"', pages)
+        self.assertIn('sentence = "Hi 12?!"', pages)
+        self.assertIn('Hi 12?!', section)
+        self.assertIn('targets = 3', pages)
+        self.assertIn('Tap three places', section)
+        installer = self.portal.page('/install')
+        for name in ('How your device is doing', 'Copy this report', 'Monitor USB'):
+            self.assertIn(f'<strong>{name}</strong>', section)
+            self.assertIn(name, installer)
+        self.assertIn('id="health"', installer)
+        self.assertIn('hidden', installer.split('id="health"')[1].split('>')[0])
 
     def test_private_networks_chapter(self):
         chapter = self.portal.page('/docs/private-networks')
@@ -187,7 +253,6 @@ class ManualTests(unittest.TestCase):
         self.assertIn('does not clear the missed counter',page)
         self.assertIn('href="/docs/messaging#read-cleanup"',self.portal.page('/support'))
         self.assertIn('reviewed cleanup of exact already-read inbox matches',self.portal.page('/status'))
-        self.assertIn('reviewed read-match cleanup',self.portal.page('/status'))
         self.assertIn('safe inbox cleanup',self.portal.page('/'))
         self.assertIn('chapter-messaging--read-cleanup',self.portal.page('/docs/offline'))
         self.assertEqual(self.portal.release_status(),{'releases':[],'flashing_enabled':False})
@@ -196,19 +261,16 @@ class ManualTests(unittest.TestCase):
         self.assertIn('href="/learn#lesson-contact"',self.portal.page('/docs/storage'))
         self.assertIn('href="/docs/storage#sender-label"',self.portal.page('/docs/messaging'))
         self.assertIn('chapter-storage--sender-label',self.portal.page('/docs/offline'))
-        self.assertIn('network-qualified label search',self.portal.page('/status'))
 
     def test_contact_conversation_discoverable(self):
         self.assertIn('id="contact-conversation"',self.portal.page('/docs/messaging'))
         self.assertIn('href="/docs/messaging#contact-conversation"',self.portal.page('/docs/storage'))
         self.assertIn('chapter-messaging--contact-conversation',self.portal.page('/docs/offline'))
-        self.assertIn('reviewed contact-to-conversation navigation',self.portal.page('/status'))
 
     def test_conversation_draft_discoverable(self):
         self.assertIn('id="conversation-draft"',self.portal.page('/docs/messaging'))
         self.assertIn('href="/docs/messaging#conversation-draft"',self.portal.page('/docs/storage'))
         self.assertIn('chapter-messaging--conversation-draft',self.portal.page('/docs/offline'))
-        self.assertIn('reviewed reopening of an exact matching saved conversation draft',self.portal.page('/status'))
         self.assertEqual(self.portal.release_status(),{'releases':[],'flashing_enabled':False})
 
     def test_prepared_i2c_guidance_discoverable(self):
@@ -228,8 +290,6 @@ class ManualTests(unittest.TestCase):
         self.assertIn('presence is unknown, not an empty or unformatted card',storage)
         self.assertIn('href="/docs/developer#i2c-continuity"',storage)
         self.assertIn('chapter-storage--sd-detect-continuity',self.portal.page('/docs/offline'))
-        self.assertIn('dual SD/I2C preparation checks',self.portal.page('/status'))
-        self.assertIn('Clock sampling checks bound I2C preparation without new I2C traffic',self.portal.page('/docs/developer'))
         self.assertEqual(self.portal.release_status(),{'releases':[],'flashing_enabled':False})
 
     def test_sd_clock_custody_discoverable(self):
@@ -238,8 +298,7 @@ class ManualTests(unittest.TestCase):
         self.assertIn('a refusal accompanied by lost ownership locks the session',storage)
         self.assertIn('href="/docs/developer#sd-clock-custody"',storage)
         self.assertIn('chapter-storage--sd-clock-custody',self.portal.page('/docs/offline'))
-        self.assertIn('time as unknown',self.portal.page('/docs/developer'))
-        self.assertIn('failed FAT authorization distinguishes clean refusal',self.portal.page('/status'))
+        self.assertIn('id="sd-clock-custody"',self.portal.page('/docs/developer'))
         self.assertEqual(self.portal.release_status(),{'releases':[],'flashing_enabled':False})
 
     def test_sealed_workspace_candidate_discoverable(self):
@@ -249,9 +308,8 @@ class ManualTests(unittest.TestCase):
         self.assertIn('not available in the normal simulator or installer', storage)
         self.assertIn('chapter-storage--sealed-workspace', self.portal.page('/docs/offline'))
         self.assertIn('sealed_workspace_integration', self.portal.page('/docs/developer'))
-        self.assertIn('isolated authenticated workspace envelope shared with native Mbed TLS candidate', self.portal.page('/status'))
         self.assertIn('native_sealed_workspace_stub_integration', self.portal.page('/docs/developer'))
-        self.assertIn('OpenSSL-backed API double', self.portal.page('/docs/developer'))
+        self.assertIn('use OpenSSL in place of the library on the device', self.portal.page('/docs/developer'))
         self.assertIn('no production provisioning', storage)
         self.assertEqual(self.portal.release_status(), {'releases': [], 'flashing_enabled': False})
 
@@ -271,5 +329,4 @@ class ManualTests(unittest.TestCase):
         self.assertIn('href="/docs/developer#task-return-contract"',storage)
         self.assertIn('chapter-storage--task-return',self.portal.page('/docs/offline'))
         self.assertIn('id="task-return-contract"',self.portal.page('/docs/developer'))
-        self.assertIn('persistent host executor with exact ticket return',self.portal.page('/status'))
         self.assertEqual(self.portal.release_status(),{'releases':[],'flashing_enabled':False})

@@ -124,6 +124,10 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 .device-facts dd:before{content:"✓";color:var(--accent);font-weight:700;flex:none}
 .device-facts dd.warn:before{content:"!";color:var(--warm);width:.8em;text-align:center}
 .device-facts dd.stop:before{content:"✕";color:#ff918f}
+.device-facts dd.open:before{content:"·";color:var(--muted);width:.8em;text-align:center}
+.device-facts dd.open{font-weight:400;color:var(--muted)}
+.health .device-facts{grid-template-columns:minmax(0,clamp(7rem,30%,11rem)) minmax(0,1fr);max-width:46rem}
+.health .device-buttons button{flex:0 0 auto;color:var(--ink);cursor:pointer}
 .device-buttons{margin:1rem 0 0}
 .device-buttons button{flex:1 1 12rem;margin:0}
 .device-buttons .danger{background:#7d2a26;color:#fff;border:1px solid #d0625a;border-radius:7px;padding:12px 18px;font:inherit;font-weight:700}

@@ -6,6 +6,7 @@
 #include "idf_radio_board.hpp"
 #include "idf_speaker.hpp"
 #include "idf_st25r3916.hpp"
+#include "idf_time.hpp"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
@@ -38,6 +39,7 @@ class IdfPagerBoard final : public BoardOwner,
                             private PanelStartupOwner,
                             public native_radio::RadioBoard,
                             public native_nfc::NfcBoard,
+                            public native_clock::ChipBus,
                             private native_sound::SoundBoard,
                             private sound::Motor {
 public:
@@ -175,6 +177,20 @@ public:
     // Its failures are the speaker's own; they never stop the board.
     sound::Speaker* speaker() noexcept override { return i2c_.codec ? &speaker_ : nullptr; }
     sound::Motor* motor() noexcept override { return i2c_.motor ? this : nullptr; }
+    // The clock chip; not answering is its own trouble, never the board's.
+    bool clock_read(std::uint8_t first, std::uint8_t* out, std::size_t size) noexcept override {
+        return i2c_.clock && runtime_epoch() && bus_.continuity_epoch(i2c_.clock) == epoch_ &&
+               i2c_master_transmit_receive(i2c_.clock, &first, 1, out, size, 20) == ESP_OK &&
+               current();
+    }
+    bool clock_write(std::uint8_t first, const std::uint8_t* data,
+                     std::size_t size) noexcept override {
+        std::uint8_t out[1 + clocks::pcf85063::register_count]{first};
+        if (size >= sizeof out) return false;
+        std::memcpy(out + 1, data, size);
+        return i2c_.clock && runtime_epoch() && bus_.continuity_epoch(i2c_.clock) == epoch_ &&
+               i2c_master_transmit(i2c_.clock, out, size + 1, 20) == ESP_OK && current();
+    }
     pager_app::SettingsPort* settings_port() noexcept override { return settings_; }
     void attach_settings(pager_app::SettingsPort* port) noexcept { settings_ = port; }
     contacts::App* bluetooth() noexcept override { return bluetooth_; }

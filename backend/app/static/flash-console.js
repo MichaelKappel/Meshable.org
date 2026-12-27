@@ -94,9 +94,13 @@
     // The firmware says why it started; only some reasons need attention.
     const reason = text.match(/Start reason: (.+)/)?.[1];
     const unasked = /brownout|program fault|watchdog/i.test(reason || '');
-    const failure = !reason && /Pager stopped|startup failed|terminal fault|display or startup fault|brownout|panic|Guru Meditation/i.test(text);
+    const failure = !reason && !/\bmeshable: Check: /.test(text) && /Pager stopped|startup failed|terminal fault|display or startup fault|brownout|panic|Guru Meditation/i.test(text);
     const ready = /Meshable display ready:/.test(text);
-    line('DEVICE',text,failure?'error':ready?'ok':unasked||/warn/i.test(text)?'warn':'');
+    const set = /\bClock: .*, from your computer/.test(text);
+    // A part that fails is no failure of the installation: the card says it.
+    window.deviceHealth?.take(text);
+    const poor = /\bmeshable: Check: \w+ (fails|look)\b/.test(text);
+    line('DEVICE',text,failure?'error':ready||set?'ok':unasked||poor||/warn/i.test(text)?'warn':'');
     if (unasked) { watch.unasked++; advise(); }
     if (failure) stage(-1,'Device reported a fault · see log',0);
     else if (ready) {
@@ -124,7 +128,16 @@
   }
   // Reads one connection to its end; true when the device went away.
   async function read(port, afterWrite, again) {
-    let opened=false, pending='', received=false, lost=false;
+    let opened=false, pending='', received=false, lost=false, telling;
+    // The device has no way to know the time by itself, this computer has. It is
+    // told once per connection: when it asks at its start, or when it is quiet
+    // because it started long ago. Other firmware does not know the line.
+    const tellTime = () => {
+      telling ??= window.deviceTime?.send(port).then(sent => {
+        if (sent) line('TIME','Sent the time and time zone of this computer to the device, over USB only.');
+      });
+    };
+    let quiet;
     const decoder = new TextDecoder();
     const onDisconnect = e => { if (e.target === port) { lost = true; reader?.cancel().catch(()=>{}); } };
     navigator.serial?.addEventListener?.('disconnect', onDisconnect);
@@ -134,6 +147,7 @@
       reader = port.readable.getReader();
       monitor.disabled=false;
       monitor.textContent='Stop monitor';
+      if (port.getInfo?.().usbVendorId === 0x303a) quiet = setTimeout(() => { if (!received) tellTime(); }, 3000);
       if (!again) {
         stage(afterWrite?5:-1,afterWrite?'Installed · listening for the boot log':'USB monitor · listening',0);
         line('USB',afterWrite?'Listening for the boot log at 115200 baud.':'Listening at 115200 baud. If quiet, release the keys and tap RST once.');
@@ -147,12 +161,15 @@
         const lines = (pending+decoder.decode(value,{stream:true})).split(/[\r\n]+/);
         pending = lines.pop().slice(-1024);
         for (const entry of lines) if (entry) deviceLine(entry);
+        if (lines.some(entry => window.deviceTime?.wants(entry))) tellTime();
       }
       if (pending) deviceLine(pending);
     } catch (e) {
       if (!afterWrite && !again) throw e;
       lost = true;
     } finally {
+      clearTimeout(quiet);
+      await telling;
       navigator.serial?.removeEventListener?.('disconnect', onDisconnect);
       reader?.releaseLock(); reader=null;
       if (opened) await port.close().catch(()=>{});
@@ -165,6 +182,7 @@
   async function listen(port, afterWrite=false) {
     stopping = false; stopWatch = afterWrite;
     watch={ready:false,unasked:0,advised:false};
+    window.deviceHealth?.reset();
     let closing = 'Port closed. Choose Monitor USB to reconnect.', drops = 0;
     if (afterWrite) closing = 'Boot log closed.';
     for (let again = 0; await read(port, afterWrite, again); again++) {

@@ -432,6 +432,15 @@ public:
         if (running_) next_info_ = now_;
     }
 
+    // The time a device with GPS sent with its position (v0.1.253), once.
+    struct TimeHeard {
+        std::uint32_t from{}, utc{};
+    };
+    std::optional<TimeHeard> take_time() noexcept {
+        const auto t = time_;
+        time_ = {};
+        return t.utc ? std::optional<TimeHeard>{t} : std::nullopt;
+    }
     bool poll(Event& out) noexcept {
         if (!events_size_) return false;
         out = events_[0];
@@ -1144,6 +1153,9 @@ private:
                 e.user = *u;
                 push(e);
             }
+        } else if (d.portnum == meshtastic::port_position && !p.pki) {
+            if (const auto t = meshtastic::position_time(d.payload, d.payload_size))
+                time_ = {h.from, t};
         } else if (d.portnum == meshtastic::port_routing && to_me && d.request_id) {
             ++stats_.acks;
             const auto reason = meshtastic::decode_routing_error(d.payload, d.payload_size);
@@ -1391,6 +1403,7 @@ private:
     Trace trace_{};
     std::array<Peer, peers_capacity> peers_{};
     std::uint32_t use_clock_{}, key_epoch_{}, slot_ms_{1};
+    TimeHeard time_{};
     std::array<Event, events_capacity> events_{};
     std::size_t events_size_{};
     std::uint64_t now_{}, next_info_{};

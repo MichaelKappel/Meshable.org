@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.252 LANGUAGES CXX)
+project(Meshable VERSION 0.1.254 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -140,7 +140,7 @@ if(BUILD_TESTING)
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
   foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
-                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_upgrade test_long_run)
+                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_upgrade test_long_run)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -175,6 +175,12 @@ if(BUILD_TESTING)
   # v0.1.251: doubles in the list, updates from older versions, hours of use.
   add_test(NAME one_person COMMAND test_one_person)
   add_test(NAME kept_chats COMMAND test_kept_chats)
+  # The clock and message times (v0.1.253); the zones against the public
+  # time zone database, where this machine has one.
+  add_test(NAME clock_contract COMMAND test_clock)
+  add_test(NAME message_times COMMAND test_message_times)
+  # What works on a device, for its owner and for whoever helps (v0.1.254).
+  add_test(NAME device_check COMMAND test_device_check)
   add_test(NAME update_from_older COMMAND test_upgrade)
   add_test(NAME long_run COMMAND test_long_run)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
@@ -197,6 +203,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME ui_screens_published COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ui_screens.py
              --gallery $<TARGET_FILE:meshable_ui_gallery> --check)
+    add_test(NAME time_zones COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_zones.py
+             $<TARGET_FILE:test_clock>)
   endif()
   meshable_add_test(power_monitor_host_contract test_power_monitor
     SOURCES firmware/tests/test_power_monitor.cpp)
@@ -360,6 +368,10 @@ if(BUILD_TESTING AND UNIX)
 
   meshable_add_test(idf_boot_log test_idf_boot
     SOURCES firmware/tests/test_idf_boot.cpp
+    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
+      firmware/boards/lilygo/tlora-pager-lr1121)
+  meshable_add_test(idf_time_contract test_idf_time
+    SOURCES firmware/tests/test_idf_time.cpp
     INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
       firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(startup_contract test_startup

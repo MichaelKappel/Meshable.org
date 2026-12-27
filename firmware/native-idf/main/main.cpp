@@ -11,6 +11,8 @@
 #include "idf_contact_store.hpp"
 #include "idf_worker.hpp"
 #include "idf_boot.hpp"
+#include "idf_check.hpp"
+#include "idf_gps.hpp"
 #include "idf_random.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(42);
 extern "C" void app_main() {
@@ -34,6 +36,13 @@ extern "C" void app_main() {
     session.attach_settings(&device_settings);
     static meshable::native_restart::Boot boot(contacts_app);
     boot.begin();
+    // The time (v0.1.253): from the installer page over USB, or from the GPS
+    // receiver, whose words arrive on GPIO 44. Only the time is taken from it.
+    static meshable::native_clock::IdfGps gps(44);
+    static meshable::native_clock::IdfTime device_time(contacts_app, contacts_store, nullptr, &gps);
+    device_time.begin();
+    // What works on this device, for the screen and the installer page (v0.1.254).
+    static meshable::native_check::IdfCheck device_check(contacts_app, "T-Deck Plus");
     // Meshtastic LoRa on the SX1262 (experimental). The radio stays in reset
     // until the user has chosen a region; no NFC reader on this device.
     static meshable::native_radio::IdfSx1262 lora_radio(session,
@@ -53,6 +62,9 @@ extern "C" void app_main() {
         (void)crypto_worker.start();  // jobs before this run inline
         while (session.step()) {
             boot.step(session.visible());
+            device_time.step();
+            device_check.step(boot.report(), device_time,
+                              [&](meshable::checks::Report& r) { session.facts(r); });
             vTaskDelay(pdMS_TO_TICKS(20) + 1);
         }
     }
@@ -84,8 +96,10 @@ extern "C" void app_main() {
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
 #include "idf_bluetooth.hpp"
 #include "idf_boot.hpp"
+#include "idf_check.hpp"
 #include "idf_contact_store.hpp"
 #include "idf_random.hpp"
+#include "idf_time.hpp"
 #include "meshable/version.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(meshable::pager_board::display_bl, meshable::pager_board::keyboard_bl);
 #endif
@@ -256,6 +270,12 @@ extern "C" void app_main() {
     (void)crypto_worker.start();  // jobs before this run inline
     if (!contacts_store.open())
         ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
+    // What works on this device, for the screen and the installer page (v0.1.254).
+    static meshable::native_check::IdfCheck device_check(contacts_app, "T-LoRa Pager");
+    // The time (v0.1.253): kept by the clock chip, set by the installer page
+    // over USB, a device nearby or by hand. The Pager's GPS stays without power.
+    static meshable::native_clock::IdfTime device_time(contacts_app, contacts_store,
+                                                       &session.board(), nullptr);
     const auto report_fault = [](IdfPagerRuntime::Fault fault) {
         using F = IdfPagerRuntime::Fault;
         const char* reason = "board initialization or retirement";
@@ -292,6 +312,7 @@ extern "C" void app_main() {
     }
     ESP_LOGI("meshable", "Pager offline runtime: %s",
              "session started; waiting for power and input");
+    device_time.begin();  // the chip's bus is up now
     bool announced = false;
     while (session.step() == IdfPagerSession::State::running) {
         if (!announced && session.visible()) {
@@ -299,6 +320,10 @@ extern "C" void app_main() {
             announced = true;
         }
         boot.step(announced);
+        device_time.step();
+        device_check.step(boot.report(), device_time, [&](meshable::checks::Report& r) {
+            session.facts(r, device_time.chip());
+        });
         vTaskDelay(1);
     }
     report_fault(session.runtime_fault());

@@ -3,7 +3,9 @@
 // code, and for the jobs of the crypto worker.
 #include "app/device_sounds.hpp"
 #include "app/settings_keeper.hpp"
+#include "meshable/clock/keeper.hpp"
 #include "meshable/contacts/app.hpp"
+#include "meshable/contacts/check_service.hpp"
 #include "meshable/contacts/identity_store.hpp"
 #include "meshable/contacts/startup.hpp"
 #include "meshable/contacts/touch.hpp"
@@ -34,6 +36,13 @@ void main_show(contacts::App& app) {
 void main_touch(contacts::App& app, ui::Screen& s, contacts::Gestures::Result& g) {
     (void)contacts::tap(app, s, 3, 1);
     contacts::swipe(app, g, 1);
+}
+void main_clock(clocks::Keeper& keeper, std::uint64_t now) {
+    keeper.start(now);
+    keeper.step(now);
+}
+void main_check(contacts::CheckService& check, std::uint64_t now) {
+    check.step(now, [](checks::Report&) {}, [](const char*) {});
 }
 void main_startup(contacts::Startup& s, std::uint64_t now) {
     (void)s.begin(RestartCause::crash);

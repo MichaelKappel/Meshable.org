@@ -45,6 +45,12 @@ SCREENS = (
     ('deck-41-channel-invitation', 'screen-deck-channel-invitation.png'),
     ('deck-46-kept', 'screen-deck-kept.png'),
     ('pager-49-delete', 'screen-pager-delete.png'),
+    ('pager-50-time', 'screen-pager-time.png'),
+    ('pager-51-time-zone', 'screen-pager-time-zone.png'),
+    ('deck-53-days', 'screen-deck-days.png'),
+    ('pager-54-check', 'screen-pager-check.png'),
+    ('pager-57-check-keys', 'screen-pager-check-keys.png'),
+    ('deck-58-check-touch', 'screen-deck-check-touch.png'),
 )
 
 

@@ -221,6 +221,19 @@ inline void spread(Line& line, Role role, const char* left, const char* right) n
     line.set(role, text);
 }
 
+// The title band on a device that has no other place for its state: `right` at
+// the far edge, and `extra` before it where the title leaves the room.
+inline void title_band(Line& line, Role role, const char* extra, const char* right) noexcept {
+    char left[line_bytes + 1]{}, both[line_bytes + 1]{};
+    std::memcpy(left, line.text.data(), line.size());
+    const std::size_t extra_cols = visible(extra), right_cols = visible(right);
+    if (extra_cols && line.columns() + extra_cols + right_cols + 2 <= page_cols) {
+        std::snprintf(both, sizeof both, "%s %s", extra, right);
+        right = both;
+    }
+    spread(line, role, left, right);
+}
+
 // printf into one 40-column line, truncating safely.
 #if defined(__GNUC__)
 __attribute__((format(printf, 3, 4)))

@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "idf_boot.hpp"
 #include "idf_contact_store.hpp"
+#include "idf_time.hpp"
 #include "idf_worker.hpp"
 #include "meshable/contacts/app.hpp"
 #include "meshable/version.hpp"
@@ -317,6 +318,61 @@ void update(int version) {
         return result("update", "could not save again");
     result("update", nullptr);
 }
+bool choose(App& app, const char* words, std::uint64_t now) {
+    static App::Rows rows;
+    for (int i = 0; i < 60; ++i) {
+        app.draw(rows);
+        for (const auto& row : rows)
+            if (row[0] == '>' && std::strstr(row.data(), words)) {
+                app.input(Key::select, 0, now);
+                return true;
+            }
+        app.input(Key::down, 0, now);
+    }
+    return false;
+}
+// The time over a restart (v0.1.253): typed on the first start, known again on
+// the next one, with the zone, from the chip's own memory and counter.
+void clock_restart() {
+    static native_bt::IdfContactStore store;
+    if (!store.open()) return result("clock-restart", "the store did not open");
+    static App app(link_, store, Model::tdeck_plus, firmware_version, deck_keys);
+    static native_clock::IdfTime device_time(app, store, nullptr, nullptr);
+    std::uint8_t look[clocks::look_size];
+    std::size_t size = sizeof look;
+    const bool second = store.load_blob("clock", look, size);
+    device_time.begin();
+    const auto& clock = device_time.clock();
+    const auto now = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
+    if (!second) {
+        if (clock.known())
+            return result("clock-restart", "what was there after power-on was believed");
+        app.show();
+        app.service(now);
+        if (!choose(app, "Time", now) || !choose(app, "Set it by hand", now))
+            return result("clock-restart", "no page for the time");
+        for (int i = 0; i < 60; ++i)
+            app.input(Key::up, 0, now);
+        if (!choose(app, "Berlin", now) || !choose(app, "Set it by hand", now))
+            return result("clock-restart", "no list of zones");
+        for (const char* c = "202612270200"; *c; ++c)
+            app.input(Key::character, *c, now);
+        app.input(Key::select, 0, now);
+        device_time.step();
+        if (!clock.known()) return result("clock-restart", "the time was not taken");
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        std::printf("Restarts on purpose\n");
+        std::fflush(stdout);
+        esp_restart();
+    }
+    const auto here = clock.here(now);
+    if (!here || clock.source() != clocks::Source::typed)
+        return result("clock-restart", "the time was gone");
+    std::printf("Known again: %u:%02u:%02u\n", here->hour, here->minute, here->second);
+    if (here->hour != 2 || here->minute || here->second < 2 || here->second > 30)
+        return result("clock-restart", "another time");
+    result("clock-restart", nullptr);
+}
 }  // namespace
 
 extern "C" void app_main() {
@@ -339,6 +395,9 @@ extern "C" void app_main() {
             break;
         case 5:
             update(243);
+            break;
+        case 6:
+            clock_restart();
             break;
         default:
             result("scene", "unknown");

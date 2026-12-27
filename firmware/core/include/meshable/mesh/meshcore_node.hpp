@@ -34,7 +34,8 @@
 //    an advert that is not newer than the last one from the same key. The
 //    node continues from the last timestamp it used (saved with the
 //    peers) and moves forward to the time in an advert from a person whose
-//    clock looks real (a phone app sets it), never backwards.
+//    clock looks real (a phone app sets it), never backwards. Once the device
+//    itself knows the time (v0.1.253, set_time()), only that counts.
 //
 // Transmit power and duty cycle come from the Meshtastic region data for
 // the band that contains the whole MeshCore channel (already reviewed
@@ -155,6 +156,7 @@ public:
     static constexpr std::size_t pending_capacity = 3, adverts_waiting = 4, places_capacity = 12;
     static constexpr std::uint32_t real_time_min = 1735689600u;  // 2025-01-01
     static constexpr std::uint32_t real_time_max = 2208988800u;  // 2040-01-01
+    static constexpr std::uint32_t far_ahead_s = 600;
 
     explicit CoreNode(LoRaRadio& radio) noexcept : radio_(radio) {}
     // The worker for slow arithmetic; the inline one (at once) by default.
@@ -460,6 +462,16 @@ public:
         return t > last_time_ ? t : last_time_;
     }
 
+    // The device knows the time, from better than what others say on the air.
+    // A clock that others had pushed far ahead comes back: people here would
+    // see tomorrow's date on every message of this device.
+    void set_time(std::uint32_t utc) noexcept {
+        if (utc < real_time_min || utc >= real_time_max) return;
+        time_known_ = true;
+        if (last_time_ > utc + far_ahead_s) last_time_ = utc;
+        clock_base_ = utc - static_cast<std::uint32_t>((now_ - started_ms_) / 1000u);
+    }
+
     // ---- sending -------------------------------------------------------------------
     // A private message to a person heard before (their key is needed).
     bool send_text(const ed25519::PublicKey& to, const char* text, std::uint32_t token) noexcept {
@@ -750,7 +762,7 @@ private:
         return t;
     }
     void adopt_time(std::uint32_t t) noexcept {
-        if (t < real_time_min || t >= real_time_max) return;
+        if (time_known_ || t < real_time_min || t >= real_time_max) return;
         const auto ours = clock_now();
         if (t > ours + 60) clock_base_ += t - ours;
     }
@@ -1599,6 +1611,7 @@ private:
     bool running_{}, transmitting_{}, relay_held_{};
     std::uint64_t now_{}, started_ms_{}, next_advert_{};
     std::uint32_t clock_base_{}, last_time_{}, epoch_{}, places_epoch_{};
+    bool time_known_{};
     std::array<Place, places_capacity> places_{};
     std::uint64_t rng_{0x9e3779b97f4a7c15ull};
     std::array<Outgoing, queue_capacity> queue_{};

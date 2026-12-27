@@ -31,6 +31,25 @@ public:
     bool visible() const noexcept {
         return runtime_ && state_ == State::running && runtime_->visible();
     }
+    // What only this board knows, for the device check (v0.1.254).
+    void facts(checks::Report& r, bool clock_chip) noexcept {
+        using checks::Part;
+        using checks::Result;
+        if (!runtime_) return;
+        r.measured(Part::light, Result::untried, "%s",
+                   runtime_->settings().value().keyboard_light ? "" : "turned off");
+        if (const auto n = runtime_->keyboard_recoveries())
+            r.measured(Part::keys, Result::look, "%u times out of step", n);
+        if (const auto n = runtime_->wheel_recoveries())
+            r.measured(Part::roller, Result::look, "%u times out of step", n);
+        if (const char* note = board_.power_note())
+            r.measured(Part::battery, Result::look, "%s", note);
+        const auto& clock = r.measured(Part::clock);
+        if (!clock_chip && clock.result == Result::works) {
+            const auto from = clock.detail;
+            r.measured(Part::clock, Result::look, "%.20s, no clock chip", from.data());
+        }
+    }
     const pager_app::Frame* frame() const noexcept {
         return runtime_ ? &runtime_->frame() : nullptr;
     }

@@ -13,6 +13,8 @@
 //  - every message comes to an end, and no device keeps sending one frame;
 //  - what is stored can be read, and the screen stays sound;
 //  - a card brings the conversations back as they were, and sends nothing;
+//  - a device that has been told the time knows when each message came, also
+//    after a restart, and stamps its MeshCore messages with it;
 //  - once the trouble is over, everybody reaches everybody again.
 // The seed is fixed. MESHABLE_LONG_RUN_HOURS and MESHABLE_LONG_RUN_SEED make
 // it longer or different.
@@ -20,6 +22,7 @@
 #include "contacts_sim.hpp"
 #include "kept_card.hpp"
 #include "mesh_air.hpp"
+#include "meshable/clock/clock.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
 #include <cstdlib>
 #include <map>
@@ -33,6 +36,7 @@ namespace {
 constexpr std::uint64_t step_ms = 20, minute = 60 * 1000;
 const char* const names[] = {"Ann", "Ben", "Cat", "Dan", "Eve", "Fay"};
 constexpr std::size_t people = sizeof names / sizeof *names;
+constexpr std::uint32_t first_second = 1798300000u;  // the true time when a run begins
 
 struct Rng {
     std::uint64_t s;
@@ -54,11 +58,13 @@ struct Walker : Hands<Walker> {
     MeshRadio &mt_radio, &mc_radio;
     meshable::mesh::Node node;
     meshable::mesh::CoreNode core;
+    meshable::clocks::Clock clock;  // a Pager's chip keeps it over every restart
     std::optional<App> app;
     Model model;
     std::uint64_t now = 1000, trouble_until = 0, no_network = 0;  // when none was on, last
     std::uint64_t no_bluetooth = 0;  // was off, or not yet chosen for someone, last
     int x{}, y{};
+    bool had_time{};
     std::map<std::string, unsigned> seen;  // every text a chat has shown as received
     Walker(Air& air, MeshAir& mesh, std::size_t i)
         : link(air, static_cast<std::uint8_t>(0x10 + i)),
@@ -79,6 +85,7 @@ struct Walker : Hands<Walker> {
                     model == Model::pager ? pager_keys : deck_keys);
         app->attach_lora(&node);
         app->attach_meshcore(&core);
+        app->attach_clock(&clock);
         app->set_first_run_setup(true);
         app->set_rows(model == Model::pager ? 13 : 11);
         app->show();
@@ -123,7 +130,7 @@ struct World {
     unsigned texts{}, privates{}, publics{}, ways{}, restarts{}, faults{}, delivered{}, given_up{};
     unsigned by_bluetooth{};
     unsigned twice{}, strangers{}, unproven{}, endless{}, unreadable{}, unclean{}, repeats{},
-        lost{};
+        lost{}, mistimed{}, told{}, dated{};
 
     World(bool on_meshcore, std::uint64_t seed) : rng{seed}, meshcore(on_meshcore) {
         mesh.lose = [this](std::size_t, std::size_t, const std::vector<std::uint8_t>&) {
@@ -167,6 +174,50 @@ struct World {
     }
     unsigned loss = 8;
 
+    std::uint32_t truth(std::uint64_t at) const {
+        return first_second + static_cast<std::uint32_t>(at / 1000);
+    }
+    // A device that knows the time is right about all of this, to the second
+    // or two that come from counting in whole ones.
+    void look_at_clocks() {
+        const auto off = [](std::uint32_t a, std::uint32_t b) { return a > b ? a - b : b - a; };
+        for (auto& w : all) {
+            const bool knows = w->clock.known();
+            if (knows && off(w->clock.at(mesh.now), truth(mesh.now)) > 1) ++mistimed;
+            // No stamp is used twice, so several in a row run a little ahead.
+            const auto stamp = w->core.clock_now(), now = truth(mesh.now);
+            if (knows && w->core.running() && (stamp + 2 < now || stamp > now + 30)) ++mistimed;
+            const auto& chat = w->app->chat();
+            for (std::size_t k = 0; k < chat.size(); ++k) {
+                const auto& e = *chat.at(k);
+                if (e.when && e.when > truth(mesh.now) + 1) ++mistimed;
+                if (e.earlier) continue;
+                if (knows ? off(e.when, truth(e.created)) > 2 : e.when != 0 && !w->had_time)
+                    ++mistimed;
+                dated += e.when != 0;
+            }
+        }
+    }
+    // Someone connects a device to a computer, or a stranger with GPS passes
+    // by; one that lies is not believed by those who know better.
+    void tell_the_time() {
+        auto& w = *all[rng.below(people)];
+        const auto how = rng.below(3);
+        if (how == 0) {
+            CHECK(w.clock.set(meshable::clocks::Source::computer, truth(mesh.now), mesh.now));
+        } else if (how == 1) {
+            (void)w.clock.heard(0x1111, truth(mesh.now), mesh.now);
+        } else if (w.clock.known()) {
+            CHECK(!w.clock.heard(0x6666, truth(mesh.now) + 7200, mesh.now));
+            return;
+        } else {
+            return;
+        }
+        w.had_time = true;
+        w.service();
+        ++told;
+    }
+
     void place(Walker& w, int x, int y) {
         w.x = x;
         w.y = y;
@@ -201,6 +252,7 @@ struct World {
     }
     // What everybody's chats hold now, against what was written.
     void look() {
+        look_at_clocks();
         for (std::size_t i = 0; i < people; ++i) {
             auto& w = *all[i];
             const auto& chat = w.app->chat();
@@ -303,6 +355,12 @@ struct World {
         return own ? (meshcore ? "Team" : "Ann") : (meshcore ? "Public" : "LongFast");
     }
     // A log as it comes back: what was still on its way is not sent.
+    static std::vector<std::string> when(const Walker& w) {
+        std::vector<std::string> v;
+        for (std::size_t k = 0; k < w.app->chat().size(); ++k)
+            v.push_back(std::to_string(w.app->chat().at(k)->when));
+        return v;
+    }
     static std::vector<std::string> log(const Walker& w) {
         std::vector<std::string> v;
         const auto& chat = w.app->chat();
@@ -359,6 +417,7 @@ struct World {
         return mark;
     }
     void something() {
+        if (rng.below(25) == 0) tell_the_time();
         const std::size_t i = rng.below(people);
         auto& w = *all[i];
         const auto what = rng.below(100);
@@ -379,11 +438,17 @@ struct World {
             const auto book = w.app->state().book.size();
             const auto number = w.app->node_number();
             look();  // without a card the chats go with a restart
-            const auto before = log(w);
+            const auto before = log(w), times = when(w);
             w.slot->step();
+            // A T-Deck Plus that had no power has to be told the time again.
+            if (w.model == Model::tdeck_plus && rng.below(2)) {
+                w.clock = {};
+                w.had_time = false;
+            }
             w.boot();
             ++restarts;
             if (log(w) != (w.has_card ? before : std::vector<std::string>{})) ++lost;
+            if (w.has_card && when(w) != times) ++mistimed;
             CHECK(w.app->view() == App::View::list && w.app->state().book.size() == book &&
                   w.app->node_number() == number);
         } else if (what < 95) {
@@ -512,6 +577,7 @@ void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     CHECK(w.unclean == 0);
     CHECK(w.repeats == 0);
     CHECK(w.lost == 0);
+    CHECK(w.mistimed == 0 && w.told > 0 && w.dated > 0);
     // It was a busy time.
     CHECK((w.in_group > n) == group);
     CHECK(w.publics > 5 * n && w.privates > 5 * n && w.ways > 0 && w.restarts > 0 && w.faults > 0 &&
@@ -525,9 +591,9 @@ void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     if (meshable_test::failures)
         std::printf(
             "  seed %llu: twice %u, strangers %u, unproven %u, endless %u, unreadable %u, "
-            "unclean %u, repeats %u, lost %u\n",
+            "unclean %u, repeats %u, lost %u, mistimed %u\n",
             static_cast<unsigned long long>(seed), w.twice, w.strangers, w.unproven, w.endless,
-            w.unreadable, w.unclean, w.repeats, w.lost);
+            w.unreadable, w.unclean, w.repeats, w.lost, w.mistimed);
 }
 }  // namespace
 

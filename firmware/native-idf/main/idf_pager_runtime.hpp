@@ -350,7 +350,7 @@ public:
         }
         if (bt && !frame_.blank && !book) {
             if (bt->active()) {
-                legible_title(bt_screen_.rows[0], saver, status);
+                legible_title(bt_screen_.rows[0], saver, status, bt);
                 legible = true;
             } else if (shell_.status().screen == pager_app::Screen::home &&
                        !shell_.draft_paused() && controls_.overlay() == pager_app::Overlay::none) {
@@ -380,7 +380,7 @@ public:
                                         storage && storage->present(), chips, tools_page_) ||
                 pager_app::legible_shell(frame_, shell_, controls_, tools_page_)) {
                 ui::layout(tools_page_, ui::pager_legible.rows, tools_screen_);
-                legible_title(tools_screen_.rows[0], saver, status);
+                legible_title(tools_screen_.rows[0], saver, status, bt);
                 tools = true;
             }
         }
@@ -396,8 +396,9 @@ public:
         }
         // The keys are lit while the screen is, unless the user turned that
         // off or Energy Saver is on. A light that fails is no reason to stop.
+        const bool wanted = controls_.energy().keyboard_light;
         (void)owner_.keyboard_light(presenter_.visible() && !frame_.blank &&
-                                    controls_.energy().keyboard_light);
+                                    (bt ? bt->key_light(wanted) : wanted));
         return state_;
     }
     // One terminal retirement; physical handle and power release stays with
@@ -535,14 +536,15 @@ private:
         pager_app::battery_badge(badge, view);
         std::snprintf(out, sizeof out, "%s", badge);
     }
-    // App title on the left, status right-aligned; amber while Energy Saver is on.
-    static void legible_title(ui::Line& line, bool saver, const char* status) noexcept {
-        char tail[32]{};
+    // App title on the left, the time and the battery right-aligned; amber while
+    // Energy Saver is on.
+    static void legible_title(ui::Line& line, bool saver, const char* status,
+                              const contacts::App* app) noexcept {
+        char tail[32]{}, time[12]{};
+        if (app) app->clock_text(time, sizeof time);
         std::snprintf(tail, sizeof tail, "%s%s%s ", saver ? "SAVER" : "",
                       saver && *status ? " " : "", status);
-        char left[ui::line_bytes + 1]{};
-        std::memcpy(left, line.text.data(), line.size());
-        ui::spread(line, saver ? ui::Role::saver : ui::Role::title, left, tail);
+        ui::title_band(line, saver ? ui::Role::saver : ui::Role::title, time, tail);
     }
     OfflineProtocol mt_{dualmesh::Network::meshtastic}, mc_{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages_{mt_, mc_};

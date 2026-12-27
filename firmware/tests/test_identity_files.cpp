@@ -489,7 +489,7 @@ void conversation_files_gone_wrong() {
         return v;
     };
     auto later = [](Bytes v) {
-        v[4] = 2;
+        v[4] = 3;
         meshable::contacts::card_file::put32(v.data() + v.size() - 4,
                                              meshable::contacts::crc32(v.data(), v.size() - 4));
         return v;

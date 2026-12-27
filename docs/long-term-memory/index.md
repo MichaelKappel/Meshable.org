@@ -7,6 +7,8 @@ Design records of what runs on the devices today:
 - [Passing messages on: Meshtastic and MeshCore rules](architecture/passing-messages-on.md#implemented-contract)
 - [Private networks, invitations, proven deliveries, random numbers](architecture/private-networks-and-delivery.md#implemented-contract)
 - [Sounds, vibration, typing on the Pager](architecture/sounds-and-typing.md#implemented-contract)
+- [The time and when messages came](architecture/clock-and-message-times.md#implemented-contract)
+- [Check this device](architecture/device-check.md#implemented-contract)
 - [Bluetooth contacts](architecture/bluetooth-contacts.md#implemented-contract)
 - [Meshtastic LoRa, setup and join tags](architecture/meshtastic-lora-and-join.md#implemented-contract)
 - [MeshCore](architecture/meshcore.md#files)

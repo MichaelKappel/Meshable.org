@@ -9,11 +9,19 @@
 
 namespace meshable::pager_app {
 
+inline constexpr unsigned check_volume = 60;
+
 inline void service_sounds(sound::Player& player, sound::Vibration& motor, DeviceSettings& settings,
                            contacts::App* app, std::uint64_t now) noexcept {
-    player.volume(settings.value().sound());
-    motor.enable(settings.value().vibrate);
+    // While the user tries them in the device check (v0.1.254) both are on, and
+    // loud enough, whatever the settings say.
+    const auto trying = [app](checks::Part part) { return app && app->trying(part); };
+    const unsigned loud = settings.value().sound();
+    player.volume(trying(checks::Part::sound) && loud < check_volume ? check_volume : loud);
+    motor.enable(settings.value().vibrate || trying(checks::Part::vibration));
     if (app) {
+        if (app->take_check_chime()) (void)player.play(sound::Chime::message);
+        if (app->take_check_shake()) motor.play(sound::Chime::message);
         if (const auto chime = app->take_chime()) {
             (void)player.play(*chime);
             motor.play(*chime);

@@ -29,6 +29,8 @@ struct FakeI2cDevice {
         wide[0x153] = static_cast<std::uint8_t>(raw_y >> 8);
     }
     void lift() { wide[0x14E] = 0x80; }
+    // PCF85063A clock chip (v0.1.253): several registers at once.
+    bool clock_chip{};
 };
 // Charger writes the Pager charge policy may issue (charge_policy.hpp).
 inline bool fake_policy_write_allowed(std::uint8_t reg, std::uint8_t value) {
@@ -56,6 +58,13 @@ inline esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t dev, const 
         return ESP_OK;
     }
     if (!dev || txlen != 1 || timeout != 20) return ESP_ERR_INVALID_STATE;
+    if (dev->clock_chip) {
+        ++dev->calls;
+        if (dev->calls == dev->fail_at) return ESP_ERR_TIMEOUT;
+        if (*tx + rxlen > 18) return ESP_ERR_INVALID_STATE;
+        std::memcpy(rx, &dev->registers[*tx], rxlen);
+        return ESP_OK;
+    }
     if (dev->power_registers) {
         if (rxlen != 1 && rxlen != 2) return ESP_ERR_INVALID_STATE;
         dev->last_reg = *tx;
@@ -99,6 +108,14 @@ inline esp_err_t i2c_master_transmit(i2c_master_dev_handle_t dev, const std::uin
         if (!tx || size != 2 || tx[0] != 0x01 || timeout != 20) return ESP_ERR_INVALID_STATE;
         ++dev->light_commands;
         dev->light = tx[1];
+        return ESP_OK;
+    }
+    if (dev && dev->clock_chip) {
+        ++dev->calls;
+        if (dev->calls == dev->fail_at) return ESP_ERR_TIMEOUT;
+        if (!tx || size < 2 || tx[0] + size - 1 > 18 || timeout != 20) return ESP_ERR_INVALID_STATE;
+        ++dev->writes;
+        std::memcpy(&dev->registers[tx[0]], tx + 1, size - 1);
         return ESP_OK;
     }
     if (!dev || (!dev->power_registers && !dev->board_registers) || !tx || timeout != 20 ||
@@ -146,15 +163,15 @@ struct i2c_device_config_t {
     std::uint32_t scl_speed_hz{};
 };
 struct FakeI2cBus {
-    std::array<FakeI2cDevice, 6> devices{};
+    std::array<FakeI2cDevice, 7> devices{};
     unsigned missing{};  // devices the bus never got
 };
 using i2c_master_bus_handle_t = FakeI2cBus*;
 namespace sdk_i2c_alloc_stub {
 inline FakeI2cBus bus;
 inline i2c_master_bus_config_t config;
-inline std::array<i2c_device_config_t, 6> configs{};
-inline std::array<i2c_master_dev_handle_t, 6> removed{};
+inline std::array<i2c_device_config_t, 7> configs{};
+inline std::array<i2c_master_dev_handle_t, 7> removed{};
 inline unsigned calls{}, additions{}, removals{}, fail_at{};
 inline void (*during_call)(){};
 inline void (*on_add)(FakeI2cDevice&, std::uint16_t){};
@@ -185,7 +202,7 @@ inline esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t h,
                                            const i2c_device_config_t* cfg,
                                            i2c_master_dev_handle_t* out) {
     using namespace sdk_i2c_alloc_stub;
-    if (h != &bus || additions >= 6 || !step()) return ESP_ERR_TIMEOUT;
+    if (h != &bus || additions >= 7 || !step()) return ESP_ERR_TIMEOUT;
     configs[additions] = *cfg;
     *out = &bus.devices[additions++];
     if (on_add) on_add(**out, cfg->device_address);
@@ -193,13 +210,13 @@ inline esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t h,
 }
 inline esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t h) {
     using namespace sdk_i2c_alloc_stub;
-    if (!h || removals >= 6 || !step()) return ESP_ERR_TIMEOUT;
+    if (!h || removals >= 7 || !step()) return ESP_ERR_TIMEOUT;
     removed[removals++] = h;
     return ESP_OK;
 }
 inline esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t h) {
     using namespace sdk_i2c_alloc_stub;
-    return h == &bus && removals == 6 - bus.missing && step() ? ESP_OK : ESP_ERR_TIMEOUT;
+    return h == &bus && removals == 7 - bus.missing && step() ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 inline esp_err_t i2c_master_receive(i2c_master_dev_handle_t dev, std::uint8_t* data,

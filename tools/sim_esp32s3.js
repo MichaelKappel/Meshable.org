@@ -23,6 +23,9 @@
     flashId: 0x1840ef,    // 16 MB
     flags: 0, cryptCount: 0,  // the security fuses
     openFails: false,     // another program holds the port
+    heard: '',            // what the running program was sent
+    stuck: false,         // it does not take what it is sent
+    health: [],           // its answer to the wish for a report, given once
     bootLog: ['ESP-ROM:esp32s3-20210327', 'Meshable display ready: Pager'],
     mode: 'app', running: 0, erases: 0, writes: [], resets: []
   };
@@ -67,6 +70,7 @@
   chip.unplug = vanish;
   chip.restart = log => { chip.bootLog = log; enter('app', 'self'); };  // by itself
   chip.replug = held => chip.powerOn(!!held);
+  chip.say = lines => port.send(new TextEncoder().encode(lines.map(l => l + '\r\n').join('')));  // while it runs
 
   const slip = body => {
     const out = [0xc0];
@@ -128,7 +132,16 @@
     async take(data) {
       if (this.gone) this.writable = null;
       if (this.gone) throw new DOMException('The device has been lost.', 'NetworkError');
-      if (chip.mode !== 'download') return;
+      if (chip.mode !== 'download') {
+        if (chip.stuck) await new Promise(() => {});
+        chip.heard += new TextDecoder().decode(data);
+        // The running program answers as firmware/core/include/meshable/clock/keeper.hpp does,
+        // and from v0.1.254 on with the report of check/report.hpp.
+        if (/^MESHABLE-CHECK 1$/m.test(chip.heard)) chip.say(chip.health.splice(0));
+        if (/^MESHABLE-TIME 1 \d+ -?\d+ [0-4] (12|24)$/m.test(chip.heard))
+          this.send(new TextEncoder().encode('I (900) meshable: Clock: Sat 26 Dec 2026, 19:35:52, from your computer\r\n'));
+        return;
+      }
       for (const b of data) {
         if (b === 0xc0) {
           if (this.inside && this.partial.length) { const f = this.partial; this.partial = []; this.inside = false; await this.frame(f); }

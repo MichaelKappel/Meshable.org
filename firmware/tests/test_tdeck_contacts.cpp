@@ -5,6 +5,7 @@
 #include "../native-idf/main/idf_tdeck_plus.hpp"
 #include "check.hpp"
 #include "contacts_sim.hpp"
+#include "meshable/contacts/check_service.hpp"
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -114,6 +115,23 @@ struct Rig {
     }
 };
 
+// Sets the volume by choosing the row until it says so.
+bool settings_volume(Rig& rig, unsigned percent) {
+    const std::string want = percent ? std::to_string(percent) + "%" : "off";
+    for (int i = 0; i < 8; ++i) {
+        for (int k = 0;
+             k < 60 && rig.find("  Sound") < 0 && rig.find("> ") >= 0 && rig.find("Sound") < 0; ++k)
+            rig.roll(15);
+        const int row = rig.find("Sound");
+        if (row < 0) return false;
+        if (rig.row(static_cast<unsigned>(row)).find(want) != std::string::npos) return true;
+        if (rig.focus() != row) rig.tap_row(static_cast<unsigned>(row));
+        rig.tap_row(static_cast<unsigned>(row));
+        rig.step(60);
+    }
+    return false;
+}
+
 // Sound (v0.1.246): the Sound row sets the volume and lets one hear it.
 void sound_row(Rig& rig) {
     using namespace sdk_i2s_stub;
@@ -165,6 +183,96 @@ void sound_row(Rig& rig) {
     fail_at = 0;
     choose();
     CHECK(rig.shows("20%") && !heard.empty());
+}
+
+// The device check (v0.1.254) on this board: what it plays, lights and reads.
+void device_check(Rig& rig) {
+    using checks::Part;
+    using checks::Result;
+    std::vector<std::string> log;
+    contacts::CheckService check(rig.bt, "T-Deck Plus", "0.1.254");
+    const auto run = [&](unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            rig.step();
+            check.step(
+                static_cast<std::uint64_t>(now_us) / 1000,
+                [&](checks::Report& r) { rig.session.facts(r); },
+                [&](const char* line) { log.emplace_back(line); });
+        }
+    };
+    const auto tap_on = [&](const char* text) {
+        for (int i = 0; i < 60 && rig.find(text) < 0; ++i)
+            rig.roll(15);
+        const int row = rig.find(text);
+        CHECK(row > 0);
+        if (rig.focus() != row) rig.tap_row(static_cast<unsigned>(row));
+        rig.tap_row(static_cast<unsigned>(row));
+        run(1);
+    };
+    if (!rig.session.visible()) rig.click();
+    rig.bt.show();
+    CHECK(settings_volume(rig, 0));
+    run(60);
+    tap_on("Check this device");
+    CHECK(rig.shows("Start the check") && rig.shows("Touch screen") && rig.shows("Trackball"));
+    CHECK(check.report().result(Part::touch) == Result::untried &&
+          check.report().result(Part::roller) == Result::untried &&
+          check.report().result(Part::keys) == Result::untried);
+    // The chime is heard although the volume is off, and stays off afterwards.
+    sdk_i2s_stub::heard.clear();
+    for (int i = 0;
+         i < 40 && rig.row(static_cast<unsigned>(rig.focus())).find("Start") == std::string::npos;
+         ++i)
+        rig.roll(3);
+    rig.click();
+    CHECK(rig.shows("Do you hear it?"));
+    run(60);
+    CHECK(!sdk_i2s_stub::heard.empty());
+    tap_on("No, nothing");
+    CHECK(check.report().result(Part::sound) == Result::fails);
+    sdk_i2s_stub::heard.clear();
+    run(60);
+    CHECK(sdk_i2s_stub::heard.empty() && !sdk_i2s_stub::exists);
+    // The keys blink by themselves.
+    CHECK(rig.shows("Do you see it?"));
+    auto& keys = sdk_i2c_alloc_stub::bus.devices[0];
+    const auto commands = keys.light_commands;
+    unsigned lit = 0;
+    for (int i = 0; i < 240; ++i) {
+        run(1);
+        lit += keys.light != 0;
+    }
+    CHECK(lit >= 100 && lit <= 140 && keys.light_commands >= commands + 7 &&
+          keys.light_commands <= commands + 9);
+    tap_on("Yes, they blink");
+    run(2);
+    CHECK(keys.light == 127);
+    // The ball: up and down by its pulses, the click by its button.
+    CHECK(rig.shows("Trackball, 3 of "));
+    rig.roll(3);
+    rig.roll(15);
+    rig.click();
+    CHECK(check.report().result(Part::roller) == Result::works && rig.shows("Keys, 4 of "));
+    for (const char* c = contacts::CheckPages::sentence; *c; ++c)
+        rig.key(*c);
+    CHECK(check.report().result(Part::keys) == Result::works);
+    // A finger on the words, in the panel's own coordinates.
+    for (int i = 0; i < 3; ++i) {
+        const int row = rig.find("Tap here");
+        REQUIRE(row > 0 && row < 13);
+        const auto column = static_cast<int>(rig.row(static_cast<unsigned>(row)).find("Tap here"));
+        rig.tap(column * 8 + 32, row * 16 + 8);
+        run(1);
+    }
+    CHECK(check.report().result(Part::touch) == Result::works && rig.shows("Go through it again"));
+    // A swipe there is no tap, and none reaches the list behind it.
+    run(20);
+    CHECK(std::count_if(log.begin(), log.end(), [](const auto& l) {
+              return l.rfind("Check: touch works: 3 of 3 taps right; the panel answers", 0) == 0;
+          }) == 1);
+    rig.roll(1);
+    CHECK(rig.shows("Contacts") || rig.shows("Check this device"));
+    rig.bt.attach_checks(nullptr);
 }
 
 // v0.1.245 (owner: "keyboard should illuminate"): the keyboard's processor
@@ -247,6 +355,19 @@ int main() {
     CHECK(rig.row(0) == "Bluetooth contacts");
     // Status chips, and the version on the right (read from version.hpp, v0.1.238).
     CHECK(rig.shows("BT OFF") && rig.shows(std::string("v") + meshable::version_text));
+    // v0.1.253: the time instead, once it is known.
+    {
+        meshable::clocks::Clock time;
+        CHECK(time.set(meshable::clocks::Source::satellites, 1798335352u, 0));
+        time.restore({{60, meshable::clocks::Summer::europe}, true, false, true});
+        rig.bt.attach_clock(&time);
+        rig.step(2);
+        CHECK(rig.row(13).find(" 2:3") != std::string::npos &&
+              !rig.shows(std::string("v") + meshable::version_text));
+        rig.bt.attach_clock(nullptr);
+        rig.step(2);
+        CHECK(rig.shows(std::string("v") + meshable::version_text));
+    }
     CHECK(rig.shows("> Pair a nearby device"));
     CHECK(rig.shows("Roll: move  Click: open  Left: back"));
     // Two pulses are not a step; three are.
@@ -446,5 +567,6 @@ int main() {
           contacts::Gestures::Kind::none);  // sideways drag
     sound_row(rig);
     key_light(rig);
+    device_check(rig);
     return meshable_test::summary("tdeck_contacts");
 }

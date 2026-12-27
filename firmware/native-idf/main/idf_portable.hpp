@@ -265,7 +265,7 @@ class CardService {
             if (r == Read::error) return;
             // Longer than any this firmware writes: newer if it says so, else damaged.
             const auto& b = chats_buf_;
-            if (r == Read::torn && b[4] > 1 &&
+            if (r == Read::torn && b[4] > contacts::chat_file::kind.version &&
                 std::memcmp(b.data(), contacts::chat_file::kind.magic, 4) == 0)
                 return;
             const auto file = check_chats();

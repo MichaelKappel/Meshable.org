@@ -5,6 +5,8 @@
   <!-- VERIFICATION -->
   <a href="/getting-started?device=<!-- KEY -->">Device controls and recovery →</a>
 </section>
+<script src="/static/device-health.js" defer></script>
+<script src="/static/device-time.js" defer></script>
 <script src="/static/flash-console.js" defer></script>
 <div class="flash-workspace">
   <div class="flash-steps"><!-- STAGE --></div>
@@ -24,7 +26,15 @@
       <button type="button" id="flash-clear">Clear</button>
       <label><input type="checkbox" id="flash-follow" checked> Follow</label>
     </div>
-    <p id="log-note" class="small" role="status">Monitor USB reads device output without flashing. Review logs before sharing.</p>
+    <p id="log-note" class="small" role="status">Monitor USB reads device output without flashing. It sets the clock of a Meshable device (from v0.1.253) and shows what works on it (from v0.1.254). Review logs before sharing.</p>
   </section>
 </div>
+<section class="panel step device-card health" id="health" aria-labelledby="health-title" hidden>
+  <h2 id="health-title">How your device is doing</h2>
+  <p><strong id="health-device"></strong> <span id="health-summary" role="status"></span></p>
+  <dl class="device-facts" id="health-parts"></dl>
+  <p id="health-walk">What was not tried yet needs you. On the device, choose <strong>Check this device</strong>, then <strong>Start the check</strong>. It takes two minutes, and this list follows. <a href="/docs/device#check">How it works</a></p>
+  <p class="device-buttons"><button type="button" class="secondary" id="health-copy">Copy this report</button></p>
+  <p class="small" id="health-note" role="status"></p>
+</section>
 <script src="/static/getting-started.js" defer></script>

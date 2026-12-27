@@ -50,7 +50,7 @@ static_assert(saved_max <= 0xffff && records::mesh_peers_max <= 0xffff &&
                   records::core_peers_max <= 0xffff,
               "a record's length is 16 bits");
 inline constexpr std::size_t file_max = header + payload_max + trailer;
-inline constexpr card_file::Kind kind{"MSID", payload_max};
+inline constexpr card_file::Kind kind{"MSID", payload_max, 1};
 
 // True when the payload is a clean run of records.
 inline bool well_formed(const std::uint8_t* p, std::size_t n) noexcept {
@@ -102,7 +102,7 @@ public:
         file_ = {};
         if (over_) return over_ = false;
         if (!usable_ || !file.payload) return true;
-        return chat_file::decode(owner, file.payload, file.length, out, now);
+        return chat_file::decode(owner, file.payload, file.length, out, now, file.version);
     }
     // The identity they belonged to is given up; they go with it.
     void start_over() noexcept {

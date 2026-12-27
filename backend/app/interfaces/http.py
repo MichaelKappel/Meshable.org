@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.252"
+SOURCE_VERSION = "0.1.254"
 PREVIEW_VERSION = SOURCE_VERSION
 # Shown while the Pager's firmware is being built: what can be tried meanwhile.
 PAGER_PRACTICE = ('<li><strong>Try it here.</strong> <a href="/pager-trial#demo">Two simulated Pagers</a> exchange messages, '
@@ -93,7 +93,7 @@ class Portal:
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.trial = load(ROOT / 'templates/pager-trial.html')
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
+                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('device-health.js', 'application/javascript'), ('device-time.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
                          for name in ('join', 'bluetooth', 'portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
@@ -304,7 +304,7 @@ class Portal:
                 for c in CAPABILITIES)
             tasks = ''.join(
                 f'<article class="panel"><h3>{escape(c.title)}</h3><p>{escape(c.contribution)}</p>'
-                f'<a href="/status#cap-{escape(c.id)}">Evidence and next requirement</a></article>'
+                f'<a href="/status#cap-{escape(c.id)}">What is known so far</a></article>'
                 for c in CAPABILITIES if c.maturity != 'locked')
             options = ''.join(f'<option value="{escape(d.id, quote=True)}">{escape(d.manufacturer)} {escape(d.name)}</option>' for d in devices)
             active_release = (self.experimental_release(deck=True) if deck else self.experimental_release()) if section in ('install', 'releases') else None

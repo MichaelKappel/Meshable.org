@@ -9,6 +9,7 @@ with what it must hold. Needs Playwright and Chromium; called by
 tools/check_browser.py, or run alone.
 """
 import argparse
+import datetime
 import hashlib
 import os
 import random
@@ -16,6 +17,7 @@ import re
 import shutil
 import struct
 import sys
+import time
 import zlib
 from pathlib import Path
 from threading import Thread
@@ -78,9 +80,9 @@ def expected(images, before=None):
 
 
 class Bench:
-    def __init__(self, browser, url):
+    def __init__(self, browser, url, **settings):
         self.url, self.problems, self.outside, self.card = url, [], [], ''
-        self.context = browser.new_context(viewport={'width': 1200, 'height': 900})
+        self.context = browser.new_context(viewport={'width': 1200, 'height': 900}, **settings)
         self.page = self.context.new_page()
         self.page.on('pageerror', lambda e: self.problems.append(str(e)))
         self.page.on('console', lambda m: self.problems.append(m.text) if m.type == 'error' else None)
@@ -206,8 +208,8 @@ def scenarios(browser, url, sets, version):
     other = used[:0x8000] + layout((1, 2, 0x9000, 0x5000, 'nvs'), (1, 0, 0xe000, 0x2000, 'otadata'),
                                    (0, 0x10, 0x10000, 0x640000, 'app0')) + used[0x8C00:]
 
-    def bench():
-        return Bench(browser, url)
+    def bench(**settings):
+        return Bench(browser, url, **settings)
 
     b = bench()
     b.open(before=used)
@@ -418,6 +420,126 @@ def scenarios(browser, url, sets, version):
     assert b.page.locator('#monitor-usb').inner_text() == 'Monitor USB' and b.chip('erases') == 0
     b.done()
     yield 'Monitor USB follows a restart and ends when the cable is pulled'
+
+    # v0.1.253: the device asks for the time at its start and gets this
+    # computer's, once per connection and over USB only.
+    asks = ['I (400) meshable: Clock: not set (the clock chip is there)']
+    b = bench(timezone_id='America/Chicago', locale='en-US')
+    b.open(before=used, bootLog=boot_log('power on or RST button') + asks)
+    b.connect()
+    b.page.locator('#review-go').click()
+    b.wait('from your computer')
+    told = re.fullmatch(r'\nMESHABLE-TIME 1 (\d+) -360 1 12\nMESHABLE-CHECK 1\n', b.chip('heard'))
+    assert told and abs(int(told[1]) - time.time()) < 30, b.chip('heard')
+    assert b.log().count('Sent the time and time zone') == 1
+    b.page.evaluate('log => { simChip.heard = ""; simChip.restart(log); }', boot_log('restart by software') + ['I (90) meshable: Clock kept: x'])
+    b.wait('from your computer', 2)
+    assert b.chip('heard').count('MESHABLE-TIME') == 1
+    b.page.locator('#monitor-usb').click()
+    b.wait('Monitor stopped.')
+    b.done()
+    yield 'the device gets the time and zone of this computer when it asks'
+
+    b = bench()
+    b.open(before=used)
+    b.page.evaluate('simChip.powerOn(false)')
+    b.page.locator('#monitor-usb').click()
+    b.wait('from your computer')  # it started long ago and is quiet
+    b.page.locator('#monitor-usb').click()
+    b.wait('Monitor stopped.')
+    b.done()
+    b = bench()
+    b.open(before=used, bootLog=boot_log('power on or RST button'))  # firmware that does not ask
+    b.page.evaluate('simChip.powerOn(false)')
+    b.page.locator('#monitor-usb').click()
+    b.wait('Listening at 115200 baud')
+    b.page.evaluate('log => simChip.restart(log)', boot_log('power on or RST button'))
+    b.wait('Meshable display ready')
+    b.page.wait_for_timeout(3500)
+    assert b.chip('heard').count('MESHABLE-TIME') <= 1 and 'from your computer' not in b.log().split('Meshable display ready')[1]
+    b.page.evaluate('log => { simChip.heard = ""; simChip.stuck = true; simChip.restart(log); }', asks)
+    b.wait('not set (the clock chip')
+    b.page.locator('#monitor-usb').click()  # a port that takes nothing does not keep it from closing
+    b.wait('Monitor stopped.')
+    b.page.evaluate('simChip.stuck = false')
+    b.page.locator('#monitor-usb').click()
+    b.wait('from your computer')
+    b.done()
+    yield 'a quiet device gets the time, older firmware is left alone, a stuck port closes'
+
+    # v0.1.254: the device's report of what works becomes a card, worst first.
+    def check(*lines):
+        return [f'I (61000) meshable: Check: {x}' for x in lines]
+    whole = check('Meshable 0.1.254 on a T-LoRa Pager, running for 60 s', 'radio untried: 2 sent, 0 heard',
+                  'bluetooth works: on, 1 in the list', 'sound fails: not heard; volume 60%',
+                  'keys look: <img src=x onerror=alert(1)>', 'card off: no card in', 'teleporter works: far', 'gps splendid',
+                  'start works: power on or RST button', 'end, 2 work, 1 to look at, 1 fail, 1 not tried')
+    b = bench(timezone_id='America/Chicago', locale='en-US')
+    b.open(before=used, bootLog=boot_log('power on or RST button') + asks)
+    b.page.evaluate('x => { simChip.health = x; }', whole[:-1])
+    card = b.page.locator('#health')
+    assert card.is_hidden()
+    b.connect()
+    b.page.locator('#review-go').click()
+    b.wait('start works: power on')
+    assert card.is_hidden(), 'half a report'
+    say = 'lines => simChip.say(lines)'
+    b.page.evaluate(say, whole[-1:])
+    b.page.wait_for_function('!document.getElementById("health").hidden')
+    rows = lambda: b.page.locator('#health-parts').evaluate('x => [...x.children].map(e => e.textContent)')
+    assert rows() == ['Sound', 'Does not work: not heard; volume 60%', 'Keys', 'Worth a look: <img src=x onerror=alert(1)>',
+                      'LoRa radio', 'Not tried yet: 2 sent, 0 heard', 'Bluetooth', 'Works: on, 1 in the list',
+                      'Last start', 'Works: power on or RST button', 'Memory card', 'None in: no card in'], rows()
+    assert b.page.locator('#health img').count() == 0
+    assert b.page.locator('#health-device').inner_text() == 'Meshable 0.1.254 on a T-LoRa Pager'
+    summary = b.page.locator('#health-summary')
+    assert summary.inner_text() == 'Of 6 parts, 1 does not work, 1 is worth a look, 1 was not tried yet.'
+    assert b.page.locator('#health-walk').is_visible()
+    phase = b.page.locator('#flash-phase').inner_text()
+    assert 'fault' not in phase, phase  # a part that fails is no failed installation
+    link = b.page.locator('#report-problems').get_attribute('href')
+    assert 'details=Meshable+0.1.254+on+a+T-LoRa+Pager%0ASound%3A+Does+not+work' in link, link
+    # The user goes through the check: single lines, then all of it again.
+    b.page.evaluate(say, check('radio works: a contact answered, heard at 6 dB; 3 sent, 1 heard'))
+    b.wait('a contact answered')
+    assert rows()[4:6] == ['LoRa radio', 'Works: a contact answered, heard at 6 dB; 3 sent, 1 heard'] and b.page.locator('#health-walk').is_hidden()
+    text = b.page.evaluate('deviceHealth.report()')
+    assert text.splitlines()[:2] == ['Meshable 0.1.254 on a T-LoRa Pager', 'Sound: Does not work (not heard; volume 60%)'], text
+    b.page.evaluate(say, check('Meshable 0.1.254 on a T-LoRa Pager, running for 200 s', 'sound works: heard', 'keys works', 'end, 2 work, 0 to look at, 0 fail, 0 not tried'))
+    b.page.wait_for_function('document.getElementById("health-summary").textContent === "All 2 parts are fine."')
+    assert rows() == ['Sound', 'Works: heard', 'Keys', 'Works']
+    b.page.locator('#monitor-usb').click()
+    b.wait('Monitor stopped.')
+    assert card.is_visible()  # what was read stays to be copied
+    b.page.locator('#monitor-usb').click()
+    b.wait('Listening at 115200 baud')
+    assert card.is_hidden()  # it may be another device now
+    b.done()
+    yield 'the device says what works: a card, worst first, that follows the check'
+
+    # What the page makes of a computer's zone; the device has the same rules.
+    for zone, want in {
+            'America/Chicago': (-360, 1), 'America/St_Johns': (-210, 1), 'America/Phoenix': (-420, 0),
+            'America/Vancouver': (-420, 0), 'Europe/Berlin': (60, 2), 'Europe/London': (0, 2), 'Europe/Dublin': (0, 2),
+            'Atlantic/Azores': (-60, 2), 'Asia/Kolkata': (330, 0), 'Asia/Kathmandu': (345, 0), 'Etc/UTC': (0, 0),
+            'Australia/Sydney': (600, 3), 'Australia/Adelaide': (570, 3), 'Australia/Brisbane': (600, 0),
+            'Pacific/Auckland': (720, 4), 'Pacific/Honolulu': (-600, 0)}.items():
+        b = bench(timezone_id=zone, locale='de-DE')
+        b.page.goto(b.url + '/install')
+        # Every month of two years: the answer may not depend on the season.
+        for month in range(24):
+            now = datetime.datetime(2026 + (11 + month) // 12, (11 + month) % 12 + 1, 17, 9, 30, tzinfo=datetime.timezone.utc)
+            got = b.page.evaluate('t => deviceTime.zone(t)', now.timestamp() * 1000)
+            assert (got['minutes'], got['summer']) == want, (zone, now, got)
+        assert b.page.evaluate('deviceTime.line(1798335352000)') == f'MESHABLE-TIME 1 1798335352 {want[0]} {want[1]} 24\n'
+        b.done()
+    # A country with rules of its own is right today.
+    b = bench(timezone_id='America/Santiago')
+    b.page.goto(b.url + '/install')
+    assert b.page.evaluate('deviceTime.zone(Date.UTC(2027, 0, 10))') == {'minutes': -180, 'summer': 0}
+    assert b.page.evaluate('deviceTime.zone(Date.UTC(2027, 6, 10))') == {'minutes': -240, 'summer': 0}
+    b.done()
+    yield 'the summer time rule of a computer is recognised in 17 time zones, in every month'
 
 
 def boot_log(reason):

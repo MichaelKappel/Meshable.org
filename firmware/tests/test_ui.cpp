@@ -212,6 +212,32 @@ void markup() {
     plain(l.text.data(), out, sizeof out);
     CHECK(std::string(out).find("Contacts") == 0 &&
           std::string(out).rfind("87% ") + 4 == std::string(out).size());
+    // title_band: the time before the battery, unless the title needs the room.
+    for (const std::size_t n : {std::size_t{26}, std::size_t{27}}) {
+        Line t{};
+        t.set(Role::title, std::string(n, 'T').c_str());
+        title_band(t, Role::title, "10:04 AM", "87% ");
+        plain(t.text.data(), out, sizeof out);
+        CHECK(std::string(out) ==
+              std::string(n, 'T') + (n == 26 ? " 10:04 AM 87% " : "         87% "));
+        CHECK(t.columns() == page_cols);
+    }
+    Line bare{};
+    bare.set(Role::title, "Time");
+    title_band(bare, Role::saver, "", "SAVER 100% CHG ");
+    plain(bare.text.data(), out, sizeof out);
+    CHECK(std::string(out).rfind("SAVER 100% CHG ") == page_cols - 15 && bare.role == Role::saver);
+    // Colour marks take bytes but no columns: nothing of it may be cut for them.
+    const auto marked = [](const char* text) {
+        std::string m;
+        for (; *text; ++text)
+            m += {mk::ok, *text};
+        return m;
+    };
+    bare.set(Role::title, "Time");
+    title_band(bare, Role::title, marked("10:04 AM").c_str(), marked("SAVER 100% CHG ").c_str());
+    plain(bare.text.data(), out, sizeof out);
+    CHECK(std::string(out) == "Time" + std::string(12, ' ') + "10:04 AM SAVER 100% CHG ");
     // para wraps at word boundaries.
     Page p{};
     CHECK(para(p, Role::text, "Anyone nearby with Meshtastic can read it and also reply to it.") ==
@@ -400,7 +426,7 @@ void pager_legible_screens() {
         bubble |= std::string(s.rows[r].text.data()).find(ui::mk::out) != std::string::npos &&
                   row(s, r).find("On my way") > 5;
     CHECK(bubble);
-    shot("pager_chat", ui::pager_legible, s, 0x3d9be207);
+    shot("pager_chat", ui::pager_legible, s, 0x3789bc63);
 }
 
 void deck_screens() {

@@ -36,8 +36,8 @@ class PortalTests(unittest.TestCase):
         _, _, start = self.request('/docs/getting-started/')
         _, _, readiness = self.request('/build-readiness')
         _, _, status = self.request('/status')
-        self.assertIn(b'Prepared display continuity', developer)
-        self.assertIn(b'staged blob identities', developer)
+        self.assertIn(b'id="panel-candidate"', developer)
+        self.assertIn(b'corrected but not staged again', developer)
         self.assertIn(b'cd Meshable.org', start)
         self.assertNotIn(b'cd Meshable/Meshable', start)
         self.assertIn(b'rejects stale staged bytes', readiness)
@@ -47,9 +47,9 @@ class PortalTests(unittest.TestCase):
     def test_prepared_radio_continuity_manual(self):
         status, _, body = self.request('/docs/developer/')
         self.assertTrue(status.startswith('200'))
-        self.assertIn(b'Prepared radio continuity', body)
-        self.assertIn(b'continuity epoch changes', body)
-        self.assertIn(b'not prove wiring or physical radio support', body)
+        self.assertIn(b'id="radio-preparation"', body)
+        self.assertIn(b'An unknown chip is powered down again and never sends', body)
+        self.assertIn(b'are only known from devices', body)
 
     def test_canonical_http_redirect(self):
         for path, query in (('/build-readiness','utm_source=example&x=%2F'),('/admin',''),('/docs/messaging/','')):
@@ -103,11 +103,9 @@ class PortalTests(unittest.TestCase):
         _, _, developer = self.request('/docs/developer')
         for text in (b'checkpoint-owner contract', b'synthetic owner', b'atomic checkpoint advance', b'no implicit initialization or rollback'):
             self.assertIn(text, storage)
-        self.assertIn(b'synthetic witness', developer)
-        self.assertIn(b'POSIX filesystem-backed checkpoint owner', developer)
+        self.assertIn(b'No version for users has it', developer)
         self.assertIn(b'inspect_checkpoint.py', storage)
         self.assertIn(b'not proof of freshness', storage)
-        self.assertIn(b'not a production durable owner', developer)
 
     def test_build_readiness_workshop(self):
         status, headers, body = self.request('/build-readiness')
@@ -126,7 +124,7 @@ class PortalTests(unittest.TestCase):
         for text in (b'native_build_host.py', b'--acquire', b'--device-free', b'workshop-failed.json', b'operator assertion', b'They are never a release by themselves'):
             self.assertIn(text, body)
         body = self.request('/docs/developer')[2]
-        for text in (b'MESHABLE_TEST_REAL_MBEDTLS=ON', b'real_host_mbedtls_workspace_integration', b'fail configuration', b'not the ESP-IDF fork'):
+        for text in (b'MESHABLE_TEST_REAL_MBEDTLS=ON', b'real_host_mbedtls_workspace_integration', b'the configuration stops', b'not the version ESP-IDF adapts'):
             self.assertIn(text, body)
         self.assertEqual(json.loads(self.request('/api/v1/releases')[2]), {'releases': [], 'flashing_enabled': False})
 
@@ -272,7 +270,6 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(response, self.request('/docs/storage'))
         for item in (b'16 retained history entries', b'at most eight result rows', b'damaged later segment', b'not production private storage'):
             self.assertIn(item, response[2])
-        self.assertIn(b'bounded streaming shelf page search', self.request('/status')[2])
         self.assertIn(b'archive-find mt 1 BETA', self.request('/docs/offline')[2])
 
     def test_selective_history_documentation(self):
@@ -280,7 +277,6 @@ class PortalTests(unittest.TestCase):
             body = self.request(path)[2]
             for item in (b'Copy to RAM history (may duplicate)', b'Remove one from RAM', b'draft-save-key', b'not secure erase'):
                 self.assertIn(item, body)
-        self.assertIn(b'reviewed selective inbox-to-history copy', self.request('/status')[2])
 
     def test_settings_reload_review_documentation(self):
         for path in ('/docs/storage', '/docs/storage/', '/docs/offline'):
@@ -298,7 +294,7 @@ class PortalTests(unittest.TestCase):
     def test_native_storage_dispatch_documentation(self):
         for path in ('/docs/developer', '/docs/developer/', '/docs/offline'):
             body=self.request(path)[2]
-            for item in (b'Native notification dispatch candidate', b'non-overwriting FreeRTOS notification', b'not a running FreeRTOS scheduler'):
+            for item in (b'idf_storage_dispatch.hpp', b'A late wake-up cannot run the next request'):
                 self.assertIn(item,body)
         for path in ('/docs/storage', '/docs/offline'):
             self.assertIn(b'occupied wake slot, stale ticket and retired offer',self.request(path)[2])
@@ -310,7 +306,7 @@ class PortalTests(unittest.TestCase):
                 self.assertIn(item,body)
         for path in ('/docs/developer', '/docs/developer/', '/docs/offline'):
             body=self.request(path)[2]
-            for item in (b'Executor-owned publication verification', b'without CID, I2C or filesystem I/O', b'No synchronous fallback'):
+            for item in (b'Slow work beside the screen', b'also when the answer is no longer wanted'):
                 self.assertIn(item,body)
         self.assertIn(b'executor-owned media verification',self.request('/status')[2])
 
@@ -321,29 +317,25 @@ class PortalTests(unittest.TestCase):
                 self.assertIn(item,body)
         for path in ('/docs/developer', '/docs/developer/', '/docs/offline'):
             body=self.request(path)[2]
-            for item in (b'Idle custody guard', b'while a task may own it', b'cannot qualify for native executor publication'):
+            for item in (b'A card that is pulled out', b'the next card starts anew'):
                 self.assertIn(item,body)
-        self.assertIn(b'idle custody guard',self.request('/status')[2])
 
     def test_storage_retirement_documentation(self):
         for path in ('/docs/storage', '/docs/storage/', '/docs/offline'):
             body = self.request(path)[2]
             for item in (b'storage-loss', b'cannot be rolled back', b'not physical hot-removal safety'):
                 self.assertIn(item, body)
-        self.assertIn(b'terminal media-loss retirement', self.request('/status')[2])
 
     def test_record_validation_documentation(self):
         for path in ('/docs/storage', '/docs/storage/', '/docs/offline'):
             body = self.request(path)[2]
             for item in (b'correct checksum alone is not enough', b'older valid peer', b'sealing is denied while browsing remains possible'):
                 self.assertIn(item, body)
-        self.assertIn(b'bounded canonical record validation before restore', self.request('/status')[2])
         self.assertIn(b'"flashing_enabled": false', self.request('/api/v1/releases')[2])
 
     def test_display_strip_evidence_truth_boundary(self):
         for path, text in (('/docs/controls', b'four-scanline strips'),
-                           ('/status', b'four-scanline logical display refresh'),
-                           ('/api/v1/capabilities', b'four-scanline bounded pixel updates')):
+                           ('/status', b'four-scanline logical display refresh')):
             status, _, body = self.request(path)
             self.assertEqual(status, '200 OK')
             self.assertIn(text, body)
@@ -353,8 +345,7 @@ class PortalTests(unittest.TestCase):
     def test_display_admission_truth_boundary(self):
         for path, text in (('/docs/controls', b'a pixel strip is deferred'),
                            ('/status', b'shared-bus display deferral'),
-                           ('/api/v1/capabilities', b'shared-bus deferral'),
-                           ('/docs/developer', b'Light controls must be independent of SPI')):
+                           ('/docs/developer', b'after a failed step the light goes off')):
             status, _, body = self.request(path)
             self.assertEqual(status, '200 OK')
             self.assertIn(text, body)
@@ -363,8 +354,7 @@ class PortalTests(unittest.TestCase):
     def test_detached_panel_transport_truth_boundary(self):
         for path, text in (('/docs/controls', b'detached ST7796-family byte transport'),
                            ('/status', b'detached ST7796-family strip transport'),
-                           ('/api/v1/capabilities', b'detached ST7796-family transport SDK-double tested'),
-                           ('/docs/developer', b'Polling may block')):
+                           ('/docs/developer', b'Sending waits until the bytes are out')):
             status, _, body = self.request(path)
             self.assertEqual(status, '200 OK')
             self.assertIn(text, body)
@@ -375,17 +365,15 @@ class PortalTests(unittest.TestCase):
         self.assertIn(b'on Windows use WSL2', body)
         self.assertIn(b'sdkconfig.deck', body)
         body = self.request('/docs/developer')[2]
-        self.assertIn(b'rejects late or uncertain I2C reads', body)
-        self.assertIn(b'without suppressing reception or independent alerts', body)
+        self.assertIn(b'old readings are dropped', body)
 
     def test_native_stack_evidence_truth_boundary(self):
-        for path, text in (('/docs/developer', b'schema 3 native receipt'),
+        for path, text in (('/docs/developer', b'tools/stack_depth.py'),
                            ('/support', b'Native receipt rejects a stack report'),
                            ('/status', b'native receipt now requires and verifies')):
             status, _, body = self.request(path)
             self.assertEqual(status, '200 OK')
             self.assertIn(text, body)
         _, _, body = self.request('/api/v1/capabilities')
-        self.assertIn(b'receipt-bound six-unit stack report checks', body)
         self.assertIn(b'A build is not a release approval', body)
         self.assertIn(b'"flashing_enabled": false', self.request('/api/v1/releases')[2])

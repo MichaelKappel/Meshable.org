@@ -84,7 +84,9 @@ THIRD_PARTY_NOTICES.md).
 - **Clock.** MeshCore receivers drop an advert that is not newer than the
   last one from the same key. The node continues from the last timestamp it
   used (saved), and moves forward, never back, to the time in a person's
-  advert when that time looks real (2025 to 2040; phone apps set it).
+  advert when that time looks real (2025 to 2040; phone apps set it). Once
+  the device itself knows the time (v0.1.253), only that counts
+  ([rules](clock-and-message-times.md#times-of-messages)).
 - **People.** 32 are kept in RAM. The 16 most recently heard are saved in
   NVS blob "corepeers" (about 2 KB at most), with the clock. The default
   partition table gives NVS 24 KB, shared with the contact record and
@@ -299,8 +301,10 @@ fixes are the ones measured at v228 (`-fno-var-tracking`, `-g0`), splitting
 - Done in v0.1.251: a message sent again stays the same message, signals
   along a route ([both](passing-messages-on.md#trying-again-v01251)), and
   one entry per person ([contacts](bluetooth-contacts.md#one-person-one-entry-v01251)).
-- Rooms, repeater login, signed or CLI text, group data, message times from
-  MeshCore timestamps, the EU/UK Narrow preset (after A10).
+- Done in v0.1.253: messages carry the real time, and show when they came
+  ([the time](clock-and-message-times.md#implemented-contract)).
+- Rooms, repeater login, signed or CLI text, group data, the EU/UK Narrow
+  preset (after A10).
 - Hardware: nothing has been tested on air. Upstream reports an ACK
   transmit problem on the LR1121 Pager under MeshCore (#1376, research
   NET-06), so watch for it.

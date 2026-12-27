@@ -10,14 +10,20 @@
   function reportLink(target, result) {
     const query = new URLSearchParams({template:'device-report.yml', title:'[Device report] '+target+' · v'+version+' · '+result,
       device:target, firmware:version, result});
+    // What the device said about itself (device-health.js), to be read before it is sent.
+    const found = window.deviceHealth?.report();
+    if (found) query.set('details', found);
     return REPORT+'?'+query.toString();
   }
   function showOutcome(target) {
     const box = id('install-outcome');
     if (!box) return;
+    const fill = () => [['report-started','Started and works'],['report-problems','Started with problems'],['report-failed','Did not start']]
+      .forEach(([name,result]) => { const a = id(name); if (a) a.href = reportLink(target, result); });
+    // The device is restarted after this: nothing here may stop that.
     try {
-      [['report-started','Started and works'],['report-problems','Started with problems'],['report-failed','Did not start']]
-        .forEach(([name,result]) => { const a = id(name); if (a) a.href = reportLink(target, result); });
+      fill();
+      document.addEventListener('device-health', fill);  // the report comes a minute later
     } catch { /* the template's plain report link remains */ }
     box.hidden = false;
   }

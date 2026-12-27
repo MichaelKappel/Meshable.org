@@ -163,12 +163,17 @@ class Session final : public native_radio::RadioBoard {
                 rows_[i] = screen_.rows[i].text;
                 roles_[i] = screen_.rows[i].role;
             }
-            // Status chips (Bluetooth, LoRa) left, version right; the words say it all.
-            char chips[ui::line_bytes + 1], version[16];
+            // Status chips (Bluetooth, LoRa) left, the time right, or the version
+            // while it is not known; the words say it all.
+            char chips[ui::line_bytes + 1], time[12], right[16];
             app_->status_line(chips, sizeof chips);
-            std::snprintf(version, sizeof version, "v%s ", meshable::version_text);
+            app_->clock_text(time, sizeof time);
+            if (*time)
+                std::snprintf(right, sizeof right, "%s ", time);
+            else
+                std::snprintf(right, sizeof right, "v%s ", meshable::version_text);
             ui::Line l{};
-            ui::spread(l, ui::Role::muted, chips, version);
+            ui::spread(l, ui::Role::muted, chips, right);
             rows_[13].fill(0);
             std::memcpy(rows_[13].data(), l.text.data(), l.size());
             roles_[13] = ui::Role::muted;
@@ -203,7 +208,7 @@ class Session final : public native_radio::RadioBoard {
         }
         line(0, " Meshable OS   |   T-Deck Plus");
         roles_[0] = ui::Role::title;
-        line(1, " Notes   /   LoRa and GNSS off");
+        line(1, " Notes on this device");
         roles_[1] = ui::Role::strong;
         if (app_) line(3, " Trackball left: Bluetooth contacts");
         line(2, reading_ ? " Saved note   /   RAM only" : " Local draft   /   RAM only");
@@ -338,7 +343,10 @@ class Session final : public native_radio::RadioBoard {
         return true;
     }
     void app_touch(const contacts::Gestures::Result& g, std::uint64_t now_ms) {
-        if (g.kind == contacts::Gestures::Kind::tap) {
+        if (g.kind == contacts::Gestures::Kind::tap &&
+            contacts::check_tap(*app_, screen_, g.x, g.y)) {
+            tap_moved_ = false;
+        } else if (g.kind == contacts::Gestures::Kind::tap) {
             const auto row = static_cast<std::size_t>(g.y / 16);
             ESP_LOGI("meshable", "Touch tap: row %u at %d,%d raw %u,%u", static_cast<unsigned>(row),
                      g.x, g.y, static_cast<unsigned>(raw_x_), static_cast<unsigned>(raw_y_));
@@ -367,7 +375,8 @@ class Session final : public native_radio::RadioBoard {
         return true;
     }
     void light_keys(std::int64_t now) {
-        const bool want = lit_ && settings_.value().keyboard_light;
+        const bool wanted = settings_.value().keyboard_light;
+        const bool want = lit_ && (app_ ? app_->key_light(wanted) : wanted);
         if (want == keys_lit_ || !keys_ || now < keys_retry_) return;
         const std::uint8_t command[2] = {0x01, want ? key_light_level : std::uint8_t{}};
         if (i2c_master_transmit(keys_, command, 2, 20) == ESP_OK)
@@ -403,6 +412,19 @@ public:
     void attach_identity(contacts::IdentityStore* store) { storage_.attach_identity(store); }
     void attach_settings(pager_app::SettingsPort* port) { settings_port_ = port; }
     bool visible() const { return lit_; }
+    // What only this board knows, for the device check (v0.1.254).
+    void facts(checks::Report& r) const {
+        using checks::Part;
+        using checks::Result;
+        if (!keyboard_ok_) r.measured(Part::keys, Result::fails, "the keyboard does not answer");
+        if (!trackball_ok_) r.measured(Part::roller, Result::fails, "did not start");
+        if (touch_ok_)
+            r.measured(Part::touch, Result::untried, "the panel answers");
+        else if (touch_until_)
+            r.measured(Part::touch, Result::untried, "being looked for");
+        else
+            r.measured(Part::touch, Result::fails, "no panel found");
+    }
     void dark() {
         storage_.stop();
         if (lit_) gpio_set_level(pin(42), 0);

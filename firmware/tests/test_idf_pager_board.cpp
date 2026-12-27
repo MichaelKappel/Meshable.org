@@ -110,6 +110,10 @@ static void init_peripheral(FakeI2cDevice& d, std::uint16_t address) {
         if (address == 0x20) {
             d.registers[2] = d.registers[3] = d.registers[6] = d.registers[7] = 0xff;
         }
+        if (address == 0x51) {
+            d.board_registers = false;
+            d.clock_chip = true;
+        }
         if (address == 0x34) {
             d.keyboard = true;
             d.registers[0x14] = held_key ? 0x0e : 0x0f;
@@ -259,6 +263,37 @@ static void speaker() {
     c.qualified = false;
     CHECK(s.open() == Step::failed);
 }
+// v0.1.253: the clock chip on the Pager's bus, whole registers at a time.
+static void clock_chip() {
+    namespace chip = meshable::clocks::pcf85063;
+    auto& device = sdk_i2c_alloc_stub::bus.devices[6];
+    reset();
+    Commissioning c;
+    IdfPagerBoard b(c);
+    chip::Registers r{};
+    CHECK(!b.clock_read(0, r.data(), r.size()) && b.open());
+    const auto set = chip::encode(meshable::clocks::Source::computer, 1798335352u);
+    CHECK(b.clock_write(chip::control, set.data(), set.size()) && device.writes == 1);
+    CHECK(b.clock_read(chip::control, r.data(), r.size()) && r == set);
+    CHECK(b.clock_write(chip::control, &chip::running, 1) && device.registers[0] == 0 &&
+          device.registers[4] == 0x52);
+    std::array<std::uint8_t, chip::register_count + 1> long_one{};
+    CHECK(!b.clock_write(0, long_one.data(), long_one.size()) && device.writes == 2);
+    // A chip that does not answer once is no reason to stop the Pager.
+    device.fail_at = device.calls + 1;
+    CHECK(!b.clock_read(0, r.data(), r.size()) && b.runtime_epoch());
+    device.fail_at = device.calls + 1;
+    CHECK(!b.clock_write(0, set.data(), set.size()) && b.runtime_epoch());
+    CHECK(b.clock_read(0, r.data(), r.size()));
+    c.qualified = false;
+    CHECK(!b.clock_read(0, r.data(), r.size()) && !b.clock_write(0, set.data(), set.size()));
+    c.qualified = true;
+    reset();
+    sdk_i2c_alloc_stub::fail_at = 8;
+    IdfPagerBoard without(c);
+    CHECK(without.open() && !without.clock_read(0, r.data(), r.size()) &&
+          !without.clock_write(0, set.data(), set.size()) && without.runtime_epoch());
+}
 #endif
 int main() {
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
@@ -279,6 +314,7 @@ int main() {
                  "re-applied; display fault stops\n";
 #else
     speaker();
+    clock_chip();
     {
         reset();
         Commissioning c;
@@ -387,6 +423,26 @@ int main() {
         CHECK(std::string_view(sess->frame()->lines[0].data()) ==
               "Meshable | SAVER OFF | RF OFF | NO SD | ON BATTERY");
         CHECK(std::string_view(sess->frame()->lines[1].data()).find("Battery 50%") == 0);
+        // What only this board knows, for the device check (v0.1.254).
+        using checks::Part;
+        using checks::Result;
+        const auto facts = [&](bool chip) {
+            checks::Report r;
+            r.measured(Part::battery, Result::works, "50%%");
+            r.measured(Part::clock, Result::works, "from your computer");
+            sess->facts(r, chip);
+            return r;
+        };
+        {
+            const auto r = facts(true);
+            CHECK(r.result(Part::light) == Result::untried && !r.has(Part::keys) &&
+                  !r.has(Part::roller) && r.result(Part::battery) == Result::works &&
+                  r.result(Part::clock) == Result::works);
+            const auto no_chip = facts(false);
+            CHECK(no_chip.result(Part::clock) == Result::look &&
+                  std::string_view(no_chip.measured(Part::clock).detail.data()) ==
+                      "from your computer, no clock chip");
+        }
         // Charger power-on reset: policy re-applied, UI keeps running.
         p.power_words[3] = 0x1a;
         p.power_words[4] = 32;
@@ -427,6 +483,12 @@ int main() {
         CHECK(c.health() == StockPagerCommissioning::Health::degraded);
         CHECK(std::string_view(sess->frame()->lines[0].data()) ==
               "Meshable | SAVER OFF | RF OFF | NO SD | CHARGER CHECK FAILED");
+        {
+            const auto r = facts(true);
+            CHECK(r.result(Part::battery) == Result::look &&
+                  std::string_view(r.measured(Part::battery).detail.data()) ==
+                      "CHARGER CHECK FAILED");
+        }
         // A main-loop stall longer than the 100 ms wheel continuity window (for
         // example a slow SD write) re-anchors the wheel instead of stopping.
         for (unsigned g = 0; g < IdfPagerRuntime::wheel_recovery_limit; ++g) {
@@ -437,6 +499,8 @@ int main() {
                 CHECK(sess->step() == IdfPagerSession::State::running);
             }
         }
+        CHECK(std::string_view(facts(true).measured(Part::roller).detail.data()) ==
+              "5 times out of step");
         // Repeated stalls within a minute indicate a hardware fault: stop.
         us += 300000;
         CHECK(sess->step() == IdfPagerSession::State::fault &&

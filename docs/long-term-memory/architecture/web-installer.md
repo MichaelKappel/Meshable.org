@@ -4,7 +4,7 @@ Status: built and tested in v0.1.249 on a simulated ESP32-S3 with the real page,
 
 ## Implemented contract
 
-`backend/app/static/device-check.js` looks at the connected device, `experimental-install.js` shows what it found and waits for one of two buttons. Until then nothing is written or erased, whatever the boxes say.
+`backend/app/static/device-check.js` looks at the connected device, `experimental-install.js` shows what it found and waits for one of two buttons. Until then nothing is written or erased, whatever the boxes say. After the installation, and with Monitor USB, `device-health.js` shows what the device reports about its own parts ([device check](device-check.md#the-lines-in-the-boot-log)); a part that fails there is no failed installation.
 
 | Step | How | When it stops |
 | --- | --- | --- |

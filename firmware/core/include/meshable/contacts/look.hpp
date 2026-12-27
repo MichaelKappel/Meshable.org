@@ -192,18 +192,20 @@ protected:
     // One message as a chat bubble: mine on the right in the section tint,
     // theirs on the left. Words wrap at 28 columns; the bubble is a rectangle
     // as wide as its longest row. Channel messages keep "Name:" in that
-    // sender's colour.
-    static constexpr std::size_t bubble_cols = 27;
+    // sender's colour. `when` stands beside the last row, where there is room.
+    static constexpr std::size_t bubble_cols = 27, bubble_rows = 8;
 
     struct Wrapped {
-        std::array<std::array<char, ui::line_bytes + 1>, 8> rows{};
+        std::array<std::array<char, ui::line_bytes + 1>, bubble_rows + 1> rows{};
         std::size_t count{};
+        bool day{};  // the first row names the day
     };
 
-    static void wrap(const Entry& e, const char* t, bool channel, Wrapped& out) noexcept {
-        char lines[8][bubble_cols + 1]{};
+    static void wrap(const Entry& e, const char* t, const char* when, bool channel,
+                     Wrapped& out) noexcept {
+        char lines[bubble_rows][bubble_cols + 1]{};
         std::size_t nl = 0, widest = 0;
-        while (*t && nl < 8) {
+        while (*t && nl < bubble_rows) {
             while (*t == ' ')
                 ++t;
             if (!*t) break;
@@ -254,14 +256,29 @@ protected:
             body[b++] = ui::mk::end;
             if (k + 1 == nl) body[b++] = ui::mk::end;  // last row of the message
             auto& row = out.rows[out.count];
+            char beside[24]{};
+            const bool last = k + 1 == nl;
+            if (last && *when)
+                fit(beside, sizeof beside, "%c%s%c", ui::mk::ink_muted, when, ui::mk::end);
+            const std::size_t beside_cols = ui::visible(beside);
             if (mine) {
-                // Right-aligned: the delivery mark sits beside the last row.
+                // Right-aligned: the delivery mark sits beside the last row,
+                // the time on its other side.
                 const std::size_t width = widest + 2 + mark_cols + 1,
                                   pad = width < ui::page_cols ? ui::page_cols - width : 0;
-                fit(row.data(), row.size(), "%*s%s%s", static_cast<int>(pad), "", body,
-                    k + 1 == nl ? mark : "");
+                std::size_t cols = beside_cols;
+                if (pad < cols + 1)  // "10:04 AM" is still something as "10:04"
+                    if (const char* colon = std::strchr(when, ':'); last && colon) {
+                        fit(beside, sizeof beside, "%c%.*s%c", ui::mk::ink_muted,
+                            static_cast<int>(colon - when) + 3, when, ui::mk::end);
+                        cols = ui::visible(beside);
+                    }
+                const bool room = cols && pad >= cols + 1;
+                fit(row.data(), row.size(), "%*s%s%s%s%s",
+                    static_cast<int>(room ? pad - cols - 1 : pad), "", room ? beside : "",
+                    room ? " " : "", body, last ? mark : "");
             } else {
-                fit(row.data(), row.size(), "%s", body);
+                fit(row.data(), row.size(), "%s%s%s", body, *beside ? " " : "", beside);
             }
             ++out.count;
             if (out.count == out.rows.size()) return;

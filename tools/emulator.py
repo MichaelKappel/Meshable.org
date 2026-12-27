@@ -4,8 +4,8 @@
 
 Builds tools/emulator with the firmware's own sources and runs each check of
 tools/emulator/main/main.cpp from a fresh flash image: the main task's stack,
-a device that faults again and again, saved data in a newer format, and what
-older versions saved. The emulator has no LoRa chip, no Bluetooth and no
+a device that faults again and again, saved data in a newer format, what older
+versions saved, and the time over a restart. The emulator has no LoRa chip, no Bluetooth and no
 screen, so a pass here says nothing about those parts of a device.
 """
 
@@ -30,6 +30,7 @@ CHECKS = (
     ("newer-storage", 3, 60),
     ("update-from-237", 4, 60),
     ("update-from-243", 5, 60),
+    ("clock-restart", 6, 60),
 )
 RESULT = re.compile(r"^CHECK (\S+) (PASS|FAIL)(?: (.*))?$")
 

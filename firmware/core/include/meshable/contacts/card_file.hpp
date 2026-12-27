@@ -3,7 +3,7 @@
 // identity, v0.1.252 for conversations). Each is there twice: generation N is
 // written to copy N % 2, so the other copy stays the last good one, and the
 // newest valid copy is read.
-//   magic (4) | version 1 | 3 zero bytes | generation u32 LE | payload length
+//   magic (4) | version | 3 zero bytes | generation u32 LE | payload length
 //   u32 LE | payload | CRC-32 of everything before it.
 #include "wire.hpp"
 #include <cstdint>
@@ -14,6 +14,7 @@ namespace meshable::contacts::card_file {
 struct Kind {
     char magic[5];
     std::size_t payload_max;
+    std::uint8_t version;  // what this firmware writes; it reads all before it
 };
 inline constexpr std::size_t header = 16, trailer = 4;
 
@@ -33,6 +34,7 @@ struct File {
     std::uint32_t generation{};
     const std::uint8_t* payload{};  // points into the file
     std::size_t length{};
+    std::uint8_t version{};
 };
 // A newer format may allow more than this one: its length is only compared
 // with the file's own size.
@@ -41,9 +43,9 @@ inline File read(const Kind& kind, const std::uint8_t* f, std::size_t n) noexcep
     const std::size_t length = get32(f + 12);
     if (length != n - header - trailer) return {};
     if (crc32(f, header + length) != get32(f + header + length)) return {};
-    if (f[4] != 1) return {Check::newer, 0, nullptr, 0};
+    if (!f[4] || f[4] > kind.version) return {Check::newer, 0, nullptr, 0, 0};
     if (length > kind.payload_max) return {};
-    return {Check::ok, get32(f + 8), f + header, length};
+    return {Check::ok, get32(f + 8), f + header, length, f[4]};
 }
 // Completes a file whose payload already stands at `out + header`; returns the
 // whole length, or 0 when it does not fit.
@@ -52,7 +54,7 @@ inline std::size_t finish(const Kind& kind, std::uint8_t* out, std::size_t capac
     if (!out || length > kind.payload_max || capacity < header + length + trailer) return 0;
     std::memset(out, 0, header);
     std::memcpy(out, kind.magic, 4);
-    out[4] = 1;
+    out[4] = kind.version;
     put32(out + 8, generation);
     put32(out + 12, static_cast<std::uint32_t>(length));
     put32(out + header + length, crc32(out, header + length));

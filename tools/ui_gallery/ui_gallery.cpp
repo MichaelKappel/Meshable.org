@@ -6,6 +6,7 @@
 #include "app/home_page.hpp"
 #include "app/shell_page.hpp"
 #include "display/raster.hpp"
+#include "meshable/contacts/check_service.hpp"
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
 #include "png.hpp"
@@ -93,13 +94,21 @@ struct Dev {
     Radio radio;
     mesh::Node node{radio};
     Tag tag;
+    clocks::Clock clock;
+    contacts::CheckService check;
     Model model;
-    Dev(sim::Air& air, LoraAir& lair, std::uint8_t last, Model m, KeyLabels keys) : d(air, last, m, keys), model(m) {
+    Dev(sim::Air& air, LoraAir& lair, std::uint8_t last, Model m, KeyLabels keys)
+        : d(air, last, m, keys), check(d.app, m == Model::pager ? "T-LoRa Pager" : "T-Deck Plus", ""), model(m) {
         radio.air = &lair;
         lair.radios.push_back(&radio);
         d.app.attach_lora(&node);
         if (m == Model::pager) d.app.attach_nfc(&tag);  // the T-Deck Plus has no reader
         d.app.set_first_run_setup(true);
+        // v0.1.253: the clock is set, the morning of 26 December 2026 in Chicago;
+        // 12 hours on the Pager, 24 on the T-Deck Plus.
+        clock.set(clocks::Source::computer, 1798301040u, d.now);
+        clock.restore({{-360, clocks::Summer::america}, true, false, m == Model::tdeck_plus});
+        d.app.attach_clock(&clock);
         // The rows each device adds to the list (v0.1.246: Sound).
         d.app.set_extra(m == Model::pager ? "Device tools" : "Notes (RAM only)");
         d.app.set_sound(App::Sound::ready, 60);
@@ -110,7 +119,24 @@ struct Dev {
     }
     void key(Key k, char c = 0) { d.key(k, c); }
     void type(const char* s) { d.type(s); }
-    void tick(std::uint64_t ms = 10) { d.tick(ms); }
+    void tick(std::uint64_t ms = 10) {
+        d.tick(ms);
+        check.step(
+            d.now,
+            [this](checks::Report& r) {
+                using checks::Part;
+                using checks::Result;
+                r.measured(Part::memory, Result::works, "at least 88800 and 5120 bytes free");
+                r.measured(Part::start, Result::works, "power on or RST button");
+                if (model == Model::pager) {
+                    r.measured(Part::light, Result::untried, "%s", "");
+                    return;
+                }
+                r.measured(Part::touch, Result::untried, "the panel answers");
+                r.measured(Part::gps, Result::works, "the receiver answers");
+            },
+            [](const char*) {});
+    }
 };
 
 // v0.1.232: the same device with MeshCore on its radio.
@@ -130,19 +156,16 @@ void shot(const Dev& dev, const char* name) {
     ui::Screen s{};
     app.draw(s);
     std::vector<ui::Line> rows(s.rows.begin(), s.rows.begin() + static_cast<long>(s.count));
+    char time[12]{}, right[24]{};
+    app.clock_text(time, sizeof time);
     if (pager) {
-        // Runtime: app title left, battery right.
-        char left[ui::line_bytes + 1]{};
-        std::memcpy(left, rows[0].text.data(), rows[0].size());
-        ui::spread(rows[0], rows[0].role, left, "87% ");
+        ui::title_band(rows[0], rows[0].role, time, "87% ");
     } else {
-        char chips[ui::line_bytes + 1]{}, ver[16]{};
+        char chips[ui::line_bytes + 1]{};
         app.status_line(chips, sizeof chips);
-        // A fixed label instead of the version, so published screenshots do not
-        // change with every release (the device shows "v0.1.x").
-        std::snprintf(ver, sizeof ver, "Meshable ");
+        std::snprintf(right, sizeof right, "%s ", time);
         ui::Line l{};
-        ui::spread(l, ui::Role::muted, chips, ver);
+        ui::spread(l, ui::Role::muted, chips, right);
         rows.push_back(l);
         rows.push_back(ui::Line{});
     }
@@ -367,6 +390,97 @@ void private_tour(Model model, KeyLabels keys) {
     if (a.d.choose("My network") && a.d.choose("Go back")) shot(a, "30-leave");
 }
 
+// v0.1.253: what the device says about the time, and messages of several days.
+void time_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x90, model, keys), b(air, lair, 0x91, model, keys);
+    const auto wait = [&](int minutes) {
+        for (int i = 0; i < minutes; ++i) {
+            a.tick(60000);
+            b.tick(60000);
+        }
+    };
+    const auto say = [&](Dev& from, const char* to, const char* text) {
+        for (int i = 0; i < 8 && from.d.app.view() != App::View::list; ++i) from.key(Key::back);
+        from.d.app.show();
+        from.tick();
+        if (!from.d.choose(to) || !from.d.choose("Message")) return;
+        from.type(text);
+        from.key(Key::select);
+        for (int i = 0; i < 5; ++i) {
+            a.tick(100);
+            b.tick(100);
+        }
+    };
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    pair_both(a, b, false);
+    say(b, "Sam", "Trail is open again");
+    wait(3);
+    say(a, "Alex", "Good. Tomorrow at nine?");
+    wait(22 * 60 + 40);
+    say(b, "Sam", "On my way");
+    say(a, "Alex", "See you there");
+    shot(a, "53-days");
+    for (int i = 0; i < 8; ++i) a.key(Key::back);
+    a.d.app.show();
+    if (a.d.choose("Time")) {
+        shot(a, "50-time");
+        if (a.d.choose("Time zone")) shot(a, "51-time-zone");
+        a.key(Key::back);
+        if (a.d.choose("Set it by hand")) {
+            a.type("20261227");
+            shot(a, "52-time-typed");
+        }
+    }
+}
+
+// v0.1.254: the device check, on a device where the keys stay dark.
+void check_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x94, model, keys), b(air, lair, 0x95, model, keys);
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 20; ++i)
+            for (Dev* x : {&a, &b}) x->tick(50);
+    };
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    pair_both(a, b, false);
+    if (model == Model::pager) a.d.app.set_battery(87, false);
+    run(60);
+    for (int i = 0; i < 8; ++i) a.key(Key::back);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("Check this device") || !a.d.choose("Start the check")) return;
+    shot(a, "55-check-sound");
+    a.key(Key::select);
+    if (model == Model::pager) {
+        a.key(Key::select);  // it shook
+        a.d.choose("No, they stay");
+    } else {
+        a.key(Key::select);
+    }
+    a.key(Key::down);
+    a.key(Key::up);
+    shot(a, "56-check-wheel");
+    a.key(Key::select);
+    a.type("Hi 1w");
+    shot(a, "57-check-keys");
+    a.type("2?!");
+    if (model == Model::pager) {
+        a.d.choose("I have no tag");
+    } else {
+        shot(a, "58-check-touch");
+        for (int i = 0; i < 3; ++i) a.d.app.check_touched(0, 0);
+    }
+    shot(a, "59-check-near");
+    if (a.d.choose("Alex")) run(9);
+    shot(a, "54-check");
+    if (a.d.choose(model == Model::pager ? "Keyboard light" : "LoRa radio")) shot(a, "60-check-part");
+}
+
 // v0.1.249: the join link on the screen, for a phone's camera.
 void join_code(Model model, KeyLabels keys) {
     sim::Air air;
@@ -519,9 +633,7 @@ void meshcore_tour(Model model, KeyLabels keys) {
 void legible_png(const ui::Page& page, const char* name) {
     ui::Screen s{};
     ui::layout(page, ui::pager_legible.rows, s);
-    char left[ui::line_bytes + 1]{};
-    std::memcpy(left, s.rows[0].text.data(), s.rows[0].size());
-    ui::spread(s.rows[0], s.rows[0].role, left, "87% ");
+    ui::title_band(s.rows[0], s.rows[0].role, "10:04 AM", "87% ");
     std::vector<ui::Pixel> fb(480 * 222, ui::night.surface);
     for (std::size_t r = 0; r < s.count; ++r)
         ui::render_row(ui::pager_legible, ui::night, std::string_view(s.rows[r].text.data()), s.rows[r].role, 0, 27,
@@ -663,10 +775,14 @@ int main(int argc, char** argv) {
     unreadable_data(Model::tdeck_plus, deck_keys);
     join_code(Model::pager, pager_keys);
     join_code(Model::tdeck_plus, deck_keys);
+    time_tour(Model::pager, pager_keys);
+    time_tour(Model::tdeck_plus, deck_keys);
+    check_tour(Model::pager, pager_keys);
+    check_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (105: the compact device tools
+    // Every scripted screen must have rendered (126: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
-    // the question about unreadable data and the join code).
-    return written.size() == 105 ? 0 : 1;
+    // the question about unreadable data, the join code and the time).
+    return written.size() == 126 ? 0 : 1;
 }

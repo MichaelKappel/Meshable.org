@@ -40,7 +40,8 @@ inline constexpr std::size_t header_size = 16, max_frame = 255,
 inline constexpr std::uint8_t sync_word = 0x2b;
 inline constexpr std::uint8_t default_hop_limit = 3;
 // Port numbers.
-inline constexpr std::uint32_t port_text = 1, port_nodeinfo = 4, port_routing = 5;
+inline constexpr std::uint32_t port_text = 1, port_position = 3, port_nodeinfo = 4,
+                               port_routing = 5;
 // Device roles and hardware models announced in node info.
 inline constexpr std::uint32_t role_client = 0;  // repeats packets (relay on)
 inline constexpr std::uint32_t role_client_mute = 1;
@@ -654,6 +655,26 @@ inline std::optional<User> decode_user(const std::uint8_t* in, std::size_t n) no
     }
     if (r.bad()) return std::nullopt;
     return u;
+}
+
+// meshtastic.Position: only the time (field 4), and only from a GPS receiver
+// (location_source 2 or 3), as stock firmware takes it. Where the sender is, is
+// not looked at. 0: no such time in it.
+inline std::uint32_t position_time(const std::uint8_t* in, std::size_t n) noexcept {
+    ProtoReader r(in, n);
+    std::uint32_t time = 0;
+    std::uint64_t source = 0;
+    unsigned field = 0, wire = 0;
+    while (r.next(field, wire)) {
+        if (field == 4 && wire == 5) {
+            if (!r.fixed32(time)) break;
+        } else if (field == 5 && wire == 0) {
+            if (!r.varint(source)) break;
+        } else if (!r.skip(wire)) {
+            break;
+        }
+    }
+    return !r.bad() && (source == 2 || source == 3) ? time : 0;
 }
 
 // meshtastic.Routing: only error_reason (field 3). 0 = delivered.

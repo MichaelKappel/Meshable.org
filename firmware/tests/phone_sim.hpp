@@ -2,6 +2,7 @@
 // A whole simulated device for contacts host tests: Bluetooth from
 // contacts_sim.hpp plus a Meshtastic and a MeshCore node on shared LoRa air.
 #include "contacts_sim.hpp"
+#include "meshable/contacts/check_service.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
 #include "meshable/mesh/node.hpp"
 #include <cstring>
@@ -86,7 +87,11 @@ struct Phone : Hands<Phone> {
     AirRadio mt_radio, mc_radio;
     meshable::mesh::Node node{mt_radio};
     meshable::mesh::CoreNode core{mc_radio};
+    meshable::clocks::Clock clock;  // not set; goes on over boot(), like a clock chip
     std::optional<App> app;
+    // The device check (v0.1.254), and what it wrote to the boot log.
+    std::optional<meshable::contacts::CheckService> check;
+    std::vector<std::string> log;
     Model model;
     std::uint64_t now = 1000;
     bool diverged{};  // a save was refused since the last boot: memory may be ahead of the store
@@ -98,6 +103,7 @@ struct Phone : Hands<Phone> {
         boot();
     }
     void boot() {
+        check.reset();
         app.reset();
         store.fail_save = diverged = false;  // storage works again after a restart
         node.stop();
@@ -106,6 +112,8 @@ struct Phone : Hands<Phone> {
                     model == Model::pager ? pager_keys : deck_keys);
         app->attach_lora(&node);
         app->attach_meshcore(&core);
+        app->attach_clock(&clock);
+        check.emplace(*app, model == Model::pager ? "T-LoRa Pager" : "T-Deck Plus", "0.1.241");
         app->set_first_run_setup(true);
         app->set_rows(model == Model::pager ? 13 : 11);
         app->show();
@@ -128,6 +136,11 @@ struct Phone : Hands<Phone> {
     void tick(std::uint64_t ms) {
         now += ms;
         app->service(now);
+        check->step(
+            now, [](meshable::checks::Report&) {},
+            [this](const char* line) {
+                if (log.size() < 400) log.emplace_back(line);
+            });
     }
     App& the_app() { return *app; }
     const App& the_app() const { return *app; }

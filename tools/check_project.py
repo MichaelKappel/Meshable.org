@@ -23,6 +23,11 @@ def run(args, cwd=ROOT, **kwargs):
 REQUIRED_LINUX_TESTS = frozenset("""
 identity_store_contract
 startup_contract
+clock_contract
+message_times
+device_check
+time_zones
+idf_time_contract
 codec_limits
 messaging_contract
 ui_foundation

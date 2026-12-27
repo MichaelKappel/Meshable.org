@@ -463,6 +463,16 @@ int main() {
         CHECK(legible() && bt.rows() == 8 && shows("Bluetooth OFF") &&
               shows("Pair a nearby device"));
         CHECK(shown(0).find("Bluetooth contacts") == 0 && app.shown().roles[0] == ui::Role::title);
+        // v0.1.253: the time stands before the battery once it is known.
+        CHECK(shown(0).find(" PM ") == std::string_view::npos);
+        clocks::Clock time;
+        CHECK(time.set(clocks::Source::computer, 1798335352u, clock.now / 1000));
+        time.restore({{-360, clocks::Summer::america}, true, false, false});
+        bt.attach_clock(&time);
+        CHECK(ticks(4) && shown(0).find(" 7:35 PM ") != std::string_view::npos &&
+              shown(0).find('%') > shown(0).find("PM"));
+        bt.attach_clock(nullptr);
+        CHECK(ticks(4) && shown(0).find(" PM ") == std::string_view::npos);
         CHECK(shown(7).find(" Wheel: move") == 0 && app.shown().roles[7] == ui::Role::hint);
         CHECK(ticks(120) && app.visible());  // a full legible paint completes and lights the panel
         board.press(1);
@@ -564,6 +574,68 @@ int main() {
         CHECK(still());
         quiet.mute = false;
         CHECK(app.settings().replace(quiet));
+        // The device check (v0.1.254): with the sound and the vibration off the
+        // user still hears and feels what is tried, and the keys blink.
+        {
+            CHECK(still());
+            (void)speaker.take();
+            auto silent = app.settings().value();
+            silent.mute = true;
+            silent.vibrate = silent.keyboard_light = false;
+            CHECK(app.settings().replace(silent) && ticks(20) && !board.keys_lit);
+            checks::Report report;
+            for (const auto part :
+                 {checks::Part::sound, checks::Part::vibration, checks::Part::light})
+                report.measured(part, checks::Result::untried, "%s", "");
+            bt.attach_checks(&report);
+            using K = contacts::Key;
+            const auto at_ms = [&] { return clock.now / 1000; };
+            bt.show();
+            while (bt.view() != contacts::App::View::list)
+                bt.input(K::back, 0, at_ms());
+            bt.show();
+            const auto focused = [&](const char* words) {
+                contacts::App::Rows rows{};
+                bt.draw(rows);
+                for (const auto& r : rows)
+                    if (r[0] == '>' && std::strstr(r.data(), words)) return true;
+                return false;
+            };
+            for (int i = 0; i < 40; ++i)
+                bt.input(K::up, 0, at_ms());
+            for (int i = 0; i < 40 && !focused("Check this device"); ++i)
+                bt.input(K::down, 0, at_ms());
+            CHECK(focused("Check this device"));
+            (void)speaker.take();
+            const auto shaken_before = motor.starts;
+            bt.input(K::select, 0, at_ms());
+            bt.input(K::select, 0, at_ms());
+            CHECK(bt.trying(checks::Part::sound) && ticks(20));
+            CHECK(speaker.take() == sound::length(sound::Chime::message));
+            bt.input(K::select, 0, at_ms());  // yes, heard
+            CHECK(bt.trying(checks::Part::vibration) && ticks(20) &&
+                  motor.starts == shaken_before + 1 && still());
+            bt.input(K::select, 0, at_ms());  // yes, felt
+            CHECK(bt.trying(checks::Part::light));
+            unsigned lit = 0, all = 0;
+            for (const auto until = clock.now + 4800000; clock.now < until && ticks(1); ++all) {
+                clock.now += 20000;
+                lit += board.keys_lit;
+            }
+            CHECK(all > 50 && lit * 10 > all * 4 && lit * 10 < all * 6);
+            bt.input(K::select, 0, at_ms());  // yes, they blink
+            CHECK(ticks(20) && !board.keys_lit && report.count(checks::Result::works) == 3);
+            // Nothing of the settings was changed by it.
+            const auto now = app.settings().value();
+            CHECK(now.mute && !now.vibrate && !now.keyboard_light);
+            CHECK(speaker.take() == 0 && motor.starts == shaken_before + 1);
+            while (bt.active())
+                bt.input(K::back, 0, at_ms());
+            bt.attach_checks(nullptr);
+            silent.vibrate = silent.keyboard_light = true;
+            silent.mute = false;
+            CHECK(app.settings().replace(silent) && ticks(20));
+        }
         // A speaker that fails, or a stop in the middle of a chime.
         const auto send = [&](const char* words) {
             other.type(words);
