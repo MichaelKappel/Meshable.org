@@ -5,6 +5,6 @@
 #include "contacts/card.hpp"
 
 namespace meshable {
-inline constexpr char version_text[] = "0.1.251";
-inline constexpr contacts::Version firmware_version{0, 1, 251};
+inline constexpr char version_text[] = "0.1.252";
+inline constexpr contacts::Version firmware_version{0, 1, 252};
 }  // namespace meshable

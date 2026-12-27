@@ -1,17 +1,24 @@
 // Hours in a mesh (v0.1.251): six whole devices on a channel with airtime,
 // collisions and lost frames. Their owners walk about, write, ask for the way,
 // restart, switch passing on and Bluetooth, and now and then a radio stops
-// answering. Two are paired, and talk over Bluetooth when they are close.
+// answering. Two are paired, and talk over Bluetooth when they are close. Three
+// have an SD card in them, which keeps their conversations over a restart. Ann,
+// Ben and Cat have a channel of their own: a private MeshCore channel beside
+// the public one, and in a third world a private Meshtastic network instead of
+// it, whose packets the others can pass on but not read.
 // Whatever happens in between:
-//  - a private message is only ever shown to the person it was written to;
+//  - a private message is only ever shown to the person it was written to, and
+//    what is said in the private channel only to its members, in that channel;
 //  - nothing is shown twice, and "delivered" is only said of what arrived;
 //  - every message comes to an end, and no device keeps sending one frame;
 //  - what is stored can be read, and the screen stays sound;
+//  - a card brings the conversations back as they were, and sends nothing;
 //  - once the trouble is over, everybody reaches everybody again.
 // The seed is fixed. MESHABLE_LONG_RUN_HOURS and MESHABLE_LONG_RUN_SEED make
 // it longer or different.
 #include "check.hpp"
 #include "contacts_sim.hpp"
+#include "kept_card.hpp"
 #include "mesh_air.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
 #include <cstdlib>
@@ -40,7 +47,10 @@ struct Rng {
 
 struct Walker : Hands<Walker> {
     FakeLink link;
-    MemoryStore store;
+    MemoryStore own;
+    CardFiles card;
+    const bool has_card;
+    std::optional<CardSlot> slot;
     MeshRadio &mt_radio, &mc_radio;
     meshable::mesh::Node node;
     meshable::mesh::CoreNode core;
@@ -52,6 +62,7 @@ struct Walker : Hands<Walker> {
     std::map<std::string, unsigned> seen;  // every text a chat has shown as received
     Walker(Air& air, MeshAir& mesh, std::size_t i)
         : link(air, static_cast<std::uint8_t>(0x10 + i)),
+          has_card(i % 2 == 0),
           mt_radio(mesh.add()),
           mc_radio(mesh.add()),
           node(mt_radio),
@@ -63,14 +74,20 @@ struct Walker : Hands<Walker> {
         app.reset();
         node.stop();
         core.stop();
-        app.emplace(link, store, model, Version{0, 1, 251},
+        slot.emplace(own, has_card ? &card : nullptr);
+        app.emplace(link, slot->ids, model, Version{0, 1, 252},
                     model == Model::pager ? pager_keys : deck_keys);
         app->attach_lora(&node);
         app->attach_meshcore(&core);
         app->set_first_run_setup(true);
         app->set_rows(model == Model::pager ? 13 : 11);
         app->show();
+        service();
+        service();
+    }
+    void service() {
         app->service(now);
+        slot->step();
     }
     void home() {
         for (int i = 0; i < 8 && app->view() != App::View::list; ++i)
@@ -80,7 +97,8 @@ struct Walker : Hands<Walker> {
     const App& the_app() const { return *app; }
 };
 
-// "c12" is a message to everyone, "p12" one to a person; what comes before the
+// "c12" is a message to everyone, "g12" one to the group, "p12" one to a person;
+// what comes before the
 // colon is the name Meshtastic channels show.
 std::string mark_of(const Entry& e) {
     std::string t(e.text.view());
@@ -88,17 +106,24 @@ std::string mark_of(const Entry& e) {
     return colon == std::string::npos ? t : t.substr(colon + 2);
 }
 
+// Ann, Ben and Cat.
+constexpr bool member(std::size_t i) {
+    return i < 3;
+}
+
 struct World {
     Air air;
     MeshAir mesh;
     Rng rng;
-    bool meshcore;
+    bool meshcore, group{};
+    unsigned in_group{};
     std::vector<std::unique_ptr<Walker>> all;
     std::map<std::string, std::pair<std::size_t, std::size_t>> written;  // private: from, to
     std::map<std::string, bool> wrongly;
     unsigned texts{}, privates{}, publics{}, ways{}, restarts{}, faults{}, delivered{}, given_up{};
     unsigned by_bluetooth{};
-    unsigned twice{}, strangers{}, unproven{}, endless{}, unreadable{}, unclean{}, repeats{};
+    unsigned twice{}, strangers{}, unproven{}, endless{}, unreadable{}, unclean{}, repeats{},
+        lost{};
 
     World(bool on_meshcore, std::uint64_t seed) : rng{seed}, meshcore(on_meshcore) {
         mesh.lose = [this](std::size_t, std::size_t, const std::vector<std::uint8_t>&) {
@@ -169,7 +194,7 @@ struct World {
                     for (auto* r : {&w->mt_radio, &w->mc_radio})
                         r->dead = r->faulty = false;
                 }
-                w->app->service(mesh.now);
+                w->service();
             }
             if (mesh.now / step_ms % 50 == 0) look();
         }
@@ -188,6 +213,8 @@ struct World {
                 if (++now[mark] == 2) ++twice;
                 const auto p = written.find(mark);
                 if (p != written.end() && p->second.second != i) ++strangers;
+                if (mark[0] == 'g' && (!member(i) || !groups(e.peer))) ++strangers;
+                if (mark[0] == 'c' && meshcore && e.peer != App::everyone_id()) ++strangers;
             }
         }
         for (auto& w : all) {
@@ -211,15 +238,96 @@ struct World {
             }
         }
     }
+    bool groups(const DeviceId& chat) const {
+        return App::is_channel(chat) && App::private_slot(App::channel_slot(chat)) == meshcore;
+    }
+    void announce(Walker& w) {
+        w.home();
+        if (w.choose("My network and tags") && w.choose("People nearby"))
+            CHECK(w.choose("Announce me now"));
+        w.home();
+    }
+    // Everybody has everybody in their list. Who moves to a private network is
+    // reached by those who heard them before, and by nobody else.
+    void get_to_know() {
+        bool all_known = false;
+        for (int round = 0; round < 8 && !all_known; ++round) {
+            all_known = true;
+            for (std::size_t i = 0; i < people; ++i)
+                for (std::size_t k = 0; k < people; ++k)
+                    if (i != k && !open(*all[i], k)) all_known = false;
+            for (auto& w : all) {
+                w->home();
+                if (all_known) continue;
+                announce(*w);
+                run(10000);
+            }
+        }
+        CHECK(all_known);
+    }
+    // Everyone is still together, so the invitations arrive.
+    void make_the_group() {
+        get_to_know();
+        auto& ann = *all[0];
+        ann.home();
+        CHECK(ann.choose("My network and tags"));
+        if (meshcore) {
+            CHECK(ann.choose("MeshCore channels"));
+            ann.key(Key::down);
+            ann.type("Team");
+            ann.key(Key::select);
+            CHECK(ann.app->view() == App::View::channel);
+        } else {
+            CHECK(ann.choose("Start a private network") && ann.choose("Yes, for all Meshtastic"));
+        }
+        for (std::size_t i = 1; i < people; ++i) {
+            if (!member(i)) continue;
+            CHECK(open(ann, i));
+            CHECK(ann.choose(meshcore ? "Invite to my channel" : "Invite to my network") &&
+                  ann.choose(meshcore ? "Team" : "Yes, send the invitation"));
+            auto& guest = *all[i];
+            for (int k = 0; k < 20 && !guest.shows("Join their"); ++k) {
+                run(minute / 4);
+                CHECK(open(guest, 0));
+            }
+            CHECK(guest.choose(meshcore ? "Join their channel Team" : "Join their network"));
+            if (!meshcore) CHECK(guest.choose("Join") && guest.shows("Joined the network."));
+            guest.home();
+            CHECK(guest.choose(channel_name(true)));
+            guest.home();
+        }
+        ann.home();
+        group = true;
+    }
+    const char* channel_name(bool own) const {
+        return own ? (meshcore ? "Team" : "Ann") : (meshcore ? "Public" : "LongFast");
+    }
+    // A log as it comes back: what was still on its way is not sent.
+    static std::vector<std::string> log(const Walker& w) {
+        std::vector<std::string> v;
+        const auto& chat = w.app->chat();
+        for (std::size_t k = 0; k < chat.size(); ++k) {
+            const auto& e = *chat.at(k);
+            const auto state =
+                Chat::finished(e) || e.direction == Direction::incoming ? e.status : Status::failed;
+            v.push_back(std::to_string(static_cast<int>(state)) + (e.unread ? "new " : " ") +
+                        (e.proven ? "proven " : "") + std::string(e.text.view()));
+        }
+        return v;
+    }
     // Opens someone's page: from the list, or from the people LoRa has heard.
     bool open(Walker& w, std::size_t who) {
         w.home();
         const std::string row = std::string(1, static_cast<char>(names[who][0])) +
                                 static_cast<char>(names[who][1] - 32) + " " + names[who];
-        if (w.choose(row.c_str())) return w.app->view() == App::View::contact;
-        w.home();
-        return w.choose("My network and tags") && w.choose("People nearby") &&
-               w.choose(names[who]) && w.app->view() == App::View::contact;
+        if (!w.choose(row.c_str())) {
+            w.home();
+            if (!w.choose("My network and tags") || !w.choose("People nearby") ||
+                !w.choose(row.c_str()))
+                return false;
+        }
+        if (w.app->view() == App::View::chat) w.key(Key::back);
+        return w.app->view() == App::View::contact;
     }
     std::string write(std::size_t from, std::size_t to) {
         auto& w = *all[from];
@@ -235,21 +343,27 @@ struct World {
         w.home();
         return {};
     }
-    void to_everyone(Walker& w) {
+    // To the group, by a member, if there is one; on Meshtastic its members have
+    // no other channel.
+    std::string to_everyone(std::size_t from) {
+        auto& w = *all[from];
+        const bool own = group && member(from) && (!meshcore || rng.below(2));
+        const auto mark = (own ? "g" : "c") + std::to_string(++texts);
         w.home();
-        if (w.choose(meshcore ? "Public" : "LongFast")) {
-            w.type(("c" + std::to_string(++texts)).c_str());
+        if (w.choose(channel_name(own))) {
+            w.type(mark.c_str());
             w.key(Key::select);
-            ++publics;
+            ++(own ? in_group : publics);
         }
         w.home();
+        return mark;
     }
     void something() {
         const std::size_t i = rng.below(people);
         auto& w = *all[i];
         const auto what = rng.below(100);
         if (what < 30) {
-            to_everyone(w);
+            to_everyone(i);
         } else if (what < 65) {
             const std::size_t to = (i + 1 + rng.below(people - 1)) % people;
             write(i, to);
@@ -264,9 +378,12 @@ struct World {
             w.home();
             const auto book = w.app->state().book.size();
             const auto number = w.app->node_number();
-            look();  // the chats go with a restart
+            look();  // without a card the chats go with a restart
+            const auto before = log(w);
+            w.slot->step();
             w.boot();
             ++restarts;
+            if (log(w) != (w.has_card ? before : std::vector<std::string>{})) ++lost;
             CHECK(w.app->view() == App::View::list && w.app->state().book.size() == book &&
                   w.app->node_number() == number);
         } else if (what < 95) {
@@ -294,15 +411,15 @@ struct World {
         }
         sound(w);
     }
-    void sound(const Walker& w) {
+    void sound(Walker& w) {
         for (const auto& row : w.screen())
             for (const char c : row) {
                 if (!c) break;
                 if (c < 32 || c > 126) ++unclean;
             }
         Saved s{};
-        if (decode(w.store.bytes.data(), w.store.bytes.size(), s) != Load::ok ||
-            s.name != w.app->state().name || s.book.size() != w.app->state().book.size())
+        if (w.slot->ids.load(s) != StoreRead::ok || s.name != w.app->state().name ||
+            s.book.size() != w.app->state().book.size())
             ++unreadable;
     }
     // One device never sends the same frame over and over.
@@ -335,9 +452,7 @@ struct World {
         run(20 * minute);
         for (auto& w : all) {
             CHECK(w->app->lora_state() == App::Lora::on);
-            if (w->choose("My network and tags") && w->choose("People nearby"))
-                CHECK(w->choose("Announce me now"));
-            w->home();
+            announce(*w);
             run(10000);
         }
         for (std::size_t i = 0; i < people; ++i)
@@ -356,12 +471,22 @@ struct World {
                     std::printf("  %s to %s: arrived %d, said so %d\n", names[i], names[k], there,
                                 said);
             }
+        for (std::size_t i = 0; group && i < people; ++i) {
+            if (!member(i)) continue;
+            auto mark = to_everyone(i);
+            while (mark[0] != 'g')
+                mark = to_everyone(i);
+            run(25000);
+            for (std::size_t k = 0; k < people; ++k)
+                if (k != i) CHECK((all[k]->seen.count(mark) != 0) == member(k));
+        }
     }
 };
 
-void hours(bool meshcore, unsigned n, std::uint64_t seed) {
+void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     World w(meshcore, seed);
     w.run(3 * minute);  // first announcements
+    if (group) w.make_the_group();
     const auto end = w.mesh.now + n * 60 * minute;
     while (w.mesh.now < end) {
         w.something();
@@ -386,20 +511,23 @@ void hours(bool meshcore, unsigned n, std::uint64_t seed) {
     CHECK(w.unreadable == 0);
     CHECK(w.unclean == 0);
     CHECK(w.repeats == 0);
+    CHECK(w.lost == 0);
     // It was a busy time.
+    CHECK((w.in_group > n) == group);
     CHECK(w.publics > 5 * n && w.privates > 5 * n && w.ways > 0 && w.restarts > 0 && w.faults > 0 &&
           w.mesh.collisions > 0 && w.by_bluetooth > 0);
     std::printf(
-        "%s, %u h: %u to everyone, %u private, %u ways, %u restarts, %u radio faults, "
+        "%s, %u h: %u to everyone, %u to the group, %u private, %u ways, %u restarts, %u radio "
+        "faults, "
         "%u collisions, %u Bluetooth sends; at the end %u delivered, %u given up\n",
-        meshcore ? "MeshCore" : "Meshtastic", n, w.publics, w.privates, w.ways, w.restarts,
-        w.faults, w.mesh.collisions, w.by_bluetooth, w.delivered, w.given_up);
+        meshcore ? "MeshCore" : "Meshtastic", n, w.publics, w.in_group, w.privates, w.ways,
+        w.restarts, w.faults, w.mesh.collisions, w.by_bluetooth, w.delivered, w.given_up);
     if (meshable_test::failures)
         std::printf(
             "  seed %llu: twice %u, strangers %u, unproven %u, endless %u, unreadable %u, "
-            "unclean %u, repeats %u\n",
+            "unclean %u, repeats %u, lost %u\n",
             static_cast<unsigned long long>(seed), w.twice, w.strangers, w.unproven, w.endless,
-            w.unreadable, w.unclean, w.repeats);
+            w.unreadable, w.unclean, w.repeats, w.lost);
 }
 }  // namespace
 
@@ -410,7 +538,8 @@ int main() {
         n = static_cast<unsigned>(std::max(1, std::atoi(e)));
     if (const char* e = std::getenv("MESHABLE_LONG_RUN_SEED"))
         seed ^= std::strtoull(e, nullptr, 0) * 0x9e3779b97f4a7c15ull;
-    hours(false, n, seed);
-    hours(true, n, seed);
+    hours(false, false, n, seed);
+    hours(false, true, n, seed);
+    hours(true, true, n, seed);
     return meshable_test::summary("long run");
 }

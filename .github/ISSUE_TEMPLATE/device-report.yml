@@ -19,7 +19,7 @@ body:
     id: firmware
     attributes:
       label: Meshable version
-      placeholder: "0.1.251"
+      placeholder: "0.1.252"
     validations:
       required: true
   - type: input

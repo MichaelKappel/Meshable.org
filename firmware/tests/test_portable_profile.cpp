@@ -19,6 +19,8 @@ struct Card {
     std::optional<std::vector<std::uint8_t>> ident[2];
     unsigned ident_writes{};
     int fail_ident{};
+    // v0.1.252: the conversations (CHATS0.DAT and CHATS1.DAT).
+    std::optional<std::vector<std::uint8_t>> chats[2];
 };
 struct Slot : Media {
     inline static Card* inserted{};
@@ -65,18 +67,24 @@ struct Slot : Media {
         if (held->corrupt) (*held->slots[n])[55] ^= 1;
         return true;
     }
-    Read read_identity(unsigned n, std::uint8_t* out, std::size_t capacity, std::size_t& size) {
+    enum class File { identity, chats };
+    Read read_file(File f, unsigned n, std::uint8_t* out, std::size_t capacity, std::size_t& size) {
         size = 0;
         if (!same()) return Read::error;
-        if (!held->ident[n]) return Read::missing;
-        const auto& v = *held->ident[n];
+        const auto& kept = f == File::chats ? held->chats[n] : held->ident[n];
+        if (!kept) return Read::missing;
+        const auto& v = *kept;
         if (v.size() > capacity) return Read::torn;
         std::copy(v.begin(), v.end(), out);
         size = v.size();
         return Read::ok;
     }
-    bool write_identity(unsigned n, const std::uint8_t* data, std::size_t size) {
+    bool write_file(File f, unsigned n, const std::uint8_t* data, std::size_t size) {
         if (!same()) return false;
+        if (f == File::chats) {
+            held->chats[n] = std::vector<std::uint8_t>(data, data + size);
+            return true;
+        }
         if (held->fail_ident) {
             --held->fail_ident;
             held->ident[n] = std::vector<std::uint8_t>(data, data + size / 2);
@@ -218,9 +226,43 @@ static void identity_on_card() {
     assert(!dave.ident[0] && !dave.ident[1] && !dave.ident_writes);
     Slot::inserted = nullptr;
 }
+// v0.1.252: "safe to move the card" is said once the messages are on it.
+static void messages_before_the_card_goes() {
+    NullStore base;
+    Card erin;
+    Slot::inserted = &erin;
+    mc::IdentityStore ids(base);
+    Device dev(21, &ids);
+    ids.switch_identity();
+    static mc::Chat log;
+    const auto hear = [&](std::uint64_t id) {
+        mc::Frame f{};
+        f.id = id;
+        assert(f.text.assign("hello"));
+        assert(log.receive({1}, f, 0) == mc::Chat::Arrival::added);
+        ids.keep_chats({2}, log, false);
+    };
+    hear(1);
+    dev.advance(1);
+    assert(erin.chats[1] && !erin.chats[0]);
+    hear(2);  // within the pause after a write
+    dev.type("nerin\ry");
+    dev.advance(1);
+    dev.type("\r");
+    dev.advance(1);
+    assert(dev.book.leaving() && !dev.book.ejected() && !erin.chats[0]);
+    dev.advance(500);
+    assert(!dev.book.ejected() && ids.chats_dirty());
+    dev.advance(600);
+    assert(erin.chats[0] && erin.chats[0]->size() > erin.chats[1]->size());
+    dev.advance(1);
+    assert(dev.book.ejected() && !ids.chats_dirty());
+    Slot::inserted = nullptr;
+}
 
 int main() {
     sdk_task_stub::accept_worker = true;
+    messages_before_the_card_goes();
     Card alice, bob;
     Device pager(21);
     assert(!pager.book.active());

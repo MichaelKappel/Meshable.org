@@ -1,53 +1,15 @@
-# Single-root public workflow. Legacy selected-source template remains separate.
-# Manual dispatch only. Owner must review and authorize running public CI.
-name: Meshable native compile-only (public evidence)
+# Switched off. Nothing of this project runs on GitHub (owner's rule of
+# 2026-12-26, .uai/taboo.uai). Unpacking a ZIP over the repository deletes
+# nothing, so this notice takes the place of the old file; it has no trigger
+# that starts by itself and no step to run. The file may be deleted.
+# How the project is checked: python tools/check_release.py
+name: Switched off
 on:
   workflow_dispatch:
-    inputs:
-      approved:
-        description: 'Owner reviewed source rights and authorizes a public compile-only run (no artifacts)'
-        required: true
-        type: boolean
-        default: false
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  native:
-    if: github.repository == 'MichaelKappel/Meshable.org' && github.ref == 'refs/heads/main' && inputs.approved == true
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: .
+  nothing:
+    if: false
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Validate public root before SDK acquisition
-        run: python3 tools/package.py --check-public-root --ci-summary
-      # Workshop pins ESP-IDF v5.5.6 / 880a203ae603d08a94d06aa01e0d6761958e5e9e.
-      - name: Acquire pinned SDK, preflight, compile twice and inspect offline
-        run: |
-          umask 077
-          work="$RUNNER_TEMP/meshable-native"
-          mkdir -m 700 "$work"
-          if ! python3 tools/native_build_host.py "$work" --acquire --device-free > "$RUNNER_TEMP/meshable-native-console.log" 2>&1; then
-            # Never emit raw SDK/command output. Allowlisted stage names only.
-            python3 - "$work" <<'PY'
-          import json, pathlib, sys
-          allowed = {'source-inventory', 'sdk-acquisition', 'sdk-pin', 'sdk-install', 'preflight', 'first', 'second', 'repeat-comparison', 'offline-inspection', 'public-summary', 'final-consistency'}
-          try:
-              stage = json.loads((pathlib.Path(sys.argv[1])/'workshop-failed.json').read_text()).get('stage')
-              if stage not in allowed:
-                  stage = 'unknown'
-          except (OSError, ValueError, TypeError, AttributeError):
-              stage = 'unknown'
-          print('Compile-only workshop failed at: '+stage+'; no matching build evidence.')
-          PY
-            exit 1
-          fi
-          cat "$work/summary.json"
-          echo 'Compile-only consistency; review private offline diagnostics on an authorized host. No independent builder authentication, hardware or release approval.'
-      # No artifact upload, candidate creation, release, cache, secrets or deployment.
-      # Private runner logs/output disappear with the disposable runner. Reproduce failures on a private build host.
+      - run: exit 0

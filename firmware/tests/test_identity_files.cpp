@@ -7,6 +7,8 @@
 //  - momentary read errors at insertion never bring back the older copy;
 //  - damaged files: no crash, and a card that cannot be read is not written;
 //  - removal, swaps and a second card, with the real task on its own thread.
+// The conversations beside it (v0.1.252) go through the same, and whatever
+// happens to their files, the identity stays what it was.
 #include "check.hpp"
 #include <algorithm>
 #include <atomic>
@@ -31,10 +33,12 @@ namespace card {
 std::string root;                 // the inserted card's directory
 std::atomic<int> calls{0};        // file calls so far
 std::atomic<int> fail_at{-1};     // this call fails
+std::atomic<int> fail_from{-1};   // this one and all after it
 std::atomic<int> read_errors{0};  // the next reads fail with EIO
 std::atomic<long> power{-1};      // bytes that still reach the card; then all fails
 bool fails() {
-    return calls++ == fail_at || power == 0;
+    const int n = calls++;
+    return n == fail_at || (fail_from >= 0 && n >= fail_from) || power == 0;
 }
 std::string path(const char* p) {
     return root + (std::strncmp(p, "/card", 5) == 0 ? p + 5 : p);
@@ -113,15 +117,15 @@ void remove_card() {
     portable_stub::card = nullptr;
     sdk_sd_stub::cid_result = ESP_ERR_TIMEOUT;
 }
-Bytes file(unsigned slot) {
-    std::ifstream in(fs::path(card::root) / "MESHABLE" / (slot ? "IDENT1.DAT" : "IDENT0.DAT"),
+Bytes file(unsigned slot, const char* what = "IDENT") {
+    std::ifstream in(fs::path(card::root) / "MESHABLE" / (what + std::to_string(slot) + ".DAT"),
                      std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
 }
-void put_file(unsigned slot, const Bytes& b) {
+void put_file(unsigned slot, const Bytes& b, const char* what = "IDENT") {
     const auto dir = fs::path(card::root) / "MESHABLE";
     fs::create_directories(dir);
-    std::ofstream out(dir / (slot ? "IDENT1.DAT" : "IDENT0.DAT"), std::ios::binary);
+    std::ofstream out(dir / (what + std::to_string(slot) + ".DAT"), std::ios::binary);
     out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
 }
 // The device: stepped by hand, or with the real task on its own thread.
@@ -161,6 +165,23 @@ struct Device {
         key.fill(value);
         return ids.save_secret(key);
     }
+    // The conversations: what a friend said, and what a restart finds of it.
+    mc::Chat log{};
+    void hear(const std::string& text) {
+        mc::Frame f{};
+        f.id = ++heard;
+        CHECK(f.text.assign(text));
+        CHECK(log.receive(friend_id, f, now) == mc::Chat::Arrival::added);
+        ids.keep_chats(owner, log, false);
+    }
+    // -1: written anew, or not read. Else how many messages there are.
+    int load() {
+        if (!ids.keeps_chats() || !ids.load_chats(owner, log, now)) return -1;
+        heard += log.size();
+        return static_cast<int>(log.size());
+    }
+    static constexpr mc::DeviceId owner{1}, friend_id{2};
+    std::uint64_t heard{100};
     int secret() {  // -1: none
         std::array<std::uint8_t, 32> key{};
         if (!ids.load_secret(key)) return -1;
@@ -170,7 +191,7 @@ struct Device {
     }
 };
 void healthy() {
-    card::fail_at = -1;
+    card::fail_at = card::fail_from = -1;
     card::power = -1;
     card::read_errors = 0;
     sdk_sd_stub::cid_result = ESP_OK;
@@ -363,6 +384,187 @@ void damaged_files() {
     CHECK(both > 300);
 }
 
+// ---- conversations (v0.1.252) --------------------------------------------------
+Bytes chats(unsigned slot) {
+    return file(slot, "CHATS");
+}
+void put_chats(unsigned slot, const Bytes& b) {
+    put_file(slot, b, "CHATS");
+}
+// What a fresh start finds: how many messages, and that the identity is whole.
+int messages(int secret, bool* usable = nullptr) {
+    healthy();
+    Device d;
+    CHECK(d.ids.identity() == Identity::card && d.secret() == secret);
+    if (usable) *usable = d.ids.keeps_chats();
+    return d.load();
+}
+// A card with an identity and two conversations saved: one message, then two.
+void talk(const char* name, std::uint8_t serial) {
+    healthy();
+    insert(name, serial);
+    Device d;
+    CHECK(d.save(9));  // the older copy: never to be seen again
+    d.run(1000);
+    CHECK(d.save(1));
+    d.run(1000);
+    CHECK(d.load() == 0 && chats(0).empty() && chats(1).empty());
+    d.hear("first");
+    d.run(2000);
+    d.hear("second");
+    d.run(2000);
+    CHECK(!chats(1).empty() && chats(0).size() > chats(1).size());
+}
+void conversations_on_a_card() {
+    talk("talk", 20);
+    CHECK(messages(1) == 2);
+    {
+        // A burst is one write, and a write every second at most.
+        Device d;
+        CHECK(d.load() == 2 && d.log.at(1)->text.view() == "second");
+        const auto before = chats(1);
+        for (int i = 0; i < 20; ++i)
+            d.hear("burst " + std::to_string(i));
+        d.run(100);
+        const auto once = chats(1);
+        CHECK(once != before);
+        d.hear("one more");
+        d.run(500);
+        CHECK(chats(1) == once && chats(0).size() < once.size() && d.ids.chats_dirty());
+        d.run(1500);
+        CHECK(!d.ids.chats_dirty() && chats(0).size() > once.size());
+    }
+    CHECK(messages(1) == 23);
+    // Another person's device: not their messages. The files are written anew.
+    healthy();
+    Device other;
+    CHECK(other.ids.keeps_chats() && !other.ids.load_chats({9}, other.log, 0) &&
+          other.log.size() == 0);
+}
+void conversations_survive_a_failed_write() {
+    talk("write", 21);
+    const Bytes a = chats(0), b = chats(1);
+    for (int k = 0; k < 12; ++k) {
+        put_chats(0, a), put_chats(1, b);
+        healthy();
+        Device d;
+        CHECK(d.load() == 2);
+        d.hear("third");
+        card::calls = 0;
+        card::fail_at = k;
+        d.run(100);
+        const auto now = messages(1);
+        CHECK(now == 2 || now == 3);
+        d.run(5000);
+        CHECK(messages(1) == 3);
+    }
+    unsigned olds = 0, news = 0;
+    const auto size = a.size() + 60;
+    for (std::size_t n = 1; n <= size; ++n) {
+        put_chats(0, a), put_chats(1, b);
+        healthy();
+        {
+            Device d;
+            CHECK(d.load() == 2);
+            d.hear("third");
+            card::power = static_cast<long>(n);
+            d.run(100);
+        }
+        const auto now = messages(1);
+        olds += now == 2;
+        news += now == 3;
+    }
+    CHECK(olds + news == size && olds > 50 && news > 0);
+}
+void conversation_files_gone_wrong() {
+    talk("wrong", 22);
+    const Bytes a = chats(0), b = chats(1), nothing;
+    bool usable = false;
+    auto bent = [](Bytes v) {
+        v[v.size() / 2] ^= 1;
+        return v;
+    };
+    auto long_one = [](Bytes v) {
+        v.resize(meshable::contacts::chat_file::file_max + 1, 0x55);
+        return v;
+    };
+    auto later = [](Bytes v) {
+        v[4] = 2;
+        meshable::contacts::card_file::put32(v.data() + v.size() - 4,
+                                             meshable::contacts::crc32(v.data(), v.size() - 4));
+        return v;
+    };
+    // The newer copy damaged: the older one. Both: a new start, and it works.
+    for (const auto& bad : {bent(a), long_one(a), Bytes(3, 7), nothing}) {
+        put_chats(0, bad), put_chats(1, b);
+        CHECK(messages(1, &usable) == 1 && usable);
+        put_chats(1, bent(b));
+        CHECK(messages(1, &usable) == 0 && usable);
+        healthy();
+        Device d;
+        CHECK(d.load() == 0);
+        d.hear("again");
+        d.run(2000);
+        CHECK(messages(1) == 1);
+    }
+    // A later format, also a longer one, and files that cannot be read now:
+    // no conversations, and nothing there is touched.
+    const auto stays = [&](int fail_from) {
+        healthy();
+        const auto x = chats(0), y = chats(1);
+        card::calls = 0;
+        card::fail_from = fail_from;
+        Device d;
+        card::fail_from = -1;
+        if (d.ids.identity() != Identity::card) return false;  // the identity comes first
+        const bool kept = d.ids.keeps_chats();
+        CHECK(d.secret() == 1 && d.load() == (kept ? 2 : -1));
+        if (kept) return false;
+        d.hear("not kept");
+        d.run(3000);
+        CHECK(chats(0) == x && chats(1) == y && d.log.size() == 1);
+        return true;
+    };
+    put_chats(0, later(a)), put_chats(1, b);
+    CHECK(stays(-1));
+    put_chats(0, later(long_one(a)));
+    CHECK(stays(-1));
+    put_chats(0, a), put_chats(1, later(b));
+    CHECK(stays(-1));
+    put_chats(1, b);
+    unsigned without = 0;
+    int reads = 0;
+    {
+        healthy();
+        card::calls = 0;
+        Device d;
+        reads = card::calls;
+    }
+    for (int from = 0; from < reads; ++from)
+        without += stays(from);
+    CHECK(without >= 8 && !stays(reads));
+    // One bad read is tried again.
+    for (int at = 0; at < reads; ++at) {
+        healthy();
+        card::calls = 0;
+        card::fail_at = at;
+        Device d;
+        CHECK(d.ids.identity() == Identity::card && d.secret() == 1 && d.load() == 2);
+    }
+    healthy();
+    {
+        meshable::portable::SdFiles files;
+        CHECK(files.mount(21) == meshable::portable::Mount::connected);
+        std::array<std::uint8_t, 64> buffer{};
+        std::size_t n = 0;
+        using File = meshable::portable::SdFiles::File;
+        CHECK(files.read_file(File::chats, 0, buffer.data(), buffer.size(), n) ==
+                  meshable::portable::Read::torn &&
+              n == 0);
+    }
+    CHECK(messages(1) == 2);
+}
+
 void swapped_during_a_save() {
     healthy();
     insert("mine", 13);
@@ -401,6 +603,9 @@ int main() {
     read_errors_are_retried();
     damaged_files();
     swapped_during_a_save();
+    conversations_on_a_card();
+    conversations_survive_a_failed_write();
+    conversation_files_gone_wrong();
     life_of_a_card(true);
     fs::remove_all(base);
     return meshable_test::summary("identity_files");

@@ -96,25 +96,34 @@ class HandoffTests(unittest.TestCase):
             manifest.write_text(row);(base/'unexpected.txt').write_text('unlisted')
             with self.assertRaisesRegex(ValueError,'Incomplete'):verify_execution_logs(root)
 
-    def test_active_policy_and_manual_workflow(self):
-        from verify_handoff import verify_active_public_policy
+    def test_active_policy_and_nothing_on_github(self):
+        from verify_handoff import SWITCHED_OFF, verify_active_public_policy
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             mem = root/'.uai'; mem.mkdir()
             active = mem/'agent-pickup.uai'; active.write_text('Receipt schema 3 required.\n')
             (mem/'totem.uai').write_text('Protected historic wording')
+            (mem/'taboo.uai').write_text('Protected no-GitHub-runs rule: ...')
             archive = mem/'archives'; archive.mkdir()
             (archive/'history.uai').write_text('Receipt v2 only for current source')
-            workflow = root/'.github/workflows/meshable-native-compile.yml'; workflow.parent.mkdir(parents=True)
-            valid = "on:\n  workflow_dispatch:\n    inputs:\n      approved:\n        default: false\njobs:\n  native:\n    if: github.repository == 'MichaelKappel/Meshable.org' && github.ref == 'refs/heads/main' && inputs.approved == true\n"
-            workflow.write_text(valid); verify_active_public_policy(root)
+            verify_active_public_policy(root)  # without the folder
+            workflow = root/'.github/workflows/ci.yml'; workflow.parent.mkdir(parents=True)
+            workflow.write_text(SWITCHED_OFF); verify_active_public_policy(root)
             for stale in ('Receipt v2 only for current source', 'Owner will publish and update GitHub when an actual flashable candidate is ready', 'MichaelKappel/Meshable\n'):
                 active.write_text(stale)
                 with self.assertRaisesRegex(ValueError, 'Stale'): verify_active_public_policy(root)
             active.write_text('Receipt schema 3 required.\n')
-            for bad in (valid.replace('Meshable.org', 'Meshable'), valid.replace('inputs.approved == true', 'true'), valid.replace('  workflow_dispatch:', '  push:\n  workflow_dispatch:')):
+            for bad in ('on: push\n', SWITCHED_OFF.replace('  workflow_dispatch:', '  push:'),
+                        SWITCHED_OFF.replace('if: false', 'if: true'),
+                        SWITCHED_OFF.replace('  workflow_dispatch:', "  schedule:\n    - cron: '1 1 * * 1'")):
                 workflow.write_text(bad)
-                with self.assertRaises(ValueError): verify_active_public_policy(root)
+                with self.assertRaisesRegex(ValueError, 'could start a run on GitHub'): verify_active_public_policy(root)
+            workflow.write_text(SWITCHED_OFF)
+            other = workflow.with_name('new.yml'); other.write_text('on: push\n')
+            with self.assertRaisesRegex(ValueError, 'new.yml could start'): verify_active_public_policy(root)
+            other.unlink()
+            (mem/'taboo.uai').write_text('something else')
+            with self.assertRaisesRegex(ValueError, 'rule is missing'): verify_active_public_policy(root)
 
     def test_ledger_header(self):
         from verify_handoff import verify_ledger_header

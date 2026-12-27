@@ -45,26 +45,3 @@ class PublicNativeSummaryTests(unittest.TestCase):
             self.assertEqual(out.getvalue(),'')
             self.assertNotIn(td,err.getvalue())
 
-    def test_manual_only_root_recipe(self):
-        text=(ROOT/'tools/public-native-workflow.txt').read_text()
-        self.assertIn('on:\n  workflow_dispatch:',text)
-        self.assertNotIn('\n  push:',text)
-        self.assertNotIn('\n  pull_request:',text)
-        self.assertIn('inputs.approved == true',text)
-        self.assertIn('working-directory: Meshable',text)
-        self.assertIn(SDK_COMMIT,text)
-        self.assertIn('persist-credentials: false',text)
-        self.assertNotIn('uses: actions/upload-artifact',text)
-        self.assertNotIn('secrets.',text)
-        self.assertEqual(text.count('tools/build_native_idf.py --evidence-dir'),2)
-        self.assertIn('tools/public_native_summary.py',text)
-
-    def test_single_root_workflow(self):
-        text=(ROOT/'.github/workflows/meshable-native-compile.yml').read_text()
-        self.assertIn('working-directory: .',text)
-        self.assertIn('inputs.approved == true',text)
-        self.assertIn('tools/package.py --check-public-root',text)
-        self.assertIn(SDK_COMMIT,text)
-        self.assertNotIn('uses: actions/upload-artifact',text)
-        self.assertNotIn('\n  push:',text)
-        self.assertNotIn('\n  pull_request:',text)

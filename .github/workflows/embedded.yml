@@ -1,78 +1,15 @@
-name: Meshable compile-only verification (private mirror only)
+# Switched off. Nothing of this project runs on GitHub (owner's rule of
+# 2026-12-26, .uai/taboo.uai). Unpacking a ZIP over the repository deletes
+# nothing, so this notice takes the place of the old file; it has no trigger
+# that starts by itself and no step to run. The file may be deleted.
+# How the project is checked: python tools/check_release.py
+name: Switched off
 on:
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  privacy:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
+  nothing:
+    if: false
+    runs-on: ubuntu-latest
     steps:
-      - name: Require private main branch
-        env:
-          PRIVATE_REPO: ${{ github.event.repository.private }}
-        run: test "$PRIVATE_REPO" = true && test "$GITHUB_REF" = refs/heads/main
-  native:
-    needs: privacy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Acquire pinned official ESP-IDF source
-        run: |
-          git clone --branch v5.5.6 --recursive https://github.com/espressif/esp-idf.git "$RUNNER_TEMP/esp-idf"
-          test "$(git -C "$RUNNER_TEMP/esp-idf" rev-parse HEAD)" = 880a203ae603d08a94d06aa01e0d6761958e5e9e
-          "$RUNNER_TEMP/esp-idf/install.sh" esp32s3
-      - name: Compile twice and compare native receipts
-        run: |
-          . "$RUNNER_TEMP/esp-idf/export.sh"
-          mkdir -m 700 "$RUNNER_TEMP/native-evidence"
-          python3 tools/build_native_idf.py --evidence-dir "$RUNNER_TEMP/native-evidence"
-          mkdir -m 700 "$RUNNER_TEMP/native-repeat-evidence"
-          python3 tools/build_native_idf.py --evidence-dir "$RUNNER_TEMP/native-repeat-evidence"
-          python3 tools/verify_native_receipt.py "$RUNNER_TEMP/native-evidence" --compare "$RUNNER_TEMP/native-repeat-evidence"
-      - name: Record native diagnostics in private job log
-        if: always()
-        run: |
-          for directory in native-evidence native-repeat-evidence; do
-            for name in build.log native-receipt.json; do
-              file="$RUNNER_TEMP/$directory/$name"
-              if test -f "$file"; then cat "$file"; fi
-            done
-          done
-      - name: Remove private build output
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/native-evidence" "$RUNNER_TEMP/native-repeat-evidence"
-  arduino:
-    needs: privacy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Install pinned Arduino CLI and diagnostic core
-        run: |
-          cd "$RUNNER_TEMP"
-          curl --fail --silent --show-error --location --remote-name https://github.com/arduino/arduino-cli/releases/download/v1.3.1/arduino-cli_1.3.1_Linux_64bit.tar.gz
-          curl --fail --silent --show-error --location --remote-name https://github.com/arduino/arduino-cli/releases/download/v1.3.1/1.3.1-checksums.txt
-          grep '  arduino-cli_1.3.1_Linux_64bit.tar.gz$' 1.3.1-checksums.txt | sha256sum -c -
-          mkdir -m 700 arduino-bin
-          tar -xzf arduino-cli_1.3.1_Linux_64bit.tar.gz -C arduino-bin arduino-cli
-          echo "$RUNNER_TEMP/arduino-bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/arduino-bin/arduino-cli" core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          "$RUNNER_TEMP/arduino-bin/arduino-cli" core install esp32:esp32@3.3.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-      - name: Compile and verify retained diagnostic
-        run: |
-          mkdir -m 700 "$RUNNER_TEMP/arduino-evidence"
-          python3 tools/check_project.py --embedded --evidence-dir "$RUNNER_TEMP/arduino-evidence"
-      - name: Record Arduino receipt in private job log
-        if: always()
-        run: |
-          file="$RUNNER_TEMP/arduino-evidence/meshable-receipt.json"
-          if test -f "$file"; then cat "$file"; fi
-      - name: Remove private build output
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/arduino-evidence"
+      - run: exit 0

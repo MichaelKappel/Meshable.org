@@ -1,8 +1,9 @@
 #pragma once
 // Start-up of either device (v0.1.245): why it started goes to the boot log
 // and, when it matters, to the first screen; the LoRa radio waits for that
-// screen; after a minute the log says how much of the main task's stack is
-// left, and at any time that the LoRa chip is in trouble.
+// screen; after a minute the log says how much of the main task's stack and of
+// the internal memory is left, and at any time that the LoRa chip is in trouble.
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -32,6 +33,9 @@ public:
             stack_logged_ = true;
             ESP_LOGI("meshable", "Main task stack: %u bytes never used",
                      static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+            ESP_LOGI("meshable", "Internal memory: %u bytes free, %u at the least",
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                     static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
         }
         // The LoRa chip stopped answering or did not start (v0.1.250); the app
         // tries again with growing pauses.

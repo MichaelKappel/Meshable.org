@@ -81,6 +81,8 @@ constexpr StoreRead store_read(Load load) noexcept {
 // so the base identity is used and the card is left untouched.
 enum class Identity : std::uint8_t { device, card, card_unreadable };
 
+class Chat;
+
 class Store {
 public:
     virtual StoreRead load(Saved& out) noexcept = 0;
@@ -124,6 +126,24 @@ public:
     // switch_identity() and starts again from load().
     virtual bool identity_waiting() const noexcept { return false; }
     virtual void switch_identity() noexcept {}
+    // Conversations (v0.1.252), kept only where the identity is on an SD card.
+    virtual bool keeps_chats() const noexcept { return false; }
+    // Fills an empty log with the messages kept for `owner`; false when what is
+    // there has to be written anew, such as after starting over.
+    virtual bool load_chats(const DeviceId& owner, Chat& out, std::uint64_t now) noexcept {
+        (void)owner;
+        (void)out;
+        (void)now;
+        return true;
+    }
+    // The log changed. It is read when the card is free, so it has to stay
+    // where it is until the identity changes. `everywhere`: messages were
+    // deleted and must not stay in an older copy either.
+    virtual void keep_chats(const DeviceId& owner, const Chat& log, bool everywhere) noexcept {
+        (void)owner;
+        (void)log;
+        (void)everywhere;
+    }
 
 protected:
     ~Store() = default;

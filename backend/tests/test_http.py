@@ -92,7 +92,7 @@ class PortalTests(unittest.TestCase):
     def test_home(self):
         status, headers, body = self.request('/')
         self.assertEqual(status, '200 OK')
-        self.assertIn(b'Installation is locked', body)
+        self.assertIn(b'The firmware is being built', body)
         self.assertIn(b'T-LoRa Pager LR1121', body)
         self.assertIn('serial=()', headers['Permissions-Policy'])
         self.assertIn('frame-ancestors', headers['Content-Security-Policy'])

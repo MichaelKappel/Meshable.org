@@ -59,7 +59,7 @@ Open http://127.0.0.1:8000/ (local development only). The canonical site lives i
 | `Meshable/backend/` | Canonical Python WSGI website and tests |
 | `Meshable/tools/` | Build and verification tools |
 | `Meshable-Web/` | Matching deployable website |
-| `.github/workflows/` | Manual-only compile workflow, not a passing run |
+| `.github/workflows/` | Switched-off notices; nothing runs on GitHub |
 
 ## Help us build Meshable
 

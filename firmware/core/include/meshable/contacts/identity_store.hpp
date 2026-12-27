@@ -6,7 +6,8 @@
 // secret (Meshtastic key, from which the MeshCore identity is derived) and
 // the records the networks learn (Meshtastic peer keys, MeshCore peers and
 // paths, hashtag channels). Swap cards to switch identities. With no card the
-// device's own (base) identity in internal storage is used.
+// device's own (base) identity in internal storage is used. From v0.1.252 the
+// conversations are on the card too, in files of their own (chat_file.hpp).
 //
 // The owner chose portable cards: the key secret is kept on the card as it
 // is, so a card works in any Meshable device, and anyone holding the card can
@@ -16,6 +17,8 @@
 // app reads and writes it there without waiting for the card, and the card
 // service copies it to the card on its own task. With no card it passes every
 // call to the base store unchanged.
+#include "card_file.hpp"
+#include "chat_file.hpp"
 #include "link.hpp"
 #include "records.hpp"
 #include <array>
@@ -25,13 +28,11 @@
 namespace meshable::contacts {
 
 namespace identity_file {
-// File (two copies, /card/MESHABLE/IDENT0.DAT and IDENT1.DAT; generation N
-// is written to copy N % 2 and the newest valid copy is read):
-//   "MSID" | version 1 | 3 zero bytes | generation u32 LE | payload length
-//   u32 LE | payload | CRC-32 of everything before it.
+// Files /card/MESHABLE/IDENT0.DAT and IDENT1.DAT (card_file.hpp), magic "MSID".
 // Payload: records, each name length u8 | name | data length u16 LE | data.
 // Records carry the store's names and formats (records.hpp).
-inline constexpr std::size_t header = 16, trailer = 4, name_room = 15;
+inline constexpr std::size_t header = card_file::header, trailer = card_file::trailer,
+                             name_room = 15;
 // Room for one record of at most `data_max` bytes.
 constexpr std::size_t record_room(const char* name, std::size_t data_max) noexcept {
     return 3 + std::char_traits<char>::length(name) + data_max;
@@ -49,15 +50,8 @@ static_assert(saved_max <= 0xffff && records::mesh_peers_max <= 0xffff &&
                   records::core_peers_max <= 0xffff,
               "a record's length is 16 bits");
 inline constexpr std::size_t file_max = header + payload_max + trailer;
+inline constexpr card_file::Kind kind{"MSID", payload_max};
 
-inline std::uint32_t get32(const std::uint8_t* p) noexcept {
-    return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 |
-           std::uint32_t(p[3]) << 24;
-}
-inline void put32(std::uint8_t* p, std::uint32_t v) noexcept {
-    for (int i = 0; i < 4; ++i)
-        p[i] = static_cast<std::uint8_t>(v >> (8 * i));
-}
 // True when the payload is a clean run of records.
 inline bool well_formed(const std::uint8_t* p, std::size_t n) noexcept {
     std::size_t i = 0;
@@ -74,31 +68,85 @@ inline bool well_formed(const std::uint8_t* p, std::size_t n) noexcept {
 // Checks a whole file. On success `payload` points into `f`.
 inline bool check(const std::uint8_t* f, std::size_t n, std::uint32_t& generation,
                   const std::uint8_t*& payload, std::size_t& length) noexcept {
-    if (!f || n < header + trailer || std::memcmp(f, "MSID", 4) != 0) return false;
-    const auto len = get32(f + 12);
-    if (len > payload_max || header + len + trailer != n) return false;
-    if (crc32(f, header + len) != get32(f + header + len)) return false;
-    if (f[4] != 1) return false;  // a newer format: left alone
-    if (!well_formed(f + header, len)) return false;
-    generation = get32(f + 8);
-    payload = f + header;
-    length = len;
+    const auto file = card_file::read(kind, f, n);
+    if (file.state != card_file::Check::ok || !well_formed(file.payload, file.length)) return false;
+    generation = file.generation;
+    payload = file.payload;
+    length = file.length;
     return true;
 }
 // Builds a whole file into `out`; returns its length, or 0.
 inline std::size_t build(std::uint8_t* out, std::size_t capacity, std::uint32_t generation,
                          const std::uint8_t* payload, std::size_t length) noexcept {
-    if (!out || length > payload_max || capacity < header + length + trailer) return 0;
-    std::memset(out, 0, header);
-    std::memcpy(out, "MSID", 4);
-    out[4] = 1;
-    put32(out + 8, generation);
-    put32(out + 12, static_cast<std::uint32_t>(length));
+    if (!out || capacity < header || length > capacity - header) return 0;
     if (length) std::memcpy(out + header, payload, length);
-    put32(out + header + length, crc32(out, header + length));
-    return header + length + trailer;
+    return card_file::finish(kind, out, capacity, generation, length);
 }
 }  // namespace identity_file
+
+// The conversations beside the identity on a card. The app has the log, the
+// card service has the one buffer for the file: this says what goes where.
+class CardChats {
+public:
+    // A card's file was read. `payload` stays in the service's buffer until the
+    // app has loaded it. Not `usable`: a read error or a newer format; what is
+    // there then stays as it is.
+    void in(bool usable, const card_file::File& file) noexcept {
+        *this = {};
+        usable_ = usable;
+        file_ = file;
+        generation_ = file.generation;
+    }
+    bool load(const DeviceId& owner, Chat& out, std::uint64_t now) noexcept {
+        const auto file = file_;
+        file_ = {};
+        if (over_) return over_ = false;
+        if (!usable_ || !file.payload) return true;
+        return chat_file::decode(owner, file.payload, file.length, out, now);
+    }
+    // The identity they belonged to is given up; they go with it.
+    void start_over() noexcept {
+        over_ = usable_;
+        log_ = nullptr;
+        writes_ = 0;
+    }
+    void keep(const DeviceId& owner, const Chat& log, bool everywhere) noexcept {
+        if (!usable_) return;
+        owner_ = owner;
+        log_ = &log;
+        writes_ = std::max<unsigned>(writes_, everywhere ? 2 : 1);
+    }
+    bool usable() const noexcept { return usable_; }
+    bool waiting() const noexcept { return writes_ && log_; }
+    // The whole file to write now. `generation` goes back to written().
+    bool take(std::uint8_t* out, std::size_t capacity, std::size_t& size,
+              std::uint32_t& generation) noexcept {
+        if (!waiting() || capacity < chat_file::file_max) return false;
+        const auto next = generation_ + 1;
+        const auto length =
+            chat_file::encode(owner_, *log_, out + card_file::header, chat_file::kind.payload_max);
+        size = length ? card_file::finish(chat_file::kind, out, capacity, next, length) : 0;
+        if (!size) return false;
+        --writes_;
+        generation = next;
+        return true;
+    }
+    // A failed write is tried again on the same copy.
+    void written(std::uint32_t generation, bool ok) noexcept {
+        if (ok)
+            generation_ = generation;
+        else
+            writes_ = std::min(writes_ + 1, 2u);
+    }
+
+private:
+    bool usable_{}, over_{};
+    card_file::File file_{};
+    std::uint32_t generation_{};
+    DeviceId owner_{};
+    const Chat* log_{};
+    unsigned writes_{};
+};
 
 class IdentityStore final : public Store {
 public:
@@ -113,9 +161,12 @@ public:
 
     // ---- card events (UI task, from the card service) ----------------------
     // A card went in. For `ok`, `payload` is the checked payload of its file.
+    // `chats` is its conversation file, see CardChats::in().
     void card_in(CardRead read, const std::uint8_t* payload, std::size_t length,
-                 std::uint32_t generation) noexcept {
+                 std::uint32_t generation, bool chats_usable = false,
+                 const card_file::File& chats = {}) noexcept {
         ++serial_;
+        chats_.in(chats_usable, chats);
         if (read == CardRead::ok &&
             (!payload || length > image_.size() || !identity_file::well_formed(payload, length)))
             read = CardRead::unreadable;
@@ -141,6 +192,7 @@ public:
         image_serial_ = 0;
         dirty_ = false;
         waiting_ = 0;
+        chats_.in(false, {});
     }
     // The identity file to write when the card's identity changed. `serial`
     // and `generation` go back to written(). Generation N goes to copy N % 2.
@@ -166,6 +218,17 @@ public:
         }
     }
     bool dirty() const noexcept { return dirty_ && image_serial_ && image_serial_ == current_; }
+    // The conversation file, likewise.
+    bool take_chats(std::uint8_t* out, std::size_t capacity, std::size_t& size,
+                    std::uint32_t& serial, std::uint32_t& generation) noexcept {
+        if (!chats_dirty() || !chats_.take(out, capacity, size, generation)) return false;
+        serial = image_serial_;
+        return true;
+    }
+    void chats_written(std::uint32_t serial, std::uint32_t generation, bool ok) noexcept {
+        if (serial && serial == image_serial_) chats_.written(generation, ok);
+    }
+    bool chats_dirty() const noexcept { return route() == Route::card && chats_.waiting(); }
     std::size_t size() const noexcept { return len_; }
 
     // ---- Store -------------------------------------------------------------
@@ -175,6 +238,13 @@ public:
     }
     bool identity_waiting() const noexcept override { return waiting_ != current_; }
     void switch_identity() noexcept override { current_ = waiting_; }
+    bool keeps_chats() const noexcept override { return route() == Route::card && chats_.usable(); }
+    bool load_chats(const DeviceId& owner, Chat& out, std::uint64_t now) noexcept override {
+        return route() != Route::card || chats_.load(owner, out, now);
+    }
+    void keep_chats(const DeviceId& owner, const Chat& log, bool everywhere) noexcept override {
+        if (route() == Route::card) chats_.keep(owner, log, everywhere);
+    }
 
     StoreRead load(Saved& out) noexcept override {
         const auto r = route();
@@ -198,6 +268,7 @@ public:
         if (r == Route::base) return base_->start_over();
         if (r == Route::gone) return false;
         len_ = 0;
+        chats_.start_over();
         return dirty_ = true;
     }
     bool load_secret(std::array<std::uint8_t, 32>& out) noexcept override {
@@ -263,7 +334,9 @@ private:
             return true;  // unchanged
         const std::size_t rest = len_ - (d ? total : 0);
         if (rest + 3 + nl + size > image_.size()) return false;
-        if (d) {
+        // A record that is there twice (only on a card something else wrote)
+        // goes twice: the other one would be read in place of the new one.
+        for (; d; d = find(name, old, &at, &total)) {
             std::memmove(image_.data() + at, image_.data() + at + total, len_ - at - total);
             len_ -= total;
         }
@@ -283,6 +356,7 @@ private:
     std::size_t len_{};
     std::array<std::uint8_t, identity_file::payload_max> image_{};
     std::array<std::uint8_t, saved_max> scratch_{};
+    CardChats chats_{};
 };
 
 }  // namespace meshable::contacts

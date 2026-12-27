@@ -43,6 +43,8 @@ SCREENS = (
     ('deck-35-way', 'screen-deck-way.png'),
     ('pager-38-private-channel', 'screen-pager-channel.png'),
     ('deck-41-channel-invitation', 'screen-deck-channel-invitation.png'),
+    ('deck-46-kept', 'screen-deck-kept.png'),
+    ('pager-49-delete', 'screen-pager-delete.png'),
 )
 
 

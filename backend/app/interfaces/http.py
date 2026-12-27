@@ -6,7 +6,7 @@ import re
 import json
 from urllib.parse import quote, parse_qs
 from pathlib import Path
-from app.domain.catalog import VARIANTS, profile, REPORT_URL, TESTER_URL
+from app.domain.catalog import VARIANTS, checked_text, profile, REPORT_URL, TESTER_URL
 from app.application import discovery
 from app.application.catalog import CatalogService
 from app.application.capabilities import CAPABILITIES, MATURITY_LABELS
@@ -16,8 +16,11 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.251"
+SOURCE_VERSION = "0.1.252"
 PREVIEW_VERSION = SOURCE_VERSION
+# Shown while the Pager's firmware is being built: what can be tried meanwhile.
+PAGER_PRACTICE = ('<li><strong>Try it here.</strong> <a href="/pager-trial#demo">Two simulated Pagers</a> exchange messages, '
+                  'and the <a href="/pager-trial">USB check</a> shows whether your cable works, without writing anything.</li>')
 MANUAL_CHAPTERS = (
     ('device', 'Using your device', 'Everyday use of a Pager or T-Deck Plus: keys, typing symbols and capitals, messages, sounds, light, networks and identities on microSD.'),
     ('private-networks', 'Messages and private networks', 'What the marks beside a message mean, LoRa without Bluetooth, how other devices pass messages on, and private networks you invite people to.'),
@@ -200,7 +203,8 @@ class Portal:
         if installing:
             stage = self.sections['install-experimental' if ready else 'install-build']
             content = content.replace('<!-- STAGE -->', stage)
-            content = content.replace('<!-- PRACTICE -->', self.sections['install-practice'] if item.get('practice') else '')
+            content = content.replace('<!-- PRACTICE -->', self.sections['install-practice'])
+            content = content.replace('<!-- TRY_IT -->', PAGER_PRACTICE if item.get('practice') else '')
             content = content.replace('<!-- TRIAL -->', '<p><a href="/pager-trial">Check USB connection without installing</a></p>' if item.get('practice') else '')
             item['recovery'] = item.get('recovery_url', '/recovery')
         else:
@@ -236,15 +240,14 @@ class Portal:
         rows = []
         for slug in VARIANTS:
             item = profile(slug)
-            tested = ', '.join(item.get('verified', ())) or 'No reports yet'
-            when = f" (v{item['verified_in']}, {item['verified_on']})" if item['status'] == 'verified' else ''
+            tested = checked_text(item) or 'No reports yet'
             install = (f'<a href="{escape(item["target"], quote=True)}">Install</a>' if item.get('target')
                        else 'No build')
             rows.append(f'<tr id="version-{escape(slug)}" data-status="{escape(item["status"])}">'
                         f'<th scope="row">{escape(item["model"])} · {escape(item["variant"])}</th>'
                         f'<td>{escape(item["radio"])}</td><td>{escape(item["build_label"])}</td>'
                         f'<td><span class="tag {escape(item["status"])}">{escape(item["status_label"])}</span></td>'
-                        f'<td>{escape(tested + when)}</td><td>{install} · '
+                        f'<td>{escape(tested)}</td><td>{install} · '
                         f'<a href="/getting-started?device={escape(slug)}">Guide</a></td></tr>')
         return ('<div class="table-wrap"><table class="support-matrix"><caption>Published device versions</caption>'
                 '<thead><tr><th scope="col">Device and version</th><th scope="col">Radio</th><th scope="col">Firmware</th>'

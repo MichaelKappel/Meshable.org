@@ -157,26 +157,33 @@ public:
         card_ = nullptr;
         return true;
     }
-    // v0.1.236: the identity file, two copies in /card/MESHABLE. Whole-file
-    // writes; the other copy stays the last good one.
-    static const char* identity_file(unsigned slot) {
+    // v0.1.236: the identity, and from v0.1.252 the conversations, two copies
+    // each in /card/MESHABLE. Whole-file writes; the other copy stays the last
+    // good one.
+    enum class File { identity, chats };
+    static const char* path(File file, unsigned slot) {
+        if (file == File::chats)
+            return slot ? "/card/MESHABLE/CHATS1.DAT" : "/card/MESHABLE/CHATS0.DAT";
         return slot ? "/card/MESHABLE/IDENT1.DAT" : "/card/MESHABLE/IDENT0.DAT";
     }
-    Read read_identity(unsigned slot, std::uint8_t* out, std::size_t capacity, std::size_t& size) {
+    Read read_file(File file, unsigned slot, std::uint8_t* out, std::size_t capacity,
+                   std::size_t& size) {
         size = 0;
-        const int fd = ::open(identity_file(slot), O_RDONLY);
+        const int fd = ::open(path(file, slot), O_RDONLY);
         if (fd < 0) return errno == ENOENT || errno == ENOTDIR ? Read::missing : Read::error;
         const auto n = ::read(fd, out, capacity);
         unsigned char extra{};
-        const bool end = n >= 0 && ::read(fd, &extra, 1) == 0;
-        if (::close(fd) != 0 || n < 0) return Read::error;
-        if (!end) return Read::torn;  // larger than any file this firmware writes
+        // Until v0.1.251 an error here counted as a longer, damaged file: one
+        // bad read brought back the older copy.
+        const auto more = n < 0 ? n : ::read(fd, &extra, 1);
+        if (::close(fd) != 0 || more < 0) return Read::error;
+        if (more) return Read::torn;  // larger than any file this firmware writes
         size = static_cast<std::size_t>(n);
         return Read::ok;
     }
-    bool write_identity(unsigned slot, const std::uint8_t* data, std::size_t size) {
+    bool write_file(File file, unsigned slot, const std::uint8_t* data, std::size_t size) {
         if (::mkdir("/card/MESHABLE", 0777) != 0 && errno != EEXIST) return false;
-        const int fd = ::open(identity_file(slot), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        const int fd = ::open(path(file, slot), O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (fd < 0) return false;
         const bool ok = ::write(fd, data, size) == static_cast<ssize_t>(size) && ::fsync(fd) == 0;
         return ::close(fd) == 0 && ok;
@@ -203,7 +210,10 @@ class CardService {
         stop,
         id_write,
         id_saved,
-        id_error
+        id_error,
+        chats_write,
+        chats_saved,
+        chats_error
     };
     Disk files_;
     Journal journal_{files_};
@@ -223,14 +233,54 @@ class CardService {
     CardRead id_read_{CardRead::empty};
     std::uint32_t id_serial_{}, id_gen_{};
     std::uint64_t id_retry_{};
+    // v0.1.252: the conversations on the card, likewise.
+    using File = typename Disk::File;
+    std::array<std::uint8_t, contacts::chat_file::file_max> chats_buf_{};
+    std::size_t chats_len_{};
+    bool chats_usable_{};
+    std::uint32_t chats_serial_{}, chats_gen_{};
+    std::uint64_t chats_next_{};
     // A read error is not damage: giving up on the newer copy after one bad
     // read would bring back the older identity, and the next save would
     // replace the newer one. Tried three times (v0.1.243).
-    Read read_copy(unsigned slot, std::size_t& n) {
+    template <std::size_t N>
+    Read read_copy(File file, unsigned slot, std::array<std::uint8_t, N>& out, std::size_t& n) {
         auto r = Read::error;
         for (int i = 0; i < 3 && r == Read::error; ++i)
-            r = files_.read_identity(slot, id_buf_.data(), id_buf_.size(), n);
+            r = files_.read_file(file, slot, out.data(), out.size(), n);
         return r;
+    }
+    // The newer whole copy of the conversations into chats_buf_. A card where
+    // one cannot be read, or is in a newer format, keeps what it has: it is
+    // then used without conversations.
+    void read_chats() {
+        using contacts::card_file::Check;
+        int best = -1;
+        std::uint32_t best_gen = 0;
+        chats_len_ = 0;
+        chats_usable_ = false;
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            const auto r = read_copy(File::chats, slot, chats_buf_, chats_len_);
+            if (r == Read::missing) continue;
+            if (r == Read::error) return;
+            // Longer than any this firmware writes: newer if it says so, else damaged.
+            const auto& b = chats_buf_;
+            if (r == Read::torn && b[4] > 1 &&
+                std::memcmp(b.data(), contacts::chat_file::kind.magic, 4) == 0)
+                return;
+            const auto file = check_chats();
+            if (file.state == Check::newer) return;
+            if (file.state == Check::ok && (best < 0 || file.generation > best_gen)) {
+                best = static_cast<int>(slot);
+                best_gen = file.generation;
+            }
+        }
+        chats_usable_ = best < 0 || read_copy(File::chats, static_cast<unsigned>(best), chats_buf_,
+                                              chats_len_) == Read::ok;
+        if (best < 0) chats_len_ = 0;
+    }
+    contacts::card_file::File check_chats() const {
+        return contacts::card_file::read(contacts::chat_file::kind, chats_buf_.data(), chats_len_);
     }
     CardRead read_identity() {
         int best = -1;
@@ -238,7 +288,7 @@ class CardService {
         std::uint32_t best_gen = 0;
         for (unsigned slot = 0; slot < 2; ++slot) {
             std::size_t n = 0;
-            const auto r = read_copy(slot, n);
+            const auto r = read_copy(File::identity, slot, id_buf_, n);
             if (r == Read::missing) continue;
             any = true;
             std::uint32_t g = 0;
@@ -253,7 +303,8 @@ class CardService {
         id_len_ = 0;
         if (best < 0) return any ? CardRead::unreadable : CardRead::empty;
         std::size_t n = 0;
-        if (read_copy(static_cast<unsigned>(best), n) != Read::ok) return CardRead::unreadable;
+        if (read_copy(File::identity, static_cast<unsigned>(best), id_buf_, n) != Read::ok)
+            return CardRead::unreadable;
         id_len_ = n;
         return CardRead::ok;
     }
@@ -265,7 +316,7 @@ class CardService {
         auto r = id_read_;
         if (r == CardRead::ok && !contacts::identity_file::check(id_buf_.data(), id_len_, g, p, l))
             r = CardRead::unreadable;
-        identity_->card_in(r, p, l, g);
+        identity_->card_in(r, p, l, g, chats_usable_, check_chats());
     }
     void identity_out() {
         if (identity_) identity_->card_out();
@@ -284,6 +335,7 @@ class CardService {
         if (result != Mount::connected) return Job::uncertain;
         loaded_ = journal_.load(snapshot_);
         id_read_ = identity_ ? read_identity() : CardRead::empty;
+        if (identity_) read_chats();
         return Job::inserted;
     }
     Job detach() {
@@ -293,6 +345,9 @@ class CardService {
         journal_.clear();
         return files_.eject() ? Job::detached : Job::stop;
     }
+
+    // A message and its receipt, or a burst on a channel, become one write.
+    static constexpr std::uint64_t chats_pause_ms = 1000;
 
 public:
     Notebook book{};
@@ -356,9 +411,13 @@ public:
             done = journal_.save(snapshot_) ? Job::saved : (files_.same() ? Job::error : detach());
         else if (j == Job::id_write) {
             // Generation N goes to copy N % 2; never onto a replacement card.
-            const bool ok =
-                files_.same() && files_.write_identity(id_gen_ & 1u, id_buf_.data(), id_len_);
+            const bool ok = files_.same() && files_.write_file(File::identity, id_gen_ & 1u,
+                                                               id_buf_.data(), id_len_);
             done = ok ? Job::id_saved : (files_.same() ? Job::id_error : detach());
+        } else if (j == Job::chats_write) {
+            const bool ok = files_.same() && files_.write_file(File::chats, chats_gen_ & 1u,
+                                                               chats_buf_.data(), chats_len_);
+            done = ok ? Job::chats_saved : (files_.same() ? Job::chats_error : detach());
         } else if (j == Job::check) {
             // One failed command is insufficient reason to discard dirty RAM.
             done = (files_.same() || files_.same()) ? Job::checked : detach();
@@ -428,6 +487,12 @@ public:
                 if (identity_) identity_->written(id_serial_, id_gen_, false);
                 id_retry_ = now + 2000;
                 break;
+            case Job::chats_saved:
+            case Job::chats_error:
+                if (identity_)
+                    identity_->chats_written(chats_serial_, chats_gen_, state == Job::chats_saved);
+                chats_next_ = now + (state == Job::chats_saved ? chats_pause_ms : 2000);
+                break;
             case Job::checked:
                 if (removing_) {
                     // A transient filesystem error must not expose local RAM.
@@ -461,7 +526,12 @@ public:
                  identity_->take_write(id_buf_.data(), id_buf_.size(), id_len_, id_serial_,
                                        id_gen_))
             next = Job::id_write;
-        else if (present_ && book.leaving() && !(identity_ && identity_->dirty())) {
+        else if (present_ && identity_ && now >= chats_next_ &&
+                 identity_->take_chats(chats_buf_.data(), chats_buf_.size(), chats_len_,
+                                       chats_serial_, chats_gen_))
+            next = Job::chats_write;
+        else if (present_ && book.leaving() &&
+                 !(identity_ && (identity_->dirty() || identity_->chats_dirty()))) {
             // No open file and no pending operation. Only read CID until
             // removal so the same card cannot immediately reopen itself.
             book.removed();

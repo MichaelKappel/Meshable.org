@@ -110,13 +110,13 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
           'recovery': 'Check that the switch is on and the trackball is free. Connect USB-C. Holding the '
                       'center button while connecting USB can start download mode. Release it and tap RST to '
                       'restart. A restart clears RAM-only notes.',
-          'warning': 'Seen running on one T-Deck Plus (v0.1.236): display, keyboard, touch and a private message each way. '
-                     'Newer versions have not been reported yet. Meshtastic LoRa on the '
-                     'SX1262 is experimental and off until you choose a region. Touch: tap a row to highlight it, tap it '
-                     'again to choose it, swipe to scroll (touch works on the owner\'s T-Deck Plus since v0.1.236). GNSS is inactive.',
+          'warning': 'Experimental firmware. The LoRa radio transmits only after you choose where you are: your messages, '
+                     'answers to others, what your device passes on for them, and your name every few hours. Choose the '
+                     'region that matches your antenna. On the screen, tap a row to highlight it and tap it again to '
+                     'choose it; swipe to scroll. GNSS is not used.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '
                    'time): choose Pair a nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
-                   'and message history.'}}
+                   'and, without an SD card, your messages.'}}
 
 # Device versions (owner policy, 2026-12-18): every known version of a supported
 # device is published. Each says whether it is Verified (a physical test was
@@ -151,20 +151,23 @@ def _pager(key, radio, detail, **extra):
                 confirmation=f'My device is the LILYGO T-LoRa Pager with the {radio} radio.', **extra)
 
 
-def _deck(key, model, variant, device_id, radio, note, confirmation):
+def _deck(key, model, variant, device_id, radio, note, confirmation, **extra):
     target = '/install?device=' + key
     return dict(family='deck', build='deck', manufacturer='LILYGO', model=model, variant=variant,
                 id=device_id, radio=radio, platform='ESP32-S3', target=target,
-                recovery_url='/recovery#deck', status='unverified', note=note,
-                confirmation=confirmation)
+                recovery_url='/recovery#deck', note=note, confirmation=confirmation,
+                **{'status': 'unverified', **extra})
 
 
 VARIANTS = {
     'pager': _pager('pager', 'LR1121', 'LR1121 (Sub-GHz + 2.4 GHz)', status='verified',
-                    verified=('Web install from the site build', 'Update without full erase', 'Boot and display',
-                              'LR1121 radio detected', 'Bluetooth starts'),
-                    verified_in='0.1.228', verified_on='2026-12-21', verified_by='project owner',
-                    note='The project owner installs and runs each experimental build on this version.'),
+                    verified=(('installing from this website', '0.1.243'), ('starting', '0.1.243'),
+                              ('battery percentage', '0.1.243'),
+                              ('typing and a private message each way over Bluetooth', '0.1.236'),
+                              ('an update that kept contacts and settings', '0.1.228'),
+                              ('the screen', '0.1.228'), ('finding the LR1121 radio', '0.1.228')),
+                    verified_on='2026-12-23', verified_by='project owner',
+                    note='The project owner installs and runs experimental builds on this version.'),
     'pager-sx1262': _pager('pager-sx1262', 'SX1262', 'SX1262 (433, 868, 915 or 920 MHz)',
                            status='unverified', note=_PAGER_SX1262),
     'pager-sx1280': _pager('pager-sx1280', 'SX1280', 'SX1280 (2.4 GHz)',
@@ -174,8 +177,14 @@ VARIANTS = {
     'pager-si4432': _pager('pager-si4432', 'SI4432', 'SI4432 (Sub-GHz ISM)',
                            status='unverified', note=_PAGER_SAME_BOARD),
     'deck': _deck('deck', 'T-Deck Plus', '915 MHz', 'lilygo-t-deck-plus-915', 'SX1262 915 MHz',
-                  'The build was made on this version; no physical test has been reported yet. ' + _DECK_SAME_BOARD,
-                  'I have the LILYGO T-Deck Plus 915 MHz, not a Pager, T-Deck Pro or T-Deck Max.'),
+                  'The project owner installs and runs experimental builds on this version.',
+                  'I have the LILYGO T-Deck Plus 915 MHz, not a Pager, T-Deck Pro or T-Deck Max.',
+                  # GitHub issue 2 ("Started and works") and what the owner saw.
+                  status='verified',
+                  verified=(('installing from this website', '0.1.236'), ('starting', '0.1.236'),
+                            ('screen, keyboard and touch', '0.1.236'),
+                            ('a private message each way over Bluetooth', '0.1.236')),
+                  verified_on='2026-12-23', verified_by='project owner'),
     'deck-868': _deck('deck-868', 'T-Deck Plus', '868 MHz', 'lilygo-t-deck-plus-868', 'SX1262 868 MHz',
                       _DECK_SAME_BOARD,
                       'I have the LILYGO T-Deck Plus 868 MHz, not a Pager, T-Deck Pro or T-Deck Max.'),
@@ -192,11 +201,20 @@ VARIANTS = {
 }
 
 
+def checked_text(item):
+    """What was seen on a real device, grouped by the version it was seen with."""
+    by_version = {}
+    for what, version in item.get('verified', ()):
+        by_version.setdefault(version, []).append(what)
+    newest = sorted(by_version, key=lambda v: tuple(map(int, v.split('.'))), reverse=True)
+    return '; '.join(f"{', '.join(by_version[v])} (v{v})" for v in newest)
+
+
 def verification_text(item):
     """One plain sentence for pages and the installer."""
     if item.get('status') == 'verified':
-        return (f"Verified on this version: {', '.join(item['verified'])} "
-                f"(v{item['verified_in']}, {item['verified_on']}, {item['verified_by']}).")
+        return (f"Seen on a real device by the {item['verified_by']}: {checked_text(item)}. "
+                f"Last report {item['verified_on']}. What came later has only been tested on a computer.")
     return ('Unverified: nobody has reported this version yet. ' + item.get('note', '') +
             ' Download mode recovery always remains available.')
 

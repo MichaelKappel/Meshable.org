@@ -337,9 +337,32 @@ void writing() {
     early.card_in(CardRead::empty, nullptr, 0, 0);
     CHECK(!early.take_write(out.data(), out.size(), n, serial, generation));
 }
+// Found by tools/fuzz.py (v0.1.252): a record that stands twice on a card. What
+// was saved went behind the second one, which was then still the one read.
+void a_record_twice() {
+    struct Nowhere final : Store {
+        StoreRead load(Saved&) noexcept override { return StoreRead::empty; }
+        bool save(const Saved&) noexcept override { return false; }
+    } own;
+    Bytes card = record("meshkey", Bytes(32, 1));
+    for (const auto& more :
+         {record("other", {5}), record("meshkey", Bytes(32, 2)), record("meshkey", Bytes(32, 3))})
+        card.insert(card.end(), more.begin(), more.end());
+    IdentityStore ids(own);
+    ids.card_in(CardRead::ok, card.data(), card.size(), 1);
+    ids.switch_identity();
+    std::array<std::uint8_t, 32> key{};
+    CHECK(ids.load_secret(key) && key[0] == 1);
+    key.fill(9);
+    CHECK(ids.save_secret(key));
+    key.fill(0);
+    CHECK(ids.load_secret(key) && key[0] == 9);
+    CHECK(ids.size() == record("meshkey", Bytes(32, 9)).size() + record("other", {5}).size());
+}
 }  // namespace
 
 int main() {
+    a_record_twice();
     record_format();
     files();
     routing();

@@ -1,0 +1,666 @@
+// What reads bytes from the air, a tag, a link, a card or storage, and what
+// has to hold whatever they are. The two devices at the end are whole: the
+// packets are sealed with real keys, so this is what a known contact, or
+// anybody on the public channel, can make a device do.
+#include "targets.hpp"
+#include "contacts_sim.hpp"
+#include "meshable/contacts/chat_file.hpp"
+#include "meshable/contacts/core_channels.hpp"
+#include "meshable/contacts/identity_store.hpp"
+#include "meshable/mesh/meshcore_node.hpp"
+#include "saved_before.hpp"
+#include <memory>
+#include <optional>
+#include <string>
+
+using namespace meshable;
+using namespace meshable::contacts;
+namespace mt = mesh::meshtastic;
+namespace mc = mesh::meshcore;
+using fuzz::Bytes;
+
+namespace {
+bool readable(std::string_view s) {
+    return printable(reinterpret_cast<const std::uint8_t*>(s.data()), s.size());
+}
+Bytes bytes_of(std::string_view s) {
+    return {s.begin(), s.end()};
+}
+DeviceId id_of(std::uint8_t k) {
+    DeviceId id{};
+    id.fill(k);
+    return id;
+}
+
+// ---- records ---------------------------------------------------------------------
+void saved_record(const std::uint8_t* d, std::size_t n) {
+    auto s = std::make_unique<Saved>();
+    if (decode(d, n, *s) != Load::ok) return;
+    HOLDS(s->book.size() <= ContactBook::capacity && readable(s->name.view()));
+    // What was read can be written, and reads the same.
+    std::vector<std::uint8_t> one(saved_max), two(saved_max);
+    const auto a = encode(*s, one.data(), one.size());
+    auto t = std::make_unique<Saved>();
+    HOLDS(a && decode(one.data(), a, *t) == Load::ok);
+    HOLDS(encode(*t, two.data(), two.size()) == a &&
+          std::equal(one.begin(), one.begin() + static_cast<std::ptrdiff_t>(a), two.begin()));
+}
+// The checksum at the end is right, or nothing behind it would be reached.
+void sealed_record(const std::uint8_t* d, std::size_t n) {
+    Bytes b(d, d + n);
+    b.resize(n + 4);
+    const auto sum = crc32(b.data(), n);
+    for (unsigned i = 0; i < 4; ++i)
+        b[n + i] = static_cast<std::uint8_t>(sum >> (8 * i));
+    saved_record(b.data(), b.size());
+}
+std::vector<Bytes> records_named(const char* name, std::size_t cut) {
+    std::vector<Bytes> v;
+    for (const auto& device : saved_before::devices())
+        for (const auto& r : device.records)
+            if (std::string_view(r.name) == name) {
+                auto b = saved_before::bytes(r.hex);
+                b.resize(b.size() - cut);
+                v.push_back(b);
+            }
+    return v;
+}
+std::vector<Bytes> saved_seeds() {
+    return records_named(records::contacts, 4);
+}
+
+void card_and_frame(const std::uint8_t* d, std::size_t n) {
+    std::uint8_t out[512];
+    if (const auto c = decode_card(d, n)) {
+        const auto m = encode(*c, out, sizeof out);
+        const auto again = m ? decode_card(out, m) : std::nullopt;
+        HOLDS(again && *again == *c);
+    }
+    if (const auto f = decode_frame(d, n)) {
+        HOLDS(!f->text.empty() && readable(f->text.view()));
+        const auto m = encode(*f, out, sizeof out);
+        const auto again = m ? decode_frame(out, m) : std::nullopt;
+        HOLDS(again && again->id == f->id && again->text == f->text && again->sender == f->sender);
+    }
+}
+std::vector<Bytes> card_seeds() {
+    std::vector<Bytes> v;
+    std::uint8_t out[512];
+    Card c{};
+    c.id = id_of(7);
+    c.model = Model::pager;
+    c.firmware = {0, 1, 252};
+    c.name.assign("Ana");
+    c.settings.meshtastic = {1, 0, 20};
+    c.node = 0x10203040;
+    c.meshcore_key[0] = c.meshcore_key[31] = 0x5a;
+    v.emplace_back(out, out + encode(c, out, sizeof out));
+    Frame f{};
+    f.id = 0x0102030405060708;
+    f.text.assign("hello there");
+    f.sender = c.settings;
+    v.emplace_back(out, out + encode(f, out, sizeof out));
+    return v;
+}
+
+void chats(const std::uint8_t* d, std::size_t n) {
+    auto one = std::make_unique<Chat>(), two = std::make_unique<Chat>();
+    if (!chat_file::decode(id_of(1), d, n, *one, 5)) {
+        HOLDS(one->size() == 0);
+        return;
+    }
+    for (std::size_t i = 0; i < one->size(); ++i)
+        HOLDS(readable(one->at(i)->text.view()) && !Chat::is_due(*one->at(i), ~0ull));
+    HOLDS(one->unread() <= one->size());
+    Bytes a(chat_file::kind.payload_max), b(a.size());
+    a.resize(chat_file::encode(id_of(1), *one, a.data(), a.size()));
+    HOLDS(!a.empty() && chat_file::decode(id_of(1), a.data(), a.size(), *two, 6));
+    b.resize(chat_file::encode(id_of(1), *two, b.data(), b.size()));
+    HOLDS(a == b);
+}
+std::vector<Bytes> chat_seeds() {
+    auto chat = std::make_unique<Chat>();
+    Frame f{};
+    f.id = 77;
+    f.text.assign("from a friend");
+    (void)chat->receive(id_of(2), f, 0, 99);
+    MessageText t{};
+    t.assign("on its way");
+    (void)chat->queue(id_of(2), t, 5, 0);
+    (void)chat->delivered(*chat->queue(id_of(3), t, 6, 0), true);
+    Bytes b(chat_file::kind.payload_max);
+    b.resize(chat_file::encode(id_of(1), *chat, b.data(), b.size()));
+    return {b};
+}
+
+// A card with these records, in the whole store.
+struct Nowhere final : Store {
+    StoreRead load(Saved&) noexcept override { return StoreRead::empty; }
+    bool save(const Saved&) noexcept override { return false; }
+};
+void identity_card(const std::uint8_t* d, std::size_t n) {
+    Nowhere own;
+    auto ids = std::make_unique<IdentityStore>(own);
+    ids->card_in(IdentityStore::CardRead::ok, d, n, 1);
+    ids->switch_identity();
+    if (ids->identity() != Identity::card) return;
+    HOLDS(identity_file::well_formed(d, n));
+    auto s = std::make_unique<Saved>();
+    std::array<std::uint8_t, 32> key{};
+    std::uint8_t b[64];
+    std::size_t size = sizeof b;
+    (void)ids->load(*s);
+    (void)ids->load_secret(key);
+    (void)ids->load_blob(records::channels, b, size);
+    HOLDS(size <= sizeof b);
+    key.fill(9);
+    if (ids->save_secret(key)) {
+        std::array<std::uint8_t, 32> back{};
+        HOLDS(ids->load_secret(back) && back == key);
+    }
+    Bytes file(identity_file::file_max);
+    std::uint32_t serial = 0, generation = 0;
+    if (ids->take_write(file.data(), file.size(), size, serial, generation)) {
+        const std::uint8_t* p = nullptr;
+        std::size_t length = 0;
+        HOLDS(identity_file::check(file.data(), size, generation, p, length) && generation == 2);
+    }
+}
+std::vector<Bytes> identity_seeds() {
+    std::vector<Bytes> v;
+    for (const auto& device : saved_before::devices()) {
+        Bytes b;
+        for (const auto& r : device.records) {
+            const auto data = saved_before::bytes(r.hex);
+            const std::string_view name = r.name;
+            b.push_back(static_cast<std::uint8_t>(name.size()));
+            b.insert(b.end(), name.begin(), name.end());
+            b.push_back(static_cast<std::uint8_t>(data.size()));
+            b.push_back(static_cast<std::uint8_t>(data.size() >> 8));
+            b.insert(b.end(), data.begin(), data.end());
+        }
+        v.push_back(b);
+    }
+    return v;
+}
+
+void channel_keys(const std::uint8_t* d, std::size_t n) {
+    const auto list = decode_private(d, n);
+    std::uint8_t out[records::channel_keys_max];
+    const auto m = encode_private(list, out);
+    HOLDS(m && m <= sizeof out);
+    const auto again = decode_private(out, m);
+    for (std::size_t i = 0; i < list.size(); ++i)
+        HOLDS(again[i].name == list[i].name && again[i].used() == list[i].used() &&
+              readable(list[i].name.view()));
+}
+std::vector<Bytes> channel_key_seeds() {
+    PrivateChannels list{};
+    list[0].name.assign("Team");
+    list[0].key.fill(3);
+    list[2].name.assign("Family");
+    list[2].key.fill(4);
+    std::uint8_t out[records::channel_keys_max];
+    return {Bytes(out, out + encode_private(list, out))};
+}
+
+// ---- links and tags ----------------------------------------------------------------
+void links(const std::uint8_t* d, std::size_t n) {
+    const std::string s(reinterpret_cast<const char*>(d), n);
+    if (const auto j = parse_join_url(s)) HOLDS(readable(j->name.view()));
+    if (const auto c = parse_channel_link(s)) {
+        HOLDS(c->used() && !c->name.empty() && readable(c->name.view()));
+        char link[core_link::link_max];
+        const auto m = channel_link(*c, link, sizeof link);
+        const auto again = m ? parse_channel_link(std::string_view(link, m)) : std::nullopt;
+        HOLDS(again && again->key == c->key && again->name == c->name);
+    }
+}
+std::vector<Bytes> link_seeds() {
+    std::vector<Bytes> v;
+    v.push_back(bytes_of("meshcore://channel/add?name=My%20Team&secret="
+                         "000102030405060708090a0b0c0d0e0f"));
+    Join j{};
+    j.meshtastic = {1, meshtastic::long_fast, 20};
+    j.has_contact = true;
+    j.id = id_of(5);
+    j.name.assign("Ana");
+    j.node = 0x10203040;
+    char url[400];
+    const auto m = join_url(j, url, sizeof url);
+    v.push_back(bytes_of(std::string_view(url, m)));
+    return v;
+}
+void tags(const std::uint8_t* d, std::size_t n) {
+    const std::uint8_t* message = nullptr;
+    std::size_t length = 0;
+    char url[256];
+    if (type2_ndef(d, n, message, length)) {
+        HOLDS(!length || (message >= d && message + length <= d + n));
+        const auto m = ndef_first_uri(message, length, url, sizeof url);
+        HOLDS(m < sizeof url && std::strlen(url) >= m);
+    }
+    const auto m = ndef_first_uri(d, n, url, sizeof url);
+    HOLDS(m < sizeof url);
+}
+std::vector<Bytes> tag_seeds() {
+    std::uint8_t message[300], area[400];
+    const auto m = ndef_uri("https://meshable.org/j#AQIDBAUG", message, sizeof message);
+    const auto a = type2_image(message, m, area, sizeof area);
+    return {Bytes(message, message + m), Bytes(area, area + a)};
+}
+
+// ---- packets, unsealed ---------------------------------------------------------------
+void protobufs(const std::uint8_t* d, std::size_t n) {
+    std::uint8_t out[600];
+    if (const auto data = mt::decode_data(d, n)) {
+        HOLDS(!data->payload_size ||
+              (data->payload >= d && data->payload + data->payload_size <= d + n));
+        HOLDS(mt::encode_data(*data, out, sizeof out) == mt::data_size(*data));
+    }
+    if (const auto u = mt::decode_user(d, n))
+        HOLDS(readable(u->long_name.view()) && readable(u->short_name.view()));
+    if (const auto way = mt::decode_route(d, n)) {
+        const auto m = mt::encode_route(*way, out, mt::route_bytes_max);
+        const auto again = mt::decode_route(out, m);
+        HOLDS(again && again->there.nodes == way->there.nodes &&
+              again->back.signal == way->back.signal);
+    }
+    (void)mt::decode_routing_error(d, n);
+    const std::uint8_t* rest = nullptr;
+    (void)rest;
+    std::uint8_t copy[64];
+    std::size_t size = sizeof copy;
+    if (n <= sizeof copy && mt::split_ack_proof(d, n, copy, size)) HOLDS(size <= n);
+}
+Bytes data_of(std::uint32_t port, const std::uint8_t* p, std::size_t n, std::uint32_t request = 0,
+              bool want_response = false) {
+    mt::Data d{};
+    d.portnum = port;
+    d.payload = p;
+    d.payload_size = n;
+    d.request_id = request;
+    d.want_response = want_response;
+    Bytes b(300);
+    b.resize(mt::encode_data(d, b.data(), b.size()));
+    return b;
+}
+std::vector<Bytes> data_seeds() {
+    std::vector<Bytes> v;
+    const auto text = bytes_of("hello from a contact");
+    v.push_back(data_of(mt::port_text, text.data(), text.size()));
+    std::uint8_t b[200];
+    mt::User u{};
+    mt::node_id(0x55667788, u.id);
+    u.long_name.assign("Peer Person");
+    u.short_name.assign("PEER");
+    u.has_public_key = true;
+    u.public_key.fill(9);
+    auto n = mt::encode_user(u, b, sizeof b);
+    v.push_back(data_of(mt::port_nodeinfo, b, n, 0, true));
+    n = mt::encode_routing_error(0, b, sizeof b);
+    v.push_back(data_of(mt::port_routing, b, n, 0x42));
+    n = mt::encode_routing_with_proof(0, {1, 2, 3, 4, 5, 6, 7, 8}, b, sizeof b);
+    v.push_back(data_of(mt::port_routing, b, n, 0x43));
+    mt::Route way{};
+    way.there.step(1, 3.0f, 0x55667788);
+    n = mt::encode_route(way, b, sizeof b);
+    v.push_back(data_of(mt::port_traceroute, b, n, 0, true));
+    return v;
+}
+
+void core_packet(const std::uint8_t* d, std::size_t n) {
+    mc::Packet p;
+    if (!mc::parse(d, n, p)) return;
+    Bytes out(mc::max_frame);
+    const auto m = mc::serialize(p, out.data(), out.size());
+    HOLDS(m == n && std::equal(d, d + n, out.begin()));
+}
+std::vector<Bytes> core_packet_seeds() {
+    return {{0x09, 0x02, 0xaa, 0xbb, 1, 2, 3, 4, 5, 6}, {0x08, 1, 2, 3, 4, 0x41, 1, 2, 9, 9}};
+}
+
+// ---- whole devices --------------------------------------------------------------------
+struct Wire final : mesh::LoRaRadio {
+    std::deque<Frame> inbox;
+    std::vector<Bytes> sent;
+    int done{};
+    bool configure(const mt::LoRaParams&) noexcept override { return true; }
+    bool transmit(const std::uint8_t* d, std::size_t n) noexcept override {
+        sent.emplace_back(d, d + n);
+        ++done;
+        return true;
+    }
+    bool channel_busy() noexcept override { return false; }
+    Event poll(Frame& out) noexcept override {
+        if (done) return --done, Event::tx_done;
+        if (inbox.empty()) return Event::none;
+        out = inbox.front();
+        inbox.pop_front();
+        return Event::received;
+    }
+    void sleep() noexcept override {}
+    std::int8_t max_power_dbm(bool wide) const noexcept override { return wide ? 13 : 22; }
+    void hear(const Bytes& b) {
+        Frame f{};
+        f.size = std::min(b.size(), f.data.size());
+        std::memcpy(f.data.data(), b.data(), f.size);
+        f.rssi_dbm = -80;
+        f.snr_db = 6;
+        inbox.push_back(f);
+    }
+};
+struct Device : sim::Hands<Device> {
+    sim::Air air;
+    sim::FakeLink link{air, 0x10};
+    sim::MemoryStore store;
+    Wire mt_radio, mc_radio;
+    mesh::Node node{mt_radio};
+    mesh::CoreNode core{mc_radio};
+    std::optional<App> app;
+    std::uint64_t now = 1000;
+    void boot() {
+        app.emplace(link, store, Model::pager, Version{0, 1, 252}, pager_keys);
+        app->attach_lora(&node);
+        app->attach_meshcore(&core);
+        app->set_first_run_setup(true);
+        app->show();
+        app->service(now);
+    }
+    void run(std::uint64_t ms) {
+        for (std::uint64_t t = 0; t < ms; t += 50) {
+            now += 50;
+            app->service(now);
+        }
+    }
+    void home() {
+        for (int i = 0; i < 8 && app->view() != App::View::list; ++i)
+            key(Key::back);
+    }
+    App& the_app() { return *app; }
+    const App& the_app() const { return *app; }
+    void clean() const {
+        for (const auto& row : screen())
+            for (const char c : row) {
+                if (!c) break;
+                HOLDS(c >= 32 && c <= 126);
+            }
+    }
+    // Everything somebody could open to read what came in.
+    void look() {
+        home();
+        clean();
+        for (int row = 0; row < 6; ++row) {
+            home();
+            for (int i = 0; i < 20; ++i)
+                key(Key::up);
+            for (int i = 0; i < row; ++i)
+                key(Key::down);
+            key(Key::select);
+            clean();
+            if (app->view() == App::View::contact) {
+                key(Key::select);
+                clean();
+            }
+        }
+        home();
+        Saved s{};
+        HOLDS(store.load(s) == StoreRead::ok && s.book.size() == app->state().book.size());
+        for (std::size_t i = 0; i < app->chat().size(); ++i)
+            HOLDS(readable(app->chat().at(i)->text.view()));
+    }
+};
+// Set up once by its keys, with one contact: the other end of the search.
+struct Scene {
+    sim::MemoryStore store;
+    std::uint32_t node{};
+    mesh::x25519::Key mt_private{};
+    mt::PkiKey pair{};
+    mesh::ed25519::PublicKey mc_public{}, victim{};
+    mc::Secret secret{};
+};
+constexpr std::uint32_t peer_node = 0x55667788, stranger = 0x01020304;
+
+Scene make_scene(bool meshcore) {
+    Scene s;
+    auto d = std::make_unique<Device>();
+    d->boot();
+    d->key(Key::select);
+    d->type("Vic");
+    d->key(Key::select);
+    HOLDS(d->choose("US"));
+    d->key(Key::select);
+    d->home();
+    if (meshcore) {
+        HOLDS(d->choose("My network and tags") && d->choose("Region and radio settings") &&
+              d->choose("MeshCore:") && d->choose("USA"));
+        d->home();
+    }
+    d->run(1000);
+    s.node = d->app->node_number();
+    Wire radio;
+    const auto swap = [&](auto& other, Wire& ours, int steps) {
+        typename std::remove_reference_t<decltype(other)>::Event e;
+        for (int i = 0; i < steps; ++i) {
+            const auto a = ours.sent.size(), b = radio.sent.size();
+            d->run(50);
+            other.service(d->now);
+            while (other.poll(e)) {
+            }
+            for (auto k = a; k < ours.sent.size(); ++k)
+                radio.hear(ours.sent[k]);
+            for (auto k = b; k < radio.sent.size(); ++k)
+                ours.hear(radio.sent[k]);
+        }
+    };
+    if (meshcore) {
+        mesh::CoreNode peer{radio};
+        mesh::CoreConfig c{};
+        c.settings = d->app->state().settings.meshcore;
+        mesh::ed25519::Seed seed{};
+        seed.fill(5);
+        mesh::ed25519::keypair(seed, c.public_key, c.private_key);
+        c.name.assign("Peer");
+        c.clock = 1766000000u;
+        s.mc_public = c.public_key;
+        s.victim = d->app->meshcore_key();
+        HOLDS(peer.start(c, d->now) && mesh::ed25519::key_exchange(c.private_key, s.victim, s.secret));
+        peer.advertise();
+        swap(peer, d->mc_radio, 400);
+        HOLDS(d->core.find(c.public_key));
+    } else {
+        mesh::Node peer{radio};
+        mesh::NodeConfig c{};
+        c.settings = d->app->state().settings.meshtastic;
+        c.node = peer_node;
+        mt::node_id(c.node, c.user.id);
+        c.user.long_name.assign("Peer");
+        c.user.short_name.assign("PEER");
+        c.pki = true;
+        mesh::x25519::Key random{};
+        random.fill(6);
+        c.private_key = mesh::x25519::private_key(random);
+        HOLDS(peer.start(c, d->now));
+        swap(peer, d->mt_radio, 900);
+        HOLDS(peer.send_text(s.node, "hello", 0x99, 1));
+        swap(peer, d->mt_radio, 200);
+        const auto pair = mt::pki_key(c.private_key, d->node.public_key());
+        HOLDS(pair && d->app->state().book.size() == 1);
+        s.pair = *pair;
+    }
+    d->run(660000);  // names and people are saved now and then
+    s.store = d->store;
+    return s;
+}
+
+// Up to four packets: what kind, how long, what is in it.
+template <class Seal>
+void packets(const Scene& s, bool meshcore, const std::uint8_t* d, std::size_t n, Seal seal) {
+    auto device = std::make_unique<Device>();
+    device->store = s.store;
+    device->boot();
+    device->run(500);
+    auto& radio = meshcore ? device->mc_radio : device->mt_radio;
+    HOLDS(meshcore ? device->core.running() : device->node.running());
+    std::size_t sent = radio.sent.size(), count = 0;
+    for (std::size_t i = 0; i + 2 <= n && count < 4; ++count) {
+        const std::uint8_t kind = d[i];
+        const std::size_t length = std::min<std::size_t>(d[i + 1], n - i - 2);
+        const auto frame = seal(kind, d + i + 2, length, static_cast<std::uint32_t>(count + 0x700));
+        i += 2 + length;
+        if (frame.empty()) continue;
+        radio.hear(frame);
+        device->run(300);
+    }
+    device->run(3000);
+    // One packet makes a device say a few things at most, not a stream.
+    HOLDS(radio.sent.size() - sent <= 3 + 4 * count);
+    for (const auto& f : radio.sent)
+        HOLDS(!f.empty() && f.size() <= 255);
+    device->look();
+}
+
+void meshtastic_device(const std::uint8_t* d, std::size_t n) {
+    static const Scene s = make_scene(false);
+    packets(s, false, d, n, [](std::uint8_t kind, const std::uint8_t* p, std::size_t m,
+                               std::uint32_t id) {
+        Bytes out;
+        if ((kind & 3) == 3) return Bytes(p, p + m);  // as it is
+        mt::Header h{};
+        h.id = id;
+        h.from = kind & 32 ? stranger : peer_node;
+        h.to = (kind & 3) == 1 ? mt::broadcast : s.node;
+        const std::uint8_t limit = static_cast<std::uint8_t>(3 - (kind >> 3 & 3));
+        h.flags = static_cast<std::uint8_t>(3 << 5 | (kind & 4 ? 8 : 0) | limit);
+        h.relay = 0x88;
+        const bool sealed = (kind & 3) == 0;
+        m = std::min(m, sealed ? mt::pki_max_data : mt::max_payload);
+        out.resize(mt::header_size + m + (sealed ? mt::pki_overhead : 0));
+        auto* body = out.data() + mt::header_size;
+        std::copy(p, p + m, body);
+        if (!sealed) {
+            const Channel c{};
+            h.channel = mt::channel_hash(c, 0);
+            mt::put_header(h, out.data());
+            (void)mt::crypt(mt::expand(c), h.from, h.id, body, m);
+            return out;
+        }
+        mt::put_header(h, out.data());
+        mesh::Aes aes;
+        std::uint8_t nonce[mesh::ccm::nonce_size];
+        mt::pki_nonce(h.id, 7, h.from, nonce);
+        (void)(aes.set_key(s.pair.data(), s.pair.size()) &&
+               mesh::ccm::encrypt(aes, nonce, nullptr, 0, body, m, body, body + m, mt::pki_tag));
+        mt::put32(body + m + mt::pki_tag, 7);
+        return out;
+    });
+}
+std::vector<Bytes> packet_list(const std::vector<Bytes>& contents,
+                               const std::vector<std::uint8_t>& kinds) {
+    std::vector<Bytes> v;
+    for (const auto& c : contents)
+        for (const auto kind : kinds) {
+            Bytes b{kind, static_cast<std::uint8_t>(c.size())};
+            b.insert(b.end(), c.begin(), c.end());
+            v.push_back(b);
+        }
+    // Two in a row, as an answer to the first might be.
+    for (std::size_t i = 0; i + 1 < contents.size() && !v.empty(); ++i) {
+        auto b = v[i * kinds.size()];
+        const auto& next = v[(i + 1) * kinds.size()];
+        b.insert(b.end(), next.begin(), next.end());
+        v.push_back(b);
+    }
+    return v;
+}
+std::vector<Bytes> meshtastic_seeds() {
+    return packet_list(data_seeds(), {4, 1, 2 + 4, 4 + 8, 1 + 32});
+}
+
+void meshcore_device(const std::uint8_t* d, std::size_t n) {
+    static const Scene s = make_scene(true);
+    packets(s, true, d, n, [](std::uint8_t kind, const std::uint8_t* p, std::size_t m,
+                              std::uint32_t) {
+        mc::Packet out;
+        const std::uint8_t type = kind & 15;
+        out.header = static_cast<std::uint8_t>((kind & 16 ? 2 : 1) | type << 2);
+        const bool group = type == mc::type_grp_txt || type == mc::type_grp_data;
+        const bool person = type == mc::type_txt || type == mc::type_path ||
+                            type == mc::type_req || type == mc::type_response;
+        if (kind & 64 || !(group || person)) {
+            m = std::min(m, out.payload.size());
+            std::copy(p, p + m, out.payload.begin());
+            out.payload_len = m;
+        } else {
+            m = std::min<std::size_t>(m, 160);
+            std::size_t at = 0;
+            const auto everyone = mc::public_channel();
+            if (group) {
+                out.payload[at++] = everyone.hash;
+            } else {
+                out.payload[at++] = s.victim[0];
+                out.payload[at++] = s.mc_public[0];
+            }
+            const auto sealed =
+                mc::encrypt_then_mac(group ? everyone.secret : s.secret, out.payload.data() + at,
+                                     out.payload.size() - at, p, m);
+            if (!sealed) return Bytes{};
+            out.payload_len = at + sealed;
+        }
+        Bytes frame(mc::max_frame);
+        frame.resize(mc::serialize(out, frame.data(), frame.size()));
+        return frame;
+    });
+}
+std::vector<Bytes> meshcore_seeds() {
+    const auto text = bytes_of(std::string("\x00\x10\x40\x69\x00hello again", 16));
+    const auto group = bytes_of(std::string("\x00\x10\x40\x69\x00Peer: hi all", 17));
+    const Bytes way{2, 0xaa, 0xbb, 3, 1, 2, 3, 4};  // a route of two, with an ACK in it
+    const Bytes trace{1, 2, 3, 4, 5, 6, 7, 8, 0, 0xaa, 0xbb};
+    std::vector<Bytes> v;
+    for (const auto& [kind, body] :
+         {std::pair<std::uint8_t, Bytes>{2, text}, {2 + 16, text}, {5, group}, {8, way},
+          {9 + 16, trace}, {3, {1, 2, 3, 4}}, {0, text}, {1, text}, {10, {1, 2, 3}}}) {
+        Bytes b{kind, static_cast<std::uint8_t>(body.size())};
+        b.insert(b.end(), body.begin(), body.end());
+        v.push_back(b);
+    }
+    auto both = v[0];
+    both.insert(both.end(), v[3].begin(), v[3].end());
+    v.push_back(both);
+    return v;
+}
+
+// What a MeshCore device remembers of people, damaged.
+void core_people(const std::uint8_t* d, std::size_t n) {
+    static const Scene s = make_scene(true);
+    auto device = std::make_unique<Device>();
+    device->store = s.store;
+    device->store.blobs[records::core_peers].assign(d, d + n);
+    device->store.blobs[records::core_places].assign(d, d + std::min(n, records::core_places_max));
+    device->boot();
+    device->run(1000);
+    device->look();
+}
+std::vector<Bytes> core_people_seeds() {
+    return records_named(records::core_peers, 0);
+}
+}  // namespace
+
+const std::vector<fuzz::Target>& fuzz::targets() {
+    static const std::vector<Target> all{
+        {"saved-record", sealed_record, saved_seeds, saved_max},
+        {"card-and-frame", card_and_frame, card_seeds, 300},
+        {"chats", chats, chat_seeds, 2000},
+        {"identity-card", identity_card, identity_seeds, identity_file::payload_max + 8},
+        {"channel-keys", channel_keys, channel_key_seeds, 200},
+        {"links", links, link_seeds, 400},
+        {"tags", tags, tag_seeds, 400},
+        {"protobufs", protobufs, data_seeds, 300},
+        {"meshcore-packets", core_packet, core_packet_seeds, 260},
+        {"meshcore-people", core_people, core_people_seeds, records::core_peers_max + 8},
+        {"meshtastic-device", meshtastic_device, meshtastic_seeds, 600},
+        {"meshcore-device", meshcore_device, meshcore_seeds, 600},
+    };
+    return all;
+}

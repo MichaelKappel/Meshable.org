@@ -89,26 +89,13 @@ with make_server('127.0.0.1', 0, application) as server:
                     page.locator('details summary').first.click()
                     assert page.locator('details pre').first.is_visible()
                     page.goto(f'http://127.0.0.1:{server.server_port}/install')
-                    # No release on this server: the practice checks count up and stay locked.
-                    # (The real installer runs end to end in tools/check_installer.py.)
-                    count = lambda: page.locator('#prep-progress').evaluate('(el) => el.value')
-                    assert count() == 1  # this page is already for one device
-                    page.locator('#release-status').get_by_text('No published Meshable firmware').wait_for(state='attached')
-                    assert page.locator('#firmware-version').is_disabled()
-                    assert page.locator('input[type=file]').count() == 0
-                    for box in page.locator('details').all():
-                        box.evaluate('(el) => { el.open = true; }')
-                    for item in ('variant', 'backup', 'recovery', 'cable'):
-                        page.check('#' + item)
-                    assert count() == 5
-                    page.check('#risk')
-                    assert count() == 6
-                    assert page.get_by_role('button', name='Connect & install').is_disabled()
-                    assert 'Installation remains locked' in page.locator('#prep-status').inner_text()
-                    page.uncheck('#variant')
-                    assert count() == 1 and not page.locator('#backup').is_checked()
+                    # No firmware on this server. (The real installer runs end to end in
+                    # tools/check_installer.py.)
+                    assert page.locator('#while-it-builds').is_visible()
+                    assert 'locked' not in page.locator('main').inner_text().lower()
+                    assert page.locator('input').count() == 1  # the console's Follow
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-                    page.get_by_role('link', name='Advanced: verify a local firmware file (optional)').click()
+                    page.goto(f'http://127.0.0.1:{server.server_port}/tools/file-check')
                     page.locator('#firmware-file').set_input_files({'name':'fixture.bin','mimeType':'application/octet-stream','buffer':b'abc'})
                     expected = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
                     until(page, '(hash) => document.getElementById("computed-sha256").textContent === hash', expected)

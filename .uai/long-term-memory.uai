@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.251 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.252 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -54,7 +54,7 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: 72e3502b03377df6b9dadc0d8d2731170ab12734df80536598963dc5ac65b903
+sha256: b22e49dec9c6c79d40d302e5b963b0b0f04e3d1b0f4907c5a668c0a8257bf407
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
@@ -444,7 +444,7 @@ supersedes: none
 
 stable_id: dualmesh.sd-first-state
 path: docs/long-term-memory/architecture/sd-first-state.md
-sha256: 8cfe46e885088c175b18692627854c08615ad37d0f0ea5499b8071548f3e07f7
+sha256: 5bd5e21efb77f0297aedad3f39b927e56b3227a5467bf09654dc41ba8cfbb7e3
 label: [SD-first sd-first-state](../docs/long-term-memory/architecture/sd-first-state.md#product-directive)
 routing_summary: Owner SD-first state directive and preference integration
 authority: owner instruction, inspected code and local tests; vendor references for candidate constraints
@@ -971,7 +971,7 @@ review_status: human review pending
 
 stable_id: dualmesh.automated-verification-proof
 path: docs/long-term-memory/reports/automated-verification-proof.md
-sha256: 8846679d9524d2d3c3acc9fe4465350a7b56e9a59a8adc9de992a1464917c41d
+sha256: 9071bb639d4ae3db99ec0018d71dcfde84569542cae79a8ada3ed18f44b956dd
 label: [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract)
 routing_summary: Host compiler and sanitizer profiles, model tests, historical private CI and coverage; current public-root CI repair pending
 authority: local tests and inspected workflow files
@@ -2508,19 +2508,19 @@ authority: owner request of 2026-12-24; rules from the upstream sources
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.251 workspace
+source_identity: v0.1.252 workspace
 supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
 path: docs/long-term-memory/architecture/private-networks-and-delivery.md
-sha256: 468e56e82f35575d31738fb2304d586d68a2f05387da664969d38acb2afb247f
+sha256: c2e9547378e3ff0331d99e2de61fbd9ae05bff6a50f7b847a4bbe81e6bf5f378
 label: [Private networks, invitations and proven deliveries](../docs/long-term-memory/architecture/private-networks-and-delivery.md#implemented-contract)
 routing_summary: Tamper-protected channels, invitations by message, what the delivery marks claim, random numbers without Bluetooth
 authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.251 workspace
+source_identity: v0.1.252 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing

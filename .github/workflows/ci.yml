@@ -1,110 +1,15 @@
-name: Meshable verification
+# Switched off. Nothing of this project runs on GitHub (owner's rule of
+# 2026-12-26, .uai/taboo.uai). Unpacking a ZIP over the repository deletes
+# nothing, so this notice takes the place of the old file; it has no trigger
+# that starts by itself and no step to run. The file may be deleted.
+# How the project is checked: python tools/check_release.py
+name: Switched off
 on:
-  push:
-  pull_request:
   workflow_dispatch:
-permissions:
-  contents: read
-concurrency:
-  group: meshable-ci-${{ github.ref }}
-  cancel-in-progress: true
+permissions: {}
 jobs:
-  privacy:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  nothing:
+    if: false
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Validate public root and publication exclusions
-        run: python3 tools/package.py --check-public-root --ci-summary
-  regression:
-    needs: privacy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - compiler: g++
-            profile: release
-          - compiler: clang++
-            profile: release
-          - compiler: g++
-            profile: ubsan
-          - compiler: g++
-            profile: asan
-          - compiler: g++
-            profile: coverage
-    env:
-      CXX: ${{ matrix.compiler }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Full regression
-        run: python3 tools/check_project.py --profile '${{ matrix.profile }}'
-  browser:
-    needs: privacy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Install reviewed browser test dependency
-        run: |
-          python3 -m venv "$RUNNER_TEMP/browser-venv"
-          "$RUNNER_TEMP/browser-venv/bin/pip" install playwright==1.57.0
-          "$RUNNER_TEMP/browser-venv/bin/python" -m playwright install --with-deps chromium
-      - name: Local-only browser smoke test
-        run: |
-          "$RUNNER_TEMP/browser-venv/bin/python" tools/check_browser.py
-      - name: Every page at three sizes
-        run: |
-          "$RUNNER_TEMP/browser-venv/bin/python" tools/check_pages.py
-      - name: Installer with a simulated device
-        run: |
-          "$RUNNER_TEMP/browser-venv/bin/python" tools/check_installer.py
-  package:
-    needs: privacy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Build and re-extract single-root review archive
-        run: |
-          python3 tools/package.py --output "$RUNNER_TEMP/meshable-packages"
-          cd "$RUNNER_TEMP/meshable-packages"
-          sha256sum -c SHA256SUMS.txt
-          set -- Meshable-v*.zip
-          test "$#" -eq 1
-          python3 -m zipfile -e "$1" extracted
-          cd extracted
-          cmp HANDOFF-PROMPT.md .uai/next-recursive-prompt.uai
-          python3 tools/check_project.py
-  storage-fuzz:
-    needs: privacy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Build instrumented synthetic storage fuzzer
-        run: |
-          CXX=clang++ cmake -S . -B "$RUNNER_TEMP/storage-fuzz-build" -DCMAKE_BUILD_TYPE=Release -DMESHABLE_FUZZ_STORAGE=ON -DMESHABLE_FUZZ_WIRE=ON
-          cmake --build "$RUNNER_TEMP/storage-fuzz-build" --target fuzz_storage_records fuzz_wire_frame --parallel 2
-      - name: Run bounded synthetic fuzz smoke test
-        run: |
-          mkdir -m 700 "$RUNNER_TEMP/storage-fuzz-corpus"
-          cd "$RUNNER_TEMP"
-          ./storage-fuzz-build/fuzz_storage_records -seed=1701 -runs=20000 -max_len=96 -timeout=5 -rss_limit_mb=512 -artifact_prefix="$RUNNER_TEMP/" "$RUNNER_TEMP/storage-fuzz-corpus"
-          mkdir -m 700 "$RUNNER_TEMP/wire-fuzz-corpus"
-          printf '\x09\x45\xaa\xbb\xcc\xdd\xee\xff\x00\x11\x22\x33\x44' > "$RUNNER_TEMP/wire-fuzz-corpus/mc"
-          printf '\x78\x56\x34\x12\xef\xcd\xab\x90\x04\x03\x02\x01\xbb\x12\x34\x56\xaa' > "$RUNNER_TEMP/wire-fuzz-corpus/mt"
-          printf '\x08\x01\x12\x05Hello\x3d\x04\x03\x02\x01\x48\x80\x01' > "$RUNNER_TEMP/wire-fuzz-corpus/mt-data"
-          printf '\x08\x05\x12\x02\x18\x00\x35\x04\x03\x02\x01' > "$RUNNER_TEMP/wire-fuzz-corpus/mt-routing"
-          ./storage-fuzz-build/fuzz_wire_frame -seed=1701 -runs=20000 -max_len=256 -timeout=5 -rss_limit_mb=512 -artifact_prefix="$RUNNER_TEMP/" "$RUNNER_TEMP/wire-fuzz-corpus"
+      - run: exit 0

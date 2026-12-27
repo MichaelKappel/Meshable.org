@@ -1,85 +1,9 @@
 "use strict";
-// Automatic fixed firmware build request; hardware access remains prohibited in this preview.
+// Asks the server once for the current firmware, shows how the build goes and
+// opens the installer when it is ready. It never touches USB.
 (() => {
   const byId = id => document.getElementById(id);
-  const device = byId("device"), variant = byId("variant");
-  const checks = ["backup", "recovery", "cable"].map(byId);
-  const risk = byId("risk"), cancel = byId("cancel-review");
   const openInstaller = byId("open-available-installer"), recovery = byId("firmware-recovery");
-  if (!device) { ensureFirmware(); return; }
-  const target = "lilygo-tlora-pager-lr1121";
-  let request = 0, controller, catalogChecked = false;
-  byId("secure").textContent = window.isSecureContext ? "Yes" : "No — HTTPS required";
-  byId("serial").textContent = "serial" in navigator ? "Exposed (not permission)" : "Not exposed";
-  function update() {
-    const matches = device.value === target;
-    variant.disabled = !matches;
-    if (!matches) variant.checked = false;
-    byId("device-status").textContent = matches ? "Development target only — installation locked." : device.value ? "Not a supported target. Do not install LR1121 firmware." : "Select a model to review compatibility.";
-    byId("selected-target").textContent = matches ? "T-LoRa Pager LR1121" : device.value ? "Unsupported" : "Not selected";
-    for (const check of checks) {
-      check.disabled = !variant.checked;
-      if (check.disabled) check.checked = false;
-    }
-    const prepared = variant.checked && checks.every(check => check.checked);
-    risk.disabled = !prepared || !catalogChecked;
-    if (risk.disabled) risk.checked = false;
-    cancel.disabled = !matches;
-    byId("risk-status").textContent = !prepared
-      ? "Complete the device and backup checks to review the draft."
-      : !catalogChecked ? "Wait for the release check to finish or refresh the catalog."
-      : risk.checked
-        ? "Draft reviewed for this page only. No release selected or USB access granted."
-        : "Review the risks above. You can cancel without changing your device.";
-    const count = Number(matches) + Number(variant.checked) + checks.filter(c => c.checked).length + Number(risk.checked);
-    byId("prep-progress").value = count;
-    byId("prep-status").textContent = `${count} of 6 preparation checks complete. Installation remains locked.`;
-  }
-  async function refresh() {
-    // A fresh catalog check always invalidates the previous review.
-    catalogChecked = false;
-    openInstaller.hidden = true;
-    recovery.hidden = false;
-    update();
-    const token = ++request;
-    if (controller) controller.abort();
-    const status = byId("release-status");
-    if (device.value !== target) {
-      status.textContent = device.value ? "No compatible releases for this target." : "Select a device to check release availability.";
-      return;
-    }
-    controller = new AbortController();
-    const active = controller;
-    status.textContent = "Checking official release catalog…";
-    const timeout = setTimeout(() => active.abort(), 8000);
-    try {
-      const response = await fetch("/api/v1/releases", {cache: "no-store", credentials: "same-origin", redirect: "error", signal: active.signal});
-      if (!response.ok) throw Error("HTTP status");
-      const data = await response.json();
-      // This already-open preview never gains USB permission. When an
-      // eligible build appears, navigate to the server-rendered installer
-      // through a fixed same-origin link and restart its consent checks.
-      if (token !== request) return;
-      if (active.signal.aborted) throw Error("Catalog check expired");
-      if (!data || !Array.isArray(data.releases)) throw Error("Unexpected release state");
-      if (data.flashing_enabled === true && data.releases.length === 1) {
-        const release = data.releases[0];
-        if (!release || release.device !== target || release.channel !== "experimental" ||
-            typeof release.version !== "string" || !/^0\.1\.[0-9]{3}$/.test(release.version) ||
-            typeof release.manifest !== "string" || !/^\/api\/v1\/experimental\/[a-f0-9]{64}\/manifest\.json$/.test(release.manifest)) throw Error("Unexpected release state");
-        status.textContent = "Experimental firmware " + release.version + " is now available. Open the installer to review and connect.";
-        openInstaller.hidden = false;
-        recovery.hidden = true;
-        return;
-      }
-      if (data.releases.length !== 0 || data.flashing_enabled !== false) throw Error("Unexpected release state");
-      catalogChecked = true;
-      status.textContent = "No published Meshable firmware for this device yet.";
-      update();
-    } catch (_) {
-      if (token === request) status.textContent = "Could not verify the official release catalog. Refresh to retry. Installation remains locked.";
-    } finally { clearTimeout(timeout); }
-  }
   function ensureFirmware() {
     const label = byId("automatic-build-status");
     if (!label || !window.isSecureContext) return;
@@ -185,25 +109,19 @@
         label.textContent=state==="in_progress" ? "Build in progress" : state==="available" ? "Firmware ready" : detail;
         summary(state,detail,data.stage,data.version);
       }
-      if (!window.flashConsole?.busy && deck && data.state==="available" && !wasAvailable && !window.location.search.includes("ready="))
-        window.location.replace("/install?device="+encodeURIComponent(label.dataset?.device||"deck")+"&ready=1");
       if (data.state==="available") {
         void prepareOther();
-        if(openInstaller) {
-          openInstaller.hidden=false;
-          // Re-enter through the server's consent page once per transition.
-          // The query also prevents a stale preview from reloading in a loop.
-          if (!deck && !window.flashConsole?.busy && !wasAvailable && window.location?.pathname === "/install" &&
-              !window.location.search?.includes("ready=") && /^0[.]1[.][0-9]{3}$/.test(data.version)) {
-            const device=label.dataset?.device;
-            window.location.replace("/install?"+(device&&device!=="pager"?"device="+encodeURIComponent(device)+"&":"")+"ready="+data.version);
-          }
+        if (openInstaller) openInstaller.hidden=false;
+        // Re-enter through the server's consent page once. The query keeps a
+        // stale page from reloading in a loop.
+        if (openInstaller && !window.flashConsole?.busy && !wasAvailable && window.location?.pathname==="/install" &&
+            !window.location.search?.includes("ready=") && /^0[.]1[.][0-9]{3}$/.test(data.version)) {
+          const device=label.dataset?.device || (deck ? "deck" : "pager");
+          window.location.replace("/install?"+(device!=="pager"?"device="+encodeURIComponent(device)+"&":"")+"ready="+data.version);
         }
-        if(byId("release-status"))byId("release-status").textContent="Firmware is available. Open the installer to review and connect.";
       } else if (wasAvailable && openInstaller) {
         openInstaller.hidden=true;
         recovery.hidden=false;
-        if(byId("release-status"))byId("release-status").textContent="Firmware is no longer available. Checking for updates…";
       }
     }
     // v0.1.235: once this device's firmware is ready, ask once for the other
@@ -262,32 +180,5 @@
     setInterval(poll,10000);
     poll();
   }
-  function clearChecks() {
-    variant.checked = false;
-    update();
-  }
-  device.addEventListener("change", () => { clearChecks(); refresh(); });
-  [variant, ...checks, risk].forEach(el => el.addEventListener("change", update));
-  byId("firmware-version").addEventListener("change", clearChecks);
-  byId("refresh-releases").addEventListener("click", refresh);
-  cancel.addEventListener("click", () => {
-    if (device.type !== "hidden") device.value = "";
-    clearChecks();
-    refresh();
-    device.focus();
-  });
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) { clearChecks(); refresh(); }
-  });
-  window.addEventListener("pagehide", () => {
-    ++request;
-    if (controller) controller.abort();
-    catalogChecked = false;
-    openInstaller.hidden = true;
-    recovery.hidden = false;
-    clearChecks();
-  });
-  clearChecks();
-  refresh();
   ensureFirmware();
 })();

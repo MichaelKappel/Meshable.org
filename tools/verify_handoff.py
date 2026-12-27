@@ -99,10 +99,35 @@ def verify_active_public_policy(root):
         for stale in ('Receipt v2 only for current source', 'Owner will publish and update GitHub when an actual flashable candidate is ready', 'the owner defers publication until a verified flashable candidate', 'Retain all 38 required CTest cases', 'preserve 40 required Linux CTest names'):
             require(stale not in text, f'Stale active policy in {path.name}: {stale}')
         require(not re.search(r'MichaelKappel/Meshable(?=[\s,)/]|$)', text), f'Stale repository identity in {path.name}')
-    workflow = (root/'.github/workflows/meshable-native-compile.yml').read_text(encoding='utf-8')
-    require("github.repository == 'MichaelKappel/Meshable.org'" in workflow, 'Stale public native workflow repository')
-    require("github.ref == 'refs/heads/main' && inputs.approved == true" in workflow, 'Missing public native approval gate')
-    require('workflow_dispatch:' in workflow and '  push:' not in workflow and '  pull_request:' not in workflow, 'Public native workflow must remain manual')
+    verify_nothing_runs_on_github(root)
+
+
+# The only thing a file under .github/workflows may say (.uai/taboo.uai).
+SWITCHED_OFF = '''# Switched off. Nothing of this project runs on GitHub (owner's rule of
+# 2026-12-26, .uai/taboo.uai). Unpacking a ZIP over the repository deletes
+# nothing, so this notice takes the place of the old file; it has no trigger
+# that starts by itself and no step to run. The file may be deleted.
+# How the project is checked: python tools/check_release.py
+name: Switched off
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  nothing:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 0
+'''
+
+
+def verify_nothing_runs_on_github(root):
+    """The owner's rule of 2026-12-26: no GitHub run, and nobody forgets it again."""
+    for path in sorted((root/'.github/workflows').glob('*')):
+        require(path.read_text(encoding='utf-8') == SWITCHED_OFF,
+                f'{path.name} could start a run on GitHub, which .uai/taboo.uai forbids')
+    taboo = (root/'.uai/taboo.uai').read_text(encoding='utf-8')
+    require('Protected no-GitHub-runs rule' in taboo, 'The no-GitHub-runs rule is missing from .uai/taboo.uai')
 
 
 def verify_execution_logs(root):

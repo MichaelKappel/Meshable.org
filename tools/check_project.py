@@ -40,6 +40,7 @@ show_way
 private_channels
 radio_trouble
 one_person
+kept_chats
 update_from_older
 long_run
 idf_boot_log

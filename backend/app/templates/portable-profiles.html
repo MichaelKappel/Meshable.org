@@ -3,7 +3,7 @@
     <div>
       <p class="eyebrow">Meshable OS / Experimental</p>
       <h1>SD card identities</h1>
-      <p class="intro">One card, one identity. Each microSD card carries a whole Meshable identity: your name, contacts, keys, network settings and channels. Swap cards to switch identities. With no card, the device uses its own base identity.</p>
+      <p class="intro">One card, one identity. Each microSD card carries a whole Meshable identity: your name, contacts, keys, network settings, channels and conversations. Swap cards to switch identities. With no card, the device uses its own base identity.</p>
       <p>The preview targets the LILYGO T-LoRa Pager and the T-Deck Plus. Switching identities has passed simulation tests. Testing on both physical card readers is still pending.</p>
       <a href="#setup">Start an identity</a> · <a href="#eject">Switch identities</a> · <a href="#backup">Back up and recover</a>
     </div>
@@ -14,16 +14,16 @@
       <input id="card-b" type="radio" name="sample"><label for="card-b">Workshop</label>
       <input id="card-out" type="radio" name="sample"><label for="card-out">Remove</label>
       <div class="profile-screen">
-        <div class="sample-a"><small>microSD 01 · MeshCore</small><strong>Trail</strong><p>12 contacts, #hike channel.</p></div>
-        <div class="sample-b"><small>microSD 02 · Meshtastic</small><strong>Workshop</strong><p>4 contacts, private channel.</p></div>
+        <div class="sample-a"><small>microSD 01 · MeshCore</small><strong>Trail</strong><p>12 contacts, #hike channel, 31 messages.</p></div>
+        <div class="sample-b"><small>microSD 02 · Meshtastic</small><strong>Workshop</strong><p>4 contacts, private channel, 8 messages.</p></div>
         <div class="sample-out"><small>No card · Base identity</small><strong>Your device</strong><p>The contacts and settings kept on the device.</p></div>
       </div>
       <small>Illustration only. This page never accesses your card.</small>
     </fieldset>
   </div>
   <section class="profile-scope"><h2>What is on the card?</h2>
-    <p>Everything that makes up an identity: your name and device ID, your contacts, your Meshtastic and MeshCore settings (region, preset, which network LoRa uses), the private key, the keys and routes learned from other people, and your MeshCore channels. Messages are not kept on the card. Screens look and work the same with or without a card.</p>
-    <p><strong>Keys on the card are unencrypted, so a card works in any Meshable device. Anyone holding the card can read or copy them and send messages as you.</strong> Keep your cards safe. Bluetooth pairings stay on each device: after moving a card to another device, pair Bluetooth contacts again there.</p>
+    <p>Everything that makes up an identity: your name and device ID, your contacts, your Meshtastic and MeshCore settings (region, preset, which network LoRa uses), the private key, the keys and routes learned from other people, and your MeshCore channels. From v0.1.252 also your last 48 messages, in files of their own: an older version leaves them alone and does not show them. Screens look and work the same with or without a card.</p>
+    <p><strong>Keys on the card are unencrypted, so a card works in any Meshable device. Anyone holding the card can read or copy them, read your messages and send new ones as you.</strong> Keep your cards safe. Bluetooth pairings stay on each device: after moving a card to another device, pair Bluetooth contacts again there.</p>
   </section>
   <section id="setup"><p class="eyebrow">01 / First use</p><h2>Start a new identity on a card</h2>
     <p>Back up anything you need from the card, then insert a readable FAT32 microSD while Meshable is running. Nothing is formatted and other files stay. Meshable shows <strong>New SD card: starting a new identity</strong> and opens first-run setup. Choose a name and a region, then set up the networks as you like. The card’s identity is saved in a <code>MESHABLE</code> folder on the card each time it changes.</p>
@@ -34,10 +34,10 @@
       <li>To switch, remove the card and insert another. Removing a card returns the base identity, with the note <strong>SD card out: using the base identity</strong>. LoRa restarts with that identity’s settings.</li>
       <li>Restarting with a card in starts on the card’s identity.</li>
     </ol>
-    <p>Wait a few seconds after a change before removing a card, so it can be saved. Meshable keeps two copies, so an interrupted save leaves the previous one.</p>
+    <p>Wait a few seconds after a change before removing a card, so it can be saved. Meshable keeps two copies, so an interrupted save leaves the previous one. A message that was not sent before you took the card out waits on it as <strong>Not sent</strong>; it never goes out by itself. <a href="/docs/device#messages">Your messages</a></p>
   </section>
   <section id="backup"><p class="eyebrow">03 / Recovery</p><h2>Protect your identities</h2>
-    <details open><summary>How do I back up an identity?</summary><p>Copy the <code>MESHABLE</code> folder with <code>IDENT0.DAT</code> and <code>IDENT1.DAT</code> into one dated folder on a computer. Store backups privately: they hold your keys. To restore, copy the folder to a FAT32 card. Never mix files from different backups.</p></details>
+    <details open><summary>How do I back up an identity?</summary><p>Copy the whole <code>MESHABLE</code> folder into one dated folder on a computer. <code>IDENT0.DAT</code> and <code>IDENT1.DAT</code> hold who you are, <code>CHATS0.DAT</code> and <code>CHATS1.DAT</code> your conversations. Store backups privately: they hold your keys and messages. To restore, copy the folder to a FAT32 card. Never mix files from different backups: conversations of another identity are not shown, and are replaced.</p></details>
     <details><summary>What if a card’s identity cannot be read?</summary><p>Meshable shows <strong>Could not read the SD card identity</strong>, keeps using the base identity and never writes to that card. Back up the <code>MESHABLE</code> folder, then try the card in another reader. To start over on that card, remove the folder on a computer.</p></details>
     <details><summary>Why did an older version open?</summary><p>Meshable alternates between two files and checks each one. If a save was interrupted, it opens the last intact copy. These checks cannot prove who wrote a file.</p></details>
     <details><summary>What about the old SD notebook?</summary><p>Inserting a card no longer opens the notebook. On the Pager it is still in Device tools: press P on the Home screen. Its files are <code>MSHNOTE0.DAT</code> and <code>MSHNOTE1.DAT</code>.</p></details>

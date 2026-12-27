@@ -135,14 +135,14 @@ class ManualTests(unittest.TestCase):
         self.assertIn('id="chapter-private-networks--marks"', guide)
 
     def test_home_offers_the_installer_only_with_a_build(self):
-        locked = self.portal.page('/')
-        self.assertIn('Installation is locked', locked)
-        self.assertNotIn('Install it from your browser', locked)
+        waiting = self.portal.page('/')
+        self.assertIn('The firmware is being built', waiting)
+        self.assertNotIn('Install it from your browser', waiting)
         self.portal.experimental_release = lambda deck=False: ({'manifest': '/x/manifest.json'}, None, {}) if deck else None
         ready = self.portal.page('/')
-        self.assertNotIn('Installation is locked', ready)
+        self.assertNotIn('The firmware is being built', ready)
         self.assertIn('Install it from your browser', ready)
-        for page in (locked, ready):
+        for page in (waiting, ready):
             self.assertEqual(page.count('id="install"'), 1)
             self.assertNotIn('INSTALL_', page)
 

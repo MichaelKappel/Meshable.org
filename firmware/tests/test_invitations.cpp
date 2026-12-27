@@ -306,6 +306,56 @@ void invitation_over_lora() {
 }
 
 // The channel name is made from the person's name: letters and digits, up to 11.
+// One of the two has moved to a private network: private messages go on, and
+// say "delivered" at once in both directions. Until v0.1.251 the receipt came on
+// a channel the other could not read; the message had to be sent once more, or
+// for a quarter of an hour if others passed it on.
+void across_channels() {
+    World w;
+    w.both();
+    auto &a = w.pager, &b = w.deck;
+    w.run(meshable::mesh::Node::first_info_ms + 12000);  // both have told their names
+    const auto open = [&](Phone& p, const char* row) {
+        w.home(p);
+        CHECK(p.choose("My network and tags") && p.choose("People nearby") && p.choose(row));
+        if (p.app->view() != App::View::chat) CHECK(p.choose("Message"));
+        CHECK(p.app->view() == App::View::chat);
+    };
+    const auto say = [&](Phone& p, const char* text) {
+        const auto repeats = p.node.stats().repeats;
+        p.type(text);
+        p.key(Key::select);
+        w.run(4000);
+        const Entry* e = last(p);
+        REQUIRE(e != nullptr);
+        CHECK(e->text.view() == text && e->status == Status::delivered && e->proven);
+        CHECK(p.node.stats().repeats == repeats);
+    };
+    open(a, "BO Bob");
+    open(b, "AL Alice");
+    say(a, "both public");
+    say(b, "both here");
+    w.home(a);
+    CHECK(a.choose("My network and tags") && a.choose("Start a private network"));
+    a.key(Key::select);
+    w.run(meshable::mesh::Node::first_info_ms + 12000);  // her name, on her channel
+    CHECK(!same_channel(w));
+    open(a, "BO Bob");
+    say(a, "from my own network");
+    say(b, "from the public one");
+    // Back again: heard on the same channel, the receipts are on it as well.
+    w.home(a);
+    CHECK(a.choose("My network and tags") && a.choose("Go back to the public channel") &&
+          a.choose("Leave, use the public"));
+    w.run(meshable::mesh::Node::first_info_ms + 12000);
+    CHECK(same_channel(w));
+    open(a, "BO Bob");
+    say(a, "together again");  // his receipt is the first she hears of him here
+    const auto sealed = a.node.stats().pki_sent;
+    say(b, "and again");
+    CHECK(a.node.stats().pki_sent == sealed);
+}
+
 void channel_names() {
     for (const auto& [name, channel] : {std::pair{"Bo-09 @[`{/:ZAaz", "Bo09ZAaz"},
                                         {"Abcdefghijkl", "Abcdefghijk"},
@@ -528,6 +578,7 @@ int main() {
     lora_without_bluetooth();
     waiting_messages_hold_up_nobody();
     invitation_over_lora();
+    across_channels();
     channel_names();
     adopting_settings();
     waiting_invitation_is_never_sent_in_the_clear();

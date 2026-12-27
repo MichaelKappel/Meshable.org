@@ -354,10 +354,7 @@ void bluetooth_off_queues_and_failed_retry() {
     CHECK(b.app.unread() == 1);
 
     // B removes A: A's next message is refused and stops retrying.
-    CHECK(b.choose("Pager 3F10"));
-    b.key(Key::down);
-    b.key(Key::down);
-    b.key(Key::select);
+    CHECK(b.choose("Pager 3F10") && b.choose("Remove contact"));
     CHECK(b.shows("Remove Pager 3F10?"));
     b.key(Key::character, 'y');
     CHECK(b.app.state().book.size() == 0 && b.link.forgets == 1);

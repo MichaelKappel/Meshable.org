@@ -1469,6 +1469,11 @@ void lost_receipts() {
                 if (!other_channel) ra.inbox.clear();  // Bob's receipts are lost
             }
             count();
+            if (other_channel) {  // sealed at once: Bob has not heard her on his (v0.1.252)
+                CHECK(texts == 1 && delivered == 1 && proven);
+                CHECK(b.stats().acks_repeated == 0 && a.stats().repeats == 0);
+                continue;
+            }
             CHECK(texts == 1 && !delivered && b.stats().acks_repeated == 0);
             // A relay's copy three seconds later (one hop used up) is no question.
             const auto first = ra.sent.back();

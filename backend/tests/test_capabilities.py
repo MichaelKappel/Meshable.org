@@ -78,8 +78,7 @@ class CapabilityTests(unittest.TestCase):
         body = self.portal.page('/docs/developer')
         self.assertIn('id="compile-check"', body)
         self.assertIn('tools/public_native_summary.py', body)
-        self.assertIn('Do not dispatch without authorization', body)
-        self.assertIn('not evidence of a passing run or authorization', body)
+        self.assertIn('Nothing runs on GitHub', body)
         self.assertIn('/docs/developer#compile-check', self.portal.page('/contribute'))
         self.assertEqual(self.portal.release_status(), {'releases': [], 'flashing_enabled': False})
 
@@ -88,6 +87,6 @@ class CapabilityTests(unittest.TestCase):
         self.assertIn('id="flagship-vision"', page)
         for i in range(1,21):
             self.assertEqual(page.count(f'id="cap-vision-{i:02d}"'), 1)
-        self.assertIn('All physical capabilities remain unvalidated', page)
+        self.assertIn('none of these capabilities has passed its formal test', page)
         self.assertIn('/devices#flagship-vision', self.portal.page('/'))
         self.assertFalse(self.portal.release_status()['flashing_enabled'])

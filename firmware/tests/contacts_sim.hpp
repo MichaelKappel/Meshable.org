@@ -255,6 +255,12 @@ public:
     std::map<std::string, std::vector<std::uint8_t>> blobs;
     std::array<std::uint8_t, 32> secret{};
     bool kept = false;  // `secret` was saved
+    // Seems to be an SD card, for pictures; kept_card.hpp has a real one.
+    bool looks_like_a_card = false;
+    Identity identity() const noexcept override {
+        return looks_like_a_card ? Identity::card : Identity::device;
+    }
+    bool keeps_chats() const noexcept override { return looks_like_a_card; }
     StoreRead load(Saved& out) noexcept override {
         if (fail_load) return StoreRead::error;
         if (bytes.empty()) return StoreRead::empty;

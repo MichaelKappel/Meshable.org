@@ -58,7 +58,7 @@ N or Left: no</pre></div>
       <li>Watch the status. <strong>Two green check marks</strong> mean their device has it (<a href="/docs/private-networks#marks">all marks</a>). <strong>Waiting</strong> means they are out of range: Meshable retries for 15 minutes, and at once when it hears from them. <strong>Not sent</strong> means it gave up. Send with an empty line to try again.</li>
     </ol>
     <p>New messages and pairing codes light a dark screen, and from v0.1.246 you <a href="/docs/device#sounds">hear them</a>. The contact list shows how many are new, and the Pager’s top row shows <strong>BT 2 NEW</strong> on every screen. Typical Bluetooth range is tens of meters in the open and less through walls.</p>
-    <p>Message history is kept in memory only, up to 48 messages, and a restart clears it. Contacts, your radio settings and the Bluetooth on/off choice are kept in device memory and survive restarts.</p>
+    <p>With your identity on a microSD card, conversations are kept on that card over a restart (from v0.1.252). Without a card they are in memory only and a restart ends them. <a href="/docs/device#messages">Where messages are, and how to delete them</a>. Contacts, your radio settings and the Bluetooth on/off choice survive a restart either way.</p>
   </section>
   <section id="privacy"><p class="eyebrow">04 / Privacy and security</p><h2>What pairing protects</h2>
     <details open><summary>How secure is pairing?</summary><p>Meshable uses Bluetooth LE Secure Connections with numeric comparison. Matching codes show nobody is relaying between the two devices. Legacy pairing is turned off. Cards and messages travel only over links encrypted with the keys from that pairing.</p></details>

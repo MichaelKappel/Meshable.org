@@ -50,6 +50,7 @@ FACTS = (
     re.compile(r"(Emulator: .*? passed\.)"),
     re.compile(r"(Extracted website matches \S+)"),
     re.compile(r"(\d+ long runs? .*)"),
+    re.compile(r"(\d+ searches: .*)"),
 )
 
 
@@ -65,8 +66,9 @@ class Context:
     user: str = None
     previous: list = field(default_factory=list)
     hours: int = 8
-    seeds: int = 20
+    seeds: int = 40
     first_seed: int = 1
+    inputs: int = 300000
     zip: Path = None
     version: str = ""
 
@@ -194,8 +196,14 @@ def step_long(c, log):
         log.write(f"Seed {seed}, {c.hours} hours\n".encode())
         command(log, build / "test_long_run", cwd=c.tree, env=seeds)
         command(log, build / "test_app_monkey", cwd=c.tree, env=seeds)
-    log.write(f"{c.seeds} long runs of {2 * c.hours} hours and as many of 60000 key presses passed\n"
+    log.write(f"{c.seeds} long runs of {3 * c.hours} hours and as many of 60000 key presses passed\n"
               .encode())
+
+
+def step_input(c, log):
+    """A search for input that breaks something, from records to whole devices, with a new seed."""
+    python(log, "tools/fuzz.py", "--runs", str(c.inputs), "--seed", str(c.first_seed),
+           "--keep", c.work / "found", cwd=c.tree)
 
 
 def step_ordinary(c, log):
@@ -329,7 +337,7 @@ def step_update(c, log):
 
 
 def step_checkin(c, log):
-    """A check-in as on GitHub, over the older versions if named: a fresh clone passes its first job."""
+    """A check-in over the older versions, if named: a fresh clone passes the project's own checks."""
     repository, clone = c.work / "repository", c.work / "clone"
     for old in (repository, clone):
         shutil.rmtree(old, ignore_errors=True)
@@ -356,7 +364,10 @@ STEPS = (
     ("check-in", step_checkin, None),
     # Early: what it finds changes the program, and everything after it runs again.
     ("long-runs", step_long, None),
+    ("bad-input", step_input, None),
     ("release", profile("release"), None),
+    # The other compiler objects to other things; better known before the long steps.
+    ("clang", profile("release", "clang++"), None),
     ("browser", step_browser, None),
     ("update", step_update, "previous"),
     ("host-pager", host_build("build-v{n}"), "sdk"),
@@ -367,7 +378,6 @@ STEPS = (
     ("undefined", profile("ubsan"), None),
     ("memory-errors", profile("asan"), None),
     ("coverage", profile("coverage"), None),
-    ("clang", profile("release", "clang++"), None),
 )
 
 
@@ -483,8 +493,8 @@ def main(argv=None):
     parser.add_argument("--tools-path", type=Path, help="IDF_TOOLS_PATH of that SDK")
     parser.add_argument("--user", help="ordinary account for the steps that must not run as root")
     parser.add_argument("--hours", type=int, default=8, help="simulated hours of each long run")
-    parser.add_argument("--seeds", type=int, default=20, help="how many long runs")
-    parser.add_argument("--first-seed", type=int, default=1, help="where the seeds start")
+    parser.add_argument("--seeds", type=int, default=40, help="how many long runs")
+    parser.add_argument("--first-seed", type=int, help="where the seeds start (default: other ones for every version)")
     parser.add_argument("--only", help="steps, separated by commas")
     parser.add_argument("--skip", help="steps, separated by commas")
     parser.add_argument("--list", action="store_true", help="say what the steps are")
@@ -508,7 +518,7 @@ def main(argv=None):
     tools_path = args.tools_path or (Path(os.environ["IDF_TOOLS_PATH"]) if os.environ.get("IDF_TOOLS_PATH") else None)
     c = Context(work, args.sdk and args.sdk.resolve(), tools_path and tools_path.resolve(), args.user,
                 [p.resolve() for p in args.previous], max(1, args.hours), max(1, args.seeds),
-                args.first_seed)
+                args.first_seed or 1000 * int(version_of(ROOT).split(".")[-1]))
     chosen = args.only.split(",") if args.only else names
     chosen = [name for name in chosen if name not in (args.skip or "").split(",")]
     try:

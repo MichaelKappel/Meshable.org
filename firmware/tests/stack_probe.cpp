@@ -44,6 +44,7 @@ void main_identity(contacts::IdentityStore& store, std::uint8_t* b, std::size_t 
     std::size_t size{};
     store.card_in(contacts::IdentityStore::CardRead::ok, b, n, 1);
     (void)store.take_write(b, n, size, serial, generation);
+    (void)store.take_chats(b, n, size, serial, generation);
 }
 void main_sounds(sound::Player& player, sound::Vibration& motor, pager_app::DeviceSettings& s,
                  contacts::App& app, std::uint64_t now) {

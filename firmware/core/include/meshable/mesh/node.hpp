@@ -240,6 +240,8 @@ public:
         } else {
             public_key_ = {};
         }
+        for (auto& peer : peers_)
+            peer.here = false;  // it may be another channel
         if (!same_key) {
             for (auto& peer : peers_)
                 peer.shared_state = Shared::unknown;  // keys derived from the old one
@@ -506,6 +508,7 @@ private:
         meshtastic::PkiKey shared{};
         std::uint64_t last_request{}, last_info{};
         bool requested{}, informed{};
+        bool here{};  // the last we heard of them was on the channel we are on
         std::uint32_t used{};
     };
 
@@ -1088,6 +1091,7 @@ private:
                 request_key(h.from);
             }
             known.unread = h.to == cfg_.node;
+            if (h.channel) heard_here(h.from, false);  // on another one now, or on that too
             ++stats_.ignored;
             known.enough = copies_enough(h, nullptr);
             relay(f, h, known);
@@ -1095,7 +1099,10 @@ private:
         }
         known.unread = false;
         ++stats_.received;
-        if (p.pki) ++stats_.pki_received;
+        if (p.pki)
+            ++stats_.pki_received;
+        else
+            heard_here(h.from, true);
         stats_.last_rssi = f.rssi_dbm;
         stats_.last_snr = f.snr_db;
         const auto& d = p.data;
@@ -1132,6 +1139,7 @@ private:
         } else if (d.portnum == meshtastic::port_nodeinfo) {
             if (const auto u = meshtastic::decode_user(d.payload, d.payload_size)) {
                 if (u->has_public_key) learn_key(h.from, u->public_key);
+                if (!p.pki) heard_here(h.from, true);  // the first time they are known only now
                 Event e{EventKind::user, h.from, h.to, 0, h.id};
                 e.user = *u;
                 push(e);
@@ -1226,18 +1234,27 @@ private:
             answer(h, 0, pki, 0);  // the relay that named us waits for a sign
         }
     }
+    // On the channel, where the devices on the way learn the route from it, as
+    // stock does. But whoever writes privately need not be on our channel, as
+    // when one of the two has moved to a private network: they could not read
+    // it, and what had arrived was "not delivered" until they sent it again
+    // (v0.1.252). Unless we have heard them here it is sealed for them.
     void answer(const meshtastic::Header& h, std::uint32_t reason, bool pki,
                 std::uint8_t hops) noexcept {
         note_receipt(h, reason, pki, hops);
-        acknowledge(h, reason, pki, false, hops);
+        const auto* from = find(h.from);
+        acknowledge(h, reason, pki, pki && !(from && from->here), hops);
+    }
+    void heard_here(std::uint32_t node, bool here) noexcept {
+        if (auto* p = find(node)) p->here = here;
     }
     void note_receipt(const meshtastic::Header& h, std::uint32_t reason, bool pki,
                       std::uint8_t hops) noexcept {
         receipts_[next_receipt_] = Receipt{h.from, h.id, now_, reason, pki, hops};
         next_receipt_ = (next_receipt_ + 1) % receipts_.size();
     }
-    // They sent a message again that we have: our receipt was lost, or was on a
-    // channel they are not on. Stock repeats the receipt too (NextHopRouter);
+    // They sent a message again that we have: our receipt was lost, or they are
+    // no longer on our channel. Stock repeats the receipt too (NextHopRouter);
     // until v0.1.247 we did not, and the message was never confirmed. For a
     // private message the repeat is sealed with the pair key, which they can
     // read on any channel. The first message passed on by relays does not count.

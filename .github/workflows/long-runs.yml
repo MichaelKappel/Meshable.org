@@ -1,47 +1,15 @@
-# Once a week, or when started by hand: hours in a simulated mesh and random key
-# presses with seeds that no check-in has tried, and a longer look at damaged
-# records and packets. Reads the repository, publishes nothing, needs no secret.
-# A failure here names the seed that repeats it; it blocks no check-in.
-name: Meshable long runs
+# Switched off. Nothing of this project runs on GitHub (owner's rule of
+# 2026-12-26, .uai/taboo.uai). Unpacking a ZIP over the repository deletes
+# nothing, so this notice takes the place of the old file; it has no trigger
+# that starts by itself and no step to run. The file may be deleted.
+# How the project is checked: python tools/check_release.py
+name: Switched off
 on:
-  schedule:
-    - cron: '23 5 * * 1'
   workflow_dispatch:
-permissions:
-  contents: read
-concurrency:
-  group: meshable-long-runs
-  cancel-in-progress: true
+permissions: {}
 jobs:
-  mesh:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+  nothing:
+    if: false
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Hours in a simulated mesh
-        env:
-          RUN: ${{ github.run_number }}
-        run: |
-          python3 tools/check_release.py --work "$RUNNER_TEMP/release" --only long-runs --hours 12 --seeds 25 --first-seed "$((RUN * 1000))"
-      - name: What each run did
-        if: always()
-        run: tail -n 60 "$RUNNER_TEMP/release/logs/long-runs.log"
-  fuzz:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Damaged records and packets
-        env:
-          RUN: ${{ github.run_number }}
-        run: |
-          CXX=clang++ cmake -S . -B "$RUNNER_TEMP/fuzz" -DCMAKE_BUILD_TYPE=Release -DMESHABLE_FUZZ_STORAGE=ON -DMESHABLE_FUZZ_WIRE=ON
-          cmake --build "$RUNNER_TEMP/fuzz" --target fuzz_storage_records fuzz_wire_frame --parallel 2
-          cd "$RUNNER_TEMP"
-          mkdir -m 700 storage wire
-          ./fuzz/fuzz_storage_records -seed="$RUN" -max_total_time=600 -max_len=96 -timeout=5 -rss_limit_mb=512 -artifact_prefix="$RUNNER_TEMP/" storage
-          ./fuzz/fuzz_wire_frame -seed="$RUN" -max_total_time=600 -max_len=256 -timeout=5 -rss_limit_mb=512 -artifact_prefix="$RUNNER_TEMP/" wire
+      - run: exit 0

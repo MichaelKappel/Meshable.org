@@ -1,8 +1,12 @@
 #pragma once
-#include <algorithm>
 // Conversation history and delivery policy for messages on every network.
-// History is kept in RAM only and is cleared by a restart.
+//
+// The log is in RAM. With an SD card identity it is also kept on the card
+// (v0.1.252, chat_file.hpp), so conversations are there again after a restart;
+// without a card a restart clears it: messages are not put into the device's
+// own flash memory.
 #include "link.hpp"
+#include <algorithm>
 
 namespace meshable::contacts {
 
@@ -30,6 +34,9 @@ struct Entry {
     bool passed_on{};
     std::uint8_t attempts{};
     std::uint32_t token{};
+    // Its number on the other network, where a copy can still come from: over
+    // Bluetooth a message has two while LoRa runs MeshCore. 0: none.
+    std::uint32_t also{};
     std::uint64_t id{}, created{}, due{};
     MessageText text{};
 };
@@ -44,6 +51,11 @@ public:
     static constexpr std::uint64_t flight_ms = 2 * 60 * 1000;
 
     std::size_t size() const noexcept { return size_; }
+    // Changes whenever what a card keeps of the log changes. Tries and pauses
+    // of a message on its way are not part of that.
+    std::uint32_t epoch() const noexcept { return epoch_; }
+    // Changes when messages were deleted on purpose.
+    std::uint32_t erasures() const noexcept { return erasures_; }
     // Oldest first.
     const Entry* at(std::size_t i) const noexcept {
         return i < size_ ? &items_[(head_ + i) % capacity] : nullptr;
@@ -65,12 +77,30 @@ public:
         e->id = id;
         e->created = e->due = now;
         e->text = text;
+        ++epoch_;
         return e->token;
+    }
+    // A message a card kept, oldest first. One that was still on its way comes
+    // back as not sent: nothing is ever sent again by itself after a restart
+    // (owner's rule), the user can do it with one press.
+    bool restore(const Entry& kept, std::uint64_t now) noexcept {
+        if (size_ == capacity || kept.text.empty()) return false;
+        Entry& e = *make_room();
+        e = kept;
+        e.created = e.due = now;
+        if (e.direction == Direction::incoming) {
+            remember(e);
+            return true;
+        }
+        e.token = ++token_;
+        if (!finished(e)) e.status = Status::failed;
+        return true;
     }
 
     enum class Arrival : std::uint8_t { added, duplicate, full };
-    Arrival receive(const DeviceId& peer, const Frame& f, std::uint64_t now) noexcept {
-        if (known(peer, f.id)) return Arrival::duplicate;
+    Arrival receive(const DeviceId& peer, const Frame& f, std::uint64_t now,
+                    std::uint32_t also = 0) noexcept {
+        if (known(peer, f.id) || (also && known(peer, also))) return Arrival::duplicate;
         Entry* e = make_room();
         if (!e) return Arrival::full;
         e->peer = peer;
@@ -80,7 +110,9 @@ public:
         e->id = f.id;
         e->created = now;
         e->text = f.text;
-        remember(peer, f.id);
+        e->also = also;
+        remember(*e);
+        ++epoch_;
         return Arrival::added;
     }
     // The same message can come over Bluetooth and over LoRa. The lower half of
@@ -91,11 +123,6 @@ public:
         for (std::size_t i = 0; i < seen_size_; ++i)
             if (seen_[i].peer == peer && seen_[i].id == static_cast<std::uint32_t>(id)) return true;
         return false;
-    }
-    void remember(const DeviceId& peer, std::uint64_t id) noexcept {
-        seen_[seen_next_] = Seen{peer, static_cast<std::uint32_t>(id)};
-        seen_next_ = (seen_next_ + 1) % seen_capacity;
-        if (seen_size_ < seen_capacity) ++seen_size_;
     }
 
     // Nothing more happens to it by itself.
@@ -118,6 +145,7 @@ public:
         auto* e = find(token);
         if (!e || e->id || !id) return false;
         e->id = id;
+        ++epoch_;
         return true;
     }
 
@@ -137,6 +165,7 @@ public:
         e->status = Status::delivered;
         e->failure = Failure::none;
         e->proven = e->proven || proven;
+        epoch_ += news;
         return news;
     }
     // A message to a channel went on the air.
@@ -145,6 +174,7 @@ public:
         if (!e || e->status == Status::sent) return false;
         e->status = Status::sent;
         e->failure = Failure::none;
+        ++epoch_;
         return true;
     }
 
@@ -152,6 +182,7 @@ public:
     bool passed_on(std::uint32_t token) noexcept {
         auto* e = find(token);
         if (!e || e->passed_on) return false;
+        ++epoch_;
         return e->passed_on = true;
     }
 
@@ -167,6 +198,7 @@ public:
         if (why == Failure::rejected || why == Failure::security || why == Failure::invalid ||
             why == Failure::too_long || now - e->created >= give_up_ms) {
             e->status = Status::failed;
+            ++epoch_;
             return true;
         }
         e->status = Status::waiting;
@@ -194,6 +226,7 @@ public:
         e->failure = Failure::none;
         e->attempts = 0;
         e->created = e->due = now;
+        ++epoch_;
         return true;
     }
 
@@ -213,7 +246,10 @@ public:
     }
     void read(const DeviceId& peer) noexcept {
         for (auto& e : items_)
-            if (e.peer == peer) e.unread = false;
+            if (e.peer == peer && e.unread) {
+                e.unread = false;
+                ++epoch_;
+            }
     }
     std::size_t count(const DeviceId& peer) const noexcept {
         std::size_t n = 0;
@@ -222,29 +258,48 @@ public:
         return n;
     }
 
+    // The conversation and all memory of it: the contact or channel is gone.
+    void erase(const DeviceId& peer) noexcept {
+        clear(peer);
+        for (std::size_t i = 0; i < seen_size_; ++i)
+            if (seen_[i].peer == peer) seen_[i] = Seen{};
+    }
+    // Only the messages, of one conversation or of all. What arrived stays
+    // known: a late copy of a deleted message is not a new one.
+    void clear(const DeviceId& peer) noexcept {
+        keep_only([&peer](const DeviceId& id) { return id != peer; });
+    }
+    void clear() noexcept {
+        keep_only([](const DeviceId&) { return false; });
+    }
     // In place: a copy of the whole log (about 12 KB) would overflow the
     // 8 KB device task stack.
-    void erase(const DeviceId& peer) noexcept {
+    template <class Wanted>
+    void keep_only(Wanted wanted) noexcept {
         std::rotate(items_.begin(), items_.begin() + static_cast<std::ptrdiff_t>(head_),
                     items_.end());
         head_ = 0;
         std::size_t n = 0;
         for (std::size_t i = 0; i < size_; ++i)
-            if (items_[i].peer != peer) {
+            if (wanted(items_[i].peer)) {
                 if (n != i) items_[n] = items_[i];
                 ++n;
             }
+        if (n == size_) return;
         for (std::size_t i = n; i < size_; ++i)
             items_[i] = Entry{};
         size_ = n;
-        for (std::size_t i = 0; i < seen_size_; ++i)
-            if (seen_[i].peer == peer) seen_[i] = Seen{};
+        ++epoch_;
+        ++erasures_;
     }
 
     // The messages of one ID go on under another: the same person.
     void move(const DeviceId& from, const DeviceId& to) noexcept {
         for (auto& e : items_)
-            if (e.peer == from) e.peer = to;
+            if (e.peer == from) {
+                e.peer = to;
+                ++epoch_;
+            }
         for (auto& s : seen_)
             if (s.peer == from) s.peer = to;
     }
@@ -264,6 +319,15 @@ private:
         DeviceId peer{};
         std::uint32_t id{};
     };
+    void remember(const Entry& e) noexcept {
+        remember(e.peer, e.id);
+        if (e.also) remember(e.peer, e.also);
+    }
+    void remember(const DeviceId& peer, std::uint64_t id) noexcept {
+        seen_[seen_next_] = Seen{peer, static_cast<std::uint32_t>(id)};
+        seen_next_ = (seen_next_ + 1) % seen_capacity;
+        if (seen_size_ < seen_capacity) ++seen_size_;
+    }
     static std::uint64_t backoff(std::uint8_t attempts) noexcept {
         constexpr std::uint64_t steps[] = {10000, 20000, 40000};
         return attempts && attempts <= 3 ? steps[attempts - 1] : 60000;
@@ -280,17 +344,25 @@ private:
         }
         return nullptr;
     }
-    // Evicts the oldest finished entry when full; never an undelivered one.
+    // Which message goes when the log is full: the oldest of the longest
+    // conversation, so that a busy channel cannot push out what a friend wrote
+    // (until v0.1.251 the oldest of all went). Never an undelivered one.
+    std::size_t victim() const noexcept {
+        std::size_t found = capacity, longest = 0;
+        for (std::size_t i = 0; i < size_; ++i) {
+            const auto& e = *at(i);
+            if (e.direction == Direction::outgoing && !finished(e)) continue;
+            const auto length = count(e.peer);
+            if (length > longest) {
+                longest = length;
+                found = i;
+            }
+        }
+        return found;
+    }
     Entry* make_room() noexcept {
         if (size_ == capacity) {
-            std::size_t victim = capacity;
-            for (std::size_t i = 0; i < size_; ++i) {
-                const auto& e = items_[(head_ + i) % capacity];
-                if (e.direction == Direction::incoming || finished(e)) {
-                    victim = i;
-                    break;
-                }
-            }
+            const auto victim = this->victim();
             if (victim == capacity) return nullptr;
             for (std::size_t i = victim; i + 1 < size_; ++i)
                 items_[(head_ + i) % capacity] = items_[(head_ + i + 1) % capacity];
@@ -306,7 +378,7 @@ private:
     std::size_t head_{}, size_{};
     std::array<Seen, seen_capacity> seen_{};
     std::size_t seen_size_{}, seen_next_{};
-    std::uint32_t token_{};
+    std::uint32_t token_{}, epoch_{}, erasures_{};
 };
 
 }  // namespace meshable::contacts

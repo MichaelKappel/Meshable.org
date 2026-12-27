@@ -38,6 +38,20 @@ Owner direction (2026-12-22): "you can have multiple SD cards with multiple iden
 - The SD notebook no longer takes over the screen when a card goes in; on the Pager it opens with P in Device tools, and it is not offered on the T-Deck.
 - Bluetooth bonds stay in device NVS: Bluetooth contacts on a card moved to another device need pairing again there.
 
+## Conversations on the card (v0.1.252)
+
+The owner's directive decides where messages may go: on the card, never silently into internal flash, and nothing is ever sent again by itself after a restart. So with an SD card identity the log of the last 48 messages is kept on that card; without a card it stays in memory and a restart ends it, as before.
+
+- **Files.** `/card/MESHABLE/CHATS0.DAT` and `CHATS1.DAT`, in the container the identity uses ([card_file.hpp](../../../firmware/core/include/meshable/contacts/card_file.hpp)), magic "MSCH", up to 11,172 bytes. Files of their own, because firmware up to v0.1.251 refuses an identity file that is longer than it knows: such a card would have been "not readable" in the other device. Older firmware leaves the new files alone.
+- **Payload** ([chat_file.hpp](../../../firmware/core/include/meshable/contacts/chat_file.hpp)): the device ID the messages belong to, then per message flags, state, failure, its number, its number on MeshCore if it came over Bluetooth, the other's ID and the text. Messages of another identity are not shown and are replaced. Not encrypted, like the keys on the card.
+- **Reading.** Newest whole copy, damaged ones ignored. After a read error (three tries) or with a later format the card is used without conversations and its files stay as they are; My radio settings then says "Messages: kept until a restart".
+- **Writing.** The app only says that the log changed; the card service encodes it straight from the log when the card is free, at most once a second, into its one buffer (11 KB of internal memory). Tries and pauses of a message on its way are not written. "Safe to move the card" waits for it.
+- **After a restart** a message that was on its way is "Not sent" and goes only when the user presses send, with the same number, so a Meshable device that already has it shows it once. The numbers of what arrived are known again, so a late copy over the other network is not a new message.
+- **Deleting** is real: one conversation from the contact, all from the settings, a contact or a channel with its messages, and the old channel's when another Meshtastic channel takes its place (they stood under the new name before). Both copies on the card are written then, so nothing is left in the older one.
+- **When the 48 places are full** the longest conversation gives up its oldest message; until v0.1.251 the oldest of all went, and a busy channel pushed out what people had written.
+
+Found by the tests of this: an error while looking for the end of a file counted as "longer than it should be", so one bad read brought back the older copy of an identity, or none; fixed for both kinds of files. Tests: `test_kept_chats.cpp` (format byte by byte, whole devices), `test_identity_files.cpp` (real files, a failure at every call, power lost after every byte, damage, later formats), `test_portable_profile.cpp`, and three of the six devices in `test_long_run.cpp` live with a card. Not run on a device: SD cards have never been reported from one.
+
 ## Physical acceptance
 
 LILYGO hardware references describe FAT32 microSD up to 32 GB, CS GPIO21 and shared SPI with display, NFC and LoRa. Source: [product documentation](https://wiki.lilygo.cc/products/t-lora-series/t-lora-pager/), [quick start](https://wiki.lilygo.cc/products/t-lora-series/t-lora-pager/quick-start.html), [hardware reference](https://github.com/Xinyuan-LilyGO/LilyGoLib/blob/master/docs/hardware/lilygo-t-lora-pager.md). Candidate FS signatures reviewed against [Arduino ESP32 3.3.0 FS.h](https://raw.githubusercontent.com/espressif/arduino-esp32/3.3.0/libraries/FS/src/FS.h). No imported third-party library or approved pin configuration.

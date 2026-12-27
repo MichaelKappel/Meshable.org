@@ -56,7 +56,7 @@ class InstallerTests(unittest.TestCase):
         base='/api/v1/experimental/deck/'+'a'*64+'/'
         offer=({'version':VERSION,'manifest':base+'manifest.json'}, {}, {'bootloader.bin':b'deck-only'})
         with patch.object(Portal,'experimental_release',side_effect=lambda deck=False: offer if deck else None):
-            status,h,html=self.portal.request('/install',query='device=deck&ready=1')
+            status,h,html=self.portal.request('/install',query='device=deck&ready=' + VERSION)
             self.assertIn(b'T-Deck Plus',html)
             self.assertEqual(html.count(b'data-install-check'),4)
             self.assertIn(b'class="installer-screen"',html)
@@ -70,22 +70,25 @@ class InstallerTests(unittest.TestCase):
     def test_dedicated_installer(self):
         status, headers, body = self.portal.request('/install')
         self.assertEqual(status, '200 OK')
-        for text in (b'id="device"', b'lilygo-tlora-pager-lr1121', b'id="prep-progress"', b'/static/installer.js', b'button type="button" disabled'):
+        for text in (b'data-board="pager"', b'id="while-it-builds"', b'/static/installer.js', b'/pager-trial#demo'):
             self.assertIn(text, body)
         self.assertIn('serial=(self)', headers['Permissions-Policy'])
         self.assertNotIn(b'<!-- DEVICE_OPTIONS -->', body)
         self.assertNotIn(b'One device.', body)
 
-    def test_risk_review_precedes_usb_and_cannot_unlock_it(self):
-        _, headers, page = self.portal.request('/install')
-        self.assertLess(page.index(b'id="backup"'), page.index(b'id="risk"'))
-        self.assertLess(page.index(b'id="risk"'), page.index(b'USB CONNECTION'))
-        for text in (b'Disclaimer and risk waiver', b'Proposed waiver', b'Windows',
-                     b'id="risk" disabled', b'id="cancel-review" disabled', b'/disclaimer',
-                     b'button type="button" disabled>Connect &amp; install', b'/terms'):
-            self.assertIn(text, page)
-        self.assertNotIn(b'<form', page)
-        self.assertIn('serial=(self)', headers['Permissions-Policy'])
+    def test_page_while_the_firmware_is_built(self):
+        # v0.1.252: until then this page showed an old practice form that said
+        # "Installation is locked" and "MeshCore (planned)" while a build ran.
+        for query in ('', 'device=pager', 'device=deck', 'device=tdeck'):
+            _, headers, page = self.portal.request('/install', query=query)
+            for text in (b'While it builds', b'replaces that firmware and its settings', b'/recovery',
+                         b'https://flasher.meshcore.io/', b'https://flasher.meshtastic.org/'):
+                self.assertIn(text, page, query)
+            for text in (b'locked', b'planned', b'<form', b'Connect &amp; install', b'data-install-check', b'<!-- '):
+                self.assertNotIn(text, page, query)
+            self.assertIn('serial=(self)', headers['Permissions-Policy'])
+            self.assertEqual(b'/recovery#deck' in page, 'deck' in query)
+            self.assertEqual(b'/pager-trial' in page, 'deck' not in query)
         self.assertIn(b'Meshtastic backup', self.portal.request('/recovery')[2])
         self.assertEqual(self.portal.request('/install', 'POST')[0], '405 Method Not Allowed')
 
@@ -94,8 +97,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(status, '200 OK')
         self.assertEqual(headers['Content-Type'], 'application/javascript; charset=utf-8')
         self.assertIn(b'isSecureContext', body)
-        self.assertIn(b'fetch("/api/v1/releases"', body)
-        self.assertIn(b'id="refresh-releases"', self.portal.request('/install')[2])
+        self.assertIn(b'fetch("/api/v1/firmware-build"', body)
         for forbidden in (b'requestPort(', b'getPorts(', b'localStorage', b'sessionStorage', b'sendBeacon'):
             self.assertNotIn(forbidden, body)
         self.assertEqual(self.portal.request('/static/other.js')[0], '404 Not Found')
@@ -138,26 +140,20 @@ class InstallerTests(unittest.TestCase):
             self.assertNotIn(forbidden, script)
         self.assertIn(b'wiki.lilygo.cc', self.portal.request('/recovery')[2])
 
-    def test_official_release_first(self):
+    def test_no_file_is_asked_for(self):
         import json
         _, headers, page = self.portal.request('/install')
-        self.assertIn(b'id="firmware-version" disabled', page)
-        self.assertIn(b'No published releases', page)
-        self.assertIn(b'/tools/file-check', page)
         self.assertNotIn(b'type="file"', page)
         self.assertNotIn(b'/static/file-check.js', page)
         self.assertIn(b'No manual file selection or upload required', page)
-        self.assertIn(b'https://flasher.meshcore.io/', page)
-        self.assertIn(b'https://flasher.meshtastic.org/', page)
         release = json.loads(self.portal.request('/api/v1/releases')[2])
         self.assertEqual(release, {'releases': [], 'flashing_enabled': False})
-        self.assertIn(b'<dt>Published releases</dt><dd>0</dd>', page)
         self.assertIn('serial=(self)', headers['Permissions-Policy'])
         self.assertEqual(self.portal.request('/tools/file-check', 'POST')[0], '405 Method Not Allowed')
 
     def test_readiness_is_not_install_approval(self):
         _, headers, page = self.portal.request('/install')
-        self.assertIn(b'Blocked by this preview', page)
+        self.assertNotIn(b'data-install-check', page)
         self.assertIn('serial=(self)', headers['Permissions-Policy'])
         _, _, releases = self.portal.request('/releases')
         for label in (b'Compiled twice by this website', b'Not reported yet', b'not validated on every board', b'Approved releases</dt><dd>None'):

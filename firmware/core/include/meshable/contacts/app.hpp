@@ -68,6 +68,7 @@ public:
         invite,
         way,        // which devices messages to a contact travel over (v0.1.250)
         channel,    // one private MeshCore channel: share or leave it (v0.1.250)
+        clear,      // delete messages: one conversation's, or all (v0.1.252)
         unreadable  // saved data this version cannot read (v0.1.249)
     };
     // `starting`: wanted, but not running yet. `paused`: not started because
@@ -431,6 +432,7 @@ public:
         service_tag();
         if ((power_ == Power::on && !in_flight_) || lora_running()) send_next();
         if (view_ == View::chat && active_) chat_.read(selected_);
+        keep_chats();
     }
 
     void input(Key key, char c, std::uint64_t now) noexcept {
@@ -502,6 +504,9 @@ private:
             case View::channel:
                 channel_input(key);
                 break;
+            case View::clear:
+                clear_input(key);
+                break;
             case View::unreadable:
                 unreadable_input(key);
                 break;
@@ -560,6 +565,9 @@ public:
                 break;
             case View::channel:
                 draw_channel(page);
+                break;
+            case View::clear:
+                draw_clear(page);
                 break;
             case View::unreadable:
                 draw_unreadable(page);
@@ -633,6 +641,7 @@ private:
                 break;
         }
         if (saved_.bluetooth) power_on();
+        load_chats();
         for (std::size_t i = 0; i < saved_.book.size();) {  // doubles saved before v0.1.251
             const Card card = saved_.book.at(i)->card;
             const bool met = one_person(card);
@@ -665,6 +674,28 @@ private:
                                                          : "SD card out: using the base identity.",
                      View::list);
         }
+    }
+
+    // ---- conversations on the card (v0.1.252) -----------------------------------
+    // Messages of an SD card identity are kept on that card. Without a card
+    // they are in memory only: nothing is put into internal flash silently.
+    void load_chats() noexcept {
+        if (chats_loaded_ || !saved_.has_identity || !store_->keeps_chats()) return;
+        chats_loaded_ = true;
+        const bool good = store_->load_chats(saved_.id, chat_, now_);
+        kept_epoch_ = chat_.epoch() - !good;
+        kept_erasures_ = chat_.erasures() - !good;
+        // The contact may have been removed on a device without this version.
+        chat_.keep_only([this](const DeviceId& id) {
+            return is_channel(id) || saved_.book.find(id) != nullptr;
+        });
+    }
+    void keep_chats() noexcept {
+        load_chats();  // an identity made just now
+        if (!chats_loaded_ || !store_ok_ || chat_.epoch() == kept_epoch_) return;
+        store_->keep_chats(saved_.id, chat_, chat_.erasures() != kept_erasures_);
+        kept_epoch_ = chat_.epoch();
+        kept_erasures_ = chat_.erasures();
     }
 
     // ---- identity change (v0.1.236) -------------------------------------------
@@ -1014,10 +1045,8 @@ private:
         chat_.reachable(id, now_);
         const auto time = e.frame.meshcore_time;
         const auto on_meshcore = time ? core_number(time, e.frame.text) : 0;
-        if (on_meshcore && chat_.known(id, on_meshcore)) return;  // it came over LoRa before
-        if (chat_.receive(id, e.frame, now_) != Chat::Arrival::added) return;
-        if (on_meshcore) chat_.remember(id, on_meshcore);
-        arrived(Chime::message);
+        if (chat_.receive(id, e.frame, now_, on_meshcore) == Chat::Arrival::added)
+            arrived(Chime::message);
     }
 
     struct Route {
@@ -1561,9 +1590,10 @@ private:
         invite,
         way,
         settings,
+        clear,
         remove
     };
-    static constexpr std::size_t actions_max = 8;
+    static constexpr std::size_t actions_max = 9;
     std::size_t actions(const Contact& c, std::array<Action, actions_max>& out) const noexcept {
         std::size_t n = 0;
         out[n++] = Action::message;
@@ -1573,6 +1603,7 @@ private:
         if (can_invite(c)) out[n++] = Action::invite;
         if (lora_reaches(c)) out[n++] = Action::way;
         out[n++] = Action::settings;
+        if (chat_.count(c.card.id)) out[n++] = Action::clear;
         out[n++] = Action::remove;
         return n;
     }
@@ -1622,10 +1653,53 @@ private:
             case Action::settings:
                 view_ = View::compare;
                 break;
+            case Action::clear:
+                ask_clear(false);
+                break;
             case Action::remove:
                 view_ = View::remove;
                 break;
         }
+    }
+
+    // ---- deleting messages (v0.1.252) --------------------------------------------
+    // One conversation's, from the contact, or all, from the settings.
+    void ask_clear(bool all) noexcept {
+        view_ = View::clear;
+        clear_all_ = all;
+        key_cursor_ = 0;  // "Keep them" first: they cannot be brought back
+    }
+    void clear_input(Key key) noexcept {
+        if (key == Key::up || key == Key::down) return move(key_cursor_, 2, key == Key::down);
+        if (key != Key::select && key != Key::back) return;
+        const auto back = clear_all_ ? View::settings : View::contact;
+        view_ = back;
+        if (key == Key::back || key_cursor_ == 0) return;
+        if (clear_all_)
+            chat_.clear();
+        else
+            chat_.clear(selected_);
+        action_ = setting_ = 0;
+        note("Messages deleted.", back);
+    }
+    void draw_clear(ui::Page& p) const noexcept {
+        const auto* c = clear_all_ ? nullptr : current();
+        p.tone = tone_danger;
+        if (c) {
+            char text[64];
+            title(p, ui::ic::alert, "Delete these messages?");
+            fit(text, sizeof text, "Your conversation with %s is deleted.",
+                c->card.name.chars.data());
+            ui::para(p, Role::text, text);
+            ui::para(p, Role::muted, "What they have on their device stays there.");
+        } else {
+            title(p, ui::ic::alert, "Delete all messages?");
+            ui::para(p, Role::text, "All conversations are deleted, with people and in channels.");
+            p.add(Role::muted, "Contacts and channels stay.");
+        }
+        answers(p, {{ui::violet, ui::ic::chat, "Keep them"},
+                    {ui::coral, ui::ic::cross, "Delete them"}});
+        keys_hint(p, "choose");
     }
 
     // ---- the way to a contact (v0.1.250) ---------------------------------------
@@ -2084,12 +2158,18 @@ private:
     }
 
     // ---- settings ----------------------------------------------------------
+    // Region, preset and MeshCore settings; which network LoRa uses, where
+    // there are two; and last, while there are messages, deleting them all.
+    std::size_t radio_rows() const noexcept { return core_ ? 4 : 3; }
+    std::size_t setting_rows() const noexcept { return radio_rows() + (chat_.size() ? 1 : 0); }
     void settings_input(Key key) noexcept {
+        if (setting_ >= setting_rows()) setting_ = setting_rows() - 1;
         if (key == Key::up || key == Key::down) {
-            move(setting_, core_ ? 4 : 3, key == Key::down);
+            move(setting_, setting_rows(), key == Key::down);
         } else if (key == Key::back) {
             view_ = network_item() ? View::network : View::list;
         } else if (key == Key::select) {
+            if (setting_ == radio_rows()) return ask_clear(true);
             if (setting_ == 3) {  // LoRa uses: switch between the two networks
                 const bool to_core = !use_meshcore();
                 if (to_core && !saved_.settings.meshcore.set()) {
@@ -2604,6 +2684,9 @@ private:
                     at = menu(p, focus, ui::amber, ui::ic::gear,
                               can_adopt(*c) ? "Switch to their settings" : "Radio settings");
                     break;
+                case Action::clear:
+                    at = menu(p, focus, ui::coral, ui::ic::chat, "Delete messages");
+                    break;
                 case Action::remove:
                     at = menu(p, focus, ui::coral, ui::ic::cross, "Remove contact");
                     break;
@@ -2821,13 +2904,13 @@ private:
         const char* mc = text;
         for (const auto& preset : meshcore::presets)
             if (preset.settings == s.meshcore) mc = preset.name;
-        const std::size_t items = core_ ? 4 : 3;
-        for (std::size_t i = 0; i < items; ++i) {
+        for (std::size_t i = 0; i < setting_rows(); ++i) {
             const bool focus = setting_ == i;
             const char mark = focus ? '>' : ' ';
             const auto role = focus ? Role::focus : Role::text;
             const auto at =
-                i == 0
+                i == radio_rows() ? ui::addf(p, role, "%c Delete all messages", mark)
+                : i == 0
                     ? ui::addf(p, role, "%c Meshtastic region: %s", mark, r ? r->name : "Not set")
                 : i == 1 ? ui::addf(p, role, "%c Meshtastic preset: %s", mark,
                                     r ? meshtastic::preset_name(s.meshtastic.preset) : "-")
@@ -2842,6 +2925,8 @@ private:
             p.add(Role::muted, "Identity: on this SD card");
         else if (where_ == Identity::card_unreadable)
             p.add(Role::warn, "SD card identity unreadable");
+        p.add(Role::muted, store_->keeps_chats() ? "Messages: kept on this SD card"
+                                                 : "Messages: kept until a restart");
         if (!store_ok_) p.add(Role::warn, "Nothing is saved: storage unreadable");
         p.add(Role::muted, "Choose the region where you are.");
         p.add(Role::muted, "Contacts see changes when you next");
@@ -3361,6 +3446,12 @@ private:
     // Names are saved in record "corechans" (records.hpp): "MCH" 1, then for
     // slots 1-4 a length byte and the name (with "#"); keys come from the names.
     void load_channels() noexcept {
+        read_channels();
+        chat_.keep_only([this](const DeviceId& id) {  // left on another device
+            return !is_channel(id) || channel_contact(id) != nullptr;
+        });
+    }
+    void read_channels() noexcept {
         chans_loaded_ = true;
         load_private();
         std::uint8_t b[records::channels_max];
@@ -4223,6 +4314,17 @@ private:
                 return;
         }
     }
+    // Another Meshtastic channel: what was said on the last one goes with it,
+    // as when a MeshCore channel is left. It would stand under the new name,
+    // and a private network's messages under the public one.
+    void change_channel(const Channel& c) noexcept {
+        if (saved_.channel.key != c.key || saved_.channel.key_size != c.key_size ||
+            saved_.channel.name != c.name) {
+            chat_.erase(everyone_id());
+            forget_draft(everyone_id());
+        }
+        saved_.channel = c;
+    }
     // Applies an accepted join: network first, then the contact.
     void apply_join(const Join& j) noexcept {
         bool network = false, contact = false;
@@ -4232,7 +4334,7 @@ private:
             if (j.meshcore.set()) next.meshcore = j.meshcore;
             if (apply_settings(next)) network = true;
             if (j.key != Join::Key::withheld && j.channel != saved_.channel) {
-                saved_.channel = j.channel;
+                change_channel(j.channel);
                 network = true;
             }
             // A network with its own key is a Meshtastic one: LoRa has to run it.
@@ -4300,7 +4402,7 @@ private:
                 ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')))
                 name[k++] = ch;
         c.name.assign(k ? name : "Meshable");
-        saved_.channel = c;
+        change_channel(c);
         // Without a slot of its own the name would move the network to another
         // frequency. On the public one an invitation reaches people who are
         // still there, direct messages go on, and other nodes can pass it on.
@@ -4369,7 +4471,7 @@ private:
                     tag_stage_ = TagStage::idle;
                     view_ = View::network;
                     network_cursor_ = 0;
-                    saved_.channel = mesh::meshtastic::Channel{};
+                    change_channel(Channel{});
                     auto next = saved_.settings;
                     next.meshtastic.slot = 0;
                     (void)apply_settings(next);
@@ -5165,6 +5267,9 @@ private:
     Identity where_{Identity::device};
     bool switched_{};
     std::uint32_t wakes_{};
+    // Conversations on the card (v0.1.252).
+    bool chats_loaded_{}, clear_all_{};
+    std::uint32_t kept_epoch_{}, kept_erasures_{};
 };
 
 }  // namespace meshable::contacts

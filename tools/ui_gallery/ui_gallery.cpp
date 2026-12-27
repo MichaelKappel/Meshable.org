@@ -273,6 +273,25 @@ void tour(Model model, KeyLabels keys) {
     if (a.d.choose("My network") && a.d.choose("Region and radio")) {
         a.tick();
         shot(a, "14-settings");
+        a.d.store.looks_like_a_card = true;
+        for (int i = 0; i < 5; ++i) a.key(Key::down);
+        for (int i = 0; i < 40; ++i) a.tick(200);  // the notes of the change pass
+        a.key(Key::up);
+        a.key(Key::down);
+        shot(a, "46-kept");
+        a.d.store.looks_like_a_card = false;
+        a.tick();
+        if (a.d.choose("Delete all messages")) shot(a, "47-delete-all");
+    }
+    for (int i = 0; i < 12; ++i) a.key(Key::back);
+    a.d.app.show();
+    if (a.d.choose("Alex")) {
+        for (int i = 0; i < 12; ++i) a.key(Key::down);
+        shot(a, "48-contact-end");
+        if (a.d.choose("Delete messages")) {
+            a.key(Key::down);
+            shot(a, "49-delete");
+        }
     }
     for (int i = 0; i < 12; ++i) a.key(Key::back);
     a.d.app.show();
@@ -645,9 +664,9 @@ int main(int argc, char** argv) {
     join_code(Model::pager, pager_keys);
     join_code(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (97: the compact device tools
+    // Every scripted screen must have rendered (105: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
     // the question about unreadable data and the join code).
-    return written.size() == 97 ? 0 : 1;
+    return written.size() == 105 ? 0 : 1;
 }

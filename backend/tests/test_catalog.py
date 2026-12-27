@@ -11,7 +11,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(devices[0].id, 'lilygo-tlora-pager-lr1121')
         self.assertEqual(devices[0].status, 'verified')
         self.assertTrue(devices[0].radio.startswith('LR1121'))
-        self.assertEqual({d.status for d in devices[1:]}, {'unverified'})
+        self.assertEqual([d.id for d in devices if d.status == 'verified'],
+                         ['lilygo-tlora-pager-lr1121', 'lilygo-t-deck-plus-915'])
 
     def test_every_version_has_build_status_and_honest_record(self):
         from app.domain.catalog import VARIANTS, profile, BUILDS
@@ -22,9 +23,13 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue(item['target'].startswith('/install'))
             self.assertIn(item['radio'].split()[0].split('(')[0], item['radio'])
             if item['status'] == 'verified':
-                # Only reported physical checks, with version, date and source.
-                self.assertTrue(item['verified'] and item['verified_in'] and item['verified_on'] and item['verified_by'])
-                self.assertIn('Verified on this version', item['verification'])
+                # Only reported physical checks, each with its version, date and source.
+                self.assertTrue(item['verified'] and item['verified_on'] and item['verified_by'])
+                for what, version in item['verified']:
+                    self.assertRegex(version, r'^0\.1\.\d{3}$')
+                    self.assertIn(what, item['verification'])
+                    self.assertIn('(v' + version + ')', item['verification'])
+                self.assertIn('Seen on a real device', item['verification'])
             else:
                 self.assertNotIn('verified', item)
                 self.assertTrue(item['verification'].startswith('Unverified'))
@@ -41,7 +46,8 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue(status.startswith('200'), key)
             self.assertIn(f'data-board="{build}" data-device="{key}"'.encode(), html)
             self.assertIn(f'value="{key}"'.encode(), html)
-            self.assertIn((b'Verified' if key == 'pager' else b'Unverified'), html)
+            badge = b'<span class="tag">' + (b'Verified' if key in ('pager', 'deck') else b'Unverified') + b'</span>'
+            self.assertIn(badge, html)
             self.assertIn(b'device-report.yml', html)
         for query in ('device=bogus', 'device=pager&device=deck', 'device='):
             self.assertTrue(portal.request('/install', query=query)[0].startswith('400'), query)

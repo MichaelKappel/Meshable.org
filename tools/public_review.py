@@ -62,7 +62,6 @@ def payload():
             result['Meshable/' + rel] = package.check_file(p)
     for p, name in package.web_files():
         result['Meshable-Web/' + name] = package.check_file(p)
-    result['.github/workflows/meshable-native-compile.yml'] = package.check_file(ROOT/'tools/public-native-workflow.txt')
     # Require every native receipt source, not merely a count of selected paths.
     from build_native_idf import inventory
     for rel, expected in inventory().items():
@@ -83,7 +82,7 @@ def payload():
 
 Public community project, pre-alpha. This **review-only** export is not a release,
 rights clearance or instruction to upload. It includes selected buildable software,
-website and a manual-only compile proposal, not the engineering memory or original
+website, not the engineering memory or original
 research corpus. The complete handoff remains the separate archival source of truth.
 Do not overlay this archive and assume previously tracked material was removed.
 Review existing tracked paths and history, third-party rights, credentials and the
@@ -91,7 +90,6 @@ exact diff independently before any publication. No remote action is performed.
 
 - `Meshable/`: native and host source, tests and selected tools.
 - `Meshable-Web/`: identical deployable website files; owner deploys separately.
-- `.github/workflows/`: manual-only native compile proposal; owner authorization required.
 - `REVIEW-SHA256SUMS.txt`: exact review payload checksums, not a signature.
 
 From the extracted root verify `sha256sum -c REVIEW-SHA256SUMS.txt`, then from
