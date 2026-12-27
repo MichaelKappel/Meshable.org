@@ -32,13 +32,17 @@ constexpr bool plausible(std::int64_t utc) noexcept {
 }
 
 // How the user wants to see it. Kept with the device, not with an identity.
+// Distances (v0.1.255): as usual where the radio is used, until chosen.
+enum class Units : std::uint8_t { unset, metric, miles };
+
 struct Look {
     Zone zone{};
     bool zone_known{}, zone_picked{};  // picked: by the user, a computer leaves it alone
     bool hours24{};
+    Units units{};
     constexpr bool operator==(const Look& l) const noexcept {
         return zone == l.zone && zone_known == l.zone_known && zone_picked == l.zone_picked &&
-               hours24 == l.hours24;
+               hours24 == l.hours24 && units == l.units;
     }
 };
 

@@ -171,6 +171,9 @@ static void speaker() {
     const auto opened = open(s);
     CHECK(opened.first == Step::done && opened.second <= 8 && amplifier());
     CHECK(expander.registers[2] == (rails | 0x02) && codec.registers[0] == 0x80);
+    // The GPS receiver's switch is its own (v0.1.255).
+    CHECK(b.gps_power(true) && expander.registers[2] == (rails | 0x12));
+    CHECK(b.gps_power(false) && expander.registers[2] == (rails | 0x02));
     {
         using namespace sdk_i2s_stub;
         CHECK(config.gpio_cfg.mclk == 10 && config.gpio_cfg.bclk == 11 &&

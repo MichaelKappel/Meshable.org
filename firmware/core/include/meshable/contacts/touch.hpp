@@ -19,11 +19,12 @@ struct Touch {
 
 class Gestures {
 public:
-    enum class Kind : std::uint8_t { none, tap, swipe_up, swipe_down };
+    enum class Kind : std::uint8_t { none, tap, swipe_up, swipe_down, swipe_aside };
     struct Result {
         Kind kind{Kind::none};
         int x{}, y{};
         unsigned steps{};  // list steps for a swipe
+        int dx{}, dy{};    // how far the finger went
     };
     static constexpr int tap_slop = 12;            // px a finger may wander in a tap
     static constexpr int swipe_px = 24;            // px before a vertical move is a swipe
@@ -68,10 +69,14 @@ private:
         const int dx = x1_ - x0_, dy = y1_ - y0_;
         const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
         Result r{};
+        r.dx = dx;
+        r.dy = dy;
         if (ay >= swipe_px && ay > ax) {
             r.kind = dy < 0 ? Kind::swipe_up : Kind::swipe_down;
             const unsigned steps = static_cast<unsigned>(ay / row_px);
             r.steps = steps < 1 ? 1 : steps > max_steps ? max_steps : steps;
+        } else if (ax >= swipe_px) {
+            r.kind = Kind::swipe_aside;  // only a map cares
         } else if (ax <= tap_slop && ay <= tap_slop && end_ms_ - t0_ <= tap_ms) {
             // Where the finger was last (v0.1.237): the panel's first report
             // of a press can still carry the previous touch.
@@ -162,9 +167,20 @@ inline bool check_tap(App& app, ui::Screen& screen, int x, int y) {
     return true;
 }
 
+// On the map (v0.1.255) the finger pushes it, a tap brings a spot to the
+// middle, and a tap on the middle goes nearer. False: no map there now.
+inline bool map_gesture(App& app, const Gestures::Result& g) {
+    if (!app.map_open()) return false;
+    if (g.kind == Gestures::Kind::tap)
+        app.map_touch(g.x, g.y - Gestures::row_px);
+    else if (g.kind != Gestures::Kind::none)
+        app.map_pan(-g.dx, -g.dy);
+    return true;
+}
 // A swipe moves the list: finger up shows what is below, as on a phone.
 template <class AppT>
 void swipe(AppT& app, const Gestures::Result& g, std::uint64_t now_ms) {
+    if (g.kind == Gestures::Kind::swipe_aside) return;
     const Key k = g.kind == Gestures::Kind::swipe_up ? Key::down : Key::up;
     for (unsigned i = 0; i < g.steps; ++i)
         app.input(k, 0, now_ms);

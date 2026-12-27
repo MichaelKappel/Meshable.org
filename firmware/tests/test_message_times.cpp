@@ -498,17 +498,24 @@ std::vector<std::uint8_t> position_of(std::uint32_t utc, std::uint8_t source) {
     return b;
 }
 
+// The time a node takes from such a message, or 0.
+std::uint32_t time_in(const std::vector<std::uint8_t>& b) {
+    mt::Position p{};
+    if (!mt::decode_position(b.data(), b.size(), p)) return 0;
+    return p.source >= 2 ? p.time : 0;
+}
+
 void from_the_mesh() {
     const auto good = position_of(evening, 2);
-    CHECK(mt::position_time(good.data(), good.size()) == evening);
-    CHECK(mt::position_time(position_of(evening, 3).data(), good.size()) == evening);
+    CHECK(time_in(good) == evening);
+    CHECK(time_in(position_of(evening, 3)) == evening);
     for (const std::uint8_t source : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{4}})
-        CHECK(!mt::position_time(position_of(evening, source).data(), good.size()));
-    CHECK(!mt::position_time(good.data(), good.size() - 6));  // no source in it
+        CHECK(!time_in(position_of(evening, source)));
+    CHECK(!time_in({good.begin(), good.end() - 5}));  // no source in it
     for (std::size_t n = 0; n < good.size(); ++n) {
         const std::vector<std::uint8_t> cut(good.begin(),
                                             good.begin() + static_cast<std::ptrdiff_t>(n));
-        const auto t = mt::position_time(cut.data(), cut.size());
+        const auto t = time_in(cut);
         CHECK(t == 0 || t == evening);
     }
 

@@ -4,10 +4,13 @@
 // anybody on the public channel, can make a device do.
 #include "targets.hpp"
 #include "contacts_sim.hpp"
+#include "map_card.hpp"
+#include "map_vectors.hpp"
 #include "meshable/clock/keeper.hpp"
 #include "meshable/contacts/chat_file.hpp"
 #include "meshable/contacts/core_channels.hpp"
 #include "meshable/contacts/identity_store.hpp"
+#include "meshable/map/viewer.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
 #include "saved_before.hpp"
 #include <memory>
@@ -388,7 +391,6 @@ void protobufs(const std::uint8_t* d, std::size_t n) {
               again->back.signal == way->back.signal);
     }
     (void)mt::decode_routing_error(d, n);
-    (void)mt::position_time(d, n);
     const std::uint8_t* rest = nullptr;
     (void)rest;
     std::uint8_t copy[64];
@@ -772,6 +774,91 @@ void core_people(const std::uint8_t* d, std::size_t n) {
 std::vector<Bytes> core_people_seeds() {
     return records_named(records::core_peers, 0);
 }
+
+// ---- places and maps (v0.1.255) ------------------------------------------------------
+// What a GPS receiver writes, a place in a packet, and one in a message.
+void places_input(const std::uint8_t* d, std::size_t n) {
+    clocks::GpsLines g;
+    for (std::size_t i = 0; i < n; ++i) {
+        (void)g.feed(static_cast<char>(d[i]));
+        if (const auto f = g.take_fix())
+            HOLDS(f->at.valid() && f->about_m >= 5 && f->satellites >= 4 && f->course < 360);
+        HOLDS(g.in_view() < 600);
+    }
+    mt::Position p{};
+    if (mt::decode_position(d, n, p)) {
+        HOLDS((p.at.valid() || p.at == places::Point{}) && p.bits <= 32 && p.source < 4);
+        std::uint8_t b[mt::position_max];
+        mt::Position q{};
+        const auto size = mt::encode_position(p, b, sizeof b);
+        HOLDS(size && mt::decode_position(b, size, q));
+        HOLDS(!p.at.valid() || !q.at.valid() || q.at == places::coarse(p.at, p.bits));
+    }
+    const std::string text(reinterpret_cast<const char*>(d), n);
+    places::Point at{};
+    if (places::read_point(text.c_str(), at)) {
+        char t[40];
+        HOLDS(at.valid() && places::distance(at, at) == 0);
+        places::point_words(at, t, sizeof t);
+        HOLDS(readable(t));
+    }
+}
+std::vector<Bytes> places_seeds() {
+    std::vector<Bytes> v;
+    for (const char* t :
+         {"$GNGGA,193512.00,4152.68600,N,08737.78800,W,1,09,1.02,180.5,M,-34.0,M,,*47\r\n"
+          "$GNRMC,193512.00,A,4152.68600,N,08737.78800,W,2.500,045.6,261226,,,A,V*2C\r\n",
+          "$GPGSV,3,1,11,01,40,083,46*4B\r\n", "My place: 41.87810, -87.62980 (about 729 m)"})
+        v.push_back(bytes_of(t));
+    for (const unsigned bits : {32u, 15u}) {
+        mt::Position p{};
+        p.at = {418781000, -876298000};
+        p.has_height = true;
+        p.height_m = -5;
+        p.time = 1798311312;
+        p.bits = static_cast<std::uint8_t>(bits);
+        Bytes b(mt::position_max);
+        b.resize(mt::encode_position(p, b.data(), b.size()));
+        v.push_back(b);
+    }
+    return v;
+}
+// Any file on a card can call itself a map or a tile.
+void map_files(const std::uint8_t* d, std::size_t n) {
+    if (!n) return;
+    sim::MapCard card;
+    const Bytes file(d + 1, d + n);
+    card.files[d[0] & 1 ? "maps/a/9/131/190.png" : "MESHABLE/MAPS/a.pmtiles"] = file;
+    map::Viewer w;
+    w.open(320, 176);
+    w.show({9, 131 * 256 + 128, 190 * 256 + 128});
+    w.card_in();
+    unsigned jobs = 0;
+    for (; jobs < 100 && w.take(); ++jobs) {
+        w.work(card);
+        w.done();
+        HOLDS(card.closed());
+    }
+    HOLDS(jobs < 100 && !w.working());
+    HOLDS(w.base() || w.maps() == map::Viewer::Maps::none ||
+          w.maps() == map::Viewer::Maps::unusable);
+}
+std::vector<Bytes> map_seeds() {
+    namespace m = map_vectors;
+    std::vector<Bytes> v;
+    const auto add = [&](std::uint8_t kind, const unsigned char* d, std::size_t n) {
+        Bytes b{kind};
+        b.insert(b.end(), d, d + n);
+        v.push_back(b);
+    };
+    add(0, m::archive_split, sizeof m::archive_split);
+    add(0, m::archive_plain, sizeof m::archive_plain);
+    add(0, m::archive_few, sizeof m::archive_few);
+    add(1, m::tile_4bit, sizeof m::tile_4bit);
+    add(1, m::tile_1bit, sizeof m::tile_1bit);
+    add(1, m::tile_2bit, sizeof m::tile_2bit);
+    return v;
+}
 }  // namespace
 
 const std::vector<fuzz::Target>& fuzz::targets() {
@@ -780,6 +867,8 @@ const std::vector<fuzz::Target>& fuzz::targets() {
         {"card-and-frame", card_and_frame, card_seeds, 300},
         {"chats", chats, chat_seeds, 2000},
         {"clock", clock_input, clock_seeds, 300},
+        {"places", places_input, places_seeds, 400},
+        {"map-files", map_files, map_seeds, 9000},
         {"identity-card", identity_card, identity_seeds, identity_file::payload_max + 8},
         {"channel-keys", channel_keys, channel_key_seeds, 200},
         {"links", links, link_seeds, 400},

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.254 LANGUAGES CXX)
+project(Meshable VERSION 0.1.255 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -140,7 +140,7 @@ if(BUILD_TESTING)
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
   foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
-                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_upgrade test_long_run)
+                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_places test_map test_upgrade test_long_run)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -181,6 +181,8 @@ if(BUILD_TESTING)
   add_test(NAME message_times COMMAND test_message_times)
   # What works on a device, for its owner and for whoever helps (v0.1.254).
   add_test(NAME device_check COMMAND test_device_check)
+  add_test(NAME places_and_sharing COMMAND test_places)
+  add_test(NAME maps_from_the_card COMMAND test_map)
   add_test(NAME update_from_older COMMAND test_upgrade)
   add_test(NAME long_run COMMAND test_long_run)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.

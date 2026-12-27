@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Host frames are close to the device's (v0.1.245, the deepest chain below
 # App::service: 5.8 KB here, 5.9 KB there). Main task 12,288 bytes, worker 8,192.
-MAIN_LIMIT, JOB_LIMIT = 6500, 6000
+MAIN_LIMIT, JOB_LIMIT, TASK_LIMIT = 6500, 6000, 3500
 VIRTUAL = re.compile(r"IdentityStore\d+\w*(load|save|identity)|IdentityStore\d+")
 NODE = re.compile(r'node: \{ title: "([^"]*)" label: "([^"]*)"')
 EDGE = re.compile(r'edge: \{ sourcename: "([^"]*)" targetname: "([^"]*)"')
@@ -97,7 +97,7 @@ def compile_probe(compiler="g++"):
 
 
 def roots(graph):
-    """[(title, limit)]: the probe's main_* functions and every worker job."""
+    """[(title, limit)]: the probe's main_* and task_* functions and every worker job."""
     found = []
     for title in graph.size:
         name = graph.name(title)
@@ -105,6 +105,8 @@ def roots(graph):
             found.append((title, MAIN_LIMIT))
         elif re.search(r"Job3runEv$", name):
             found.append((title, JOB_LIMIT))
+        elif re.match(r"_Z\d+task_", name):
+            found.append((title, TASK_LIMIT))
     return sorted(found)
 
 

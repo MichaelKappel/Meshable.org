@@ -88,6 +88,7 @@ struct Phone : Hands<Phone> {
     meshable::mesh::Node node{mt_radio};
     meshable::mesh::CoreNode core{mc_radio};
     meshable::clocks::Clock clock;  // not set; goes on over boot(), like a clock chip
+    meshable::map::Viewer maps;     // so does this
     std::optional<App> app;
     // The device check (v0.1.254), and what it wrote to the boot log.
     std::optional<meshable::contacts::CheckService> check;
@@ -105,6 +106,7 @@ struct Phone : Hands<Phone> {
     void boot() {
         check.reset();
         app.reset();
+        maps.close();
         store.fail_save = diverged = false;  // storage works again after a restart
         node.stop();
         core.stop();
@@ -113,6 +115,7 @@ struct Phone : Hands<Phone> {
         app->attach_lora(&node);
         app->attach_meshcore(&core);
         app->attach_clock(&clock);
+        app->attach_places(&maps);
         check.emplace(*app, model == Model::pager ? "T-LoRa Pager" : "T-Deck Plus", "0.1.241");
         app->set_first_run_setup(true);
         app->set_rows(model == Model::pager ? 13 : 11);

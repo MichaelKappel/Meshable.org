@@ -26,6 +26,8 @@ startup_contract
 clock_contract
 message_times
 device_check
+places_and_sharing
+maps_from_the_card
 time_zones
 idf_time_contract
 codec_limits

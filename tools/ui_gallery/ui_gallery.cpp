@@ -6,10 +6,12 @@
 #include "app/home_page.hpp"
 #include "app/shell_page.hpp"
 #include "display/raster.hpp"
+#include "map_card.hpp"
 #include "meshable/contacts/check_service.hpp"
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
 #include "png.hpp"
+#include "town_map.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -97,6 +99,10 @@ struct Dev {
     clocks::Clock clock;
     contacts::CheckService check;
     Model model;
+    // A card with the map of an invented town, and what the satellites say.
+    map::Viewer maps;
+    sim::MapCard card;
+    std::optional<clocks::Fix> sky;
     Dev(sim::Air& air, LoraAir& lair, std::uint8_t last, Model m, KeyLabels keys)
         : d(air, last, m, keys), check(d.app, m == Model::pager ? "T-LoRa Pager" : "T-Deck Plus", ""), model(m) {
         radio.air = &lair;
@@ -109,6 +115,10 @@ struct Dev {
         clock.set(clocks::Source::computer, 1798301040u, d.now);
         clock.restore({{-360, clocks::Summer::america}, true, false, m == Model::tdeck_plus});
         d.app.attach_clock(&clock);
+        d.app.attach_places(&maps);
+        card.files["MESHABLE/MAPS/town.pmtiles"] =
+            town_map::bytes(m == Model::pager ? town_map::dark : town_map::light);
+        maps.card_in();
         // The rows each device adds to the list (v0.1.246: Sound).
         d.app.set_extra(m == Model::pager ? "Device tools" : "Notes (RAM only)");
         d.app.set_sound(App::Sound::ready, 60);
@@ -120,7 +130,12 @@ struct Dev {
     void key(Key k, char c = 0) { d.key(k, c); }
     void type(const char* s) { d.type(s); }
     void tick(std::uint64_t ms = 10) {
+        if (sky && d.app.finder().wanted(d.now)) d.app.finder().take(*sky, d.now);
         d.tick(ms);
+        while (maps.take()) {
+            maps.work(card);
+            maps.done();
+        }
         check.step(
             d.now,
             [this](checks::Report& r) {
@@ -172,7 +187,7 @@ void shot(const Dev& dev, const char* name) {
     std::vector<ui::Pixel> fb(std::size_t{tier.width} * tier.height, ui::night.surface);
     for (std::size_t r = 0; r < rows.size() && r < tier.rows; ++r)
         ui::render_row(tier, ui::night, std::string_view(rows[r].text.data()), rows[r].role, 0, tier.cell_h,
-                       fb.data() + r * tier.cell_h * tier.width, s.tone);
+                       fb.data() + r * tier.cell_h * tier.width, s.tone, app.picture());
     const std::string file = out_dir + "/" + (pager ? "pager-" : "deck-") + name + ".png";
     gallery::write_png(file, fb.data(), tier.width, tier.height, scale);
     written.push_back(file);
@@ -536,6 +551,83 @@ void way_tour(Model model, KeyLabels keys) {
     shot(a, "36-way-no-answer");
 }
 
+// v0.1.255: Sam looks where he is, where Alex and Mia are, and lets Alex know.
+void places_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x91, model, keys), b(air, lair, 0x92, model, keys), c(air, lair, 0x93, model, keys);
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 5; ++i)
+            for (Dev* x : {&a, &b, &c}) x->tick(200);
+    };
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    setup(c, "Mia", false);
+    const auto at = [](double lat, double lon) {
+        clocks::Fix f{};
+        f.at = {static_cast<std::int32_t>(lat * 1e7), static_cast<std::int32_t>(lon * 1e7)};
+        f.about_m = 8;
+        f.height_m = 312;
+        f.satellites = 9;
+        return f;
+    };
+    a.sky = at(44.4329, -89.1179);
+    b.sky = at(44.4255, -89.1355);
+    c.sky = at(44.4415, -89.1036);
+    run(60);
+    const auto share = [&](Dev& from, const char* how) {
+        from.d.app.show();
+        from.tick();
+        return from.d.choose("My network") && from.d.choose("People nearby") && from.d.choose("Sam") &&
+               from.d.choose("Places") && from.d.choose("Share my place with them") && from.d.choose(how) &&
+               from.d.choose("For 1 hour");
+    };
+    a.d.app.show();
+    a.tick();
+    for (const char* who : {"Mia", "Alex"}) {
+        if (!a.d.choose("My network") || !a.d.choose("People nearby") || !a.d.choose(who)) return;
+        for (int i = 0; i < 4; ++i) a.key(Key::back);
+        a.d.app.show();
+        a.tick();
+    }
+    if (!share(b, "Exactly") || !share(c, "The area")) return;
+    run(20);
+    if (!a.d.choose("Places and map")) return;
+    run(3);
+    shot(a, "63-places");
+    if (a.d.choose("Where am I?")) {
+        a.tick();
+        shot(a, "64-where");
+        a.key(Key::back);
+    }
+    if (!a.d.choose("Share my place") || !a.d.choose("Alex")) return;
+    shot(a, "65-how-exact");
+    if (!a.d.choose("Exactly")) return;
+    shot(a, "66-how-long");
+    if (!a.d.choose("For 1 hour")) return;
+    run(8);
+    shot(a, "67-sharing");
+    a.key(Key::back);
+    if (!a.d.choose("AL Alex")) return;
+    run(2);
+    shot(a, "68-person");
+    if (!a.d.choose("Show it on the map")) return;
+    run(2);
+    a.d.app.map_pan(130, -40);
+    run(2);
+    shot(a, "69-map");
+    a.key(Key::character, 'o');
+    a.key(Key::character, 'o');
+    run(2);
+    shot(a, "70-map-far");
+    a.key(Key::character, 'i');
+    a.key(Key::character, 'i');
+    a.key(Key::character, 'i');
+    a.key(Key::character, 'm');
+    run(2);
+    shot(a, "71-map-near");
+}
+
 // v0.1.232: two devices switch LoRa to MeshCore and find each other.
 void meshcore_tour(Model model, KeyLabels keys) {
     sim::Air air;
@@ -779,10 +871,12 @@ int main(int argc, char** argv) {
     time_tour(Model::tdeck_plus, deck_keys);
     check_tour(Model::pager, pager_keys);
     check_tour(Model::tdeck_plus, deck_keys);
+    places_tour(Model::pager, pager_keys);
+    places_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (126: the compact device tools
+    // Every scripted screen must have rendered (144: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
-    // the question about unreadable data, the join code and the time).
-    return written.size() == 126 ? 0 : 1;
+    // the question about unreadable data, the join code, the time and the places).
+    return written.size() == 144 ? 0 : 1;
 }

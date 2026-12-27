@@ -1,6 +1,7 @@
 #pragma once
 #include "../../core/include/meshable/portable_profile.hpp"
 #include "../../core/include/meshable/contacts/identity_store.hpp"
+#include "../../core/include/meshable/map/viewer.hpp"
 #include "driver/sdspi_host.h"
 #include "sdmmc_cmd.h"
 #include "driver/gpio.h"
@@ -10,7 +11,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <atomic>
+#include <type_traits>
 #include <cerrno>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -18,7 +21,7 @@
 namespace meshable::portable {
 // No discovery writes or internal fallback. Rebind only after unmount.
 enum class Mount { connected, absent, uncertain };
-class SdFiles final : public Media {
+class SdFiles final : public Media, public map::Files {
     sdmmc_card_t* card_{};
     // v0.1.229: an empty slot is probed every 2 s and ESP-IDF logged each
     // failed probe ("sdmmc_card_init failed (0x107)"), burying the boot log.
@@ -188,6 +191,63 @@ public:
         const bool ok = ::write(fd, data, size) == static_cast<ssize_t>(size) && ::fsync(fd) == 0;
         return ::close(fd) == 0 && ok;
     }
+    // v0.1.255: maps, only ever read. A folder is gone through in one go, so
+    // it stays open between two calls for the same one.
+    bool entry(const char* folder, unsigned index, char* name, std::size_t size,
+               bool& is_folder) noexcept override {
+        if (!index || !folder_ || index != folder_next_) {
+            close_folder();
+            char path[map::path_max + 8];
+            (void)std::snprintf(path, sizeof path, "/card%s%s", *folder ? "/" : "", folder);
+            folder_ = ::opendir(path);
+            folder_next_ = 0;
+        }
+        while (folder_) {
+            const auto* e = ::readdir(folder_);
+            if (!e) break;
+            if (folder_next_++ < index) continue;
+            (void)std::snprintf(name, size, "%.*s", static_cast<int>(size - 1), e->d_name);
+            is_folder = e->d_type == DT_DIR;
+            return true;
+        }
+        close_folder();
+        return false;
+    }
+    bool open(const char* path) noexcept override {
+        close();
+        char whole[map::path_max + 40];
+        (void)std::snprintf(whole, sizeof whole, "/card/%s", path);
+        map_ = ::open(whole, O_RDONLY);
+        struct stat about {};
+        if (map_ < 0 || ::fstat(map_, &about) != 0 || about.st_size < 0) {
+            close();
+            return false;
+        }
+        map_size_ = static_cast<std::uint32_t>(about.st_size);
+        return true;
+    }
+    std::uint32_t size() noexcept override { return map_size_; }
+    bool read(std::uint32_t at, void* out, std::size_t n) noexcept override {
+        return map_ >= 0 && at <= map_size_ && n <= map_size_ - at &&
+               ::lseek(map_, static_cast<off_t>(at), SEEK_SET) == static_cast<off_t>(at) &&
+               ::read(map_, out, n) == static_cast<ssize_t>(n);
+    }
+    void close() noexcept override {
+        if (map_ >= 0) (void)::close(map_);
+        map_ = -1;
+        map_size_ = 0;
+        close_folder();
+    }
+
+private:
+    void close_folder() noexcept {
+        if (folder_) (void)::closedir(folder_);
+        folder_ = nullptr;
+    }
+    int map_{-1};
+    std::uint32_t map_size_{};
+    DIR* folder_{};
+    unsigned folder_next_{};
 };
 
 // Exactly one outstanding request. The UI owns the book and never waits on
@@ -213,7 +273,9 @@ class CardService {
         id_error,
         chats_write,
         chats_saved,
-        chats_error
+        chats_error,
+        map_draw,
+        map_done
     };
     Disk files_;
     Journal journal_{files_};
@@ -228,6 +290,7 @@ class CardService {
     // job_ (the worker fills it on insertion and writes it on id_write).
     using CardRead = contacts::IdentityStore::CardRead;
     contacts::IdentityStore* identity_{};
+    map::Viewer* viewer_{};  // v0.1.255: draws maps from the card, one tile a job
     std::array<std::uint8_t, contacts::identity_file::file_max> id_buf_{};
     std::size_t id_len_{};
     CardRead id_read_{CardRead::empty};
@@ -309,6 +372,7 @@ class CardService {
         return CardRead::ok;
     }
     void identity_in() {
+        if (viewer_) viewer_->card_in();
         if (!identity_) return;
         std::uint32_t g = 0;
         const std::uint8_t* p = nullptr;
@@ -319,6 +383,7 @@ class CardService {
         identity_->card_in(r, p, l, g, chats_usable_, check_chats());
     }
     void identity_out() {
+        if (viewer_) viewer_->card_out();
         if (identity_) identity_->card_out();
     }
     static void worker(void* ctx) {
@@ -354,6 +419,7 @@ public:
     Notebook::Rows rows{};
     // v0.1.236: the app's identity store; attach before start().
     void attach_identity(contacts::IdentityStore* store) { identity_ = store; }
+    void attach_viewer(map::Viewer* viewer) { viewer_ = viewer; }
     bool start(int cs) {
         if (started_ || unavailable_) return false;
         cs_ = cs;
@@ -418,6 +484,9 @@ public:
             const bool ok = files_.same() && files_.write_file(File::chats, chats_gen_ & 1u,
                                                                chats_buf_.data(), chats_len_);
             done = ok ? Job::chats_saved : (files_.same() ? Job::chats_error : detach());
+        } else if (j == Job::map_draw) {
+            if constexpr (std::is_base_of_v<map::Files, Disk>) viewer_->work(files_);
+            done = Job::map_done;
         } else if (j == Job::check) {
             // One failed command is insufficient reason to discard dirty RAM.
             done = (files_.same() || files_.same()) ? Job::checked : detach();
@@ -493,6 +562,10 @@ public:
                     identity_->chats_written(chats_serial_, chats_gen_, state == Job::chats_saved);
                 chats_next_ = now + (state == Job::chats_saved ? chats_pause_ms : 2000);
                 break;
+            case Job::map_done:
+                viewer_->done();
+                redraw = true;
+                break;
             case Job::checked:
                 if (removing_) {
                     // A transient filesystem error must not expose local RAM.
@@ -535,6 +608,7 @@ public:
             // No open file and no pending operation. Only read CID until
             // removal so the same card cannot immediately reopen itself.
             book.removed();
+            if (viewer_) viewer_->card_out();
             rows = {};
             redraw = true;
             // No disk I/O left. Clear the worker copies without unmounting.
@@ -543,6 +617,8 @@ public:
         } else if (now - checked_ >= (present_ ? 400u : 2000u)) {
             checked_ = now;
             next = present_ ? Job::check : Job::mount;
+        } else if (present_ && viewer_ && viewer_->take()) {
+            next = Job::map_draw;  // when nothing has to be saved
         }
         if (next != state) job_.store(next);
         return redraw;

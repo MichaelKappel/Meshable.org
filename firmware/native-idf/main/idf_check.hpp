@@ -57,6 +57,9 @@ private:
             case Gps::absent:
                 r.measured(Part::gps, Result::none, "%s", "");
                 break;
+            case Gps::idle:
+                r.measured(Part::gps, Result::untried, "off until you open Places");
+                break;
             case Gps::looking:
                 r.measured(Part::gps, Result::untried, "no word from it yet");
                 break;

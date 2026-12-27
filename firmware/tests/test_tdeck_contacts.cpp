@@ -4,6 +4,8 @@
 #include "../native-idf/main/idf_device_settings.hpp"
 #include "../native-idf/main/idf_tdeck_plus.hpp"
 #include "check.hpp"
+#include "map_card.hpp"
+#include "town_map.hpp"
 #include "contacts_sim.hpp"
 #include "meshable/contacts/check_service.hpp"
 #include <algorithm>
@@ -186,6 +188,93 @@ void sound_row(Rig& rig) {
 }
 
 // The device check (v0.1.254) on this board: what it plays, lights and reads.
+// The map on the panel (v0.1.255): the trackball moves it in all four
+// directions, the button goes closer, a finger pushes it, and what leads back
+// everywhere else does not.
+void map_on_the_screen(Rig& rig) {
+    static map::Viewer maps;
+    sim::MapCard card;
+    card.files["MESHABLE/MAPS/town.pmtiles"] = town_map::bytes(town_map::light);
+    rig.bt.attach_places(&maps);
+    maps.card_in();
+    const auto run = [&](unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            rig.step();
+            if (!maps.take()) continue;
+            maps.work(card);
+            maps.done();
+        }
+    };
+    if (!rig.session.visible()) rig.click();
+    rig.bt.show();
+    clocks::Fix here{};
+    here.at = {444321000, -891234000};
+    here.about_m = 8;
+    here.satellites = 9;
+    const auto choose = [&](const char* text) {
+        for (int i = 0; i < 60 && rig.find(text) < 0; ++i)
+            rig.roll(15);
+        const int row = rig.find(text);
+        CHECK(row > 0);
+        if (rig.focus() != row) rig.tap_row(static_cast<unsigned>(row));
+        rig.tap_row(static_cast<unsigned>(row));
+        run(1);
+    };
+    choose("Places and map");
+    rig.bt.finder().take(here, static_cast<std::uint64_t>(now_us) / 1000);
+    run(2);
+    CHECK(rig.shows("Your place is known"));
+    choose("Map");
+    run(60);
+    CHECK(rig.bt.map_open() && maps.base() && !maps.working());
+    // Rows 1 to 11 are the picture; the two below it stay what they are.
+    const auto picture = [&] {
+        std::vector<std::string> rows;
+        for (std::size_t r = 1; r < 12; ++r)
+            rows.emplace_back(rig.session.screen()[r].data());
+        return rows;
+    };
+    CHECK(rig.shows("Map") && rig.shows("BT ") && (picture()[0][0] & 0x80));
+    const auto view = [&] {
+        run(30);
+        return maps.shown();
+    };
+    auto at = view();
+    const auto moved = [&](int pin, int dx, int dy) {
+        const auto before = picture();
+        rig.roll(pin);
+        const auto now = view();
+        const bool ok = now.zoom == at.zoom && now.x == at.x + dx && now.y == at.y + dy &&
+                        picture() != before && rig.bt.map_open();
+        at = now;
+        return ok;
+    };
+    CHECK(moved(3, 0, -64) && moved(15, 0, 64) && moved(1, -64, 0) && moved(2, 64, 0));
+    rig.click();
+    CHECK(view().zoom == at.zoom + 1);
+    rig.key('o');
+    CHECK(view().zoom == at.zoom);
+    // A finger pushes the map: what was under it stays under it.
+    at = view();
+    rig.press(100, 100);
+    rig.step();
+    rig.press(160, 80);
+    rig.step();
+    rig.lift();
+    const auto pushed = view();
+    CHECK(pushed.x == at.x - 60 && pushed.y == at.y + 20);
+    // The title: touched twice it leads back.
+    rig.tap(60, 5);
+    CHECK(rig.bt.map_open() && rig.shows("Tap here again"));
+    rig.tap(60, 5);
+    CHECK(!rig.bt.map_open() && rig.shows("Share my place"));
+    run(3);
+    CHECK(!maps.base());
+    rig.roll(1);  // left is back again
+    CHECK(rig.bt.view() == contacts::App::View::list);
+    rig.bt.finder().stop();
+}
+
 void device_check(Rig& rig) {
     using checks::Part;
     using checks::Result;
@@ -563,10 +652,11 @@ int main() {
     CHECK(g.feed(std::nullopt, 1300).kind == contacts::Gestures::Kind::tap);
     CHECK(g.feed(contacts::Touch{true, 10, 10}, 2000).kind == contacts::Gestures::Kind::none);
     CHECK(g.feed(contacts::Touch{true, 40, 12}, 2020).kind == contacts::Gestures::Kind::none);
-    CHECK(g.feed(contacts::Touch{false, 0, 0}, 2040).kind ==
-          contacts::Gestures::Kind::none);  // sideways drag
+    const auto aside = g.feed(contacts::Touch{false, 0, 0}, 2040);  // only a map cares
+    CHECK(aside.kind == contacts::Gestures::Kind::swipe_aside && aside.dx == 30 && aside.dy == 2);
     sound_row(rig);
     key_light(rig);
     device_check(rig);
+    map_on_the_screen(rig);
     return meshable_test::summary("tdeck_contacts");
 }

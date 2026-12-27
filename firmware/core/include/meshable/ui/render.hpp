@@ -2,6 +2,7 @@
 #include "font.hpp"
 #include "markup.hpp"
 #include "page.hpp"
+#include "picture.hpp"
 #include "theme.hpp"
 #include <algorithm>
 #include <array>
@@ -130,14 +131,21 @@ inline void keycaps(std::array<Cell, 64>& cells, std::size_t n, const Theme& t) 
 
 // Paints scanlines [first, first + count) of one text row into `out`
 // (tier.width pixels per scanline). Scanlines past the cell are surface.
-// `tone` is the screen's section hue. A focused row's leading '>' becomes a
-// chevron in the section hue beside its rail.
+// `tone` is the screen's section hue; `picture` is what picture rows show. A focused row's leading
+// '>' becomes a chevron in the section hue beside its rail.
 inline void render_row(const Tier& tier, const Theme& theme, std::string_view text, Role role,
-                       std::size_t first, std::size_t count, Pixel* out,
-                       std::uint8_t tone = 0) noexcept {
+                       std::size_t first, std::size_t count, Pixel* out, std::uint8_t tone = 0,
+                       const Picture* picture = nullptr) noexcept {
     using detail::Cell;
     using detail::Span;
     if (role == Role::code) return paint_code(text, theme, tier.width, first, count, out);
+    if (role == Role::picture && !picture) {
+        std::fill_n(out, std::size_t{tier.width} * count, theme.surface);
+        return;
+    }
+    if (role == Role::picture)
+        return paint_picture(*picture, theme, tier.cell_w >= 12 ? legible : text8x16, tier.width,
+                             picture_row_of(text) * tier.cell_h + first, count, out);
     const auto style = theme.style(role, tone);
     const std::size_t width = tier.width, cols = std::min<std::size_t>(tier.cols, 64);
     const Font& font = *tier.font;

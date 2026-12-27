@@ -384,9 +384,10 @@ public:
                 tools = true;
             }
         }
-        if (legible)
+        if (legible) {
             shown_.from(bt_screen_, frame_.blank, frame_.brightness);
-        else if (tools)
+            shown_.picture = bt ? bt->picture() : nullptr;
+        } else if (tools)
             shown_.from(tools_screen_, frame_.blank, frame_.brightness);
         else
             shown_.from(frame_);

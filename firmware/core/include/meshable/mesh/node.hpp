@@ -258,7 +258,7 @@ public:
         if (!running_) return;
         for (std::size_t i = 0; i < queued_; ++i)
             if (queue_[i].token) emit_failed(queue_[i].token, queue_[i].id, Failure::radio);
-        queued_ = 0;
+        queued_ = places_size_ = 0;
         transmitting_ = false;
         radio_.sleep();
         running_ = false;
@@ -384,6 +384,46 @@ public:
     std::uint64_t trace_wait_ms() const noexcept {
         if (trace_.state == Trace::State::none || now_ >= trace_.at + trace_gap_ms) return 0;
         return trace_.at + trace_gap_ms - now_;
+    }
+
+    // Where this device is, for one person, sealed with their key and never
+    // sent otherwise, or for everyone on the channel (v0.1.255). Without a
+    // token nobody waits for the answer.
+    bool send_position(std::uint32_t to, const meshtastic::Position& p,
+                       std::uint32_t token) noexcept {
+        const bool direct = to != meshtastic::broadcast;
+        if (!running_ || !p.at.valid() || !p.bits) return false;
+        if (direct && (!valid_node(to) || to == cfg_.node || !cfg_.pki)) return false;
+        std::uint8_t out[meshtastic::position_max];
+        meshtastic::Data d{};
+        d.portnum = meshtastic::port_position;
+        d.payload = out;
+        d.payload_size = meshtastic::encode_position(p, out, sizeof out);
+        return d.payload_size &&
+               enqueue(to, d, fresh_id(), token, token != 0 && direct, false, direct);
+    }
+    // Asks a person's device where it is. Stock devices answer by themselves
+    // as their owner has set it; ours asks its owner.
+    bool ask_position(std::uint32_t to) noexcept {
+        if (!running_ || !valid_node(to) || to == cfg_.node) return false;
+        meshtastic::Data d{};
+        d.portnum = meshtastic::port_position;
+        d.want_response = true;
+        return enqueue(to, d, fresh_id(), 0, false, false, cfg_.pki);
+    }
+    // Somebody's place as it came in, or their question for ours, in order.
+    struct PlaceHeard {
+        std::uint32_t from{};
+        meshtastic::Position position{};
+        bool asked{};  // they want to know where we are
+    };
+    std::optional<PlaceHeard> take_place() noexcept {
+        if (!places_size_) return {};
+        const auto first = places_[0];
+        for (std::size_t i = 1; i < places_size_; ++i)
+            places_[i - 1] = places_[i];
+        --places_size_;
+        return first;
     }
 
     void service(std::uint64_t now) noexcept {
@@ -1153,9 +1193,14 @@ private:
                 e.user = *u;
                 push(e);
             }
-        } else if (d.portnum == meshtastic::port_position && !p.pki) {
-            if (const auto t = meshtastic::position_time(d.payload, d.payload_size))
-                time_ = {h.from, t};
+        } else if (d.portnum == meshtastic::port_position) {
+            meshtastic::Position at{};
+            if (meshtastic::decode_position(d.payload, d.payload_size, at)) {
+                // The time as stock firmware takes it: from GPS, on the channel.
+                if (!p.pki && at.source >= 2 && at.time) time_ = {h.from, at.time};
+                const bool asked = to_me && d.want_response && !d.request_id;
+                if (at.at.valid() || asked) heard_place({h.from, at, asked});
+            }
         } else if (d.portnum == meshtastic::port_routing && to_me && d.request_id) {
             ++stats_.acks;
             const auto reason = meshtastic::decode_routing_error(d.payload, d.payload_size);
@@ -1317,6 +1362,20 @@ private:
         announce(h.from, false, h.id, answer_hops(h));
         return true;
     }
+    // The newest four, one of each sender.
+    void heard_place(const PlaceHeard& p) noexcept {
+        std::size_t i = 0;
+        while (i < places_size_ && places_[i].from != p.from)
+            ++i;
+        if (i < places_size_) {
+            const bool asked = p.asked || places_[i].asked;
+            if (p.position.at.valid()) places_[i] = p;
+            places_[i].asked = asked;
+            return;
+        }
+        if (i == places_.size()) (void)take_place();
+        places_[places_size_++] = p;
+    }
     void announce(std::uint32_t to, bool want_response, std::uint32_t request_id = 0,
                   std::uint8_t hops = meshtastic::default_hop_limit) noexcept {
         std::uint8_t user[120];
@@ -1404,6 +1463,8 @@ private:
     std::array<Peer, peers_capacity> peers_{};
     std::uint32_t use_clock_{}, key_epoch_{}, slot_ms_{1};
     TimeHeard time_{};
+    std::array<PlaceHeard, 4> places_{};
+    std::size_t places_size_{};
     std::array<Event, events_capacity> events_{};
     std::size_t events_size_{};
     std::uint64_t now_{}, next_info_{};

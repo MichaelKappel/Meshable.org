@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.254 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.255 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -18,7 +18,7 @@ supersedes: prior body in 0.1.5 archive
 
 stable_id: dualmesh.code-map
 path: docs/long-term-memory/architecture/code-map.md
-sha256: 87b11bafde13e2db28492f8ace0b189049f3a5bd37e6a186695c911130c822c0
+sha256: 7a9544b8a7ef027b1b25f64394e9082e82b71bf2290d4c072e2047aa015643fd
 label: [Actual component map](../docs/long-term-memory/architecture/code-map.md#actual-components)
 routing_summary: Route and core implementation lookup
 authority: inspected source and local tests
@@ -54,7 +54,7 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: bbbfa58cdc8faea26a45e1af33688ebb422f825bb5139844179a5db48261f54c
+sha256: 9274754f3401f608baa6af2d1cc7e419546154ff084f192239bbfaf238553133
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
@@ -2508,7 +2508,7 @@ authority: owner request of 2026-12-24; rules from the upstream sources
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.254 workspace
+source_identity: v0.1.255 workspace
 supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
@@ -2520,7 +2520,7 @@ authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.254 workspace
+source_identity: v0.1.255 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing
@@ -2535,6 +2535,28 @@ review_status: pending human review
 source_identity: v246 workspace
 supersedes: one-tone PCM generator of the I/O integration checkpoint
 
+stable_id: dualmesh.places-and-maps
+path: docs/long-term-memory/architecture/places-and-maps.md
+sha256: c538a7fb832b5388576b1fd11568ec2f32c5a378a91290cb6f11a002b2ec280e
+label: [Places, sharing and maps](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract)
+routing_summary: The own place from GPS and when the receiver runs, who is told and how exactly, sealed positions on Meshtastic, places as messages on MeshCore, maps from the card (PMTiles, loose tiles), the website's map maker, numbers and limits
+authority: agent design under the owner's direction of 2026-12-27
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: host, target builds and a browser only; not tried on a device
+review_status: pending human review
+source_identity: v0.1.255 workspace
+
+stable_id: dualmesh.places-reports-intake
+path: docs/long-term-memory/research/places-reports-intake.md
+sha256: 3f78462a66a9d530636cb1d29ba8b1ea9eccaede18fdf290d1bb1f696c170c71
+label: [Three reports on GPS, maps and sharing, P01-P03](../docs/long-term-memory/research/places-reports-intake.md#finding-dispositions)
+routing_summary: Inventory of the three originals, reading coverage, checks against the current sources of Meshtastic, MeshCore, LilyGoLib, PMTiles and the terms of the map services, what was adopted and what was not
+authority: owner-supplied reports 2026-12-27
+review_evidence: [primary-source checks](../docs/long-term-memory/research/places-reports-intake.md#primary-source-checks)
+truth_boundary: report claims are evidence, not authority; inline figures not reviewed; battery, range and airtime figures not checked
+review_status: pending human review
+source_identity: v0.1.255 workspace
+
 stable_id: dualmesh.device-check
 path: docs/long-term-memory/architecture/device-check.md
 sha256: 816fdba6491f500a47b735e7d938e975ae0517904b87304828638a3f5c30940c
@@ -2544,19 +2566,19 @@ authority: agent design
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a simulated installer only; not tried on a device
 review_status: pending human review
-source_identity: v0.1.254 workspace
+source_identity: v254 workspace
 supersedes: fourteen separate owner tests as the only way to know
 
 stable_id: dualmesh.clock-and-message-times
 path: docs/long-term-memory/architecture/clock-and-message-times.md
-sha256: a76360cd882979c30c32545e02edc346ec38c45393f00b8fce20d51fe2ceb750
+sha256: 5f8bb43b169e934c30c5fb5a9bcb0476314566c09ec8530f88edb766e891c5b2
 label: [The time and when messages came](../docs/long-term-memory/architecture/clock-and-message-times.md#implemented-contract)
 routing_summary: Where a device gets the time, whom it believes, time zones, PCF85063A, GPS lines, the installer's USB line, times of messages on screen, card and MeshCore
 authority: agent design; vendor and upstream sources for wiring, registers and packets
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a simulated installer only; clock chip, GPS and USB input not tried on a device
 review_status: pending human review
-source_identity: v0.1.254 workspace
+source_identity: v0.1.255 workspace
 supersedes: messages without a time
 
 stable_id: dualmesh.bluetooth-contacts

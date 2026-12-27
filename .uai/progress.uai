@@ -4,7 +4,7 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [operations](operations.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Source, diagnostic and portal 0.1.254. This record says what is true now. What each round did, with the owner's words and the evidence of that day, is in the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211); add new rounds there and only refresh this page.
+Source, diagnostic and portal 0.1.255. This record says what is true now. What each round did, with the owner's words and the evidence of that day, is in the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211); add new rounds there and only refresh this page.
 
 ## Current root milestone
 
@@ -21,9 +21,10 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 - **SD card identities** ([design](../docs/long-term-memory/architecture/sd-first-state.md#sd-card-identities)): each card is a complete identity; no card uses the base identity in the device. Since v252 its last 48 messages are on it too, and conversations can be deleted; without a card messages end with a restart ([design](../docs/long-term-memory/architecture/sd-first-state.md#conversations-on-the-card-v01252)).
 - **Start-up** ([design](../docs/long-term-memory/architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245)): screen before radio, start reason kept over a restart, LoRa paused after three unexpected restarts in a row; a radio chip that fails is started again with growing pauses, for as long as it takes; keyboard light; device settings kept.
 - **Sound, vibration, typing** ([design](../docs/long-term-memory/architecture/sounds-and-typing.md#implemented-contract)): chimes for messages, pairing codes, channels and the countdown, vibration on the Pager, volume and vibration in the list; the Pager types every symbol printed on its keys and capitals. Not tried on a device yet.
-- **The time** ([design](../docs/long-term-memory/architecture/clock-and-message-times.md#implemented-contract)): messages say when they came, or how long ago while the time is not known; from the user's computer over USB, GPS on the T-Deck Plus (only the time), by hand, or a Meshtastic device with GPS nearby; kept by the Pager's clock chip; time zones with summer time. Not tried on a device yet.
+- **The time** ([design](../docs/long-term-memory/architecture/clock-and-message-times.md#implemented-contract)): messages say when they came, or how long ago while the time is not known; from the user's computer over USB, GPS, by hand, or a Meshtastic device with GPS nearby; kept by the Pager's clock chip; time zones with summer time. Not tried on a device yet.
 - **Check this device** ([design](../docs/long-term-memory/architecture/device-check.md#implemented-contract)): every part with one word, a walk of two minutes through what only a person can tell, and the same report in the boot log, which the installer page shows as a card to copy. Not tried on a device yet.
-- **Not there yet:** position from GNSS, motion sensor, processor sleep, simultaneous networks.
+- **Places and maps** ([design](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract)): the own place from GPS, only while needed; shared with chosen people, sealed, as exact as wanted, always with an end; how far and which way others are; maps from the card (PMTiles, loose tiles), made on the website. Not tried on a device yet.
+- **Not there yet:** motion sensor, processor sleep, simultaneous networks.
 
 ### Seen on real devices (owner)
 
@@ -38,18 +39,19 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 | 2026-12-23 | v236, T-Deck Plus 915 MHz | GitHub issue 2, by the owner: "Started and works"; none of the single checks ticked, no log. |
 | 2026-12-23 | v243, Pager LR1121 on Meshtastic | Installed and started; restarted twice by itself at 8% battery, once with a half-drawn screen; keys dark. Most likely the supply voltage dropped (inference). Answered by v245. |
 
-**Not reported from a device yet:** v237 and later on the T-Deck Plus, everything new since v244 (sound, vibration, symbols in v246; LoRa with Bluetooth off, private networks and invitations in v247; passing on by default in v248; the QR code and the question about unreadable data in v249; Show the way, private MeshCore channels and the restart rule for a failing radio in v250; one entry per person and longer pauses between tries in v251; conversations on the card and deleting them in v252; the time and message times in v253; the device check in v0.1.254), the installer's device check, LoRa between two devices as proven LoRa, any stock Meshtastic or MeshCore node, relaying, NFC, SD identities, the CHARGING change, any SX1262 Pager.
+**Not reported from a device yet:** v237 and later on the T-Deck Plus, everything new since v244 (sound, vibration, symbols in v246; LoRa with Bluetooth off, private networks and invitations in v247; passing on by default in v248; the QR code and the question about unreadable data in v249; Show the way, private MeshCore channels and the restart rule for a failing radio in v250; one entry per person and longer pauses between tries in v251; conversations on the card and deleting them in v252; the time and message times in v253; the device check in v254; places and maps in v0.1.255), the installer's device check, LoRa between two devices as proven LoRa, any stock Meshtastic or MeshCore node, relaying, NFC, SD identities, the CHARGING change, any SX1262 Pager.
 
 ### Where the copies are
 
 - **Deliveries:** one root ZIP per round. Its SHA-256 is recorded by the next round in the [version evidence](../docs/long-term-memory/research/version-transition.txt).
-- **Public repository** (read 2026-12-27, 08:12, main as on 2026-12-26 at 19:12): v252, complete. v253 is delivered and not checked in yet. Two files of older versions are left there, unused: `firmware/boards/lilygo/tlora-pager-lr1121/audio/pcm_alert.hpp` and `tools/public-native-workflow.txt`.
+- **Public repository** (read 2026-12-27, 13:35, main as on that day at 10:25): v254, complete, with v253 in it. Two files of older versions are left there, unused: `firmware/boards/lilygo/tlora-pager-lr1121/audio/pcm_alert.hpp` and `tools/public-native-workflow.txt`.
 - **Nothing runs on GitHub**, by the owner's rule in [taboo](taboo.uai) (2026-12-26); nothing in the repository could start a run any more.
-- **Live site** (read 2026-12-27, 08:12): v252, build d125437edc48, with the firmware of both devices built by the host and offered; nothing has been reported from it.
+- **Live site** (read 2026-12-27, 13:35): still v252, build d125437edc48, with the firmware of both devices built by the host and offered; nothing has been reported from it.
 
 ### Last rounds
 
-- **v0.1.254** (2026-12-27): the device check, on the screen, in the boot log and on the installer page; the support page starts with it. [Design](../docs/long-term-memory/architecture/device-check.md#implemented-contract).
+- **v0.1.255** (2026-12-27, owner: three reports and "GPS, maps, and optional location sharing deep dive."): places, sharing them with chosen people, maps from the card, and the page that makes them. [Design](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract).
+- **v254** (2026-12-27): the device check, on the screen, in the boot log and on the installer page; the support page starts with it. [Design](../docs/long-term-memory/architecture/device-check.md#implemented-contract).
 - **v253** (2026-12-26): the device can know the time, and every message says when it came; the installer page sets the clock; button guide and developer reference rewritten. [Design](../docs/long-term-memory/architecture/clock-and-message-times.md#implemented-contract).
 - **v252** (2026-12-26): conversations stay on the SD card and can be deleted, receipts across channels, no runs on GitHub, a search for bad input instead. [Conversations](../docs/long-term-memory/architecture/sd-first-state.md#conversations-on-the-card-v01252), [receipts](../docs/long-term-memory/architecture/private-networks-and-delivery.md#receipts-across-channels-v01252).
 - **v251** (2026-12-25, owner request): updates, hours of use and the whole release tested by one command; the same words sent twice arrive twice, a message sent again stays one, one entry per person, fewer tries for somebody out of reach, a failing radio never given up, signals on MeshCore's way. [Trying again](../docs/long-term-memory/architecture/passing-messages-on.md#trying-again-v01251), [one entry](../docs/long-term-memory/architecture/bluetooth-contacts.md#one-person-one-entry-v01251), [the command](operations.uai#release-procedure).
@@ -61,13 +63,13 @@ Older rounds: [version record](../docs/long-term-memory/implementation-history/v
 
 ## Verification
 
-v0.1.254 (2026-12-27) was delivered **without the whole rehearsal**, on the owner's word that day ("let's skip the release check this round I have work waiting"). The next round runs it on the newest ZIP first. What ran, in the agent workspace, none of it on a device and nothing on GitHub:
+v0.1.255 (2026-12-27) was delivered **without the whole rehearsal**, like v254, on the owner's word (14:01: "Don't do the multi hour tests yet, we still have some more features to add before full long test run"). The rehearsal waits until the owner says that the features are in. What ran, in the agent workspace, none of it on a device and nothing on GitHub:
 
-- On the working tree: 121 host tests with GCC, with Clang and with the memory checks; 363 tool tests; 250 website tests (3 skipped); every website script check; in Chromium the changed pages at three sizes and the installer scenarios of the time and the device check.
-- ESP-IDF 5.5.6 builds of both devices without compiler warnings: Pager 939 KB (10% free), T-Deck Plus 839 KB (20% free). Deepest call chain of the main task unchanged at 5,800 bytes; the check needs 576.
-- Planted bugs (`tools/mutate.py`) in the new files and the app's part of them: 291 of 308 noticed.
-- On a first ZIP (69efcf74), before one correction of `experimental-install.js`: memory, check-in, update over v237, v243, v252 and v253, 40 long runs of 24 hours, the search for bad input with 13 targets. The release step then failed in a website script check: the new report link stood where an error would have kept the installer from restarting the device. Corrected; that check, the website tests and the installer scenarios above ran again.
-- **Not run for this version:** the host's build workshop as an ordinary user, the whole set of pages and installer scenarios, the installer with real images, the emulator, the ubsan and coverage profiles, and the tests on the unpacked ZIP. They last passed for v253.
+- On the working tree: 123 host tests with GCC; with Clang before the last additions, and what changed since once more; 366 tool tests; 250 website tests (3 skipped); every website script check; in Chromium ten changed pages at three sizes and the map maker against an invented town. The two new tests with the memory checks.
+- ESP-IDF 5.5.6 builds of both devices without compiler warnings: Pager 993 KB (5% free), T-Deck Plus 884 KB (16% free). Deepest call chain of the main task 5,816 bytes, of the card's task with maps 2,096.
+- On ZIP 8e2b628f, before the last changes to memory files: memory, check-in, 40 long runs of 24 hours, the search for bad input with 15 targets (300,000 inputs each for the short ones). Two seeds had shown the old place described in the version record; all pass since.
+- Planted bugs in the new files: receiver 13 of 13, map archive 32 of 39, map page 27 of 40, pages 24 of 40 before their last tests. What is left there is mostly colours, edges by one pixel and values that mean the same.
+- **Not run for v254 and v0.1.255:** the host's build workshop as an ordinary user, the whole set of pages, the installer scenarios (v254 ran those of the time and the device check), the installer with real images, the emulator, and the whole suite with ubsan, asan and coverage. They last passed for v253.
 
 Test inventory and rules: [test plan](test-plan.uai).
 

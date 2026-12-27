@@ -32,12 +32,16 @@ extern "C" void app_main() {
         ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
     static meshable::deck::Session session(&contacts_app);
     session.attach_identity(&identity_store);
+    static meshable::map::Viewer maps;  // from the card (v0.1.255)
+    session.attach_viewer(&maps);
+    contacts_app.attach_places(&maps);
     static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
     session.attach_settings(&device_settings);
     static meshable::native_restart::Boot boot(contacts_app);
     boot.begin();
     // The time (v0.1.253): from the installer page over USB, or from the GPS
-    // receiver, whose words arrive on GPIO 44. Only the time is taken from it.
+    // receiver, whose words arrive on GPIO 44; the place too, while a page or a
+    // sharing needs it (v0.1.255).
     static meshable::native_clock::IdfGps gps(44);
     static meshable::native_clock::IdfTime device_time(contacts_app, contacts_store, nullptr, &gps);
     device_time.begin();
@@ -98,6 +102,7 @@ extern "C" void app_main() {
 #include "idf_boot.hpp"
 #include "idf_check.hpp"
 #include "idf_contact_store.hpp"
+#include "idf_gps.hpp"
 #include "idf_random.hpp"
 #include "idf_time.hpp"
 #include "meshable/version.hpp"
@@ -235,6 +240,9 @@ extern "C" void app_main() {
         meshable::contacts::pager_keys);
     static IdfPagerSession session(stock, &contacts_app);
     session.board().attach_identity(&identity_store);
+    static meshable::map::Viewer maps;  // from the card (v0.1.255)
+    session.board().attach_viewer(&maps);
+    contacts_app.attach_places(&maps);
     static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
     session.board().attach_settings(&device_settings);
     // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay
@@ -273,9 +281,11 @@ extern "C" void app_main() {
     // What works on this device, for the screen and the installer page (v0.1.254).
     static meshable::native_check::IdfCheck device_check(contacts_app, "T-LoRa Pager");
     // The time (v0.1.253): kept by the clock chip, set by the installer page
-    // over USB, a device nearby or by hand. The Pager's GPS stays without power.
+    // over USB, a device nearby or by hand. The GPS receiver, whose words arrive
+    // on GPIO 4, has power only while a page or a sharing needs the place (v0.1.255).
+    static meshable::native_clock::IdfGps gps(meshable::pager_board::gnss_rx, &session.board());
     static meshable::native_clock::IdfTime device_time(contacts_app, contacts_store,
-                                                       &session.board(), nullptr);
+                                                       &session.board(), &gps);
     const auto report_fault = [](IdfPagerRuntime::Fault fault) {
         using F = IdfPagerRuntime::Fault;
         const char* reason = "board initialization or retirement";

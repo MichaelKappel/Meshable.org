@@ -228,6 +228,51 @@ void from_satellites() {
     run(t, 60000);
     CHECK(port.reads == reads);  // nothing more to do for hours
 
+    // A Pager (v0.1.255): its clock chip keeps the time, so the receiver has
+    // power only while somebody wants to know the place.
+    struct Switch final : GpsPower {
+        bool on{}, works{true};
+        unsigned turns{};
+        bool gps_power(bool wanted) noexcept override {
+            if (!works) return false;
+            CHECK(wanted != on);
+            on = wanted;
+            ++turns;
+            // Power first, then the port; and the port away before the power.
+            CHECK(!uart_stub::port.installed);
+            return true;
+        }
+    } power;
+    struct Chip final : ChipBus {
+        bool clock_read(std::uint8_t, std::uint8_t*, std::size_t) noexcept override {
+            return false;
+        }
+        bool clock_write(std::uint8_t, const std::uint8_t*, std::size_t) noexcept override {
+            return false;
+        }
+    } chip;
+    port = {};
+    kept = {};
+    clock_us = 0;
+    IdfGps switched(4, &power);
+    IdfTime pager(b.app, b.store, &chip, &switched);
+    pager.begin();
+    run(pager, 30000);
+    CHECK(!power.turns && !port.installs && pager.gps() == meshable::clocks::Keeper::Gps::idle);
+    b.app.finder().need(clock_us / 1000);
+    run(pager, 100);
+    CHECK(power.on && port.installed && port.rx == 4 && port.tx == -1 &&
+          pager.gps() == meshable::clocks::Keeper::Gps::looking);
+    run(pager, meshable::places::Finder::linger_ms);
+    CHECK(!power.on && !port.installed && port.installs == port.deletes);
+    // No power, or no port: neither is left behind.
+    for (int i = 0; i < 2; ++i) {
+        power.works = i;
+        port = {};
+        port.install = ESP_ERR_TIMEOUT;
+        CHECK(!switched.open(9600) && !power.on && !port.installed);
+    }
+
     // A port that cannot be had, or set up: no GPS, and no harm.
     for (int i = 0; i < 3; ++i) {
         port = {};

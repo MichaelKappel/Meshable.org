@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.254"
+SOURCE_VERSION = "0.1.255"
 PREVIEW_VERSION = SOURCE_VERSION
 # Shown while the Pager's firmware is being built: what can be tried meanwhile.
 PAGER_PRACTICE = ('<li><strong>Try it here.</strong> <a href="/pager-trial#demo">Two simulated Pagers</a> exchange messages, '
@@ -30,7 +30,7 @@ MANUAL_CHAPTERS = (
     ('storage', 'Simulator: storage, contacts and backups', 'Explicit saves, local history, SD-surrogate boundaries and recovery.'),
     ('developer', 'Developer build and testing', 'ESP-IDF SDK compile-only prerequisites, evidence and contribution boundaries.'),
 )
-PAGE_ROUTES = frozenset(('/', '/join', '/bluetooth', '/portable-profiles', '/getting-started', '/answers', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
+PAGE_ROUTES = frozenset(('/', '/join', '/bluetooth', '/portable-profiles', '/maps', '/getting-started', '/answers', '/install', '/devices', '/downloads', '/releases', '/recovery', '/docs', '/status', '/contribute', '/disclaimer', '/terms', '/privacy', '/tools/file-check', '/tools/flash-plan', '/support', '/tour', '/deployment', '/learn', '/docs/offline', '/tools/deployment-check', '/build-readiness')) | frozenset('/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS)
 ADMIN_PAGE_ALIASES = {'/admin/': '/admin', '/admin/setup/': '/admin/setup'}
 HEADERS = (
     ('X-Content-Type-Options', 'nosniff'),
@@ -93,9 +93,9 @@ class Portal:
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.trial = load(ROOT / 'templates/pager-trial.html')
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('device-health.js', 'application/javascript'), ('device-time.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
+                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('map-tiles.js', 'application/javascript'), ('map-maker.js', 'application/javascript'), ('device-health.js', 'application/javascript'), ('device-time.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
-                         for name in ('join', 'bluetooth', 'portable-profiles', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
+                         for name in ('join', 'bluetooth', 'portable-profiles', 'maps', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
         after, after_detail = inspect_identity(ROOT.parent, SOURCE_VERSION, isolated_preview=self.isolated_preview)
         self.startup_snapshot_consistent = (after == self.identity and after_detail == self.startup_detail)
@@ -275,7 +275,7 @@ class Portal:
         if path != '/':
             current = '/docs' if path.startswith('/docs/') else path
             template = template.replace(f'<a href="{current}">', f'<a href="{current}" aria-current="page">', 1)
-        section = {'/join': 'join', '/bluetooth': 'bluetooth', '/portable-profiles': 'portable-profiles', '/getting-started': 'getting-started', '/answers': 'answers', '/install': 'install', '/recovery': 'recovery', '/releases': 'releases', '/downloads': 'releases', '/tools/file-check': 'file-check', '/tools/flash-plan': 'flash-plan', '/admin': 'admin', '/admin/setup': 'admin-setup', '/docs': 'docs', '/status': 'status', '/contribute': 'contribute', '/disclaimer': 'disclaimer', '/terms': 'terms', '/privacy': 'privacy', '/devices': 'devices', '/support': 'support', '/tour': 'tour', '/learn': 'learn', '/deployment': 'deployment', '/tools/deployment-check': 'deployment-check', '/build-readiness': 'build-readiness'}.get(path)
+        section = {'/join': 'join', '/bluetooth': 'bluetooth', '/portable-profiles': 'portable-profiles', '/maps': 'maps', '/getting-started': 'getting-started', '/answers': 'answers', '/install': 'install', '/recovery': 'recovery', '/releases': 'releases', '/downloads': 'releases', '/tools/file-check': 'file-check', '/tools/flash-plan': 'flash-plan', '/admin': 'admin', '/admin/setup': 'admin-setup', '/docs': 'docs', '/status': 'status', '/contribute': 'contribute', '/disclaimer': 'disclaimer', '/terms': 'terms', '/privacy': 'privacy', '/devices': 'devices', '/support': 'support', '/tour': 'tour', '/learn': 'learn', '/deployment': 'deployment', '/tools/deployment-check': 'deployment-check', '/build-readiness': 'build-readiness'}.get(path)
         if path in {'/docs/' + slug for slug, _, _ in MANUAL_CHAPTERS}:
             section = 'doc-' + path.split('/')[-1]
         nav = '<ul>' + ''.join(f'<li><a href="/docs/{slug}"' + (' aria-current="page"' if path == '/docs/' + slug else '') + f'>{escape(title)}</a></li>' for slug, title, _ in MANUAL_CHAPTERS) + '</ul>'
@@ -516,6 +516,13 @@ class Portal:
                 headers = [(key, val) for key, val in headers if key not in ('Content-Security-Policy','Permissions-Policy')]
                 headers.extend([('Content-Security-Policy', "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"),
                                 ('Permissions-Policy','camera=(), microphone=(), geolocation=(), serial=(self)')])
+            if path == '/maps':
+                # The one page that talks to another site, once the visitor asks
+                # it to: a map service, which wants to know which site it serves.
+                headers = [(key, val) for key, val in headers if key not in ('Content-Security-Policy', 'Permissions-Policy', 'Referrer-Policy')]
+                headers.extend([('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://tiles.openfreemap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"),
+                                ('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), serial=()'),
+                                ('Referrer-Policy', 'strict-origin-when-cross-origin')])
             if path == '/docs/offline':
                 headers = [(key, val) for key, val in headers if key != 'Content-Security-Policy']
                 headers.append(('Content-Security-Policy', HANDBOOK_POLICY + "; frame-ancestors 'none'"))

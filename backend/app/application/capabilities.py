@@ -50,6 +50,13 @@ CAPABILITIES = (
                'the installer page to copy. Tested on simulated devices that hear, shake, blink, type and tap. Not tried on a device yet.',
                'Go through it once on each device and copy the report.', '/docs/device#check',
                'Go through the check and send the report, also when everything works.'),
+    Capability('places', 'Places, sharing and maps', 'host-tested',
+               'From v0.1.255: the GPS receiver gives your place, you share it with chosen people as a sealed Meshtastic message, '
+               'and maps come from a memory card. Tested with simulated receivers, radios and cards, with files of the PMTiles '
+               'project and with maps made on this website. Not tried on a device yet; the receiver of the Pager has never been '
+               'switched on by Meshable before.',
+               'Under the open sky, open Places and map: does it find you within two minutes?', '/docs/device#places',
+               'Tell us whether the receiver answers, and how a map of your area looks.'),
     Capability('radio', 'Meshtastic and MeshCore over LoRa', 'unvalidated',
                'The LR1121 and SX1262 radios speak Meshtastic or MeshCore, one network at a time. Every byte is compared with the '
                'official Meshtastic classes and with MeshCore\'s own code, and whole simulated devices write to each other. It is '

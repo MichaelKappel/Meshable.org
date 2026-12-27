@@ -1,7 +1,7 @@
 #pragma once
 // The device's clock on real hardware (v0.1.253): the wires behind
 // clocks::Board. The chip is the Pager's (PCF85063A on its I2C bus), the GPS
-// receiver the T-Deck Plus's (idf_gps.hpp); the computer's line comes in on the
+// receiver idf_gps.hpp; the computer's line comes in on the
 // USB port that also carries the boot log. How the user wants to see the time
 // stays in the device's own memory, beside the other device settings.
 #include "esp_attr.h"
@@ -36,6 +36,15 @@ protected:
     ~GpsPort() = default;
 };
 
+// The board's side of the receiver's switch, where there is one.
+class GpsPower {
+public:
+    virtual bool gps_power(bool on) noexcept = 0;
+
+protected:
+    ~GpsPower() = default;
+};
+
 // The time and what the chip's slow counter said then. Both survive a restart,
 // not a loss of power; what is found after one is noise, which `check` tells.
 struct Kept {
@@ -52,6 +61,7 @@ public:
     IdfTime(contacts::App& app, contacts::Store& store, ChipBus* chip, GpsPort* gps) noexcept
         : store_(store), chip_(chip), gps_(gps) {
         app.attach_clock(&clock_);
+        if (gps) keeper_.attach_finder(&app.finder());
     }
     IdfTime(const IdfTime&) = delete;
     IdfTime& operator=(const IdfTime&) = delete;
@@ -60,7 +70,9 @@ public:
     void step() noexcept { keeper_.step(now()); }
     const clocks::Clock& clock() const noexcept { return clock_; }
     // For the device check (v0.1.254).
-    clocks::Keeper::Gps gps() const noexcept { return keeper_.gps(); }
+    clocks::Keeper::Gps gps() const noexcept {
+        return gps_ ? keeper_.gps() : clocks::Keeper::Gps::absent;
+    }
     bool chip() const noexcept { return keeper_.chip(); }
     bool take_check() noexcept { return keeper_.take_check(); }
 
@@ -101,6 +113,8 @@ private:
     }
     bool gps_open(unsigned baud) noexcept override { return gps_ && gps_->open(baud); }
     void gps_close() noexcept override { gps_->close(); }
+    // A clock chip keeps the time well enough without the receiver's power.
+    bool gps_for_time() noexcept override { return !chip_; }
     std::size_t gps(char* out, std::size_t size) noexcept override { return gps_->read(out, size); }
     bool load_look(std::uint8_t* out, std::size_t size) noexcept override {
         auto n = size;

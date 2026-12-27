@@ -297,14 +297,14 @@ std::string nmea(const std::string& body) {
     std::snprintf(end, sizeof end, "*%02X\r\n", sum);
     return "$" + body + end;
 }
-std::uint32_t gps(GpsTime& g, const std::string& s) {
+std::uint32_t gps(GpsLines& g, const std::string& s) {
     std::uint32_t last = 0;
     for (const char c : s)
         if (const auto t = g.feed(c)) last = *t;
     return last;
 }
 void gps_lines() {
-    GpsTime g;
+    GpsLines g;
     const std::string good = "GNRMC,013552.00,A,4150.0000,N,08738.0000,W,0.01,,271226,,,A,V";
     CHECK(gps(g, nmea(good)) == evening && g.lines() == 1);
     CHECK(gps(g, nmea("GPRMC,013552,A,,,,,,,271226,,,A")) == evening);
@@ -715,7 +715,12 @@ void look_record() {
     x[6] = 5;
     CHECK(!decode(x));
     x = r;
-    x[7] = 8;
+    x[7] = 8;  // v0.1.255: distances in kilometres
+    CHECK(decode(x) && decode(x)->units == Units::metric);
+    CHECK(decode(encode(*decode(x))) == decode(x));
+    x[7] = 23;
+    CHECK(decode(x) && decode(x)->units == Units::miles && decode(x)->hours24);
+    x[7] = 24;
     CHECK(!decode(x));
     x = r;
     x[5] = 0x7f;

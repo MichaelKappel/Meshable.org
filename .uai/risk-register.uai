@@ -15,7 +15,7 @@ Shared knowledge: see [constraints](constraints.uai), [operations](operations.ua
 | A private network's key is shared by message | Sent the wrong way, everyone could read the network | Only over paired Bluetooth or sealed for the contact, checked twice; tests with a listener and an amateur band |
 | Wrong region chosen | Transmitting outside the law | Two-step touch, region named in the network screens; no power or preset change before the review of report A10 |
 | LR1121 acknowledgements lost (upstream #1376) | Messages look undelivered | Retries; watch in the owner tests |
-| The Pager's 1 MB partition fills up (15% free in v0.1.248) | Later features may not fit | Free space reported every round; retire unused fixture code before resizing (a new layout erases kept data) |
+| The Pager's 1 MB partition fills up (5% free in v0.1.255) | Later features may not fit | Free space reported every round; retire unused fixture code before resizing (a new layout erases kept data) |
 | Host kills the compiler (memory limit) | No firmware on /install | Named failure, next version is the retry; measured options in [operations](operations.uai#established-root-deployment-and-firmware-path) |
 | Keys on SD cards are not encrypted | Whoever has the card has the identity | Owner's choice for portable cards; said in the guide |
 | Charging policy checked by read-back only | Battery safety | 640 mA, 4.208 V, watchdog off, termination and 12 h timer on, checked every 250 ms; no change without the cell's datasheet |

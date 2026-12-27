@@ -180,6 +180,7 @@ def step_browser(c, log):
     python(log, "tools/check_browser.py", cwd=c.tree)
     python(log, "tools/check_pages.py", cwd=c.tree)
     python(log, "tools/check_installer.py", cwd=c.tree)
+    python(log, "tools/check_map_page.py", cwd=c.tree)
 
 
 def step_long(c, log):

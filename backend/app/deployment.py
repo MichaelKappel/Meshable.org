@@ -8,7 +8,7 @@ FIXED = ('.htaccess', 'DEPLOY.md', 'START-HERE.md', 'passenger_wsgi.py', 'requir
          'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'review_candidate.py', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'verify_deployment.py')
 SUFFIXES = frozenset(('.py', '.html', '.css', '.js'))
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
-SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation', 'deck-kept', 'pager-delete', 'pager-time', 'pager-time-zone', 'deck-days', 'pager-check', 'pager-check-keys', 'deck-check-touch'))
+SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation', 'deck-kept', 'pager-delete', 'pager-time', 'pager-time-zone', 'deck-days', 'pager-check', 'pager-check-keys', 'deck-check-touch', 'pager-places', 'pager-sharing', 'deck-person', 'pager-map', 'deck-map'))
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
 MANIFEST = 'DEPLOYMENT-ID.txt'
@@ -66,6 +66,8 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/static/esptool-js-0-7-1.js',
     'app/static/esptool-js-licenses.txt',
     'app/static/learn.js',
+    'app/static/map-maker.js',
+    'app/static/map-tiles.js',
     'app/static/manual.js',
     'app/static/sounds.js',
     'app/static/owner-access.js',
@@ -106,6 +108,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/templates/learn.html',
     'app/templates/bluetooth.html',
     'app/templates/join.html',
+    'app/templates/maps.html',
     'app/templates/portable-profiles.html',
     'app/templates/privacy.html',
     'app/templates/recovery.html',

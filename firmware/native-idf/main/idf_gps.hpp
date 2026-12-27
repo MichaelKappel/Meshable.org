@@ -1,7 +1,8 @@
 #pragma once
-// The T-Deck Plus's GPS receiver as a source of the time (v0.1.253). It has
-// power whenever the device has, and says once a second what it knows; the
-// device listens until it has heard the time and sends it nothing.
+// The GPS receiver as a source of the time (v0.1.253) and the place
+// (v0.1.255). It says once a second what it knows; the device only listens. The
+// T-Deck Plus's has power whenever the device has; the Pager's has a switch, and
+// is off unless somebody wants to know the place.
 #include "driver/uart.h"
 #include "idf_time.hpp"
 
@@ -9,10 +10,14 @@ namespace meshable::native_clock {
 
 class IdfGps final : public GpsPort {
 public:
-    explicit IdfGps(int pin) noexcept : pin_(pin) {}
+    explicit IdfGps(int pin, GpsPower* power = nullptr) noexcept : pin_(pin), power_(power) {}
     bool open(unsigned baud) noexcept override {
+        if (power_ && !power_->gps_power(true)) return false;
         // Half a second of its words at the usual speed, for a slow loop.
-        if (uart_driver_install(port, 2048, 0, 0, nullptr, 0) != ESP_OK) return false;
+        if (uart_driver_install(port, 2048, 0, 0, nullptr, 0) != ESP_OK) {
+            if (power_) (void)power_->gps_power(false);
+            return false;
+        }
         uart_config_t c{};
         c.baud_rate = static_cast<int>(baud);
         c.data_bits = UART_DATA_8_BITS;
@@ -27,7 +32,10 @@ public:
         close();
         return false;
     }
-    void close() noexcept override { (void)uart_driver_delete(port); }
+    void close() noexcept override {
+        (void)uart_driver_delete(port);
+        if (power_) (void)power_->gps_power(false);
+    }
     std::size_t read(char* out, std::size_t size) noexcept override {
         const int n = uart_read_bytes(port, out, static_cast<std::uint32_t>(size), 0);
         return n > 0 ? static_cast<std::size_t>(n) : 0;
@@ -36,6 +44,7 @@ public:
 private:
     static constexpr auto port = UART_NUM_1;
     int pin_;
+    GpsPower* power_;
 };
 
 }  // namespace meshable::native_clock

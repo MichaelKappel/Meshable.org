@@ -24,6 +24,10 @@ Both expected workstreams received, complete supplied text inspected; local Cont
 
 UAIX ingest-report-results, action integrate-accepted. Three attached reports received and read in full (bodies; works-cited lists scanned only); local Content/Improvement placeholder-only. Exact originals retained once in `docs/long-term-memory/research/raw-ui/` as U01–U03 with byte counts, SHA-256, 79 heading spans and 33 figures; one secret-pattern collision inside U01 PNG data excepted by digest. 31 routes integrated into style, constraints, architecture, stack, test-plan and open-questions; owner direction in decisions; proposal in next-actions. No report instructions executed; no code, dependency, schema, publication, deployment or UAIX upload. Version unchanged at 0.1.213 (memory-only). [Intake](../docs/long-term-memory/research/ui-research-intake.md#exact-original-inventory).
 
+## December 27 reports on GPS, maps and location sharing
+
+Attached by the owner and used the same day for v0.1.255. Originals P01 to P03 in `docs/long-term-memory/research/raw-places/`; inventory, primary-source checks and dispositions: [intake](../docs/long-term-memory/research/places-reports-intake.md#finding-dispositions).
+
 ## December 24 memory maintenance
 
 2026-12-24: both intake buckets hold only `.gitkeep`. The owner supplied the UAIX text "Reinforce and Clean for Pre-Handoff" (contract 1.4.0) as the guide for this round; it was followed within the owner's request, and it is not project memory, so no copy is kept. The pages it links to could not be opened from the workspace and were not compared. No new research, no changed route or disposition.

@@ -36,6 +36,7 @@ struct Line {
     std::size_t columns() const noexcept { return visible(text.data()); }
 };
 
+struct Picture;  // picture.hpp
 struct Page {
     static constexpr std::size_t capacity = 40, footers = 4, none = static_cast<std::size_t>(-1);
     Line title, hint;
@@ -50,6 +51,7 @@ struct Page {
     int scroll{};              // reader's offset from the anchored window, in lines
     std::uint8_t tone{mint};   // section hue: title band, focus, strong text
     const qr::Code* code{};    // shown instead of the body, hint and footers
+    const Picture* picture{};  // shown instead of the body
 
     void clear() noexcept { reset(*this); }
     // Returns the new line's index, or none when the body is full.
@@ -108,6 +110,7 @@ inline Window window(const Page& page, std::size_t rows) noexcept {
 }
 
 inline bool code_screen(const Page& page, std::size_t rows, Screen& out) noexcept;  // qr_rows.hpp
+inline void picture_row(const Picture& p, std::size_t row, Line& out) noexcept;     // picture.hpp
 
 // Fits `page` into `rows` rows (4..15): title first, hint last, footers just
 // above the hint, body in between. A page with a code shows that below its
@@ -133,6 +136,11 @@ inline void layout(const Page& page, std::size_t rows, Screen& out) noexcept {
     }
     for (std::size_t i = 0; i < w.footers; ++i)
         out.rows[w.rows - 1 - w.footers + i] = page.footer[i];
+    if (page.picture) {
+        for (std::size_t r = 0; r < w.view; ++r)
+            picture_row(*page.picture, r, out.rows[1 + r]);
+        return;
+    }
     const std::size_t shown = w.kept - w.start < w.view ? w.kept - w.start : w.view;
     const std::size_t top = page.pack_bottom ? 1 + w.view - shown : 1;
     for (std::size_t r = 0; r < shown; ++r)
@@ -249,4 +257,5 @@ addf(Page& page, Role role, const char* format, ...) noexcept {
 }
 }  // namespace meshable::ui
 
+#include "picture.hpp"  // defines picture_row
 #include "qr_rows.hpp"  // defines code_screen

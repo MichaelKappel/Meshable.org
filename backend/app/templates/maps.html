@@ -1,0 +1,59 @@
+<article class="profiles map-page">
+  <div class="profile-intro">
+    <div>
+      <p class="eyebrow">Meshable OS / Experimental</p>
+      <h1>Maps for your device</h1>
+      <p class="intro">Put a map of your area on a memory card, and your Pager or T-Deck Plus shows where you are, where your people are, and the streets and paths between you. No phone and no internet on the way.</p>
+      <a href="#make">Make a map</a> · <a href="#card">Put it on the card</a> · <a href="#other">Maps you already have</a> · <a href="#private">Privacy and sources</a> · <a href="/docs/device#places">How places work on the device</a>
+    </div>
+    <figure class="screen-shot"><img src="/static/screen-deck-map.png" width="320" height="240" alt="The map on a T-Deck Plus: an invented town with a river, your own place as a ring and Alex marked with a name." loading="lazy"><figcaption>The map on a T-Deck Plus. The town is invented.</figcaption></figure>
+  </div>
+  <section id="make"><p class="eyebrow">01 / On this page</p><h2>Make a map</h2>
+    <p>Your browser draws the map in the few clear colours a small screen needs, and saves it as one file.</p>
+    <p id="map-first"><button id="map-open" class="action" type="button">Show the map</button> <span class="small">This asks OpenFreeMap, a free map service, for the map. Nothing is asked before.</span></p>
+    <div id="map-tools" hidden>
+      <div class="map-frame">
+        <canvas id="map-view" width="640" height="420" tabindex="0" aria-label="Map. Move it with the arrow keys, change the scale with plus and minus. The yellow square is what will be saved.">The map needs a browser with JavaScript.</canvas>
+        <div class="map-zoom"><button id="map-in" type="button" aria-label="Closer">+</button><button id="map-out" type="button" aria-label="Farther">−</button></div>
+        <p class="map-credit"><a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
+      </div>
+      <div class="map-choices">
+        <p><button id="map-here" class="secondary" type="button">Where I am</button> or <label for="map-place">latitude, longitude</label> <input id="map-place" inputmode="text" autocomplete="off" placeholder="41.88, -87.63" size="16"> <button id="map-go" class="secondary" type="button">Go</button></p>
+        <p><label for="map-size">How much</label> <select id="map-size"><option value="10">6 miles across, down to houses</option><option value="25" selected>15 miles across, down to houses</option><option value="50">30 miles across, down to streets</option><option value="80">50 miles across, down to streets</option></select></p>
+        <p><label for="map-style">Colours</label> <select id="map-style"><option value="light" selected>Light: easiest to read outdoors</option><option value="dark">Dark: calm in the evening</option></select></p>
+        <p class="small">Middle of the square: <span id="map-where"></span>. <span id="map-plan"></span></p>
+        <p><button id="map-make" class="action" type="button" disabled>Make the map file</button></p>
+      </div>
+      <p id="map-working" hidden><progress id="map-progress" max="1" value="0" aria-label="Progress"></progress> <button id="map-stop" class="secondary" type="button">Stop</button></p>
+      <p id="map-result" class="notice" hidden><a id="map-save" class="action" href="#make">Save the map</a></p>
+    </div>
+    <p id="map-status" class="verified" role="status" aria-live="polite"></p>
+    <noscript><p class="notice">Making a map needs JavaScript. A map card made for Meshtastic works, too: see <a href="#other">maps you already have</a>.</p></noscript>
+    <p class="small">For a longer trip make several maps and put them all on the card. The device uses whichever has the place you look at.</p>
+  </section>
+  <section id="card"><p class="eyebrow">02 / On your computer</p><h2>Put it on the card</h2>
+    <ol>
+      <li>Take a microSD card with the FAT32 format, up to 32 GB: these come that way. It can be the card your <a href="/portable-profiles">Meshable identity</a> is on.</li>
+      <li>Put it into your computer. If it has no folder <code>MESHABLE</code>, make one, and in it a folder <code>MAPS</code>.</li>
+      <li>Copy the map file into <code>MESHABLE/MAPS</code>. Its name does not matter, only the ending <code>.pmtiles</code>.</li>
+      <li>Eject the card on the computer, put it into the device, and choose <strong>Places and map</strong>, then <strong>Map</strong>.</li>
+    </ol>
+    <p>The device only ever reads map files. To have more room, delete them on your computer.</p>
+  </section>
+  <section id="other"><p class="eyebrow">03 / Other sources</p><h2>Maps you already have</h2>
+    <div class="table-scroll"><table><thead><tr><th scope="col">On the card</th><th scope="col">Made for</th></tr></thead><tbody>
+      <tr><td><code>maps/STYLE/12/1050/1522.png</code></td><td>Meshtastic’s own screens (loose tiles)</td></tr>
+      <tr><td><code>maps/STYLE/NAME.pmtiles</code></td><td>Meshtastic’s own screens (one file)</td></tr>
+      <tr><td><code>tiles/12/1050/1522.png</code></td><td>MeshCore on a T-Deck</td></tr>
+      <tr><td><code>MESHABLE/MAPS/NAME.pmtiles</code></td><td>Meshable, from this page</td></tr>
+    </tbody></table></div>
+    <p>All of these work, also side by side. The tiles must be PNG pictures of 256 × 256 pixels. A PMTiles file with vector data, or with JPEG or WebP pictures, cannot be shown; the device then says so.</p>
+    <p class="notice"><strong>Please do not copy tiles from openstreetmap.org.</strong> Its map data is free, but its picture server is not meant for offline use, and its <a href="https://operations.osmfoundation.org/policies/tiles/">rules</a> say so. This page does not use it.</p>
+  </section>
+  <section id="private"><p class="eyebrow">04 / Good to know</p><h2>Privacy and sources</h2>
+    <p><strong>What others see.</strong> Your browser gets the map data straight from OpenFreeMap. That service sees your internet address and which area you ask for, as with any map on the web. This website sees neither, and gets nothing of your map. “Where I am” stays in your browser.</p>
+    <p><strong>Where the map comes from.</strong> Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, free to use under the Open Database License. Layout by <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, served by <a href="https://openfreemap.org/tos/">OpenFreeMap</a>, whose terms allow apps to save areas for offline use: up to 3,000 pieces and 50 MB each time, started by you. This page keeps to that.</p>
+    <p><strong>How right it is.</strong> The map is as good as its volunteers made it, and as old as the day you saved it. Do not trust your safety to it alone.</p>
+  </section>
+  <script src="/static/map-tiles.js" defer></script><script src="/static/map-maker.js" defer></script>
+</article>

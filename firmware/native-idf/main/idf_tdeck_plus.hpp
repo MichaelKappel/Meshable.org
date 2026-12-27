@@ -127,7 +127,7 @@ class Session final : public native_radio::RadioBoard {
         for (unsigned strip = 0; strip < 16; strip += 4) {
             ui::render_row(ui::deck, ui::night,
                            std::string_view(rows_[row].data(), rows_[row].size()), roles_[row],
-                           strip, 4, strip_.data(), tone_);
+                           strip, 4, strip_.data(), tone_, app_ ? app_->picture() : nullptr);
             for (unsigned i = 0; i < strip_.size(); ++i) {
                 pixels_[2 * i] = strip_[i] >> 8;
                 pixels_[2 * i + 1] = strip_[i] & 255;
@@ -343,8 +343,10 @@ class Session final : public native_radio::RadioBoard {
         return true;
     }
     void app_touch(const contacts::Gestures::Result& g, std::uint64_t now_ms) {
-        if (g.kind == contacts::Gestures::Kind::tap &&
-            contacts::check_tap(*app_, screen_, g.x, g.y)) {
+        if (contacts::map_gesture(*app_, g)) {
+            tap_moved_ = false;
+        } else if (g.kind == contacts::Gestures::Kind::tap &&
+                   contacts::check_tap(*app_, screen_, g.x, g.y)) {
             tap_moved_ = false;
         } else if (g.kind == contacts::Gestures::Kind::tap) {
             const auto row = static_cast<std::size_t>(g.y / 16);
@@ -389,7 +391,18 @@ class Session final : public native_radio::RadioBoard {
                    std::uint64_t now_ms) {
         using K = contacts::Key;
         if (click) app_->input(K::select, 0, now_ms);
-        if (dir) app_->input(*dir, 0, now_ms);
+        // The trackball moves the map; everywhere else left is back and right opens.
+        if (dir && app_->map_open()) {
+            constexpr int step = 64;
+            app_->map_pan(*dir == K::back     ? -step
+                          : *dir == K::select ? step
+                                              : 0,
+                          *dir == K::up     ? -step
+                          : *dir == K::down ? step
+                                            : 0);
+        } else if (dir) {
+            app_->input(*dir, 0, now_ms);
+        }
         if (ok && key) {
             if (key == 13 || key == 10)
                 app_->input(K::select, 0, now_ms);
@@ -410,6 +423,7 @@ public:
     explicit Session(contacts::App* app = nullptr) : app_(app) {}
     // v0.1.236: identities on the SD card; before start().
     void attach_identity(contacts::IdentityStore* store) { storage_.attach_identity(store); }
+    void attach_viewer(map::Viewer* viewer) { storage_.attach_viewer(viewer); }
     void attach_settings(pager_app::SettingsPort* port) { settings_port_ = port; }
     bool visible() const { return lit_; }
     // What only this board knows, for the device check (v0.1.254).

@@ -1,4 +1,4 @@
-# Meshable OS — v0.1.254 development handoff
+# Meshable OS — v0.1.255 development handoff
 
 Messages without the internet, for people who know nothing about mesh networks. Meshable OS turns a **LILYGO T-LoRa Pager** or **T-Deck Plus** into a messenger that reaches others by Bluetooth or by LoRa radio, and speaks both **Meshtastic** and **MeshCore**, one network at a time. It installs from the browser at **https://meshable.org/install**.
 
@@ -14,12 +14,13 @@ Messages without the internet, for people who know nothing about mesh networks. 
 - **Tap or scan to join:** the Pager writes and reads NFC tags that carry a network and a contact, and both devices show the same invitation as a QR code for a phone camera (new, not tried on a device yet).
 - **Your identity on a card:** an SD card carries name, contacts, keys, settings and conversations from one device to the next.
 - **Knows what time it is:** messages show when they came; the installer page sets the clock (not tried on a device yet).
+- **Finds people:** Places shows where you are and how far away your people are, on a map from a memory card that the website makes for you. Your place goes only to who you choose, sealed for them, and every sharing ends by itself (new, not tried on a device yet).
 - **Checks itself:** Check this device tells you what works, part by part; the installer page shows the same report (new, not tried on a device yet).
 - **Made to be read:** one large text size, colour by section, keys lit with the screen, touch that never acts on the first tap.
 - **Heard and felt:** a chime when a message arrives, also with the screen off; the Pager vibrates too (new, not tried on a device yet).
 - **Updates keep your data:** the installer looks at the device first, refuses the wrong one, and proves afterwards that contacts and settings did not change (new, not tried on a device yet).
 
-Not there yet: your position from GPS, and using two networks at once. Bridging networks automatically is ruled out on purpose.
+Not there yet: using two networks at once. Bridging networks automatically is ruled out on purpose.
 
 ## What has been seen on real devices
 

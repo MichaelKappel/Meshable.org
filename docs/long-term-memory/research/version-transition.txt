@@ -1,2 +1,2 @@
-previous_version: 0.1.253
-previous_archive_sha256: 58fd3760504cb1bca8c02b69735be287bb49e3820fca57b7ad1a06598ffb2d0d
+previous_version: 0.1.254
+previous_archive_sha256: 4ccb598c1b8c09fb275da96ad5421014ad6de533d997849ea9b6189ed6543712

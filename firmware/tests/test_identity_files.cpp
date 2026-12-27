@@ -10,6 +10,7 @@
 // The conversations beside it (v0.1.252) go through the same, and whatever
 // happens to their files, the identity stays what it was.
 #include "check.hpp"
+#include "map_vectors.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -19,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -75,6 +77,10 @@ int card_close(int fd) {
     const int rc = ::close(fd);
     return bad ? (errno = EIO, -1) : rc;
 }
+DIR* card_opendir(const char* p) {
+    if (card::fails()) return errno = EIO, nullptr;
+    return ::opendir(card::path(p).c_str());
+}
 // The driver's POSIX calls go through the card above (members with the same
 // names are renamed alike, which changes nothing).
 #define open card_open
@@ -83,6 +89,7 @@ int card_close(int fd) {
 #define write card_write
 #define fsync card_fsync
 #define close card_close
+#define opendir card_opendir
 #include "../native-idf/main/idf_portable.hpp"
 #undef open
 #undef mkdir
@@ -90,6 +97,7 @@ int card_close(int fd) {
 #undef write
 #undef fsync
 #undef close
+#undef opendir
 
 namespace fs = std::filesystem;
 namespace mc = meshable::contacts;
@@ -589,6 +597,73 @@ void swapped_during_a_save() {
     e.run(5000);
     CHECK(e.ids.dirty() && e.secret() == 4);
 }
+// Maps on the card (v0.1.255), read by the same task between its other work.
+void maps_on_a_card() {
+    namespace v = map_vectors;
+    using Maps = meshable::map::Viewer::Maps;
+    const auto put = [](const char* path, const unsigned char* data, std::size_t n) {
+        const auto file = fs::path(card::root) / path;
+        fs::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary)
+            .write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(n));
+    };
+    static meshable::map::Viewer maps;
+    const auto view = meshable::map::View{9, 131 * 256 + 128, 190 * 256 + 128};
+    healthy();
+    put("MESHABLE/MAPS/town.pmtiles", v::archive_split, sizeof v::archive_split);
+    put("maps/osm/9/131/190.png", v::tile_4bit, sizeof v::tile_4bit);
+    put("holiday/photo.txt", v::text, sizeof v::text);
+    maps.card_open(320, 176);  // (the calls are renamed above, members with them)
+    maps.show(view);
+    Device d;
+    d.service.attach_viewer(&maps);
+    // Attached after the card was found, so it is told by the next one.
+    CHECK(maps.maps() == Maps::no_card);
+    maps.card_in();
+    d.run(8000);
+    REQUIRE(maps.maps() == Maps::some && maps.base());
+    CHECK(maps.shown() == view && d.secret() == 1);
+    // What is saved meanwhile is saved, and no map file is ever changed.
+    const auto town = fs::path(card::root) / "MESHABLE/MAPS/town.pmtiles";
+    const auto written = fs::last_write_time(town);
+    for (int i = 0; i < 6; ++i) {
+        maps.show({9, 125 * 256 + i * 300, 185 * 256});
+        CHECK(d.save(2 + i));
+        d.run(1500);
+        CHECK(d.load() == 2 + i || d.secret() == 2 + i);
+    }
+    d.run(5000);
+    CHECK(!d.ids.dirty() && fs::last_write_time(town) == written &&
+          fs::file_size(town) == sizeof v::archive_split);
+    // Out while it is being read: the pictures go with the card, and with
+    // another one comes what is on that.
+    maps.show({9, 140 * 256, 195 * 256});
+    d.service.poll(d.now += 20);
+    insert("bare", 23);
+    d.run(8000);
+    CHECK(maps.maps() == Maps::none && !maps.base());
+    // Every call on the way to a picture can fail once.
+    healthy();
+    put("MESHABLE/MAPS/town.pmtiles", v::archive_split, sizeof v::archive_split);
+    for (int at = 1; at < 60; ++at) {
+        meshable::portable::SdFiles files;
+        REQUIRE(files.mount(21) == meshable::portable::Mount::connected);
+        maps.card_in();
+        maps.show(view);
+        card::calls = 0;
+        card::fail_at = at;
+        unsigned steps = 0;
+        for (; steps < 80 && maps.take(); ++steps) {
+            maps.work(files);
+            maps.done();
+        }
+        card::fail_at = -1;
+        CHECK(steps < 80);
+        CHECK(maps.maps() == Maps::none || (maps.base() && maps.shown() == view));
+    }
+    maps.card_out();
+    maps.card_close();
+}
 }  // namespace
 
 int main() {
@@ -606,6 +681,7 @@ int main() {
     conversations_on_a_card();
     conversations_survive_a_failed_write();
     conversation_files_gone_wrong();
+    maps_on_a_card();
     life_of_a_card(true);
     fs::remove_all(base);
     return meshable_test::summary("identity_files");

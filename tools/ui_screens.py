@@ -51,6 +51,11 @@ SCREENS = (
     ('pager-54-check', 'screen-pager-check.png'),
     ('pager-57-check-keys', 'screen-pager-check-keys.png'),
     ('deck-58-check-touch', 'screen-deck-check-touch.png'),
+    ('pager-63-places', 'screen-pager-places.png'),
+    ('pager-67-sharing', 'screen-pager-sharing.png'),
+    ('deck-68-person', 'screen-deck-person.png'),
+    ('pager-69-map', 'screen-pager-map.png'),
+    ('deck-69-map', 'screen-deck-map.png'),
 )
 
 

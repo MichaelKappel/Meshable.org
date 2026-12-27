@@ -9,6 +9,8 @@ Design records of what runs on the devices today:
 - [Sounds, vibration, typing on the Pager](architecture/sounds-and-typing.md#implemented-contract)
 - [The time and when messages came](architecture/clock-and-message-times.md#implemented-contract)
 - [Check this device](architecture/device-check.md#implemented-contract)
+- [Places, sharing and maps](architecture/places-and-maps.md#implemented-contract)
+- [Three reports on GPS, maps and sharing](research/places-reports-intake.md#finding-dispositions)
 - [Bluetooth contacts](architecture/bluetooth-contacts.md#implemented-contract)
 - [Meshtastic LoRa, setup and join tags](architecture/meshtastic-lora-and-join.md#implemented-contract)
 - [MeshCore](architecture/meshcore.md#files)

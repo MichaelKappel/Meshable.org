@@ -40,6 +40,7 @@ class IdfPagerBoard final : public BoardOwner,
                             public native_radio::RadioBoard,
                             public native_nfc::NfcBoard,
                             public native_clock::ChipBus,
+                            public native_clock::GpsPower,
                             private native_sound::SoundBoard,
                             private sound::Motor {
 public:
@@ -127,6 +128,10 @@ public:
     bool radio_power(bool on) noexcept override {
         return runtime_epoch().has_value() && masked(i2c_.expander, 2, 0x08, on ? 0x08 : 0);
     }
+    bool gps_power(bool on) noexcept override {
+        constexpr auto bit = pager_board::gnss.mask();
+        return runtime_epoch().has_value() && masked(i2c_.expander, 2, bit, on ? bit : 0);
+    }
     spi_device_handle_t radio_spi() noexcept override { return radio_spi_; }
     bool nfc_ready() noexcept override { return nfc_spi_ && runtime_epoch().has_value(); }
     bool nfc_power(bool on) noexcept override {
@@ -200,6 +205,7 @@ public:
     void attach_identity(contacts::IdentityStore* store) noexcept {
         storage_.attach_identity(store);
     }
+    void attach_viewer(map::Viewer* viewer) noexcept { storage_.attach_viewer(viewer); }
     bool has_encoder() const noexcept override { return true; }
     bool encoder_forward() const noexcept override { return authority_.encoder_forward(); }
     std::optional<EncoderSample> encoder_sample() noexcept override {

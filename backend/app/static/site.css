@@ -284,3 +284,12 @@ nav a[aria-current=page]{color:var(--ink);text-decoration:underline;text-underli
 .capabilities :is(th,td):nth-child(4){width:16rem}
 .status-split{grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))}
 input:is([type=file],[type=range]){min-height:1.75rem}
+.map-page .screen-shot{margin:0;max-width:320px}
+.map-frame{position:relative;max-width:640px}
+.map-frame canvas{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:grab}
+.map-zoom{position:absolute;top:10px;right:10px;display:grid;gap:6px}
+.map-zoom button{width:40px;height:40px;padding:0;min-height:0;display:grid;place-items:center;font-size:1.4rem;line-height:1;border-radius:8px;border:1px solid var(--line);background:#101a22;color:#eef4f6;cursor:pointer}
+.map-credit{margin:.4rem 0 0;font-size:.8rem}
+.map-choices label{font-weight:600}
+.map-choices input,.map-choices select{max-width:100%}
+#map-progress{width:min(24rem,60vw);height:1rem;vertical-align:middle}

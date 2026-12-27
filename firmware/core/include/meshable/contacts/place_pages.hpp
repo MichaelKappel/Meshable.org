@@ -1,0 +1,764 @@
+#pragma once
+// The pages about places (v0.1.255): where this device is, where people are,
+// sharing the own place, and the map.
+//
+// A class of its own beside App, like time_pages.hpp and check_pages.hpp. What
+// it knows of people and radios it asks through PlaceHost.
+#include "../clock/words.hpp"
+#include "keys.hpp"
+#include "map_page.hpp"
+
+namespace meshable::contacts {
+
+class PlaceHost {
+public:
+    struct Person {
+        DeviceId id{};
+        const char* name{};
+        bool live{};   // over LoRa, sealed for them: once or for hours
+        bool once{};   // as a message
+        bool group{};  // everyone on a private network
+    };
+    virtual std::size_t place_people() const noexcept = 0;
+    virtual Person place_person(std::size_t i) const noexcept = 0;
+    // Their device is asked; false: not possible now.
+    virtual bool ask_place(const DeviceId& who) noexcept = 0;
+    // The place in a message, for people without `live`.
+    virtual bool message_place(const DeviceId& who, unsigned bits) noexcept = 0;
+
+protected:
+    ~PlaceHost() = default;
+};
+
+// What there is to show, kept by App.
+struct PlaceData {
+    places::Finder finder{};
+    PeoplePlaces people{};
+    Shares shares{};
+    map::Viewer* viewer{};
+    bool miles{};         // the United States: miles and feet
+    bool receiver{};      // the board has a GPS receiver
+    DeviceId asked_by{};  // somebody wants to know where we are
+    std::uint64_t asked_at{};
+    bool asked(std::uint64_t now) const noexcept {
+        return asked_at && now - asked_at < 10ull * 60 * 1000;
+    }
+};
+
+class PlacePages : private AppLook {
+public:
+    enum class Page : std::uint8_t { menu, here, person, who, exact, time, sharing, map };
+
+    // From the list, or from one person's page (`who`).
+    void open(const DeviceId* who = nullptr) noexcept {
+        from_person_ = who != nullptr;
+        page_ = who ? Page::person : Page::menu;
+        if (who) who_ = *who;
+        cursor_ = 0;
+        note_ = nullptr;
+        known_size_ = 0;
+        look_next_ = 0;
+    }
+    void leave() noexcept { map_.close(); }
+    bool from_person() const noexcept { return from_person_; }
+    Page page() const noexcept { return page_; }
+    bool map_open() const noexcept { return page_ == Page::map; }
+    MapPage& map() noexcept { return map_; }
+    const MapPage& map() const noexcept { return map_; }
+    void touch(int x, int y, std::uint64_t now) noexcept {
+        if (y >= 0) return map_.touch(x, y);
+        if (note_ == back_note)
+            leave_map();
+        else
+            say(back_note, now);
+    }
+
+    // Every loop while the pages are open.
+    void service(PlaceData& d, const PlaceHost& host, std::uint64_t now) noexcept {
+        d.finder.need(now);
+        map_.service(d.finder.here(now));
+        if (now >= look_next_) look_around(d, host, now);
+        if (note_ && now >= note_until_) note_ = nullptr;
+    }
+
+    // False: the pages are left.
+    bool input(Key key, char c, PlaceData& d, PlaceHost& host, std::size_t screen_rows,
+               std::uint64_t now) noexcept {
+        look_around(d, host, now);
+        if (page_ == Page::map) return map_input(key, c, d, now);
+        Rows rows;
+        const auto n = list(rows, d, host);
+        if (cursor_ >= n) cursor_ = n ? n - 1 : 0;
+        if (key == Key::up || key == Key::down) {
+            if (key == Key::down ? cursor_ + 1 < n : cursor_ > 0)
+                cursor_ += key == Key::down ? 1 : static_cast<std::size_t>(-1);
+            return true;
+        }
+        if (key == Key::back) return back();
+        if (key == Key::select && n) choose(rows[cursor_], d, host, screen_rows, now);
+        return true;
+    }
+
+    void draw(ui::Page& p, const PlaceData& d, const PlaceHost& host, std::uint64_t now,
+              const KeyLabels& keys) const noexcept {
+        p.tone = ui::green;
+        if (page_ == Page::map) return draw_map(p, d, now, keys);
+        Rows rows;
+        const auto n = list(rows, d, host);
+        const auto cursor = cursor_ < n ? cursor_ : n ? n - 1 : 0;
+        head(p, d, host, now);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto at = draw_row(p, i == cursor, rows[i], d, host, now);
+            if (i == cursor) p.anchor = at;
+        }
+        foot(p, d, host);
+        if (note_) notice_lines(p, note_);
+        char text[64];
+        fit(text, sizeof text, "%s: choose  %s: back", keys.select, keys.back);
+        hint(p, text);
+    }
+
+private:
+    enum class Do : std::uint8_t {
+        map,
+        here,
+        share,     // choose with whom
+        sharing,   // one that runs: index
+        person,    // index into the people
+        find,      // this person on the map
+        share_to,  // with this person
+        ask,
+        with,   // a choice of the "who" page: index
+        exact,  // value: bits
+        time,   // value: minutes, 0 for once
+        stop
+    };
+    struct Row {
+        Do what{};
+        std::size_t index{};
+    };
+    using Rows = std::array<Row, 32>;
+    // People whose place is known, the nearest first. Worked out once a second:
+    // this arithmetic is slow on the device, and pages are drawn all the time.
+    struct Known {
+        DeviceId who{};
+        const char* name{};
+        double metres{};  // or how long ago, while our own place is not known
+        unsigned turn{};  // from here to there
+        map::Spot spot{};
+    };
+    static constexpr const char* back_note = "Tap here again to go back.";
+    static constexpr std::uint64_t note_ms = 6000;
+
+    void say(const char* text, std::uint64_t now) noexcept {
+        note_ = text;
+        note_until_ = now + note_ms;
+    }
+    void to(Page page) noexcept {
+        page_ = page;
+        cursor_ = 0;
+        note_ = nullptr;
+    }
+    bool back() noexcept {
+        switch (page_) {
+            case Page::menu:
+                return false;
+            case Page::person:
+                if (from_person_) return false;
+                break;
+            case Page::exact:
+                to(from_person_ || asked_from_person_ ? Page::person : Page::who);
+                return true;
+            case Page::time:
+                to(Page::exact);
+                return true;
+            default:
+                break;
+        }
+        to(from_person_ ? Page::person : Page::menu);
+        return true;
+    }
+
+    // ---- what can be chosen ---------------------------------------------------------
+    static std::optional<PlaceHost::Person> person(const PlaceHost& host,
+                                                   const DeviceId& id) noexcept {
+        for (std::size_t i = 0; i < host.place_people(); ++i) {
+            const auto who = host.place_person(i);
+            if (who.id == id) return who;
+        }
+        return {};
+    }
+    void look_around(const PlaceData& d, const PlaceHost& host, std::uint64_t now) noexcept {
+        look_next_ = now + 1000;
+        const auto* here = d.finder.here(now);
+        here_ = here != nullptr;
+        known_size_ = 0;
+        for (std::size_t i = 0; i < host.place_people() && known_size_ < known_.size(); ++i) {
+            const auto who = host.place_person(i);
+            const auto* there = d.people.find(who.id);
+            if (!there) continue;
+            Known k{who.id, who.name, static_cast<double>(now - there->when), 0,
+                    map::spot_of(there->at)};
+            if (here) {
+                k.metres = places::distance(here->at, there->at);
+                k.turn = places::bearing(here->at, there->at);
+            }
+            auto at = known_size_++;
+            for (; at && known_[at - 1].metres > k.metres; --at)
+                known_[at] = known_[at - 1];
+            known_[at] = k;
+        }
+    }
+    const Known* known(const DeviceId& id) const noexcept {
+        for (std::size_t i = 0; i < known_size_; ++i)
+            if (known_[i].who == id) return &known_[i];
+        return nullptr;
+    }
+    std::size_t list(Rows& rows, const PlaceData& d, const PlaceHost& host) const noexcept {
+        std::size_t n = 0;
+        const auto add = [&](Do what, std::size_t index = 0) noexcept {
+            if (n < rows.size()) rows[n++] = {what, index};
+        };
+        switch (page_) {
+            case Page::menu: {
+                add(Do::map);
+                add(Do::share);
+                add(Do::here);
+                for (std::size_t i = 0; i < d.shares.size(); ++i)
+                    add(Do::sharing, i);
+                for (std::size_t i = 0; i < known_size_; ++i)
+                    add(Do::person, i);
+                break;
+            }
+            case Page::here:
+                if (here_) add(Do::find);
+                add(Do::share);
+                break;
+            case Page::person: {
+                const auto who = person(host, who_);
+                if (d.people.find(who_)) add(Do::find);
+                if (d.shares.of(who_))
+                    add(Do::sharing, shares_index(d));
+                else if (who && (who->live || who->once))
+                    add(Do::share_to);
+                if (who && who->live) add(Do::ask);
+                if (!n) add(Do::map);
+                break;
+            }
+            case Page::who:
+                for (std::size_t i = 0; i < host.place_people(); ++i) {
+                    const auto who = host.place_person(i);
+                    if (who.live || who.once) add(Do::with, i);
+                }
+                break;
+            case Page::exact:
+                for (const std::size_t bits : {32u, 15u, 13u})
+                    add(Do::exact, bits);
+                break;
+            case Page::time:
+                for (const std::size_t minutes : {0u, 60u, 240u, 480u})
+                    add(Do::time, minutes);
+                break;
+            case Page::sharing:
+                add(Do::stop);
+                add(Do::map);
+                break;
+            case Page::map:
+                break;
+        }
+        return n;
+    }
+    std::size_t shares_index(const PlaceData& d) const noexcept {
+        std::size_t i = 0;
+        while (d.shares.at(i) && d.shares.at(i)->who != who_)
+            ++i;
+        return i;
+    }
+    void choose(const Row& row, PlaceData& d, PlaceHost& host, std::size_t screen_rows,
+                std::uint64_t now) noexcept {
+        switch (row.what) {
+            case Do::map:
+                return open_map(d, screen_rows, now, {});
+            case Do::here:
+                return to(Page::here);
+            case Do::share:
+                asked_from_person_ = false;
+                return to(Page::who);
+            case Do::sharing:
+                if (const auto* s = d.shares.at(row.index)) {
+                    who_ = s->who;
+                    to(Page::sharing);
+                }
+                return;
+            case Do::person:
+                who_ = known_[row.index].who;
+                return to(Page::person);
+            case Do::find: {
+                const auto* there = page_ == Page::person ? d.people.find(who_) : nullptr;
+                const auto* here = d.finder.here(now);
+                if (there) {
+                    chosen_ = who_;
+                    open_map(d, screen_rows, now, there->at);
+                } else if (here) {
+                    open_map(d, screen_rows, now, here->at);
+                    map_.follow(true);
+                }
+                return;
+            }
+            case Do::share_to:
+                asked_from_person_ = true;
+                return to(Page::exact);
+            case Do::with:
+                who_ = host.place_person(row.index).id;
+                asked_from_person_ = false;
+                return to(Page::exact);
+            case Do::ask:
+                return say(host.ask_place(who_) ? "Asked. Their device answers if they allow it."
+                                                : "LoRa is not on, or busy. Try again soon.",
+                           now);
+            case Do::exact:
+                bits_ = static_cast<std::uint8_t>(row.index);
+                if (const auto who = person(host, who_); who && who->live) {
+                    to(Page::time);
+                } else if (!d.finder.here(now, Shares::fresh_ms)) {
+                    say("Your place is not known yet. Wait for the satellites, then try again.",
+                        now);
+                } else {
+                    const bool ok = host.message_place(who_, bits_);
+                    to(from_person_ ? Page::person : Page::menu);
+                    say(ok ? "Sent as a message." : "It could not be sent now.", now);
+                }
+                return;
+            case Do::time: {
+                const auto who = person(host, who_);
+                if (!who || !d.shares.start(who_, who->group, bits_, row.index * 60000ull, now)) {
+                    to(Page::menu);
+                    return say("Four sharings run already. Stop one first.", now);
+                }
+                if (d.asked_by == who_) d.asked_at = 0;
+                return to(Page::sharing);
+            }
+            case Do::stop:
+                d.shares.stop(who_);
+                to(from_person_ ? Page::person : Page::menu);
+                return say("Stopped. What they already got stays with them.", now);
+        }
+    }
+    void open_map(PlaceData& d, std::size_t screen_rows, std::uint64_t now,
+                  std::optional<places::Point> at) noexcept {
+        const bool pager = screen_rows <= 8;
+        const auto height =
+            static_cast<std::uint16_t>(ui::picture_rows(screen_rows) * ui::row_height(screen_rows));
+        const auto* here = d.finder.here(now);
+        if (!at && here && !map_seen_) at = here->at;
+        map_seen_ = map_seen_ || at;
+        map_from_ = page_;
+        page_ = Page::map;
+        note_ = nullptr;
+        map_.open(d.viewer, pager ? 480 : 320, height, at);
+        if (at && here && *at == here->at) map_.follow(true);
+    }
+
+    // ---- the map -------------------------------------------------------------------
+    // Letters move and zoom, so that both devices work the same; the wheel zooms
+    // on the Pager, the trackball moves on the T-Deck Plus (App::map_keys).
+    void leave_map() noexcept {
+        map_.close();
+        page_ = map_from_;
+        note_ = nullptr;
+    }
+    bool map_input(Key key, char c, PlaceData& d, std::uint64_t now) noexcept {
+        if (key == Key::back || key == Key::erase || (key == Key::character && c == 'q')) {
+            leave_map();
+            return true;
+        }
+        if (key == Key::up || key == Key::down || key == Key::select) {
+            map_.zoom(key != Key::down);
+            return true;
+        }
+        if (key != Key::character) return true;
+        constexpr int step = 64;
+        switch (c) {
+            case 'w':
+                map_.pan(0, -step);
+                break;
+            case 's':
+                map_.pan(0, step);
+                break;
+            case 'a':
+                map_.pan(-step, 0);
+                break;
+            case 'd':
+                map_.pan(step, 0);
+                break;
+            case 'i':
+            case 'o':
+                map_.zoom(c == 'i');
+                break;
+            case 'm':
+                if (const auto* here = d.finder.here(now)) {
+                    map_.go(here->at);
+                    map_.follow(true);
+                } else {
+                    say("Your place is not known yet.", now);
+                }
+                break;
+            case 'p':
+                next_person(d, now);
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+    void next_person(const PlaceData& d, std::uint64_t now) noexcept {
+        if (!known_size_) return say("Nobody has sent you their place yet.", now);
+        std::size_t at = 0;
+        while (at < known_size_ && known_[at].who != chosen_)
+            ++at;
+        chosen_ = known_[at + 1 < known_size_ ? at + 1 : 0].who;
+        if (const auto* there = d.people.find(chosen_)) map_.go(there->at);
+        map_.follow(false);
+    }
+
+    // ---- drawing --------------------------------------------------------------------
+    static const char* exact_words(unsigned bits, bool miles) noexcept {
+        if (bits >= 32) return "Exactly where you are";
+        if (miles) return bits == 15 ? "The area, about half a mile" : "The region, about 2 miles";
+        return bits == 15 ? "The area, about 700 m" : "The region, about 3 km";
+    }
+    static void minutes_words(std::uint64_t ms, char* out, std::size_t size) noexcept {
+        const auto m = static_cast<unsigned>((ms + 59999) / 60000);
+        if (m < 60)
+            fit(out, size, "%u min", m);
+        else
+            fit(out, size, "%u h %02u min", m / 60, m % 60);
+    }
+    static void ago_words(std::uint64_t ms, char* out, std::size_t size) noexcept {
+        char t[16];
+        clocks::age_words(static_cast<std::uint32_t>(ms / 1000), t, sizeof t);
+        fit(out, size, "%s%s", t, std::strcmp(t, "now") ? " ago" : "");
+    }
+    // "1.2 km NE", or nothing while our own place is not known.
+    void where_words(const PlaceData& d, const Known* k, bool brief, char* out,
+                     std::size_t size) const noexcept {
+        if (size) out[0] = 0;
+        if (!k || !here_) return;
+        char far[16];
+        places::distance_words(k->metres, d.miles, far, sizeof far);
+        const auto* there = d.people.find(k->who);
+        if (brief)
+            fit(out, size, "%s %s", far, places::short_direction(k->turn));
+        else if (k->metres < (there && there->about_m > 30 ? there->about_m : 30))
+            fit(out, size, "Close to you");
+        else
+            fit(out, size, "%s to the %s", far, places::direction(k->turn));
+    }
+    void head(ui::Page& p, const PlaceData& d, const PlaceHost& host,
+              std::uint64_t now) const noexcept {
+        const auto who = person(host, who_);
+        const char* name = who ? who->name : "?";
+        char text[64], t[24];
+        switch (page_) {
+            case Page::menu:
+                title(p, ui::ic::pin, "Places");
+                own_place(p, d, now);
+                if (d.asked(now))
+                    if (const auto asks = person(host, d.asked_by)) {
+                        fit(text, sizeof text, "%s asks where you are.", asks->name);
+                        p.add(Role::warn, text);
+                    }
+                break;
+            case Page::here:
+                title(p, ui::ic::pin, "Where am I?");
+                if (const auto* here = d.finder.here(now)) {
+                    places::point_words(here->at, text, sizeof text);
+                    p.add(Role::strong, text);
+                    places::distance_words(here->about_m, d.miles, t, sizeof t);
+                    ui::addf(p, Role::text, "Good to about %s, %u satellites", t,
+                             static_cast<unsigned>(here->satellites));
+                    ui::addf(p, Role::text, "%d %s above the sea",
+                             d.miles ? static_cast<int>(here->height_m * 3.28084) : here->height_m,
+                             d.miles ? "ft" : "m");
+                    if (here->speed_cm >= walking)
+                        ui::addf(
+                            p, Role::text, "Going %s, %u %s", places::direction(here->course),
+                            static_cast<unsigned>(here->speed_cm * 36u / (d.miles ? 1609u : 1000u)),
+                            d.miles ? "mph" : "km/h");
+                }
+                own_place(p, d, now);
+                p.gap();
+                break;
+            case Page::person: {
+                p.tone = ui::hue_of(name);
+                title(p, ui::ic::person, name);
+                const auto* there = d.people.find(who_);
+                if (!there) {
+                    ui::para(p, Role::text, "You do not know where they are.");
+                    p.gap();
+                    break;
+                }
+                const auto* k = known(who_);
+                where_words(d, k, false, text, sizeof text);
+                if (*text) p.add(Role::strong, text);
+                const auto* here = d.finder.here(now);
+                if (here && k && here_ && here->speed_cm >= walking && k->metres > 30)
+                    ui::addf(p, Role::text, "As you walk now: %s",
+                             places::side(k->turn, here->course));
+                ago_words(now - there->when, t, sizeof t);
+                const char* seen = there->told ? "Told you" : "Seen there";
+                if (there->about_m > 30) {
+                    char about[16];
+                    places::distance_words(there->about_m, d.miles, about, sizeof about);
+                    ui::addf(p, Role::text, "%s %s, only to %s", seen, t, about);
+                } else {
+                    ui::addf(p, Role::text, "%s %s", seen, t);
+                }
+                places::point_words(there->at, text, sizeof text);
+                p.add(Role::muted, text);
+                if (!here) own_place(p, d, now);
+                break;
+            }
+            case Page::who:
+                title(p, ui::ic::pin, "Share your place with");
+                break;
+            case Page::exact:
+                fit(text, sizeof text, "%s gets", name);
+                title(p, ui::ic::pin, text);
+                break;
+            case Page::time:
+                fit(text, sizeof text, "%s gets it", name);
+                title(p, ui::ic::pin, text);
+                break;
+            case Page::sharing:
+                draw_sharing(p, d, name, now);
+                break;
+            case Page::map:
+                break;
+        }
+    }
+    static constexpr std::uint16_t walking = 80;  // cm a second: the course means something
+    void own_place(ui::Page& p, const PlaceData& d, std::uint64_t now) const noexcept {
+        using State = places::Finder::State;
+        char t[24];
+        switch (d.finder.state(now)) {
+            case State::found:
+                if (page_ == Page::menu) {
+                    places::distance_words(d.finder.here(now)->about_m, d.miles, t, sizeof t);
+                    ui::addf(p, Role::muted, "Your place is known to about %s.", t);
+                }
+                return;
+            case State::absent:
+                p.add(Role::warn, "This device has no GPS receiver.");
+                return;
+            case State::silent:
+                p.add(Role::warn, "The GPS receiver does not answer.");
+                return;
+            case State::off:
+            case State::looking:
+                break;
+        }
+        if (d.finder.here(now)) {
+            ago_words(d.finder.age(now), t, sizeof t);
+            ui::addf(p, Role::muted, "From %s. Looking again...", t);
+            return;
+        }
+        const auto heard = d.finder.in_view();
+        if (heard)
+            ui::addf(p, Role::muted, "Looking for satellites, %u heard...", heard);
+        else
+            p.add(Role::muted, "Looking for satellites...");
+        if (page_ == Page::here || d.finder.looking_for(now) > 60000)
+            ui::para(p, Role::muted,
+                     "Under the open sky it takes about half a minute. Indoors they are often not "
+                     "heard at all.",
+                     38);
+    }
+    void draw_sharing(ui::Page& p, const PlaceData& d, const char* name,
+                      std::uint64_t now) const noexcept {
+        title(p, ui::ic::pin, "Sharing your place");
+        const auto* s = d.shares.of(who_);
+        if (!s) {
+            p.add(Role::text, "It has ended.");
+            return;
+        }
+        char t[24];
+        if (s->once) {
+            ui::addf(p, Role::strong, "With %s, once", name);
+        } else {
+            minutes_words(s->until - now, t, sizeof t);
+            ui::addf(p, Role::strong, "With %s, %s more", name, t);
+        }
+        p.add(Role::text, exact_words(s->bits, d.miles));
+        ago_words(now - s->sent_at, t, sizeof t);
+        using State = Share::State;
+        switch (s->state) {
+            case State::waiting:
+                p.add(Role::muted, d.finder.here(now, Shares::fresh_ms)
+                                       ? "On its way..."
+                                       : "Waiting for satellites. Go outside.");
+                break;
+            case State::sent:
+                ui::addf(p, Role::muted, "Sent %s", t);
+                break;
+            case State::delivered:
+                ui::addf(p, Role::muted, "Their device got it %s", t);
+                break;
+            case State::failed:
+                ui::addf(p, Role::warn, "Sent %s, but no answer", t);
+                break;
+        }
+        p.gap();
+    }
+    std::size_t draw_row(ui::Page& p, bool focus, const Row& r, const PlaceData& d,
+                         const PlaceHost& host, std::uint64_t now) const noexcept {
+        char text[48], right[24];
+        switch (r.what) {
+            case Do::map:
+                return menu(p, focus, ui::sky, ui::ic::map, "Map");
+            case Do::here:
+                return menu(p, focus, ui::mint, ui::ic::pin, "Where am I?");
+            case Do::share:
+                return menu(p, focus, ui::amber, ui::ic::send, "Share my place");
+            case Do::sharing: {
+                const auto* s = d.shares.at(r.index);
+                if (!s) return ui::Page::none;
+                const auto who = person(host, s->who);
+                fit(text, sizeof text, "Sharing with %s", who ? who->name : "?");
+                if (s->once)
+                    fit(right, sizeof right, "once");
+                else
+                    minutes_words(s->until - now, right, sizeof right);
+                return menu(p, focus, ui::amber, ui::ic::pin, text, right);
+            }
+            case Do::person: {
+                const auto& k = known_[r.index];
+                char face[8], left[ui::line_bytes + 1];
+                avatar(face, sizeof face, k.name);
+                fit(left, sizeof left, "%s %s", face, k.name);
+                where_words(d, &k, true, right, sizeof right);
+                if (const auto* there = d.people.find(k.who); there && !*right)
+                    ago_words(now - there->when, right, sizeof right);
+                return row(p, focus, left, right);
+            }
+            case Do::find:
+                return menu(p, focus, ui::sky, ui::ic::map, "Show it on the map");
+            case Do::share_to:
+                return menu(p, focus, ui::amber, ui::ic::send, "Share my place with them");
+            case Do::ask:
+                return menu(p, focus, ui::violet, ui::ic::chat, "Ask where they are");
+            case Do::with: {
+                const auto who = host.place_person(r.index);
+                char face[8], left[ui::line_bytes + 1];
+                if (who.group)
+                    fit(face, sizeof face, "%c%c%c", ui::mk::avatar(ui::violet), ui::ic::lock,
+                        ui::mk::end);
+                else
+                    avatar(face, sizeof face, who.name);
+                fit(left, sizeof left, "%s %s", face, who.name);
+                return row(p, focus, left, who.group ? "everyone on it" : "");
+            }
+            case Do::exact:
+                return menu(p, focus,
+                            r.index >= 32   ? ui::coral
+                            : r.index == 15 ? ui::amber
+                                            : ui::mint,
+                            ui::ic::pin, exact_words(static_cast<unsigned>(r.index), d.miles));
+            case Do::time:
+                if (r.index)
+                    fit(text, sizeof text, "For %u hour%s", static_cast<unsigned>(r.index / 60),
+                        r.index == 60 ? "" : "s");
+                else
+                    fit(text, sizeof text, "Once, now");
+                return menu(p, focus, ui::amber, ui::ic::clock, text);
+            case Do::stop:
+                return menu(p, focus, ui::coral, ui::ic::cross, "Stop sharing");
+        }
+        return ui::Page::none;
+    }
+    void foot(ui::Page& p, const PlaceData& d, const PlaceHost& host) const noexcept {
+        p.gap();
+        switch (page_) {
+            case Page::who: {
+                bool any = false;
+                for (std::size_t i = 0; i < host.place_people(); ++i)
+                    any = any || host.place_person(i).live || host.place_person(i).once;
+                if (!any)
+                    ui::para(p, Role::text,
+                             "Nobody to share with yet. Add a contact first, and turn LoRa or "
+                             "Bluetooth on.",
+                             38);
+                else
+                    ui::para(p, Role::muted, "Only who you choose gets it, sealed for them.", 38);
+                break;
+            }
+            case Page::exact: {
+                const auto who = person(host, who_);
+                if (who && !who->live)
+                    ui::para(p, Role::muted, "It goes once, as a message they can keep.", 38);
+                break;
+            }
+            case Page::time:
+                ui::para(p, Role::muted,
+                         "It is sent when you have moved, or every 15 minutes, and ends by itself. "
+                         "A restart ends it, too.",
+                         38);
+                break;
+            case Page::sharing:
+                if (d.shares.of(who_) && !d.shares.of(who_)->once)
+                    ui::para(p, Role::muted,
+                             "The GPS receiver stays on until then. The pin at the top of every "
+                             "page says so.",
+                             38);
+                break;
+            case Page::menu:
+                if (!known_size_) p.add(Role::muted, "Nobody has sent you their place yet.");
+                break;
+            default:
+                break;
+        }
+    }
+    void draw_map(ui::Page& p, const PlaceData& d, std::uint64_t now,
+                  const KeyLabels& keys) const noexcept {
+        std::array<MapPage::Person, PeoplePlaces::capacity> shown{};
+        std::size_t chosen = shown.size();
+        for (std::size_t i = 0; i < known_size_; ++i) {
+            if (known_[i].who == chosen_) chosen = i;
+            shown[i] = {known_[i].name, known_[i].spot};
+        }
+        char text[48];
+        fit(text, sizeof text, "%s", map_.working() ? "Map, loading..." : "Map");
+        if (chosen < known_size_) {
+            char far[24];
+            where_words(d, &known_[chosen], true, far, sizeof far);
+            fit(text, sizeof text, "Map  %s %s", shown[chosen].name, far);
+        }
+        title(p, ui::ic::map, text);
+        p.picture = &map_.picture(d.finder.here(now), shown.data(), known_size_, chosen, d.miles);
+        using Maps = map::Viewer::Maps;
+        if (note_)
+            p.add_footer(Role::warn, note_);
+        else if (map_.maps() == Maps::unusable)
+            p.add_footer(Role::muted, "The card's map has unsuited pictures.");
+        else if (map_.maps() == Maps::none || map_.maps() == Maps::no_card)
+            p.add_footer(Role::muted, "No map card. See meshable.org/maps");
+        // More keys than a line of the Pager has room for: they take turns.
+        hint(p, !keys.typing          ? "I: in  O: out  M: me  P: next  Q: back"
+                : now / 4000 % 2 == 0 ? "Wheel: zoom  WASD: move  ALT: back"
+                                      : "M: me  P: next person  ALT: back");
+    }
+
+    Page page_{}, map_from_{};
+    std::size_t cursor_{};
+    DeviceId who_{}, chosen_{};
+    std::uint8_t bits_{32};
+    bool from_person_{}, asked_from_person_{}, map_seen_{};
+    const char* note_{};
+    std::uint64_t note_until_{}, look_next_{};
+    std::array<Known, PeoplePlaces::capacity> known_{};
+    std::size_t known_size_{};
+    bool here_{};
+    MapPage map_{};
+};
+
+}  // namespace meshable::contacts

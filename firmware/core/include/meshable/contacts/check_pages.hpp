@@ -355,7 +355,7 @@ private:
             ui::ic::lora,  ui::ic::bt,     ui::ic::bell,   ui::ic::shake,
             ui::ic::sun,   ui::ic::note,   ui::ic::ring,   ui::ic::dot,
             ui::ic::nfc,   ui::ic::person, ui::ic::people, ui::ic::battery,
-            ui::ic::clock, ui::ic::globe,  ui::ic::tools,  ui::ic::power};
+            ui::ic::clock, ui::ic::pin,    ui::ic::tools,  ui::ic::power};
         return icons[static_cast<std::size_t>(part)];
     }
     static std::uint8_t hue(Result r) noexcept {
@@ -428,9 +428,9 @@ private:
             case Part::clock:
                 return "It comes with the installer page on a computer, or by hand under Time.";
             case Part::gps:
-                return fails ? "Only the time is read from it, and that can come from your "
-                               "computer, too."
-                             : "It is still being looked for.";
+                return fails ? "Without it the device cannot tell where it is. The time can come "
+                               "from your computer."
+                             : "Open Places, wait a moment, then look here again.";
             case Part::memory:
                 return "Please report the numbers above.";
             case Part::start:

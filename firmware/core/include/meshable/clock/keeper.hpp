@@ -2,7 +2,9 @@
 // Brings the time in and keeps it (v0.1.253): from the clock chip and what
 // survived a restart, from a computer on USB, from a GPS receiver; and back
 // into the chip and the device's settings. The board gives the wires, this
-// has the policy, so that a simulated board can test it.
+// has the policy, so that a simulated board can test it. It also listens to
+// the receiver for whoever wants to know the place (v0.1.255, place/finder.hpp).
+#include "../place/finder.hpp"
 #include "nmea.hpp"
 #include "pcf85063.hpp"
 #include "usb_line.hpp"
@@ -43,6 +45,9 @@ public:
         (void)baud;
         return false;
     }
+    // Whether the time is worth switching it on for; a device with a clock
+    // chip of its own only does it to find a place.
+    virtual bool gps_for_time() noexcept { return true; }
     virtual void gps_close() noexcept {}
     virtual std::size_t gps(char* out, std::size_t size) noexcept {
         (void)out;
@@ -79,16 +84,17 @@ inline LookRecord encode(const Look& l) noexcept {
             static_cast<std::uint8_t>(minutes >> 8),
             static_cast<std::uint8_t>(l.zone.summer),
             static_cast<std::uint8_t>((l.zone_known ? 1 : 0) | (l.zone_picked ? 2 : 0) |
-                                      (l.hours24 ? 4 : 0))};
+                                      (l.hours24 ? 4 : 0) | static_cast<int>(l.units) << 3)};
 }
 inline std::optional<Look> decode(const LookRecord& r) noexcept {
-    if (r[0] != 'M' || r[1] != 'T' || r[2] != 'Z' || r[3] != 1 || r[7] > 7) return {};
+    if (r[0] != 'M' || r[1] != 'T' || r[2] != 'Z' || r[3] != 1 || r[7] > 7 + 16) return {};
     Look l{};
     l.zone.minutes = static_cast<std::int16_t>(static_cast<std::uint16_t>(r[4] | r[5] << 8));
     l.zone.summer = static_cast<Summer>(r[6]);
     l.zone_known = r[7] & 1;
     l.zone_picked = r[7] & 2;
     l.hours24 = r[7] & 4;
+    l.units = static_cast<Units>(r[7] >> 3);  // v0.1.255; older versions know no such record
     if (!l.zone.valid()) return {};
     return l;
 }
@@ -101,6 +107,8 @@ public:
     static constexpr unsigned gps_rounds = 3, retries = 3;
 
     Keeper(Clock& clock, Board& board) noexcept : clock_(clock), board_(board) {}
+    // Who wants to know the place; null: nobody on this device.
+    void attach_finder(places::Finder* finder) noexcept { finder_ = finder; }
 
     // Once, before the first screen.
     void start(std::uint64_t now) noexcept {
@@ -133,11 +141,13 @@ public:
         if (clock_.look_epoch() != look_ && now >= look_next_) keep_look(now);
     }
     // What there is, for the device check. A receiver that never spoke at any
-    // speed is `silent`; `absent` is a device without one.
-    enum class Gps : std::uint8_t { absent, looking, found, silent };
+    // speed is `silent`; `absent` is a device without one; `idle` is one that
+    // nobody needed yet.
+    enum class Gps : std::uint8_t { absent, idle, looking, found, silent };
     Gps gps() const noexcept {
         return gps_found_       ? Gps::found
-               : !gps_off_      ? Gps::looking
+               : gps_open_      ? Gps::looking
+               : !gps_off_      ? (gps_open_once_ ? Gps::looking : Gps::idle)
                : gps_open_once_ ? Gps::silent
                                 : Gps::absent;
     }
@@ -164,7 +174,19 @@ private:
         }
     }
     void listen_to_satellites(std::uint64_t now) noexcept {
-        if (gps_off_ || now < gps_next_) return;
+        const bool place = finder_ && finder_->wanted(now);
+        // Somebody asks anew: a receiver that said nothing gets another try.
+        if (place && !place_before_ && gps_off_ && gps_open_once_) {
+            gps_off_ = false;
+            gps_round_ = 0;
+        }
+        place_before_ = place;
+        const bool time = board_.gps_for_time() && now >= gps_next_;
+        if (gps_off_ || (!place && !time)) {
+            close_gps();
+            if (place) finder_->no_receiver(!gps_open_once_);
+            return;
+        }
         if (!gps_open_) {
             if (!board_.gps_open(bauds[baud_])) {
                 gps_off_ = true;
@@ -178,15 +200,18 @@ private:
         const auto n = board_.gps(in, sizeof in);
         for (std::size_t i = 0; i < n && i < sizeof in; ++i) {
             const auto utc = gps_.feed(in[i]);
-            if (!utc || !clock_.set(Source::satellites, *utc, now)) continue;
+            if (const auto fix = gps_.take_fix(); fix && place) finder_->take(*fix, now);
+            if (!utc || now < gps_next_ || !clock_.set(Source::satellites, *utc, now)) continue;
             tell(now, "Clock");
-            close_gps();
             gps_next_ = now + gps_again_ms;
+            if (place) continue;  // it goes on listening for that
+            close_gps();
             return;
         }
         if (gps_.lines()) {
             if (!gps_found_) board_.say("GPS receiver found, waiting for the time");
             gps_found_ = true;
+            if (place) finder_->sky(gps_.in_view());
         } else if (now - gps_since_ >= baud_ms) {
             // Another speed; after a few rounds there is no receiver.
             close_gps();
@@ -195,8 +220,10 @@ private:
         }
     }
     void close_gps() noexcept {
-        if (gps_open_) board_.gps_close();
+        if (!gps_open_) return;
+        board_.gps_close();
         gps_open_ = false;
+        gps_ = {};  // and no place stays behind in it
     }
     void keep_time(std::uint64_t now) noexcept {
         const auto utc = clock_.at(now);
@@ -241,8 +268,9 @@ private:
     Clock& clock_;
     Board& board_;
     UsbLine usb_;
-    GpsTime gps_;
-    bool chip_{}, gps_open_{}, gps_open_once_{}, gps_off_{}, gps_found_{};
+    GpsLines gps_;
+    places::Finder* finder_{};
+    bool place_before_{}, chip_{}, gps_open_{}, gps_open_once_{}, gps_off_{}, gps_found_{};
     std::size_t baud_{};
     unsigned gps_round_{}, time_tries_{}, look_tries_{};
     std::uint64_t gps_next_{}, gps_since_{}, time_next_{}, look_next_{}, remember_next_{};

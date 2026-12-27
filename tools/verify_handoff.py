@@ -228,6 +228,8 @@ def verify(*, archival=False):
     from batch_research import verify_batch
     batch_originals = verify_batch(ROOT)
     raw_originals |= batch_originals
+    from places_research import verify_places
+    raw_originals |= verify_places(ROOT)
     files = [p for p in files if p not in raw_originals]
     from research_routes import verify_routes
     topic_count, owner_count = verify_routes(ROOT, heading_slugs)

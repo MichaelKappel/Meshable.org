@@ -9,6 +9,7 @@
 #include "meshable/contacts/identity_store.hpp"
 #include "meshable/contacts/startup.hpp"
 #include "meshable/contacts/touch.hpp"
+#include "meshable/map/viewer.hpp"
 #include "meshable/ui/render.hpp"
 
 using namespace meshable;
@@ -36,6 +37,21 @@ void main_show(contacts::App& app) {
 void main_touch(contacts::App& app, ui::Screen& s, contacts::Gestures::Result& g) {
     (void)contacts::tap(app, s, 3, 1);
     contacts::swipe(app, g, 1);
+}
+void main_map_touch(contacts::App& app, contacts::Gestures::Result& g) {
+    (void)contacts::map_gesture(app, g);
+}
+void main_map(map::Viewer& viewer) {
+    viewer.card_in();
+    (void)viewer.take();
+    viewer.done();
+}
+void main_paint(const ui::Picture& p, ui::Pixel* out) {
+    ui::render_row(ui::deck, ui::night, "x", ui::Role::picture, 0, 4, out, 0, &p);
+}
+// On the card's own task, which has 8 KB for this, the file system and the bus.
+void task_map(map::Viewer& viewer, map::Files& files) {
+    viewer.work(files);
 }
 void main_clock(clocks::Keeper& keeper, std::uint64_t now) {
     keeper.start(now);

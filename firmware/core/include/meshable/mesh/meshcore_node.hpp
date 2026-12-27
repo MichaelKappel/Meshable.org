@@ -111,6 +111,7 @@ public:
         bool direct{};           // text: arrived along a route (not flooded)
         bool is_new{};           // peer: first advert from them, or a new name
         std::uint8_t channel{};  // channel text: 0 Public, then as set (set_channel)
+        places::Point at{};      // peer: where they say they are, if they do (v0.1.255)
     };
     struct Peer {
         ed25519::PublicKey key{};
@@ -1579,6 +1580,7 @@ private:
         e.name = a.name;
         e.timestamp = a.timestamp;
         e.is_new = changed;
+        if (a.has_location) e.at = places::from_e6(a.lat_e6, a.lon_e6);
         push(e);
     }
 

@@ -76,7 +76,9 @@ struct Grid {
     std::uint8_t tone{ui::mint};
     bool blank{};
     unsigned brightness{75};
+    const ui::Picture* picture{};  // what picture rows show; set right before painting
     void from(const pager_app::Frame& frame) noexcept {
+        picture = nullptr;
         tier = &ui::pager_compact;
         blank = frame.blank;
         brightness = frame.brightness;
@@ -90,6 +92,7 @@ struct Grid {
     }
     // A laid-out legible page; rows beyond the tier stay unused.
     void from(const ui::Screen& screen, bool blank_screen, unsigned level) noexcept {
+        picture = nullptr;
         tier = &ui::pager_legible;
         blank = blank_screen;
         brightness = level;
@@ -190,7 +193,7 @@ public:
         if (partial_) {
             const auto count = std::min(strip_rows, std::size_t{tier.cell_h} - offset_);
             ui::render_row(tier, ui::night, std::string_view(staged_.data(), staged_.size()),
-                           staged_role_, offset_, count, strip_.data(), tone_);
+                           staged_role_, offset_, count, strip_.data(), tone_, grid.picture);
             const auto result = port_.write(row_ * tier.cell_h + offset_, count, strip_.data());
             if (result == PixelWrite::deferred) return true;
             if (result != PixelWrite::complete) return fail();

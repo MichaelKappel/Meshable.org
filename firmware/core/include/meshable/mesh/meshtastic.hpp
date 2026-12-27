@@ -23,6 +23,7 @@
 #include "sha256.hpp"
 #include "x25519.hpp"
 #include "../contacts/radio_settings.hpp"
+#include "../place/geo.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -657,24 +658,60 @@ inline std::optional<User> decode_user(const std::uint8_t* in, std::size_t n) no
     return u;
 }
 
-// meshtastic.Position: only the time (field 4), and only from a GPS receiver
-// (location_source 2 or 3), as stock firmware takes it. Where the sender is, is
-// not looked at. 0: no such time in it.
-inline std::uint32_t position_time(const std::uint8_t* in, std::size_t n) noexcept {
+// meshtastic.Position: where somebody is (v0.1.255). `bits` is how exact they
+// chose to be (places::coarse), 32 for as exact as their receiver, 0 when an
+// older version did not say.
+struct Position {
+    places::Point at{};  // not valid(): only the time, or a question
+    std::int32_t height_m{};
+    bool has_height{};
+    std::uint32_t time{};
+    std::uint8_t source{}, bits{};  // 1: entered by hand, 2: GPS, 3: GPS of a phone
+};
+inline bool decode_position(const std::uint8_t* in, std::size_t n, Position& out) noexcept {
     ProtoReader r(in, n);
-    std::uint32_t time = 0;
-    std::uint64_t source = 0;
-    unsigned field = 0, wire = 0;
+    Position p{};
+    std::uint32_t lat = 0, lon = 0;
+    std::uint64_t v = 0;
+    unsigned field = 0, wire = 0, both = 0;
     while (r.next(field, wire)) {
-        if (field == 4 && wire == 5) {
-            if (!r.fixed32(time)) break;
-        } else if (field == 5 && wire == 0) {
-            if (!r.varint(source)) break;
+        if (wire == 5 && (field == 1 || field == 2 || field == 4)) {
+            if (!r.fixed32(field == 1 ? lat : field == 2 ? lon : p.time)) return false;
+            both |= field;
+        } else if (wire == 0 && (field == 3 || field == 5 || field == 23)) {
+            if (!r.varint(v)) return false;
+            if (field == 3) {
+                p.height_m = static_cast<std::int32_t>(static_cast<std::uint32_t>(v));
+                p.has_height = true;
+            } else if (field == 5) {
+                p.source = v < 4 ? static_cast<std::uint8_t>(v) : std::uint8_t{};
+            } else {
+                p.bits = static_cast<std::uint8_t>(v > 32 ? 32 : v);
+            }
         } else if (!r.skip(wire)) {
-            break;
+            return false;
         }
     }
-    return !r.bad() && (source == 2 || source == 3) ? time : 0;
+    if (r.bad()) return false;
+    p.at = {static_cast<std::int32_t>(lat), static_cast<std::int32_t>(lon)};
+    if (!p.at.valid() || (both & 3) != 3) p.at = {};
+    out = p;
+    return true;
+}
+// The height would tell more than a coarse place is meant to, so it only goes
+// out with an exact one.
+inline constexpr std::size_t position_max = 48;
+inline std::size_t encode_position(const Position& p, std::uint8_t* out, std::size_t cap) noexcept {
+    ProtoWriter w(out, cap);
+    const auto at = places::coarse(p.at, p.bits);
+    w.field_fixed32(1, static_cast<std::uint32_t>(at.lat));
+    w.field_fixed32(2, static_cast<std::uint32_t>(at.lon));
+    if (p.has_height && p.bits >= 32)  // a negative int32 takes ten bytes, as in protobuf
+        w.field_varint(3, static_cast<std::uint64_t>(std::int64_t{p.height_m}));
+    if (p.time) w.field_fixed32(4, p.time);
+    w.field_varint(5, p.source);
+    w.field_varint(23, p.bits);
+    return w.ok() ? w.size() : 0;
 }
 
 // meshtastic.Routing: only error_reason (field 3). 0 = delivered.

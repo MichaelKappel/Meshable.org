@@ -15,6 +15,9 @@
 //  - a card brings the conversations back as they were, and sends nothing;
 //  - a device that has been told the time knows when each message came, also
 //    after a restart, and stamps its MeshCore messages with it;
+//  - a place is only ever known to those its owner chose, was really theirs at
+//    the time it says, as exact as they chose, and none goes out after the end
+//    of a sharing or a restart (v0.1.255);
 //  - once the trouble is over, everybody reaches everybody again.
 // The seed is fixed. MESHABLE_LONG_RUN_HOURS and MESHABLE_LONG_RUN_SEED make
 // it longer or different.
@@ -64,6 +67,15 @@ struct Walker : Hands<Walker> {
     std::uint64_t now = 1000, trouble_until = 0, no_network = 0;  // when none was on, last
     std::uint64_t no_bluetooth = 0;  // was off, or not yet chosen for someone, last
     int x{}, y{};
+    bool indoors{};
+    // Where they have been, and until when whom they let know: place, bits.
+    std::vector<std::pair<std::uint64_t, meshable::places::Point>> trail;
+    struct Allowed {
+        std::size_t who;  // 100: their private network
+        unsigned bits;
+        std::uint64_t from, until;
+    };
+    std::vector<Allowed> allowed;
     bool had_time{};
     std::map<std::string, unsigned> seen;  // every text a chat has shown as received
     Walker(Air& air, MeshAir& mesh, std::size_t i)
@@ -80,12 +92,15 @@ struct Walker : Hands<Walker> {
         app.reset();
         node.stop();
         core.stop();
+        for (auto& a : allowed)
+            a.until = std::min(a.until, now);  // a restart ends every sharing
         slot.emplace(own, has_card ? &card : nullptr);
         app.emplace(link, slot->ids, model, Version{0, 1, 252},
                     model == Model::pager ? pager_keys : deck_keys);
         app->attach_lora(&node);
         app->attach_meshcore(&core);
         app->attach_clock(&clock);
+        app->attach_places(nullptr);
         app->set_first_run_setup(true);
         app->set_rows(model == Model::pager ? 13 : 11);
         app->show();
@@ -173,6 +188,98 @@ struct World {
         }
     }
     unsigned loss = 8;
+    // Its own dice, so that the rest of a run stays what it was.
+    Rng dice{0x3c6ef372fe94f82bull};
+    unsigned shared{}, seen_places{}, betrayed{}, misplaced{};
+
+    // One pace is ten metres.
+    static meshable::places::Point on_earth(int x, int y) {
+        return {418781000 + y * 900, -876298000 + x * 1200};
+    }
+    std::size_t number_of(const Contact& c) const {
+        for (std::size_t i = 0; i < people; ++i)
+            if (c.card.name.view() == names[i]) return i;
+        return people;
+    }
+    // One owner lets one other know where they are, or everyone in their
+    // private network, through the pages.
+    void share() {
+        const std::size_t i = dice.below(people), to = (i + 1 + dice.below(people - 1)) % people;
+        auto& w = *all[i];
+        w.indoors = dice.below(4) == 0;
+        const bool everyone = group && !meshcore && member(i) && dice.below(3) == 0;
+        bool ok = false;
+        if (everyone) {
+            w.home();
+            ok = w.choose("Places and map") && w.choose("Share my place") &&
+                 w.choose("everyone on it");
+        } else if (open(w, to)) {
+            ok = (w.choose("Where they are") || w.choose("Places")) &&
+                 w.choose("Share my place with them");
+        }
+        const unsigned bits = std::array<unsigned, 3>{32, 15, 13}[dice.below(3)];
+        const bool live = !meshcore && w.node.running();
+        if (ok && live) {
+            ok = w.choose(bits == 32   ? "Exactly"
+                          : bits == 15 ? "The area"
+                                       : "The region") &&
+                 w.choose(dice.below(2) ? "For 1 hour" : "Once, now");
+            // The radio stopped in that moment: it goes as a message.
+            if (w.shows("Sent as a message"))
+                w.allowed.push_back({to, bits, mesh.now, mesh.now + Chat::give_up_ms});
+            const auto* s = ok && !w.shows("Four sharings") ? &w.app->place_data().shares : nullptr;
+            if (s && s->size()) {
+                std::uint64_t until = 0;
+                for (std::size_t k = 0; s->at(k); ++k)
+                    until = std::max(until, s->at(k)->until);
+                w.allowed.push_back({everyone ? 100 : to, bits, mesh.now, until});
+                ++shared;
+            }
+        } else if (ok) {
+            // As a message: it needs a place to put into it.
+            for (int k = 0; k < 3; ++k)
+                run(1000);
+            w.allowed.push_back({to, bits, mesh.now, mesh.now + Chat::give_up_ms});
+            shared += w.choose(bits == 32 ? "Exactly" : bits == 15 ? "The area" : "The region");
+        }
+        if (dice.below(3)) w.home();
+    }
+    // Everything anybody knows of another's place, against the truth.
+    void look_at_places() {
+        for (std::size_t k = 0; k < people; ++k) {
+            const auto& app = *all[k]->app;
+            const auto& book = app.state().book;
+            for (std::size_t n = 0; n < book.size(); ++n) {
+                const auto i = number_of(*book.at(n));
+                const auto* seen = app.place_data().people.find(book.at(n)->card.id);
+                if (!seen || i == people) continue;
+                ++seen_places;
+                bool may = false, right = false;
+                const auto& owner = *all[i];
+                // It can be a few minutes on its way: frames get lost; and a
+                // message waits for its receiver, so the page says "told".
+                const std::uint64_t way = seen->told ? Chat::give_up_ms : 5 * minute;
+                for (const auto& a : owner.allowed) {
+                    if (a.who != k && (a.who != 100 || !member(k))) continue;
+                    if (seen->when + 2000 < a.from || seen->when > a.until + way) continue;
+                    may = true;
+                    for (std::size_t t = 0; t < owner.trail.size(); ++t) {
+                        const auto left =
+                            t + 1 < owner.trail.size() ? owner.trail[t + 1].first : mesh.now;
+                        // What is sent may itself be a minute old.
+                        if (left + meshable::contacts::Shares::fresh_ms + way < seen->when ||
+                            owner.trail[t].first > seen->when + 2000)
+                            continue;
+                        const auto was = meshable::places::coarse(owner.trail[t].second, a.bits);
+                        right |= meshable::places::distance(was, seen->at) < 2 &&
+                                 seen->about_m == meshable::places::about_m(a.bits);
+                    }
+                }
+                betrayed += !may;
+                misplaced += may && !right;
+            }
+        }
+    }
 
     std::uint32_t truth(std::uint64_t at) const {
         return first_second + static_cast<std::uint32_t>(at / 1000);
@@ -221,6 +328,7 @@ struct World {
     void place(Walker& w, int x, int y) {
         w.x = x;
         w.y = y;
+        w.trail.emplace_back(mesh.now, on_earth(x, y));
     }
     // Everyone within 100 paces hears each other.
     void reach() {
@@ -245,6 +353,13 @@ struct World {
                     for (auto* r : {&w->mt_radio, &w->mc_radio})
                         r->dead = r->faulty = false;
                 }
+                if (mesh.now % 1000 < step_ms && !w->indoors && w->app->finder().wanted(mesh.now)) {
+                    meshable::clocks::Fix fix{};
+                    fix.at = w->trail.back().second;
+                    fix.about_m = 8;
+                    fix.satellites = 9;
+                    w->app->finder().take(fix, mesh.now);
+                }
                 w->service();
             }
             if (mesh.now / step_ms % 50 == 0) look();
@@ -253,6 +368,7 @@ struct World {
     // What everybody's chats hold now, against what was written.
     void look() {
         look_at_clocks();
+        look_at_places();
         for (std::size_t i = 0; i < people; ++i) {
             auto& w = *all[i];
             const auto& chat = w.app->chat();
@@ -262,7 +378,7 @@ struct World {
                 if (e.direction != Direction::incoming) continue;
                 const auto mark = mark_of(e);
                 ++w.seen[mark];
-                if (++now[mark] == 2) ++twice;
+                if (mark[0] != '4' && ++now[mark] == 2) ++twice;  // the same place may come again
                 const auto p = written.find(mark);
                 if (p != written.end() && p->second.second != i) ++strangers;
                 if (mark[0] == 'g' && (!member(i) || !groups(e.peer))) ++strangers;
@@ -417,6 +533,7 @@ struct World {
         return mark;
     }
     void something() {
+        if (dice.below(8) == 0) share();
         if (rng.below(25) == 0) tell_the_time();
         const std::size_t i = rng.below(people);
         auto& w = *all[i];
@@ -578,6 +695,8 @@ void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     CHECK(w.repeats == 0);
     CHECK(w.lost == 0);
     CHECK(w.mistimed == 0 && w.told > 0 && w.dated > 0);
+    CHECK(w.betrayed == 0 && w.misplaced == 0);
+    CHECK(w.shared > 2 * n && w.seen_places > 0);
     // It was a busy time.
     CHECK((w.in_group > n) == group);
     CHECK(w.publics > 5 * n && w.privates > 5 * n && w.ways > 0 && w.restarts > 0 && w.faults > 0 &&
@@ -585,15 +704,16 @@ void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     std::printf(
         "%s, %u h: %u to everyone, %u to the group, %u private, %u ways, %u restarts, %u radio "
         "faults, "
-        "%u collisions, %u Bluetooth sends; at the end %u delivered, %u given up\n",
+        "%u collisions, %u Bluetooth sends, %u places shared; at the end %u delivered, %u given "
+        "up\n",
         meshcore ? "MeshCore" : "Meshtastic", n, w.publics, w.in_group, w.privates, w.ways,
-        w.restarts, w.faults, w.mesh.collisions, w.by_bluetooth, w.delivered, w.given_up);
+        w.restarts, w.faults, w.mesh.collisions, w.by_bluetooth, w.shared, w.delivered, w.given_up);
     if (meshable_test::failures)
         std::printf(
             "  seed %llu: twice %u, strangers %u, unproven %u, endless %u, unreadable %u, "
-            "unclean %u, repeats %u, lost %u, mistimed %u\n",
+            "unclean %u, repeats %u, lost %u, mistimed %u, betrayed %u, misplaced %u\n",
             static_cast<unsigned long long>(seed), w.twice, w.strangers, w.unproven, w.endless,
-            w.unreadable, w.unclean, w.repeats, w.lost, w.mistimed);
+            w.unreadable, w.unclean, w.repeats, w.lost, w.mistimed, w.betrayed, w.misplaced);
 }
 }  // namespace
 

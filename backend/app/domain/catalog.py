@@ -40,6 +40,9 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                        'Time': 'The installer page sets the clock over USB, and a clock chip keeps it. Time in the '
                                'contacts list has the time zone, 12 or 24 hours, and setting it by hand (from '
                                'v0.1.253).',
+                       'Places and map': 'In the contacts list (from v0.1.255): where you are, where your people are, '
+                                         'sharing your place, and maps from a memory card. On the map the wheel '
+                                         'changes the scale and W, A, S, D move.',
                        'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
                                             'does not, and a two-minute walk through sound, vibration, light, '
                                             'wheel, keys, NFC and LoRa.',
@@ -88,8 +91,11 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                    'saved note. On the screen, tap a row to highlight it and tap it again '
                                    'to choose it; swipe to scroll.',
                       'Time': 'The installer page sets the clock over USB, or the GPS receiver once it sees the '
-                              'sky; only the time is read from it, not where you are. Time in the contacts list has '
+                              'sky. Time in the contacts list has '
                               'the time zone, 12 or 24 hours, and setting it by hand (from v0.1.253).',
+                      'Places and map': 'In the contacts list (from v0.1.255): where you are, where your people are, '
+                                        'sharing your place, and maps from a memory card. The trackball or a finger '
+                                        'moves the map.',
                       'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
                                            'does not, and a two-minute walk through sound, light, trackball, keys, '
                                            'touch and LoRa.',
@@ -110,7 +116,7 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
           'warning': 'Experimental firmware. The LoRa radio transmits only after you choose where you are: your messages, '
                      'answers to others, what your device passes on for them, and your name every few hours. Choose the '
                      'region that matches your antenna. On the screen, tap a row to highlight it and tap it again to '
-                     'choose it; swipe to scroll. The GPS receiver is only read for the time.',
+                     'choose it; swipe to scroll. Your place is sent only to people you choose.',
           'after': 'Release the trackball and press RST. Contacts opens first (a welcome screen the first '
                    'time): choose Pair a nearby device to pair, or roll down to Notes (RAM only). Restarting clears RAM-only notes '
                    'and, without an SD card, your messages.'}}
@@ -137,7 +143,7 @@ _PAGER_SX1262 = ('Same Pager board and pin map as the LR1121 version. From v0.1.
                  'version). Choose the region that matches your antenna: 433, 868, 915 or 920 MHz. The SX1262 has '
                  'no 2.4 GHz, so that region is not offered.')
 _DECK_SAME_BOARD = ('Same T-Deck Plus board and SX1262 radio; choose the region that matches your '
-                    'antenna and frequency. The GPS module (u-blox MIA-M10Q or L76K) is only read for the time.')
+                    'antenna and frequency. The GPS module (u-blox MIA-M10Q or L76K) gives the time and your place.')
 
 
 def _pager(key, radio, detail, **extra):

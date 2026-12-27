@@ -541,7 +541,7 @@ void every_word() {
         {Part::battery, Result::look, "Charge it"},
         {Part::clock, Result::untried, "installer page"},
         {Part::gps, Result::fails, "from your computer"},
-        {Part::gps, Result::untried, "still being looked for"},
+        {Part::gps, Result::untried, "Open Places"},
         {Part::memory, Result::look, "report the numbers"},
         {Part::start, Result::look, "restarted by itself"},
     };
