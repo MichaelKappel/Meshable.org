@@ -1,7 +1,7 @@
 // Places (v0.1.255): distance and direction, what a GPS receiver writes, when
 // it has power, sharing a place with chosen people, and the pages about it.
 #include "check.hpp"
-#include "phone_sim.hpp"
+#include "places_sim.hpp"
 #include "map_card.hpp"
 #include "map_vectors.hpp"
 #include "meshable/clock/keeper.hpp"
@@ -13,8 +13,7 @@ using namespace meshable::contacts;
 using namespace sim;
 namespace mt = meshable::mesh::meshtastic;
 namespace {
-constexpr places::Point chicago{418781000, -876298000}, milwaukee{430389000, -879065000},
-    sydney{-338688000, 1512093000};
+constexpr places::Point milwaukee{430389000, -879065000}, sydney{-338688000, 1512093000};
 constexpr places::Point at(std::int32_t lat, std::int32_t lon) {
     return {lat, lon};
 }
@@ -393,6 +392,7 @@ DeviceId id(std::uint8_t n) {
     return d;
 }
 void lists() {
+    const contacts::MyPlaces anywhere{};  // no home zone
     PeoplePlaces p;
     const std::uint64_t now = 100ull * 3600 * 1000;
     p.put(id(1), chicago, 0, 0, now);
@@ -417,50 +417,54 @@ void lists() {
     std::uint64_t t = 1000;
     const std::uint64_t hour = 3600000;
     CHECK(s.start(id(1), false, 32, hour, t) && s.running() && s.size() == 1);
-    auto* due = s.due(chicago, t);
+    auto* due = s.due(chicago, t, anywhere);
     REQUIRE(due);
     s.not_now(*due, t);
-    CHECK(!s.due(chicago, t + Shares::retry_ms - 1) && s.due(chicago, t + Shares::retry_ms));
+    CHECK(!s.due(chicago, t + Shares::retry_ms - 1, anywhere) &&
+          s.due(chicago, t + Shares::retry_ms, anywhere));
     t += Shares::retry_ms;
     const auto token = s.next_token();
     CHECK(Shares::ours(token) && !Shares::ours(1) && !Shares::ours(0xfffffff0u));
-    s.told(*due, chicago, token, t);
-    CHECK(!s.due(milwaukee, t + Shares::gap_ms - 1));              // moved, but too soon
+    s.told(*due, chicago, token, t, anywhere);
+    CHECK(!s.due(milwaukee, t + Shares::gap_ms - 1, anywhere));    // moved, but too soon
     const places::Point near{chicago.lat + 8000, chicago.lon};     // 89 m
     const places::Point far_off{chicago.lat + 9100, chicago.lon};  // 101 m
-    CHECK(!s.due(near, t + Shares::gap_ms) && s.due(far_off, t + Shares::gap_ms));
-    CHECK(!s.due(chicago, t + Shares::still_ms - 1) && s.due(chicago, t + Shares::still_ms));
+    CHECK(!s.due(near, t + Shares::gap_ms, anywhere) &&
+          s.due(far_off, t + Shares::gap_ms, anywhere));
+    CHECK(!s.due(chicago, t + Shares::still_ms - 1, anywhere) &&
+          s.due(chicago, t + Shares::still_ms, anywhere));
     s.answered(token + 1, true);
     CHECK(s.of(id(1))->state == Share::State::sent);
     s.answered(token, false);
     CHECK(s.of(id(1))->state == Share::State::failed);
     // Coarse: only another box is a move.
     CHECK(s.start(id(2), false, 13, hour, t));
-    s.told(*s.due(chicago, t), chicago, 5, t);
+    s.told(*s.due(chicago, t, anywhere), chicago, 5, t, anywhere);
     CHECK(s.of(id(2))->sent == places::coarse(chicago, 13) && s.of(id(2))->sent != chicago);
     s.stop(id(1));
-    CHECK(!s.due(far_off, t + Shares::gap_ms) && s.due(milwaukee, t + Shares::gap_ms));
+    CHECK(!s.due(far_off, t + Shares::gap_ms, anywhere) &&
+          s.due(milwaukee, t + Shares::gap_ms, anywhere));
     // A group is told less often.
     s.clear();
     CHECK(s.start(id(3), true, 32, hour, t));
-    s.told(*s.due(chicago, t), chicago, 0, t);
-    CHECK(!s.due(milwaukee, t + Shares::group_gap_ms - 1) &&
-          s.due(milwaukee, t + Shares::group_gap_ms));
+    s.told(*s.due(chicago, t, anywhere), chicago, 0, t, anywhere);
+    CHECK(!s.due(milwaukee, t + Shares::group_gap_ms - 1, anywhere) &&
+          s.due(milwaukee, t + Shares::group_gap_ms, anywhere));
     // Once: ends by itself, and the receiver is not kept on for it.
     s.clear();
     CHECK(s.start(id(4), false, 32, 0, t) && s.of(id(4))->once && s.running());
     s.service(t + Shares::once_ms - 1);
     CHECK(s.size() == 1);
-    s.told(*s.due(chicago, t), chicago, 9, t);
-    CHECK(!s.running() && !s.due(milwaukee, t + 50000) && s.size() == 1);
+    s.told(*s.due(chicago, t, anywhere), chicago, 9, t, anywhere);
+    CHECK(!s.running() && !s.due(milwaukee, t + 50000, anywhere) && s.size() == 1);
     s.service(t + Shares::done_ms);
     CHECK(!s.size());
     // Four at a time; one that is over gives its place away.
     for (std::uint8_t n = 1; n < 5; ++n)
         CHECK(s.start(id(n), false, 32, n == 2 ? 0 : hour, t));
     CHECK(!s.start(id(9), false, 32, hour, t) && s.start(id(1), false, 15, hour, t));
-    s.told(*s.due(chicago, t), chicago, 9, t);
-    s.told(*s.due(chicago, t), chicago, 9, t);
+    s.told(*s.due(chicago, t, anywhere), chicago, 9, t, anywhere);
+    s.told(*s.due(chicago, t, anywhere), chicago, 9, t, anywhere);
     CHECK(s.start(id(9), false, 32, hour, t) && s.size() == 4 && !s.of(id(2)));
     s.service(t + hour);
     CHECK(!s.size() && !s.start(id(9), false, 0, hour, t));
@@ -493,37 +497,6 @@ void message() {
     const std::uint8_t wrong[] = {0x0d, 1, 2, 3, 0x7f, 0x15, 5, 6, 7, 8};  // north of the pole
     CHECK(mt::decode_position(wrong, sizeof wrong, q) && !q.at.valid());
 }
-
-clocks::Fix fix_at(places::Point at, std::uint16_t speed = 0, std::uint16_t course = 0) {
-    clocks::Fix f{};
-    f.at = at;
-    f.about_m = 8;
-    f.height_m = 180;
-    f.satellites = 9;
-    f.speed_cm = speed;
-    f.course = course;
-    return f;
-}
-struct Two {
-    Air air;
-    Ether ether;
-    Phone a{air, ether, 0x10, Model::pager}, b{air, ether, 0x20, Model::tdeck_plus};
-    std::optional<places::Point> at_a, at_b;  // what their receivers say
-    void go(std::uint64_t ms) {
-        for (std::uint64_t t = 0; t < ms; t += 20) {
-            for (auto* p : {&a, &b}) {
-                const auto& at = p == &a ? at_a : at_b;
-                if (at && p->app->finder().wanted(p->now) && p->now % 1000 < 20)
-                    p->app->finder().take(fix_at(*at), p->now);
-            }
-            a.tick(20);
-            b.tick(20);
-        }
-    }
-    const DeviceId& who(Phone& p) { return p.app->state().book.at(0)->card.id; }
-    const Seen* seen(Phone& p) { return p.app->place_data().people.find(who(p)); }
-    const Share* share(Phone& p) { return p.app->place_data().shares.of(who(p)); }
-};
 
 void share_live() {
     Two t;
@@ -780,71 +753,6 @@ void share_as_message() {
 }
 
 // ---- the pages alone, with invented people -------------------------------------------------
-struct Crowd final : contacts::PlaceHost {
-    std::vector<Person> all;
-    std::vector<std::pair<std::string, unsigned>> messages;
-    std::size_t place_people() const noexcept override { return all.size(); }
-    Person place_person(std::size_t i) const noexcept override { return all[i]; }
-    bool ask_place(const DeviceId&) noexcept override { return false; }
-    bool message_place(const DeviceId& who, unsigned bits) noexcept override {
-        for (const auto& p : all)
-            if (p.id == who) messages.emplace_back(p.name, bits);
-        return true;
-    }
-};
-struct Pages {
-    contacts::PlacePages pages;
-    contacts::PlaceData data;
-    Crowd people;
-    std::uint64_t now{1000000};
-    ui::Page page{};
-
-    void add(const char* name, bool live, bool once, bool group = false) {
-        contacts::DeviceId id{};
-        id[0] = static_cast<std::uint8_t>(people.all.size() + 1);
-        people.all.push_back({id, name, live, once, group});
-    }
-    void look(std::uint64_t later = 0) {
-        now += later;
-        data.shares.service(now);
-        pages.service(data, people, now);
-        page = {};
-        pages.draw(page, data, people, now, {});
-    }
-    std::vector<std::string> lines() {
-        look();
-        std::vector<std::string> all;
-        ui::Screen s{};
-        ui::layout(page, s.rows.size(), s);
-        for (std::size_t i = 0; i < s.count; ++i) {
-            std::string plain;
-            for (const char* t = s.rows[i].text.data(); *t; ++t)
-                if (static_cast<unsigned char>(*t) >= 32) plain += *t;
-            all.push_back(plain);
-        }
-        return all;
-    }
-    bool shows(const std::string& text) {
-        for (const auto& l : lines())
-            if (l.find(text) != std::string::npos) return true;
-        return false;
-    }
-    void key(Key k, char c = 0) {
-        CHECK(pages.input(k, c, data, people, 13, now));
-        look();
-    }
-    // The n-th thing that can be chosen on the page.
-    void choose(unsigned n) {
-        for (int i = 0; i < 40; ++i)
-            key(Key::up);
-        for (unsigned i = 0; i < n; ++i)
-            key(Key::down);
-        key(Key::select);
-    }
-    const contacts::Share* share(std::size_t person) {
-        return data.shares.of(people.all[person].id);
-    }
-};
 void pages_alone() {
     using Page = contacts::PlacePages::Page;
     Pages t;

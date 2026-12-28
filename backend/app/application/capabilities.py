@@ -42,19 +42,19 @@ CAPABILITIES = (
     Capability('updating', 'Updating without losing anything', 'host-tested',
                'An update that kept contacts and settings has worked on the Pager. From v0.1.249 the installer looks at the device '
                'first, refuses locked chips and the wrong board, and has the chip prove with a checksum that saved data did not change. '
-               'That part was tested with the real firmware on a simulated chip, pulled cables included, not on a device.',
-               'Update both devices and read the card "Your device": is what it says right?', '/docs/device#update',
+               'From v0.1.257 the new version goes beside the old one, which comes back if the new one does not run well. '
+               'That part was tested with the real start program of the chip in an emulator, pulled cables included, not on a device.',
+               'Update both devices and leave them on for half a minute: does the page say that the device keeps the new version?', '/docs/device#update',
                'Send the install log of a T-Deck Plus or another board version.'),
     Capability('device-check', 'The device checks itself', 'host-tested',
                'From v0.1.254: every part with one word, a two-minute walk through what only a person can tell, and the same list on '
                'the installer page to copy. Tested on simulated devices that hear, shake, blink, type and tap. Not tried on a device yet.',
                'Go through it once on each device and copy the report.', '/docs/device#check',
                'Go through the check and send the report, also when everything works.'),
-    Capability('places', 'Places, sharing and maps', 'host-tested',
-               'From v0.1.255: the GPS receiver gives your place, you share it with chosen people as a sealed Meshtastic message, '
-               'and maps come from a memory card. Tested with simulated receivers, radios and cards, with files of the PMTiles '
-               'project and with maps made on this website. Not tried on a device yet; the receiver of the Pager has never been '
-               'switched on by Meshable before.',
+    Capability('places', 'Places, meeting points and maps', 'host-tested',
+               'You choose who sees your place, how exactly and how long; named points and a hidden home are there from v0.1.256. '
+               'Maps come from a memory card. From v0.1.258 devices give each other maps over Wi-Fi or Bluetooth and load a continent from this website. '
+               'Tested with simulated receivers, radios, cards and networks. Not tried on a device yet.',
                'Under the open sky, open Places and map: does it find you within two minutes?', '/docs/device#places',
                'Tell us whether the receiver answers, and how a map of your area looks.'),
     Capability('radio', 'Meshtastic and MeshCore over LoRa', 'unvalidated',

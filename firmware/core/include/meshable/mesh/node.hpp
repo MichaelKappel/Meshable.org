@@ -354,15 +354,24 @@ public:
     // Queues text for one node (direct, acknowledged) or for everyone on the
     // channel (to = broadcast). `id` is the Meshtastic packet id; retries of
     // the same message must reuse it so receivers drop duplicates.
-    bool send_text(std::uint32_t to, const char* text, std::uint32_t id,
-                   std::uint32_t token) noexcept {
+    // A line that tells a meeting point goes as a waypoint, so that the phone
+    // apps put it on their maps; `until` is when they may forget it (0: never).
+    bool send_text(std::uint32_t to, const char* text, std::uint32_t id, std::uint32_t token,
+                   std::uint32_t until = 0) noexcept {
         if (!running_ || !text || !*text || !id || !token) return false;
         if (to != meshtastic::broadcast && !valid_node(to)) return false;
-        const auto n = std::strlen(text);
         meshtastic::Data d{};
-        d.portnum = meshtastic::port_text;
-        d.payload = reinterpret_cast<const std::uint8_t*>(text);
-        d.payload_size = n;
+        std::uint8_t point[meshtastic::waypoint_max];
+        places::Meeting m{};
+        if (places::read_meeting(text, m)) {
+            d.portnum = meshtastic::port_waypoint;
+            d.payload = point;
+            d.payload_size = meshtastic::encode_waypoint(m, cfg_.node, until, point, sizeof point);
+        } else {
+            d.portnum = meshtastic::port_text;
+            d.payload = reinterpret_cast<const std::uint8_t*>(text);
+            d.payload_size = std::strlen(text);
+        }
         const bool direct = to != meshtastic::broadcast;
         return enqueue(to, d, id, token, true, false, direct && cfg_.pki);
     }
@@ -1178,9 +1187,15 @@ private:
             traced(f, h, d);
         }
         if (to_me && !replied) confirm(h, d, p.pki);
-        if (d.portnum == meshtastic::port_text && d.payload_size) {
+        places::Meeting m{};
+        const bool meeting = d.portnum == meshtastic::port_waypoint &&
+                             meshtastic::decode_waypoint(d.payload, d.payload_size, m);
+        if (meeting || (d.portnum == meshtastic::port_text && d.payload_size)) {
             Event e{EventKind::text, h.from, h.to, 0, h.id};
-            meshtastic::assign_lossy(e.text, d.payload, d.payload_size);
+            if (meeting)
+                places::write_meeting(m, e.text.chars.data(), e.text.chars.size());
+            else
+                meshtastic::assign_lossy(e.text, d.payload, d.payload_size);
             e.rssi_dbm = f.rssi_dbm;
             e.snr_db = f.snr_db;
             e.pki = p.pki;

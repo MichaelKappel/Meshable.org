@@ -51,6 +51,16 @@ inline unsigned bearing(Point a, Point b) noexcept {
                    std::cos(la) * std::sin(lb) - std::sin(la) * std::cos(lb) * std::cos(d));
     return static_cast<unsigned>(std::lround(at * 180 / pi + 360)) % 360;
 }
+// So many metres further north and east; for short ways.
+inline Point moved(Point p, double north, double east) noexcept {
+    constexpr double each = earth_m * to_radians;  // metres in 1e-7 degrees
+    const double round = std::max(std::cos(p.lat * to_radians), 0.01);
+    const double lat = std::max(-9e8, std::min(9e8, p.lat + north / each));
+    double lon = p.lon + east / each / round;
+    lon += lon > 1.8e9 ? -3.6e9 : lon < -1.8e9 ? 3.6e9 : 0;
+    return {static_cast<std::int32_t>(std::lround(lat)),
+            static_cast<std::int32_t>(std::lround(lon))};
+}
 // "north-east", and "NE" where room is short.
 inline const char* direction(unsigned degrees) noexcept {
     constexpr const char* names[] = {"north", "north-east", "east", "south-east",

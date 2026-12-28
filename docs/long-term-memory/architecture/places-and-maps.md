@@ -1,4 +1,4 @@
-# Places, sharing and maps (v0.1.255)
+# Places, sharing and maps (v0.1.255, v0.1.256)
 
 Where the device is, where people are, who is told, and the map under it. Evidence: host tests, simulated radios and cards. No device has run it.
 
@@ -14,6 +14,16 @@ Where the device is, where people are, who is told, and the map under it. Eviden
 - **Maps are only read.** One tile for each job of the card's task, after everything that has to be saved.
 - **Without a map** the same people stand on a grid with a scale.
 
+## Meeting points and the home zone (v0.1.256)
+
+- **A meeting point is a message:** `Meeting point NAME: LAT, LON`, or `Meeting point NAME: taken back`. So it is announced, kept on a card, receipted, retried and deleted like any other, on every network, and older apps can read it.
+- **On Meshtastic it is a waypoint.** `Node::send_text` makes one of such a line, and a waypoint heard becomes the line. Its number comes from the name and our node number, so the same name moves the point in the phone apps; `expire` 1 deletes it, otherwise it ends after a week; `locked_to` is our node. Unsealed ones to one person are refused like texts.
+- **Who can put one on our map:** contacts, and everybody on our own private network. A line of a stranger on a public channel stays a line. The last word of the same sender on the same name counts. After a week they leave the map; the message stays.
+- **Own points** (eight, names of up to 20 letters) and the home zone are the record `myplaces` of the identity, in the device or on its card. At its largest it fits into the 256 bytes older versions leave free on a card.
+- **The home zone** is a circle of 600 m whose middle is moved by up to 200 m by chance, so its edge says little about the door. Inside, every place told is cut to 13 bits (the region), as a sealed position and as a message, whatever was chosen; without its height. Not nothing: silence at a door says as much. The page says so before and while sharing.
+- **A record that cannot be read** may have held a zone: then everyone gets the region everywhere until the owner sets or clears it.
+- **Versions beyond 0.1.255** do not fit the one byte a contact card has: 0.1.256 is written 0, 2, 0 and read back (`Version` in `card.hpp`). Older devices show 0.2.0.
+
 ## Files
 
 | Part | File |
@@ -21,6 +31,7 @@ Where the device is, where people are, who is told, and the map under it. Eviden
 | Distance, direction, coarse places, words | `firmware/core/include/meshable/place/geo.hpp` |
 | When the receiver runs, the last place | `place/finder.hpp`, fed by `clock/keeper.hpp` and `clock/nmea.hpp` |
 | People's places and sharings | `contacts/places.hpp` |
+| Meeting points: the line, the waypoint, what is kept | `place/meeting.hpp`, `mesh/meshtastic.hpp`, `contacts/my_places.hpp` |
 | The pages | `contacts/place_pages.hpp`, `contacts/map_page.hpp` |
 | Unpacking, PNG, PMTiles | `map/inflate.hpp`, `map/png.hpp`, `map/archive.hpp` |
 | Which maps a card has, drawing a part of one | `map/viewer.hpp`, on the card's task through `native-idf/main/idf_portable.hpp` |
@@ -34,15 +45,15 @@ Where the device is, where people are, who is told, and the map under it. Eviden
 - A picture is 320 x 176 on the T-Deck Plus and 480 x 162 on the Pager. The viewer keeps 16 tiles of 128 KB in the outer memory while a map is open, and gives everything back when it is left.
 - Where no map has a tile it is taken from up to four steps coarser. Two steps beyond the finest tiles can be looked at.
 - Stack: 2,096 bytes on the card's task (limit 3,500, `tools/stack_depth.py`).
-- Program memory: about 56 KB on the Pager, 14 of them the serial driver. **5% of its partition is left.** The next large part needs the larger layout, which erases a device once and needs the owner's word.
+- Program memory: about 56 KB on the Pager, 14 of them the serial driver. Meeting points and the home zone take 10 KB more. Since v0.1.256 the partition has [3 MB](web-installer.md#more-room-for-the-program-v01256).
 - The website draws device zoom steps 7 to 15 or 16. A tile of the service (512 pixels) is four of ours. A square of 25 km is about 330 tiles from the service.
 
 ## Checks
 
-`test_places`, `test_map` (files of the reference library, and of our own website in `town_map.hpp`), `test_identity_files` (real files, every call failing once), `test_long_run` (six people share at random: nobody unchosen ever knows a place, and every place was true), fuzz targets `places` and `map-files`, `backend/tests/check_map_tiles.js`, `tools/check_map_page.py` (the page in a browser, against an invented town). Test maps: `tools/map_vectors.py`.
+`test_meeting` (waypoint bytes of the official Python classes, both networks, restart, damage, the zone from 4,000 homes), `test_places`, `test_map` (files of the reference library, and of our own website in `town_map.hpp`), `test_identity_files` (real files, every call failing once), `test_long_run` (six people share and tell meeting points at random, two hide their homes: nobody unchosen ever knows a place, every place was true, none was exact near a home), fuzz targets `places` and `map-files`, `backend/tests/check_map_tiles.js`, `tools/check_map_page.py` (the page in a browser, against an invented town). Test maps: `tools/map_vectors.py`.
 
 ## Not done
 
-Meeting points (waypoints), tracks, hiding the place around home, sending it in MeshCore adverts, a compass (the devices have none), more than four sharings. Sources: [three reports](../research/places-reports-intake.md#finding-dispositions).
+How maps get onto a card is on a page of its own since v0.1.258: [passing maps on](passing-maps-on.md#implemented-contract). Not done: tracks, meeting points for a private MeshCore channel, a signal when somebody reaches one, sending the place in MeshCore adverts, a compass (the devices have none), more than four sharings. Sources: [three reports](../research/places-reports-intake.md#finding-dispositions).
 
 Ledger entry: [Durable ledger](../../../.uai/long-term-memory.uai) (`dualmesh.places-and-maps`).

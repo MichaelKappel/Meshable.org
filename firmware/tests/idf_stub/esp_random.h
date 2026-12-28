@@ -17,3 +17,8 @@ inline void esp_fill_random(void* out, std::size_t n) {
             static_cast<std::uint8_t*>(out)[i] = ++sdk_random_stub::byte;
     if (sdk_random_stub::during_read) sdk_random_stub::during_read();
 }
+inline std::uint32_t esp_random() {
+    std::uint32_t v = 0;
+    esp_fill_random(&v, sizeof v);
+    return v;
+}

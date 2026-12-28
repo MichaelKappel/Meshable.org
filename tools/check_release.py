@@ -284,10 +284,17 @@ def step_images(c, log):
 
 
 def step_emulator(c, log):
-    """Parts of the firmware on ESP-IDF in the ESP32-S3 emulator."""
-    tree = ordinary_tree(c)
-    python(log, "tools/emulator.py", "--sdk", c.sdk, "--build", c.own / "emulator", cwd=tree,
-           user=c.user, env=sdk_environment(c))
+    """Parts of the firmware in the ESP32-S3 emulator, and what starts after interrupted updates."""
+    tree, build, programs = ordinary_tree(c), c.own / "emulator", c.own / "emulator-programs"
+    emulator = ("tools/emulator.py", "--build", build)
+    user = {"cwd": tree, "user": c.user, "env": sdk_environment(c)}
+    python(log, *emulator, "--sdk", c.sdk, **user)
+    python(log, *emulator, "--no-build", "--programs", programs, **user)
+    kept = c.work / "interrupted-updates"
+    shutil.rmtree(kept, ignore_errors=True)
+    python(log, "tools/check_installer.py", "--images", programs, "--old", programs / "old.bin",
+           "--keep", kept, cwd=c.tree)
+    python(log, *emulator, "--no-build", "--starts", kept, **user)
 
 
 def step_update(c, log):

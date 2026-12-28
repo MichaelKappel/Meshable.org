@@ -56,8 +56,21 @@ inline const char* model_name(Model m) noexcept {
     return "Meshable device";
 }
 
+// 0.1.N. A card has one byte for each part, and versions before 0.1.256 show
+// them as they are, so from 0.1.256 on the second byte counts further: 0.1.256
+// is written 0, 2, 0 and read back as what it is.
 struct Version {
-    std::uint8_t major{}, minor{}, patch{};
+    std::uint8_t major{}, minor{};
+    std::uint16_t patch{};
+    std::uint8_t minor_byte() const noexcept {
+        return static_cast<std::uint8_t>(minor + (patch >> 8));
+    }
+    std::uint8_t patch_byte() const noexcept { return static_cast<std::uint8_t>(patch); }
+    void read(std::uint8_t second, std::uint8_t third) noexcept {
+        const bool further = major == 0 && second > 1;
+        minor = further ? std::uint8_t{1} : second;
+        patch = static_cast<std::uint16_t>(third + (further ? (second - 1) * 256 : 0));
+    }
     bool operator==(const Version& o) const noexcept {
         return major == o.major && minor == o.minor && patch == o.patch;
     }
@@ -163,8 +176,8 @@ inline std::size_t encode(const Card& c, std::uint8_t* out, std::size_t capacity
     w.bytes(c.id.data(), c.id.size());
     w.u8(static_cast<std::uint8_t>(c.model));
     w.u8(c.firmware.major);
-    w.u8(c.firmware.minor);
-    w.u8(c.firmware.patch);
+    w.u8(c.firmware.minor_byte());
+    w.u8(c.firmware.patch_byte());
     w.u8(static_cast<std::uint8_t>(c.name.size()));
     w.bytes(c.name.chars.data(), c.name.size());
     detail::put_settings(w, c.settings);
@@ -184,15 +197,16 @@ inline std::size_t encode(const Card& c, std::uint8_t* out, std::size_t capacity
 inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t size) noexcept {
     if (!data || size > card_max) return std::nullopt;
     Reader r(data, size);
-    std::uint8_t m{}, c{}, version{}, flags{}, model{}, len{};
+    std::uint8_t m{}, c{}, version{}, flags{}, model{}, len{}, second{}, third{};
     Card card{};
     if (!r.u8(m) || !r.u8(c) || m != 'M' || c != 'C' || !r.u8(version) || version != card_version ||
         !r.u8(flags) || !r.bytes(card.id.data(), card.id.size()) || !r.u8(model) ||
-        !r.u8(card.firmware.major) || !r.u8(card.firmware.minor) || !r.u8(card.firmware.patch) ||
-        !r.u8(len) || len == 0 || len > name_max)
+        !r.u8(card.firmware.major) || !r.u8(second) || !r.u8(third) || !r.u8(len) || len == 0 ||
+        len > name_max)
         return std::nullopt;
     const auto* name = r.take(len);
     if (!name || !printable(name, len) || is_zero(card.id)) return std::nullopt;
+    card.firmware.read(second, third);
     card.model = model == 1 || model == 2 ? static_cast<Model>(model) : Model::unknown;
     std::memcpy(card.name.chars.data(), name, len);
     if (!detail::get_settings(r, card.settings, &card.node, &card.meshcore_key))

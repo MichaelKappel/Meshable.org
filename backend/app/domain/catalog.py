@@ -42,7 +42,8 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                'v0.1.253).',
                        'Places and map': 'In the contacts list (from v0.1.255): where you are, where your people are, '
                                          'sharing your place, and maps from a memory card. On the map the wheel '
-                                         'changes the scale and W, A, S, D move.',
+                                         'changes the scale, W, A, S, D move, and N keeps the spot in the middle '
+                                         '(from v0.1.256).',
                        'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
                                             'does not, and a two-minute walk through sound, vibration, light, '
                                             'wheel, keys, NFC and LoRa.',
@@ -95,7 +96,7 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                               'the time zone, 12 or 24 hours, and setting it by hand (from v0.1.253).',
                       'Places and map': 'In the contacts list (from v0.1.255): where you are, where your people are, '
                                         'sharing your place, and maps from a memory card. The trackball or a finger '
-                                        'moves the map.',
+                                        'moves the map; N keeps the spot in the middle (from v0.1.256).',
                       'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
                                            'does not, and a two-minute walk through sound, light, trackball, keys, '
                                            'touch and LoRa.',

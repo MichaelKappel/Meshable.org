@@ -10,7 +10,8 @@ Shared knowledge: see [architecture](architecture.uai), [decisions](decisions.ua
 - One root ZIP; host overlays, `.htaccess` registration and `meshable-private/` on the host stay untouched. A failed host build version is never replayed.
 - One network at a time, client behaviour, no automatic bridge, no resend of a message whose fate is uncertain. No power or region change before a regulatory review of report A10.
 - Nothing slower than a few milliseconds in the screen loop: on the Pager a gap of 100 ms in reading wheel and keys counts as a fault, and v234 stopped on it. Keys, signatures and card files belong on the worker or card task.
-- The deepest call chain stays inside the limits of `tools/stack_depth.py`; large buffers are members, not locals. The Pager image must fit its 1 MB partition.
+- The deepest call chain stays inside the limits of `tools/stack_depth.py`; large buffers are members, not locals. The program has two places of 3 MB on both devices (`firmware/native-idf/partitions.txt`; the host builder accepts no more). A later layout keeps `nvs` at 0x9000 with 24 KB and `ota_0` at 0x10000 and adds the one before to `FORMER` in `device-check.js`: then no device is erased.
+- **An update can be undone by the bootloader**, and both versions use the same saved data. So a version that changes a saved format writes the new one only after it is kept (15 s after the first screen), or in a way the version before still reads. Nothing may restart the device on purpose in its first 15 s.
 - Received bytes, tags, cards and saved records are untrusted: check every length against what is there, reset the output on failure.
 - An SD card is a complete identity; a card that cannot be read is never written. No formatting without a typed confirmation.
 - Touch is two-step on every screen. Screen off and Energy Saver never stop messages.

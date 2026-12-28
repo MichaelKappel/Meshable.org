@@ -7,6 +7,7 @@
 #include "meshable/mesh/node.hpp"
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -103,6 +104,7 @@ struct Phone : Hands<Phone> {
         ether.radios.push_back(&mc_radio);
         boot();
     }
+    std::function<void(App&)> at_start;  // what the device does before the first loop
     void boot() {
         check.reset();
         app.reset();
@@ -120,6 +122,7 @@ struct Phone : Hands<Phone> {
         app->set_first_run_setup(true);
         app->set_rows(model == Model::pager ? 13 : 11);
         app->show();
+        if (at_start) at_start(*app);
         app->service(now);
     }
     // Restarts from its own record with LoRa on the US network everyone uses.

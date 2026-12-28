@@ -18,6 +18,7 @@ struct Mark {
     enum class Kind : std::uint8_t {
         me,      // a ring
         person,  // a disc with initials
+        point,   // a flag: a place with a name
         middle   // a fine cross: what the keys zoom into
     };
     Kind kind{};
@@ -28,7 +29,7 @@ struct Mark {
 };
 
 struct Picture {
-    static constexpr std::size_t max_marks = 20;
+    static constexpr std::size_t max_marks = 36;
     std::uint16_t width{}, height{};
     const Pixel* base{};                // width * height pixels, or null: only the grid
     std::int32_t base_x{}, base_y{};    // where its corner is now; it may still move in
@@ -38,7 +39,7 @@ struct Picture {
     std::size_t mark_count{};
     char scale[12]{};  // "500 m", and how wide that is
     std::uint16_t scale_px{};
-    bool credit{};  // names who made the map
+    const char* credit{};  // who made the map
 
     void add(const Mark& m) noexcept {
         if (mark_count < max_marks) marks[mark_count++] = m;
@@ -50,7 +51,7 @@ struct Picture {
         for (const auto v : {base_x, base_y, world_x, world_y})
             mix_in(static_cast<std::uint32_t>(v));
         mix_in(base_number * 2 + (base != nullptr));
-        mix_in(scale_px * 2u + credit);
+        mix_in(scale_px * 2u + (credit ? static_cast<unsigned char>(credit[0]) : 0u));
         for (std::size_t i = 0; i < mark_count; ++i) {
             const auto& m = marks[i];
             mix_in(static_cast<std::uint32_t>(m.kind) << 9 | m.hue * 2u | m.chosen);
@@ -123,6 +124,16 @@ inline void paint_mark(Strips& s, const Mark& m, const Font& f, const Theme& t) 
         return;
     }
     const int r = f.height / 2 + 3, w = static_cast<int>(std::strlen(m.text)) * f.width;
+    if (m.kind == Mark::Kind::point && !m.chosen) {
+        // A flag whose pole stands on the spot, with the first letter on it.
+        s.box(m.x - 1, m.y - 25, m.x + 14, m.y - 9, dark);
+        s.box(m.x - 2, m.y - 25, m.x + 3, m.y + 2, dark);
+        s.box(m.x - 1, m.y - 24, m.x + 2, m.y + 1, light);
+        s.box(m.x + 2, m.y - 24, m.x + 13, m.y - 10, t.hue(m.hue));
+        const char one[2] = {m.text[0], 0};
+        s.words(m.x + 4, m.y - 25, one, text8x16, dark);
+        return;
+    }
     if (m.chosen) {
         // The name above a pin whose point is the place.
         const int y = m.y - f.height - 12;
@@ -167,7 +178,7 @@ inline void paint_picture(const Picture& p, const Theme& theme, const Font& font
         s.box(5, bottom - 6, 5 + w, bottom - 4, theme.text);
         s.plate(4, bottom, p.scale, font, theme);
     }
-    if (p.credit) s.plate(p.width, p.height - 18, "(c) OpenStreetMap", text8x16, theme);
+    if (p.credit) s.plate(p.width, p.height - 18, p.credit, text8x16, theme);
 }
 
 // The rows of a screen that show a picture, and what each of them carries.

@@ -76,6 +76,13 @@ struct Walker : Hands<Walker> {
         std::uint64_t from, until;
     };
     std::vector<Allowed> allowed;
+    // Where they live, if they hide it, and every meeting point they told.
+    std::optional<meshable::places::Point> lives;
+    struct Point {
+        std::size_t who;
+        meshable::places::Meeting what;
+    };
+    std::vector<Point> points;
     bool had_time{};
     std::map<std::string, unsigned> seen;  // every text a chat has shown as received
     Walker(Air& air, MeshAir& mesh, std::size_t i)
@@ -191,6 +198,55 @@ struct World {
     // Its own dice, so that the rest of a run stays what it was.
     Rng dice{0x3c6ef372fe94f82bull};
     unsigned shared{}, seen_places{}, betrayed{}, misplaced{};
+    unsigned seen_points{}, near_home{};
+
+    // Two of the six hide where they live, one with a card and one without.
+    void hide(std::size_t i) {
+        auto& w = *all[i];
+        place(w, 130, 60);
+        w.indoors = false;
+        CHECK(w.choose("Places and map"));
+        run(3000);
+        CHECK(w.choose("Where am I?") && w.choose("Hide my place around here") &&
+              w.shows("Home zone: others get the region."));
+        w.lives = w.trail.back().second;
+        w.home();
+        place(w, 0, 0);
+        reach();
+    }
+    // A meeting point for somebody, moved now and then, or taken back.
+    void meet() {
+        const std::size_t i = dice.below(people), to = (i + 1 + dice.below(people - 1)) % people;
+        auto& w = *all[i];
+        auto& host = w.app->place_host();
+        const bool everyone = group && !meshcore && member(i) && dice.below(3) == 0;
+        meshable::places::Meeting m{};
+        m.call(std::array<const char*, 3>{"Mill", "Car", "Camp 2"}[dice.below(3)]);
+        if (dice.below(5)) m.at = on_earth(static_cast<int>(dice.below(260)), 7);
+        for (std::size_t k = 0; k < host.place_people(); ++k) {
+            const auto p = host.place_person(k);
+            if (p.group ? !everyone : everyone || std::string(p.name) != names[to]) continue;
+            if (host.tell(p.id, m)) w.points.push_back({everyone ? 100 : to, m});
+        }
+        w.service();  // the main loop puts it on the card
+    }
+    void look_at_points() {
+        for (std::size_t k = 0; k < people; ++k) {
+            PlaceHost::Told known[8];
+            const auto n = all[k]->app->place_host().meetings(known, 8);
+            for (std::size_t j = 0; j < n; ++j) {
+                ++seen_points;
+                bool said = false;
+                for (std::size_t i = 0; i < people; ++i)
+                    for (const auto& p : all[i]->points)
+                        said |= known[j].from.view() == names[i] &&
+                                (p.who == k || (p.who == 100 && member(k))) &&
+                                std::strcmp(p.what.name, known[j].what.name) == 0 &&
+                                meshable::places::distance(p.what.at, known[j].what.at) < 2;
+                betrayed += !said;
+            }
+        }
+    }
 
     // One pace is ten metres.
     static meshable::places::Point on_earth(int x, int y) {
@@ -256,6 +312,11 @@ struct World {
                 ++seen_places;
                 bool may = false, right = false;
                 const auto& owner = *all[i];
+                // Nothing ever says exactly where they are around where they live.
+                constexpr unsigned region = 13;
+                if (owner.lives && !seen->about_m &&
+                    meshable::places::distance(*owner.lives, seen->at) < 395)
+                    ++betrayed;
                 // It can be a few minutes on its way: frames get lost; and a
                 // message waits for its receiver, so the page says "told".
                 const std::uint64_t way = seen->told ? Chat::give_up_ms : 5 * minute;
@@ -270,9 +331,18 @@ struct World {
                         if (left + meshable::contacts::Shares::fresh_ms + way < seen->when ||
                             owner.trail[t].first > seen->when + 2000)
                             continue;
-                        const auto was = meshable::places::coarse(owner.trail[t].second, a.bits);
-                        right |= meshable::places::distance(was, seen->at) < 2 &&
-                                 seen->about_m == meshable::places::about_m(a.bits);
+                        // At home it is the region; near the edge of that zone, which
+                        // only their device knows, it is either.
+                        const auto& spot = owner.trail[t].second;
+                        const double off =
+                            owner.lives ? meshable::places::distance(*owner.lives, spot) : 1e9;
+                        near_home += off < 395;
+                        for (const unsigned bits : {a.bits, std::min(a.bits, region)}) {
+                            if (bits == a.bits ? off < 395 && a.bits > region : off > 805) continue;
+                            const auto was = meshable::places::coarse(spot, bits);
+                            right |= meshable::places::distance(was, seen->at) < 2 &&
+                                     seen->about_m == meshable::places::about_m(bits);
+                        }
                     }
                 }
                 betrayed += !may;
@@ -369,6 +439,7 @@ struct World {
     void look() {
         look_at_clocks();
         look_at_places();
+        look_at_points();
         for (std::size_t i = 0; i < people; ++i) {
             auto& w = *all[i];
             const auto& chat = w.app->chat();
@@ -378,7 +449,8 @@ struct World {
                 if (e.direction != Direction::incoming) continue;
                 const auto mark = mark_of(e);
                 ++w.seen[mark];
-                if (mark[0] != '4' && ++now[mark] == 2) ++twice;  // the same place may come again
+                // The same place may come again.
+                if (mark[0] != '4' && mark != "taken back" && ++now[mark] == 2) ++twice;
                 const auto p = written.find(mark);
                 if (p != written.end() && p->second.second != i) ++strangers;
                 if (mark[0] == 'g' && (!member(i) || !groups(e.peer))) ++strangers;
@@ -534,6 +606,7 @@ struct World {
     }
     void something() {
         if (dice.below(8) == 0) share();
+        if (dice.below(12) == 0) meet();
         if (rng.below(25) == 0) tell_the_time();
         const std::size_t i = rng.below(people);
         auto& w = *all[i];
@@ -549,6 +622,7 @@ struct World {
             w.home();
         } else if (what < 88) {
             place(w, static_cast<int>(rng.below(260)), static_cast<int>(rng.below(120)));
+            if (w.lives && dice.below(3) == 0) place(w, 130 + static_cast<int>(dice.below(9)), 60);
             reach();
         } else if (what < 92) {
             w.home();
@@ -668,6 +742,8 @@ struct World {
 void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     World w(meshcore, seed);
     w.run(3 * minute);  // first announcements
+    for (const std::size_t i : {0u, 3u})
+        w.hide(i);
     if (group) w.make_the_group();
     const auto end = w.mesh.now + n * 60 * minute;
     while (w.mesh.now < end) {
@@ -696,7 +772,7 @@ void hours(bool meshcore, bool group, unsigned n, std::uint64_t seed) {
     CHECK(w.lost == 0);
     CHECK(w.mistimed == 0 && w.told > 0 && w.dated > 0);
     CHECK(w.betrayed == 0 && w.misplaced == 0);
-    CHECK(w.shared > 2 * n && w.seen_places > 0);
+    CHECK(w.shared > 2 * n && w.seen_places > 0 && w.seen_points > 0 && w.near_home > 0);
     // It was a busy time.
     CHECK((w.in_group > n) == group);
     CHECK(w.publics > 5 * n && w.privates > 5 * n && w.ways > 0 && w.restarts > 0 && w.faults > 0 &&

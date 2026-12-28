@@ -24,10 +24,12 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -81,6 +83,18 @@ DIR* card_opendir(const char* p) {
     if (card::fails()) return errno = EIO, nullptr;
     return ::opendir(card::path(p).c_str());
 }
+int card_stat(const char* p, struct stat* out) {
+    if (card::fails()) return errno = EIO, -1;
+    return ::stat(card::path(p).c_str(), out);
+}
+int card_rename(const char* a, const char* b) {
+    if (card::fails()) return errno = EIO, -1;
+    return ::rename(card::path(a).c_str(), card::path(b).c_str());
+}
+int card_unlink(const char* p) {
+    if (card::fails()) return errno = EIO, -1;
+    return ::unlink(card::path(p).c_str());
+}
 // The driver's POSIX calls go through the card above (members with the same
 // names are renamed alike, which changes nothing).
 #define open card_open
@@ -90,7 +104,11 @@ DIR* card_opendir(const char* p) {
 #define fsync card_fsync
 #define close card_close
 #define opendir card_opendir
+#define stat(path, out) card_stat(path, out)  // the calls, not the struct
+#define rename(from, to) card_rename(from, to)
+#define unlink(path) card_unlink(path)
 #include "../native-idf/main/idf_portable.hpp"
+#include "meshable/map/mover.hpp"
 #undef open
 #undef mkdir
 #undef read
@@ -98,6 +116,9 @@ DIR* card_opendir(const char* p) {
 #undef fsync
 #undef close
 #undef opendir
+#undef stat
+#undef rename
+#undef unlink
 
 namespace fs = std::filesystem;
 namespace mc = meshable::contacts;
@@ -664,6 +685,214 @@ void maps_on_a_card() {
     maps.card_out();
     maps.card_close();
 }
+// ---- a map for another card (v0.1.258) -------------------------------------------
+struct Copier {
+    meshable::map::Viewer maps;
+    meshable::map::Passing pass;
+    Device d;
+    Copier() {
+        d.service.attach_viewer(&maps);
+        d.service.attach_maps(&pass.share, &pass.copy);
+        maps.card_in();
+        pass.share.card_in();
+        maps.look();
+        d.run(2000);
+    }
+    meshable::map::Copy& copy() { return pass.copy; }
+    using Step = meshable::map::Copy::Step;
+    bool until(Step step, unsigned ms = 20000) {
+        for (unsigned t = 0; t < ms && copy().step() != step; t += 100)
+            d.run(100);
+        return copy().step() == step;
+    }
+    void begin() {
+        meshable::map::Shelf s{};
+        maps.shelf(s);
+        REQUIRE(s.size == 1);
+        copy().begin(s.at[0]);
+    }
+};
+void put_map(const char* path) {
+    namespace v = map_vectors;
+    const auto file = fs::path(card::root) / path;
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(v::archive_split), sizeof v::archive_split);
+}
+// Two cards with an identity each; the first has a map and is in.
+std::pair<std::string, std::string> two_cards(const char* name, std::uint8_t serial) {
+    const std::string other = std::string(name) + "-other", own = name;
+    healthy();
+    for (const auto& [card, number, key] :
+         {std::tuple{other, serial + 1, 9}, std::tuple{own, serial + 0, 5}}) {
+        insert(card, static_cast<std::uint8_t>(number));
+        Device d;
+        CHECK(d.save(static_cast<std::uint8_t>(key)));
+        d.run(3000);
+        CHECK(!d.ids.dirty());
+    }
+    put_map("MESHABLE/MAPS/Old town.pmtiles");
+    return {own, other};
+}
+std::map<std::string, Bytes> everything(const std::string& name) {
+    std::map<std::string, Bytes> out;
+    for (const auto& f : fs::recursive_directory_iterator(base / name))
+        if (f.is_regular_file()) {
+            std::ifstream in(f.path(), std::ios::binary);
+            out[fs::relative(f.path(), base / name).string()] =
+                Bytes{std::istreambuf_iterator<char>(in), {}};
+        }
+    return out;
+}
+void a_map_for_another_card() {
+    using Step = Copier::Step;
+    const auto [own, other] = two_cards("copy", 40);
+    const auto guest_before = everything(other);
+    Copier c;
+    REQUIRE(c.maps.maps() == meshable::map::Viewer::Maps::some);
+    c.begin();
+    REQUIRE(c.until(Step::to_other));
+    remove_card();
+    c.d.run(4000);
+    // The device stays who it is, and what is saved now waits.
+    CHECK(c.d.secret() == 5 && c.d.ids.identity() == Identity::card && c.copy().guests());
+    CHECK(c.maps.maps() == meshable::map::Viewer::Maps::no_card);
+    CHECK(c.d.save(6));
+    c.d.run(1000);
+    healthy();
+    insert(other, 41);
+    REQUIRE(c.until(Step::to_own));
+    CHECK(c.d.secret() == 6 && c.d.ids.dirty());
+    c.d.run(4000);
+    auto guest = everything(other);
+    CHECK(guest.count("MESHABLE/MAPS/Old town.pmtiles") == 1 &&
+          guest["MESHABLE/MAPS/Old town.pmtiles"] ==
+              everything(own)["MESHABLE/MAPS/Old town.pmtiles"]);
+    guest.erase("MESHABLE/MAPS/Old town.pmtiles");
+    CHECK(guest == guest_before);  // nothing else was touched
+    remove_card();
+    c.d.run(3000);
+    CHECK(c.copy().step() == Step::to_own && c.d.secret() == 6);
+    healthy();
+    insert(own, 40);
+    REQUIRE(c.until(Step::done));
+    CHECK(!c.copy().guests());
+    c.copy().stop();
+    c.d.run(5000);
+    CHECK(c.d.secret() == 6 && !c.d.ids.dirty() && c.d.ids.identity() == Identity::card);
+    CHECK(c.maps.maps() == meshable::map::Viewer::Maps::some ||
+          c.maps.maps() == meshable::map::Viewer::Maps::looking);
+    CHECK(reread() == 6);
+    insert(other, 41);
+    CHECK(reread() == 9);
+}
+// The own card comes back from another device that has used it: what it says
+// now counts, and nothing older is written over it.
+void own_card_used_elsewhere() {
+    using Step = Copier::Step;
+    const auto [own, other] = two_cards("lent", 44);
+    Copier c;
+    c.begin();
+    REQUIRE(c.until(Step::to_other));
+    remove_card();
+    c.d.run(3000);
+    CHECK(c.d.save(7));  // here, too
+    healthy();
+    insert(own, 44);
+    {
+        Device elsewhere;
+        CHECK(elsewhere.secret() == 5 && elsewhere.save(8));
+        elsewhere.run(3000);
+    }
+    c.d.run(5000);
+    CHECK(c.d.secret() == 8 && c.d.ids.identity() == Identity::card);
+    c.d.run(5000);
+    CHECK(reread() == 8);
+}
+// Given up with the other card in: it is a card like any other then, with the
+// identity that is on it. And with none in: the device's own.
+void copying_given_up() {
+    using Step = Copier::Step;
+    const auto [own, other] = two_cards("stop", 48);
+    {
+        Copier c;
+        c.begin();
+        REQUIRE(c.until(Step::to_other));
+        remove_card();
+        c.d.run(3000);
+        healthy();
+        insert(other, 49);
+        REQUIRE(c.until(Step::to_own));
+        c.copy().stop();
+        c.d.run(8000);
+        CHECK(c.d.secret() == 9 && c.d.ids.identity() == Identity::card);
+    }
+    healthy();
+    insert(own, 48);
+    {
+        Copier c;
+        c.begin();
+        REQUIRE(c.until(Step::to_other));
+        remove_card();
+        c.d.run(3000);
+        c.copy().stop();
+        c.d.run(8000);
+        CHECK(c.d.ids.identity() == Identity::device);
+        healthy();
+        insert(own, 48);
+        c.d.run(8000);
+        CHECK(c.d.secret() == 5 && c.d.ids.identity() == Identity::card);
+    }
+}
+// Every call to either card fails once, and the power of the other one fails
+// after any number of bytes: both identities stay whole, and what is on the
+// other card is the whole map or none.
+void copying_with_failures() {
+    using Step = Copier::Step;
+    const auto cards = two_cards("fail", 52);
+    const auto& own = cards.first;
+    const auto& other = cards.second;
+    const auto before = everything(other);
+    const auto whole = everything(own)["MESHABLE/MAPS/Old town.pmtiles"];
+    const auto round = [&](auto trouble) {
+        healthy();
+        fs::remove(base / other / "MESHABLE/MAPS/Old town.pmtiles");
+        insert(own, 52);
+        Copier c;
+        if (c.maps.maps() != meshable::map::Viewer::Maps::some) return;
+        c.begin();
+        (void)c.until(Step::to_other, 3000);
+        remove_card();
+        c.d.run(3000);
+        healthy();
+        insert(other, 53);
+        trouble();
+        for (int i = 0; i < 60 && c.copy().step() != Step::to_own; ++i)
+            c.d.run(100);
+        healthy();
+        remove_card();
+        c.d.run(3000);
+        healthy();
+        insert(own, 52);
+        c.d.run(4000);
+        CHECK(c.d.secret() == 5);
+        c.copy().stop();
+        auto now = everything(other);
+        const auto map = now.find("MESHABLE/MAPS/Old town.pmtiles");
+        CHECK(map == now.end() || map->second == whole);
+        if (map != now.end()) now.erase(map);
+        now.erase("MESHABLE/MAPS/COMING.PRT");  // the next one that copies takes it away
+        CHECK(now == before);
+    };
+    for (int at = 0; at < 40; ++at)
+        round([at] {
+            card::calls = 0;
+            card::fail_at = at;
+        });
+    for (long bytes = 1; bytes < static_cast<long>(whole.size()); bytes += 997)
+        round([bytes] { card::power = bytes; });
+    healthy();
+}
 }  // namespace
 
 int main() {
@@ -682,6 +911,10 @@ int main() {
     conversations_survive_a_failed_write();
     conversation_files_gone_wrong();
     maps_on_a_card();
+    a_map_for_another_card();
+    own_card_used_elsewhere();
+    copying_given_up();
+    copying_with_failures();
     life_of_a_card(true);
     fs::remove_all(base);
     return meshable_test::summary("identity_files");

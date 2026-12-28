@@ -84,7 +84,8 @@
     if(latestBuild)renderBuild(latestBuild);
   }
   // What the device showed since "Monitor USB" or the last install (v0.1.245).
-  let watch={ready:false,unasked:0,advised:false};
+  let installed='';  // the version this page has just written, while it follows the start
+  let watch={ready:false,unasked:0,advised:false,undone:false};
   function advise() {
     if (watch.advised) return;
     watch.advised=true;
@@ -100,12 +101,24 @@
     // A part that fails is no failure of the installation: the card says it.
     window.deviceHealth?.take(text);
     const poor = /\bmeshable: Check: \w+ (fails|look)\b/.test(text);
-    line('DEVICE',text,failure?'error':ready||set?'ok':unasked||poor||/warn/i.test(text)?'warn':'');
+    // Whether the new version is kept or the device went back (v0.1.257).
+    const program = text.match(/\bmeshable: Program: (.+)/)?.[1] || '';
+    const kept = /runs well and is kept/.test(program);
+    // A version from before that one says only which it is, in its report.
+    const runs = text.match(/\bmeshable: Check: Meshable (\d+\.\d+\.\d+) on /)?.[1];
+    const undone = !watch.undone && (/did not (run well|start)/.test(program) || !!(installed && runs && runs !== installed));
+    line('DEVICE',text,failure?'error':ready||set||kept?'ok':undone||unasked||poor||/warn/i.test(text)?'warn':'');
     if (unasked) { watch.unasked++; advise(); }
+    if (undone) {
+      watch.undone=watch.advised=true;
+      line('HELP','The new version did not run well on this device, so it went back to the one before. Contacts and settings are still there. Please copy this log and report it.','warn');
+    }
     if (failure) stage(-1,'Device reported a fault · see log',0);
+    else if (undone && watch.ready) stage(-1,'Back on the old version · see log',0);
+    else if (kept) stage(stopWatch ? 6 : -1,'The device keeps the new version',100);
     else if (ready) {
       watch.ready=true;
-      stage(stopWatch ? 6 : -1,watch.unasked?'Running again after a restart · see log':'Meshable reported display ready',100);
+      stage(stopWatch ? 6 : -1,watch.undone?'Back on the old version · see log':watch.unasked?'Running again after a restart · see log':'Meshable reported display ready',100);
     }
     else if (/waiting for download/i.test(text)) stage(-1,'Download mode · release BOOT and tap RST',0);
   }
@@ -181,7 +194,7 @@
   const reconnectLimit = 6;
   async function listen(port, afterWrite=false) {
     stopping = false; stopWatch = afterWrite;
-    watch={ready:false,unasked:0,advised:false};
+    watch={ready:false,unasked:0,advised:false,undone:false};
     window.deviceHealth?.reset();
     let closing = 'Port closed. Choose Monitor USB to reconnect.', drops = 0;
     if (afterWrite) closing = 'Boot log closed.';
@@ -213,12 +226,13 @@
       stage(-1,afterWrite?'Installed and verified · check the device screen':'Monitor closed',0);
   }
   // Called once all images are verified: reset, then follow the device.
-  async function restartAndWatch(port, reset) {
+  async function restartAndWatch(port, reset, version='') {
     stage(5,'Installed · restarting the device',0);
     line('RESET','Restarting the device. USB disconnects briefly; that is normal.');
     await reset();
     const next = await waitForPort(port, 8000) || port;
-    await listen(next, true);
+    installed = version;
+    try { await listen(next, true); } finally { installed = ''; }
   }
   monitor.onclick = async () => {
     if (reader || (busy && !monitor.disabled)) {  // reading, or waiting for the port to return

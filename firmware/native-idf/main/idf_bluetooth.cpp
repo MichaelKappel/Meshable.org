@@ -4,11 +4,16 @@
 #include <atomic>
 #include <cstring>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "idf_random.hpp"
+#include "meshable/map/ring.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "host/ble_hs.h"
+#include "host/ble_l2cap.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -64,7 +69,7 @@ enum class State : std::uint8_t { off, starting, on, stopping };
 std::atomic<State> state{State::off};
 
 // ---- queues between the UI task and the host task -------------------------
-enum class Op : std::uint8_t { publish, trust, discover, pair, confirm, send, forget };
+enum class Op : std::uint8_t { publish, trust, discover, pair, confirm, send, forget, stream };
 struct Command {
     Op op{};
     bool flag{};
@@ -83,7 +88,7 @@ std::uint8_t event_buffer[event_depth * sizeof(Event)];
 QueueHandle_t commands{}, events{};
 
 // ---- host-task state (touched only on the NimBLE host task) ------------------
-enum class Kind : std::uint8_t { free, pair_out, pair_in, send_out, incoming };
+enum class Kind : std::uint8_t { free, pair_out, pair_in, send_out, incoming, stream_out };
 enum class Step : std::uint8_t {
     idle,
     securing,
@@ -228,6 +233,7 @@ void watch_inbound() noexcept {
 }
 
 int gap_event(ble_gap_event* event, void* arg);
+void stream_unreachable() noexcept;  // the connection a stream needs is not there
 
 void advertise() noexcept {
     if (state.load() != State::on) return;
@@ -294,12 +300,14 @@ void closed(Conn& c, bool was_open) noexcept {
         const auto a = to(c.peer);
         ble_store_util_delete_peer(&a);
     }
+    const bool stream = c.kind == Kind::stream_out;
     release(c);
+    if (stream) stream_unreachable();
 }
 
 void finish(Conn& c) noexcept {
     c.done = true;
-    if (c.ours)
+    if (c.ours && c.kind != Kind::stream_out)  // that one stays for the stream
         ble_gap_terminate(c.handle, BLE_ERR_REM_USER_CONN_TERM);
     else {
         c.sending = false;
@@ -519,7 +527,8 @@ int access(std::uint16_t handle, std::uint16_t, ble_gatt_access_ctxt* ctxt, void
         return 0;
     }
     // inbox: a message from a trusted contact
-    if (c->kind != Kind::incoming && !(c->kind == Kind::send_out && is_trusted(c->peer)))
+    if (c->kind != Kind::incoming &&
+        !((c->kind == Kind::send_out || c->kind == Kind::stream_out) && is_trusted(c->peer)))
         return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
     if (!is_trusted(c->peer)) return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
     const auto frame = decode_frame(buffer, len);
@@ -559,6 +568,202 @@ void on_disc(const ble_gap_disc_desc& d) noexcept {
     scratch.peer = a;
     scratch.name = name;
     emit(scratch);
+}
+
+// ---- a stream for maps (v0.1.258) -------------------------------------------------
+// An L2CAP channel with credits to one contact, over a connection that is
+// encrypted and authenticated like that of a message. The card's task puts and
+// takes bytes in two rings; everything of NimBLE happens here, on the host task.
+//
+// Every packet has the full size, with the number of bytes that count in front.
+// NimBLE ends a channel whose other side begins a packet while no buffer waits
+// for it, and only a full packet uses up all credits: this way nothing can be
+// begun before this side says so again.
+constexpr std::uint16_t stream_psm = 0x00c5, stream_packet = 2048, stream_head = 2;
+constexpr std::uint16_t stream_load = stream_packet - stream_head;
+constexpr std::uint32_t stream_room = 16 * 1024;
+constexpr unsigned stream_buffers = 3;  // one coming, one going, one between
+enum class Flow : std::uint8_t {
+    closed,
+    waiting,  // for the contact to come
+    wanted,   // to them, as soon as the host task gets to it
+    dialing,
+    open,
+    leaving,  // what was written still goes out
+    gone      // the other side
+};
+struct Stream {
+    std::atomic<Flow> flow{Flow::closed};
+    map::Ring in, out;
+    Address peer{};
+    // The host task's.
+    bool give{}, stalled{}, owed{};  // owed: a buffer, once there is room
+    ble_l2cap_chan* channel{};
+    os_mempool blocks{};
+    os_mbuf_pool buffers{};
+    std::uint8_t packet[stream_packet]{};
+};
+Stream stream;
+std::uint8_t* stream_memory{};
+SemaphoreHandle_t stream_gate{};  // the card's task and stop() do not meet
+ble_npl_event stream_event{};
+
+// The card's task may change the flow at the same moment, so a step is only
+// made from where it was looked at.
+bool stream_turn(Flow from, Flow to) noexcept {
+    return stream.flow.compare_exchange_strong(from, to);
+}
+void stream_gone() noexcept {
+    stream.channel = nullptr;
+    stream.stalled = stream.owed = false;
+    for (;;) {
+        const auto f = stream.flow.load();
+        if (f == Flow::closed || f == Flow::waiting || f == Flow::gone) return;
+        const auto to = f != Flow::leaving ? Flow::gone
+                        : stream.give      ? Flow::waiting
+                                           : Flow::closed;
+        if (stream_turn(f, to)) return;
+    }
+}
+void stream_unreachable() noexcept {
+    if (!stream.channel && stream.flow.load() != Flow::wanted) stream_gone();
+}
+constexpr std::uint32_t stream_block = stream_packet + sizeof(os_mbuf) + sizeof(os_mbuf_pkthdr) + 8;
+// Also after each start of NimBLE, which forgets its pools.
+bool stream_pool() noexcept {
+    return os_mempool_init(&stream.blocks, stream_buffers, stream_block,
+                           stream_memory + 2 * stream_room, const_cast<char*>("maps")) == 0 &&
+           os_mbuf_pool_init(&stream.buffers, &stream.blocks,
+                             static_cast<std::uint16_t>(stream_block), stream_buffers) == 0;
+}
+os_mbuf* stream_buffer() noexcept {
+    return stream_memory ? os_mbuf_get_pkthdr(&stream.buffers, 0) : nullptr;
+}
+// Lets the other side send one more packet.
+void stream_receive() noexcept {
+    stream.owed = true;
+    if (!stream.channel || stream.in.room() < stream_load) return;
+    os_mbuf* om = stream_buffer();
+    if (!om) return;
+    stream.owed = false;
+    if (ble_l2cap_recv_ready(stream.channel, om) != 0) os_mbuf_free_chain(om);
+}
+void stream_send() noexcept {
+    while (stream.channel && !stream.stalled) {
+        if (!stream.out.held()) {
+            if (stream.flow.load() == Flow::leaving && ble_l2cap_disconnect(stream.channel) != 0)
+                stream_gone();
+            return;
+        }
+        os_mbuf* om = stream_buffer();
+        if (!om) return;  // when one comes back
+        const auto n = stream.out.take(stream.packet + stream_head, stream_load);
+        stream.packet[0] = static_cast<std::uint8_t>(n);
+        stream.packet[1] = static_cast<std::uint8_t>(n >> 8);
+        std::memset(stream.packet + stream_head + n, 0, stream_load - n);
+        int rc = os_mbuf_append(om, stream.packet, stream_packet) == 0
+                     ? ble_l2cap_send(stream.channel, om)
+                     : BLE_HS_EBUSY;
+        if (rc == BLE_HS_ESTALLED) {
+            stream.stalled = true;
+        } else if (rc != 0) {
+            // NimBLE freed it unless it never took it. A part of a packet may be
+            // on its way: only a new channel can go on.
+            if (rc == BLE_HS_EBUSY || rc == BLE_HS_EBADDATA) os_mbuf_free_chain(om);
+            ESP_LOGW(tag, "stream: %d", rc);
+            (void)ble_l2cap_disconnect(stream.channel);
+            stream.stalled = true;
+        }
+    }
+}
+int stream_happened(ble_l2cap_event* event, void*) {
+    switch (event->type) {
+        case BLE_L2CAP_EVENT_COC_ACCEPT: {
+            Conn* c = find(event->accept.conn_handle);
+            const bool theirs = c && c->secured && c->peer == stream.peer && is_trusted(c->peer);
+            if (!theirs || !stream.give || stream.flow.load() != Flow::waiting ||
+                event->accept.peer_sdu_size < stream_packet)
+                return BLE_HS_EAUTHOR;
+            os_mbuf* om = stream_buffer();
+            if (!om) return BLE_HS_ENOMEM;
+            if (ble_l2cap_recv_ready(event->accept.chan, om) != 0) {
+                os_mbuf_free_chain(om);
+                return BLE_HS_ENOMEM;
+            }
+            return 0;
+        }
+        case BLE_L2CAP_EVENT_COC_CONNECTED: {
+            const auto f = stream.flow.load();
+            if (event->connect.status != 0) {
+                if (f == Flow::dialing || f == Flow::leaving) stream_gone();
+                return 0;
+            }
+            stream.channel = event->connect.chan;
+            stream.stalled = stream.owed = false;
+            if (f == Flow::waiting || f == Flow::dialing) {  // nobody uses the rings then
+                stream.in.clear();
+                stream.out.clear();
+            }
+            if ((f != Flow::waiting && f != Flow::dialing) || !stream_turn(f, Flow::open)) {
+                (void)ble_l2cap_disconnect(event->connect.chan);  // not wanted any more
+                return 0;
+            }
+            // As fast as both sides can; each may refuse, and all goes on.
+            const auto h = event->connect.conn_handle;
+            (void)ble_gap_set_prefered_le_phy(h, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, 0);
+            (void)ble_gap_set_data_len(h, 251, 2120);
+            ble_gap_upd_params p{};
+            p.itvl_min = 6;  // of 1.25 ms
+            p.itvl_max = 12;
+            p.supervision_timeout = 400;  // of 10 ms
+            (void)ble_gap_update_params(h, &p);
+            return 0;
+        }
+        case BLE_L2CAP_EVENT_COC_DATA_RECEIVED: {
+            os_mbuf* om = event->receive.sdu_rx;
+            const auto size = OS_MBUF_PKTLEN(om);
+            std::uint8_t head[stream_head]{};
+            const bool whole =
+                size == stream_packet && os_mbuf_copydata(om, 0, stream_head, head) == 0;
+            const std::size_t n = head[0] | head[1] << 8;
+            const bool good =
+                whole && n && n <= stream_load &&
+                os_mbuf_copydata(om, stream_head, static_cast<int>(n), stream.packet) == 0;
+            os_mbuf_free_chain(om);
+            if (!good || event->receive.chan != stream.channel ||
+                stream.in.put(stream.packet, n) != n) {
+                (void)ble_l2cap_disconnect(event->receive.chan);
+                return 0;
+            }
+            stream_receive();
+            stream_send();  // a buffer came back
+            return 0;
+        }
+        case BLE_L2CAP_EVENT_COC_TX_UNSTALLED:
+            if (event->tx_unstalled.status != 0) {
+                (void)ble_l2cap_disconnect(event->tx_unstalled.chan);
+                return 0;
+            }
+            stream.stalled = false;
+            // Not from in here: this can be the middle of a send.
+            ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &stream_event);
+            return 0;
+        case BLE_L2CAP_EVENT_COC_DISCONNECTED:
+            if (event->disconnect.chan == stream.channel) stream_gone();
+            return 0;
+        default:
+            return 0;
+    }
+}
+void open_channel(Conn& c) noexcept {
+    os_mbuf* om = stream_buffer();
+    const int rc =
+        om ? ble_l2cap_connect(c.handle, stream_psm, stream_packet, om, stream_happened, nullptr)
+           : BLE_HS_ENOMEM;
+    if (rc == 0) return;
+    if (om) os_mbuf_free_chain(om);
+    ESP_LOGW(tag, "no channel: %d", rc);
+    stream_gone();
 }
 
 void reject_io(std::uint16_t handle, std::uint8_t action) noexcept {
@@ -645,7 +850,16 @@ int gap_event(ble_gap_event* event, void*) {
                 return 0;
             }
             c->secured = true;
-            if (c == outgoing && c->step == Step::securing) begin_client(*c);
+            if (c == outgoing && c->step == Step::securing) {
+                if (c->kind == Kind::stream_out) {
+                    outgoing = nullptr;  // messages may be sent meanwhile
+                    disarm();
+                    c->step = Step::idle;
+                    open_channel(*c);
+                } else {
+                    begin_client(*c);
+                }
+            }
             return 0;
         }
         case BLE_GAP_EVENT_PASSKEY_ACTION: {
@@ -711,7 +925,9 @@ ble_gap_conn_desc desc_scratch{};
 void connect(Kind kind, const Address& peer) noexcept {
     Conn* c = reserve(kind);
     if (!c) {
-        if (kind == Kind::send_out)
+        if (kind == Kind::stream_out)
+            stream_gone();
+        else if (kind == Kind::send_out)
             send_result(command.token, false, Failure::busy);
         else
             pair_failed(peer, Failure::busy);
@@ -720,9 +936,11 @@ void connect(Kind kind, const Address& peer) noexcept {
     c->ours = true;
     c->peer = peer;
     c->sending = kind == Kind::send_out;
-    c->token = command.token;
-    c->size = command.size;
-    std::memcpy(c->data, command.data, command.size);
+    if (c->sending) {
+        c->token = command.token;
+        c->size = command.size;
+        std::memcpy(c->data, command.data, command.size);
+    }
     outgoing = c;
     if (ble_gap_disc_active()) ble_gap_disc_cancel();
     if (ble_gap_adv_active()) ble_gap_adv_stop();
@@ -740,8 +958,47 @@ void connect(Kind kind, const Address& peer) noexcept {
     arm(kind == Kind::send_out ? send_guard_ms : pair_guard_ms);
 }
 
+// Goes to the contact who gives, over a connection there is or a new one.
+void stream_dial() noexcept {
+    if (stream.channel) return;  // the last one is still being closed
+    if (Conn* c = find(stream.peer)) {
+        if ((c->kind != Kind::incoming && c->kind != Kind::stream_out) || !c->secured ||
+            !is_trusted(c->peer))
+            return stream_gone();
+        if (stream_turn(Flow::wanted, Flow::dialing)) open_channel(*c);
+        return;
+    }
+    if (outgoing) return stream_gone();  // something else is being sent; soon again
+    if (stream_turn(Flow::wanted, Flow::dialing)) connect(Kind::stream_out, stream.peer);
+}
+void on_stream(ble_npl_event*) {
+    if (stream.flow.load() == Flow::wanted) stream_dial();
+    if (!stream.channel) {
+        if (stream.flow.load() == Flow::leaving) stream_gone();
+        return;
+    }
+    if (stream.owed) stream_receive();
+    stream_send();
+}
+// Another stream, or none any more.
+void stream_begin(const Command& cmd) noexcept {
+    if (stream.channel) (void)ble_l2cap_disconnect(stream.channel);
+    for (auto& c : conns)
+        if (c.kind == Kind::stream_out && c.handle != BLE_HS_CONN_HANDLE_NONE &&
+            !(cmd.count && c.peer == cmd.peer))
+            ble_gap_terminate(c.handle, BLE_ERR_REM_USER_CONN_TERM);
+    stream.peer = cmd.peer;
+    stream.give = cmd.count && cmd.flag;
+    // The card's task may have been quicker and wants to go there already.
+    if (cmd.count && !stream.give && stream.flow.load() == Flow::wanted) return;
+    stream.flow = stream.give ? Flow::waiting : Flow::closed;
+}
+
 void run(const Command& cmd) noexcept {
     switch (cmd.op) {
+        case Op::stream:
+            stream_begin(cmd);
+            break;
         case Op::publish:
             std::memcpy(self_card, cmd.data, cmd.size);
             self_card_size = cmd.size;
@@ -786,7 +1043,9 @@ void run(const Command& cmd) noexcept {
                 break;
             }
             // Already connected and secured (they are talking to us): reuse the link.
-            if (Conn* c = find(cmd.peer); c && c->kind == Kind::incoming && !c->timed_out) {
+            if (Conn* c = find(cmd.peer);
+                c && !c->timed_out &&
+                (c->kind == Kind::incoming || (c->kind == Kind::stream_out && c->secured))) {
                 if (ble_gap_conn_find(c->handle, &desc_scratch) == 0 &&
                     desc_scratch.sec_state.authenticated) {
                     c->sending = true;
@@ -814,6 +1073,64 @@ void run(const Command& cmd) noexcept {
         }
     }
 }
+
+struct Gate {
+    Gate() noexcept {
+        if (stream_gate) xSemaphoreTake(stream_gate, portMAX_DELAY);
+    }
+    ~Gate() {
+        if (stream_gate) xSemaphoreGive(stream_gate);
+    }
+    Gate(const Gate&) = delete;
+    Gate& operator=(const Gate&) = delete;
+};
+// The card's task has done something with the rings or the flow.
+void tell_host() noexcept {
+    Gate gate;
+    if (npl_ready) ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &stream_event);
+}
+struct StreamLanes final : map::Lanes {
+    void attend() noexcept override {}
+    bool open(unsigned lane) noexcept override {
+        const auto f = stream.flow.load();
+        return lane == 0 && (f == Flow::open || f == Flow::gone);
+    }
+    int read(unsigned, void* out, std::size_t n) noexcept override {
+        const auto f = stream.flow.load();  // before the ring: what came last is not lost
+        const auto got = stream.in.take(out, n);
+        if (got) {
+            if (f == Flow::open) tell_host();
+            return static_cast<int>(got);
+        }
+        return f == Flow::open || !n ? 0 : -1;
+    }
+    int write(unsigned, const void* data, std::size_t n) noexcept override {
+        if (stream.flow.load() != Flow::open) return -1;
+        const auto went = stream.out.put(data, n);
+        if (went) tell_host();
+        return static_cast<int>(went);
+    }
+    void close(unsigned) noexcept override {
+        for (;;) {
+            const auto f = stream.flow.load();
+            if (f == Flow::closed || f == Flow::waiting || f == Flow::leaving) return;
+            if (stream_turn(f, Flow::leaving)) break;
+        }
+        tell_host();
+    }
+    void wait(unsigned ms) noexcept override { vTaskDelay(pdMS_TO_TICKS(ms)); }
+    bool dial() noexcept override {
+        const auto f = stream.flow.load();
+        if (f == Flow::gone) close(0);
+        if (f != Flow::closed || state.load() != State::on) return false;
+        stream.in.clear();
+        stream.out.clear();
+        stream.flow = Flow::wanted;
+        tell_host();
+        return true;
+    }
+};
+StreamLanes stream_lanes;
 
 void on_command(ble_npl_event*) {
     while (commands && xQueueReceive(commands, &command, 0) == pdTRUE)
@@ -913,6 +1230,7 @@ bool IdfBluetooth::start() noexcept {
     outgoing = nullptr;
     pairing = false;
     seen_count = 0;
+    if (stream_memory) (void)stream_pool();
 
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
@@ -953,7 +1271,8 @@ bool IdfBluetooth::start() noexcept {
 
     ble_svc_gap_init();
     ble_svc_gatt_init();
-    if (ble_gatts_count_cfg(services) != 0 || ble_gatts_add_svcs(services) != 0) {
+    if (ble_gatts_count_cfg(services) != 0 || ble_gatts_add_svcs(services) != 0 ||
+        ble_l2cap_create_server(stream_psm, stream_packet, stream_happened, nullptr) != 0) {
         ESP_LOGW(tag, "GATT service registration failed");
         nimble_port_deinit();
         return false;
@@ -961,6 +1280,7 @@ bool IdfBluetooth::start() noexcept {
     ble_att_set_preferred_mtu(247);
     ble_store_config_init();
     ble_npl_event_init(&command_event, on_command, nullptr);
+    ble_npl_event_init(&stream_event, on_stream, nullptr);
     ble_npl_callout_init(&guard, nimble_port_get_dflt_eventq(), on_guard, nullptr);
     ble_npl_callout_init(&sweep, nimble_port_get_dflt_eventq(), on_sweep, nullptr);
     npl_ready = true;
@@ -983,7 +1303,13 @@ void IdfBluetooth::stop() noexcept {
     ble_npl_callout_deinit(&guard);
     ble_npl_callout_deinit(&sweep);
     ble_npl_event_deinit(&command_event);
-    npl_ready = false;
+    {
+        Gate gate;  // the card's task may be about to tell the host something
+        npl_ready = false;
+        ble_npl_event_deinit(&stream_event);
+        stream.channel = nullptr;
+        if (stream.flow.load() != Flow::closed) stream.flow = Flow::gone;
+    }
     nimble_port_deinit();
     for (auto& c : conns)
         c = Conn{};
@@ -1059,6 +1385,44 @@ bool IdfBluetooth::forget(const Address& peer) noexcept {
     cmd.op = Op::forget;
     cmd.peer = peer;
     return post(cmd);
+}
+
+// The memory for it is taken with the first map and kept: it is small, and all
+// of it can be in the outer memory.
+map::Lanes* IdfBluetooth::lanes(const Address& peer, bool give) noexcept {
+    if (state.load() != State::on || peer.empty()) return nullptr;
+    if (!stream_memory) {
+        const std::size_t size = 2 * stream_room + OS_MEMPOOL_BYTES(stream_buffers, stream_block);
+        auto* m =
+            static_cast<std::uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!stream_gate) stream_gate = xSemaphoreCreateMutex();
+        if (!m || !stream_gate) {
+            heap_caps_free(m);
+            return nullptr;
+        }
+        stream.in.use(m, stream_room);
+        stream.out.use(m + stream_room, stream_room);
+        stream_memory = m;
+        if (!stream_pool()) {
+            stream_memory = nullptr;
+            heap_caps_free(m);
+            return nullptr;
+        }
+    }
+    auto& cmd = ui_command;
+    cmd = Command{};
+    cmd.op = Op::stream;
+    cmd.peer = peer;
+    cmd.flag = give;
+    cmd.count = 1;
+    return post(cmd) ? &stream_lanes : nullptr;
+}
+
+void IdfBluetooth::end_lanes() noexcept {
+    auto& cmd = ui_command;
+    cmd = Command{};
+    cmd.op = Op::stream;
+    (void)post(cmd);
 }
 
 bool IdfBluetooth::poll(Event& out) noexcept {

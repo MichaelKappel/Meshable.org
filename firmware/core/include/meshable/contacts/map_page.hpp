@@ -13,6 +13,7 @@ public:
     struct Person {
         const char* name;
         map::Spot at;
+        bool point{};  // a place with a name, not somebody
     };
     static constexpr unsigned zoom_min = 2, zoom_start = 14;
 
@@ -118,7 +119,12 @@ public:
             for (std::size_t i = 0; i < count; ++i) {
                 const Person& who = people[i];
                 if ((i == chosen) != (round == 1)) continue;
-                ui::Mark m{ui::Mark::Kind::person, ui::hue_of(who.name), 0, 0, {}, i == chosen};
+                ui::Mark m{who.point ? ui::Mark::Kind::point : ui::Mark::Kind::person,
+                           who.point ? std::uint8_t{ui::amber} : ui::hue_of(who.name),
+                           0,
+                           0,
+                           {},
+                           i == chosen};
                 if (!place(who.at, m)) continue;
                 char two[3];
                 ui::initials(who.name, two);
@@ -142,7 +148,7 @@ public:
         p.base_x = there ? viewer_->shown().x - view_.x : 0;
         p.base_y = there ? viewer_->shown().y - view_.y : 0;
         p.base_number = there ? viewer_->number() : 0;
-        p.credit = there;
+        p.credit = there ? viewer_->credit() : nullptr;
         return &p;
     }
 

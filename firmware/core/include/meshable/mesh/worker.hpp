@@ -36,9 +36,14 @@ public:
     void reset() noexcept { state_.store(idle_state, std::memory_order_release); }
 
     // Worker side.
+    //
+    // Only the owner claims, and only what is idle, so reading and writing are
+    // enough. The ESP32-S3 cannot compare and exchange in one step in its outer
+    // memory, where the nodes that own these jobs live (v0.1.258).
     bool claim() noexcept {
-        std::uint32_t expected = idle_state;
-        return state_.compare_exchange_strong(expected, queued_state, std::memory_order_acq_rel);
+        if (!idle()) return false;
+        state_.store(queued_state, std::memory_order_release);
+        return true;
     }
     void unclaim() noexcept { state_.store(idle_state, std::memory_order_release); }
     void finish() noexcept { state_.store(done_state, std::memory_order_release); }

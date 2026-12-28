@@ -802,14 +802,52 @@ void places_input(const std::uint8_t* d, std::size_t n) {
         places::point_words(at, t, sizeof t);
         HOLDS(readable(t));
     }
+    // A meeting point as a line, as a waypoint, and the record of kept ones.
+    const auto fits = [](const places::Meeting& m) {
+        char t[places::meeting_line_max];
+        places::write_meeting(m, t, sizeof t);
+        places::Meeting again{};
+        HOLDS(readable(t) && std::strlen(m.name) <= places::Meeting::name_max &&
+              !std::strchr(m.name, ':') && places::read_meeting(t, again) &&
+              std::strcmp(again.name, m.name) == 0);
+        std::uint8_t b[mt::waypoint_max];
+        HOLDS(mt::encode_waypoint(m, 1, 0xffffffffu, b, sizeof b));
+    };
+    places::Meeting m{};
+    if (places::read_meeting(text, m)) fits(m);
+    if (mt::decode_waypoint(d, n, m)) fits(m);
+    MyPlaces mine;
+    mine.decode(d, n);
+    std::uint8_t b[records::my_places_max];
+    HOLDS(mine.size() <= MyPlaces::capacity && mine.encode(b, sizeof b));
+    if (!mine.unsure()) {
+        MyPlaces back;
+        back.decode(b, mine.encode(b, sizeof b));
+        HOLDS(!back.unsure() && back.size() == mine.size() && back.has_home() == mine.has_home());
+    } else {
+        HOLDS(!mine.size() && mine.told({5, 5}, 32) == MyPlaces::region_bits);
+    }
 }
 std::vector<Bytes> places_seeds() {
     std::vector<Bytes> v;
     for (const char* t :
          {"$GNGGA,193512.00,4152.68600,N,08737.78800,W,1,09,1.02,180.5,M,-34.0,M,,*47\r\n"
           "$GNRMC,193512.00,A,4152.68600,N,08737.78800,W,2.500,045.6,261226,,,A,V*2C\r\n",
-          "$GPGSV,3,1,11,01,40,083,46*4B\r\n", "My place: 41.87810, -87.62980 (about 729 m)"})
+          "$GPGSV,3,1,11,01,40,083,46*4B\r\n", "My place: 41.87810, -87.62980 (about 729 m)",
+          "Meeting point Old mill: 41.87810, -87.62980", "Meeting point Old mill: taken back"})
         v.push_back(bytes_of(t));
+    places::Meeting m{};
+    m.call("Old mill");
+    m.at = {418781000, -876298000};
+    Bytes point(mt::waypoint_max);
+    point.resize(mt::encode_waypoint(m, 7, 1798311312, point.data(), point.size()));
+    v.push_back(point);
+    MyPlaces mine;
+    mine.keep(m);
+    mine.set_home(m.at, 77);
+    Bytes kept(records::my_places_max);
+    kept.resize(mine.encode(kept.data(), kept.size()));
+    v.push_back(kept);
     for (const unsigned bits : {32u, 15u}) {
         mt::Position p{};
         p.at = {418781000, -876298000};

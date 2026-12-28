@@ -10,6 +10,10 @@
 //  - only trusted contacts' messages arrive, and exactly as they were sent;
 //  - no connection stays reserved after it closed.
 #include "check.hpp"
+#include "map_card.hpp"
+#include "meshable/map/mover.hpp"
+#include "meshable/map/viewer.hpp"
+#include "town_map.hpp"
 #include "../native-idf/main/idf_bluetooth.cpp"
 #include <functional>
 #include <set>
@@ -19,6 +23,7 @@ void stub_log(const char*, const char*, const char*) {}
 extern "C" void ble_store_config_init(void) {}
 
 namespace bt = meshable::native_bt;
+namespace map = meshable::map;
 using namespace meshable::contacts;
 using ble_stub::Proc;
 using ble_stub::world;
@@ -991,6 +996,436 @@ void random_orders(std::uint64_t seed, unsigned steps) {
 }
 }  // namespace
 
+// ---- a stream for maps (v0.1.258) ---------------------------------------------------
+// The other device: the same packets, seen from its side.
+ble_l2cap_event at_channel(int type) {
+    ble_l2cap_event e{};
+    e.type = type;
+    auto& c = ble_stub::channel;
+    e.connect = {0, c.conn, &c};
+    e.disconnect = {c.conn, &c};
+    e.accept = {c.conn, bt::stream_packet, &c};
+    e.receive = {c.conn, &c, nullptr};
+    e.tx_unstalled = {c.conn, &c, 0};
+    return e;
+}
+void end_channel() {
+    auto& c = ble_stub::channel;
+    if (!c.open && !c.connecting) return;
+    const bool was_open = c.open;
+    c.open = c.connecting = false;
+    if (was_open) {
+        auto e = at_channel(BLE_L2CAP_EVENT_COC_DISCONNECTED);
+        c.cb(&e, nullptr);
+    } else {
+        auto e = at_channel(BLE_L2CAP_EVENT_COC_CONNECTED);
+        e.connect.status = BLE_HS_ENOTCONN;
+        c.cb(&e, nullptr);
+    }
+    os_mbuf_free_chain(c.rx);
+    os_mbuf_free_chain(c.tx);
+    auto sent = std::move(c.sent);  // on the air already
+    c = {};
+    c.sent = std::move(sent);
+}
+// They come: true if they are let in.
+bool come(std::uint16_t h) {
+    auto& c = ble_stub::channel;
+    if (c.open || c.connecting) return false;
+    c = {};
+    c.conn = h;
+    c.cb = ble_stub::server;
+    auto e = at_channel(BLE_L2CAP_EVENT_COC_ACCEPT);
+    if (c.cb(&e, nullptr) != 0) return false;
+    c.open = true;
+    e = at_channel(BLE_L2CAP_EVENT_COC_CONNECTED);
+    c.cb(&e, nullptr);
+    return true;
+}
+void let_in() {  // the adapter's own request is accepted
+    auto& c = ble_stub::channel;
+    REQUIRE(c.connecting);
+    c.connecting = false;
+    c.open = true;
+    auto e = at_channel(BLE_L2CAP_EVENT_COC_CONNECTED);
+    c.cb(&e, nullptr);
+}
+// The lane at the other end of the adapter's channel.
+struct Far final : map::Lanes {
+    std::uint16_t link{};
+    Bytes got;  // out of the packets that came, not read yet
+    bool ended{}, there{};
+    unsigned largest{4000};
+    void attend() noexcept override {}
+    void wait(unsigned) noexcept override {}
+    bool open(unsigned i) noexcept override { return i == 0 && there; }
+    // Takes what the adapter sent and lets it send more.
+    void move() {
+        auto& c = ble_stub::channel;
+        while (!c.sent.empty()) {
+            const auto p = c.sent.front();
+            c.sent.pop_front();
+            CHECK(p.size() == bt::stream_packet);
+            const std::size_t n = p[0] | p[1] << 8;
+            CHECK(n && n <= bt::stream_load);
+            got.insert(got.end(), p.begin() + 2, p.begin() + 2 + static_cast<std::ptrdiff_t>(n));
+        }
+        if (!c.open || c.granted || got.size() > 8000) return;
+        if (c.tx) {
+            c.sent.push_back(c.tx->bytes);
+            os_mbuf_free_chain(c.tx);
+            c.tx = nullptr;
+            c.stalled = false;
+            auto e = at_channel(BLE_L2CAP_EVENT_COC_TX_UNSTALLED);
+            c.cb(&e, nullptr);
+        } else {
+            c.granted = 1;
+        }
+    }
+    int read(unsigned, void* out, std::size_t n) noexcept override {
+        move();
+        n = std::min({n, got.size(), std::size_t{largest}});
+        std::copy_n(got.begin(), n, static_cast<std::uint8_t*>(out));
+        got.erase(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(n));
+        return n ? static_cast<int>(n) : ble_stub::channel.open ? 0 : -1;
+    }
+    int write(unsigned, const void* data, std::size_t n) noexcept override {
+        auto& c = ble_stub::channel;
+        if (!c.open) return -1;
+        if (!c.rx) return 0;  // never without a buffer: NimBLE would end the channel
+        n = std::min({n, std::size_t{bt::stream_load}, std::size_t{largest}});
+        auto* om = c.rx;
+        c.rx = nullptr;
+        om->bytes.assign(bt::stream_packet, 0);
+        om->bytes[0] = static_cast<std::uint8_t>(n);
+        om->bytes[1] = static_cast<std::uint8_t>(n >> 8);
+        std::memcpy(om->bytes.data() + 2, data, n);
+        auto e = at_channel(BLE_L2CAP_EVENT_COC_DATA_RECEIVED);
+        e.receive.sdu_rx = om;
+        c.cb(&e, nullptr);
+        return static_cast<int>(n);
+    }
+    void close(unsigned) noexcept override {
+        there = false;
+        got.clear();
+        end_channel();
+    }
+    bool dial() noexcept override {
+        got.clear();
+        return there = come(link);
+    }
+};
+struct Side {
+    sim::MapCard card;
+    map::Share share;
+    std::uint64_t now{1000};
+    Side() { share.card_in(); }
+    void step() {
+        now += 20;
+        if (!share.take(now)) return;
+        share.work(card);
+        share.done();
+        CHECK(card.closed());
+    }
+};
+void radio_moves() {
+    pump();
+    if (ble_stub::channel.closing) end_channel();
+    pump();
+}
+unsigned buffers_out() {
+    return bt::stream.buffers.all - bt::stream.buffers.free;
+}
+const Bytes& town() {
+    static const Bytes b = town_map::bytes(town_map::dark);
+    return b;
+}
+constexpr const char* town_path = "MESHABLE/MAPS/Old town.pmtiles";
+map::Shelf shelf_of(sim::MapCard& card) {
+    map::Viewer v;
+    map::Shelf s;
+    v.card_in();
+    v.look();
+    while (v.take()) {
+        v.work(card);
+        v.done();
+    }
+    v.shelf(s);
+    return s;
+}
+std::uint16_t secured(std::uint8_t k) {
+    const auto h = open(BLE_GAP_ROLE_SLAVE, addr(k));
+    encrypt(h);
+    return h;
+}
+
+void giving_a_map() {
+    fresh({address(9), address(8)});
+    CHECK(radio.has_lanes() && !radio.lanes({}, true));
+    sdk_heap_stub::refuse = true;
+    CHECK(!radio.lanes(address(9), true));
+    sdk_heap_stub::refuse = false;
+    // Nobody gets in before a map is given to them, and then only they.
+    const auto h = secured(9), other = secured(8);
+    CHECK(!come(h));
+    auto* lanes = radio.lanes(address(9), true);
+    REQUIRE(lanes);
+    pump();
+    CHECK(!come(other) && !lanes->open(0) && !lanes->dial());
+    Side here, there;
+    Far far;
+    far.link = h;
+    here.card.files[town_path] = town();
+    here.share.give(*lanes, shelf_of(here.card), false);
+    there.share.ask(far);
+    const auto run = [&](auto done) {
+        for (int i = 0; i < 6000 && !done(); ++i) {
+            here.step();
+            radio_moves();
+            there.step();
+            radio_moves();
+        }
+        return done();
+    };
+    using Phase = map::Share::Phase;
+    REQUIRE(run([&] { return there.share.report().phase == Phase::done; }));
+    REQUIRE(there.share.offers_size() == 1);
+    for (const unsigned largest : {4000u, 700u, 1u << 20}) {
+        far.largest = largest;
+        there.card.files.clear();
+        there.share.fetch(far, there.share.offers()[0]);
+        REQUIRE(run([&] { return there.share.report().phase == Phase::done; }));
+        CHECK(there.card.files[town_path] == town());
+    }
+    // The connection breaks in the middle: they come again and go on.
+    there.card.files.clear();
+    there.share.fetch(far, there.share.offers()[0]);
+    REQUIRE(run([&] { return there.share.report().at > town().size() / 3; }));
+    far.ended = true;
+    end_channel();
+    close(h);
+    far.link = secured(9);
+    REQUIRE(run([&] { return there.share.report().phase == Phase::done; }));
+    CHECK(there.card.files[town_path] == town());
+    // A message goes both ways over the same connection meanwhile.
+    CHECK(radio.send(address(9), frame("hello"), 5));
+    pump();
+    Peer peer;
+    answer_all(far.link, peer);
+    CHECK(only(EventKind::delivered) && !closing(far.link));
+    here.share.stop();
+    here.step();
+    radio.end_lanes();
+    radio_moves();
+    CHECK(!come(far.link) && bt::stream.flow.load() == bt::Flow::closed);
+    CHECK(buffers_out() == 0 && !closing(far.link));  // they opened it, they close it
+    close(far.link);
+    close(other);
+    CHECK(reserved() == 0);
+}
+
+void getting_a_map() {
+    fresh({address(9)});
+    auto* lanes = radio.lanes(address(9), false);
+    REQUIRE(lanes);
+    Side here, there;
+    there.card.files[town_path] = town();
+    // The other device gives: its lanes are `far`, which waits for the adapter.
+    struct Waiting final : map::Lanes {
+        Far far;
+        void attend() noexcept override {
+            auto& c = ble_stub::channel;
+            if (c.connecting) {
+                let_in();
+                far.got.clear();
+                far.there = true;
+            }
+        }
+        bool open(unsigned i) noexcept override { return far.open(i); }
+        int read(unsigned i, void* o, std::size_t n) noexcept override { return far.read(i, o, n); }
+        int write(unsigned i, const void* d, std::size_t n) noexcept override {
+            return far.write(i, d, n);
+        }
+        // Says that nothing more comes; what was sent is read all the same.
+        void close(unsigned) noexcept override {
+            far.there = false;
+            end_channel();
+        }
+        void wait(unsigned) noexcept override {}
+        bool dial() noexcept override { return false; }
+    } waiting;
+    there.share.give(waiting, shelf_of(there.card), false);
+    here.share.ask(*lanes);
+    std::uint16_t link = 0;
+    const auto run = [&](auto done) {
+        for (int i = 0; i < 9000 && !done(); ++i) {
+            here.step();
+            radio_moves();
+            if (world.connecting) {
+                CHECK(std::memcmp(world.target.val, addr(9).val, 6) == 0);
+                link = connected();
+                encrypt(link);
+            }
+            there.step();
+            radio_moves();
+        }
+        return done();
+    };
+    using Phase = map::Share::Phase;
+    REQUIRE(run([&] { return here.share.report().phase == Phase::done; }));
+    REQUIRE(here.share.offers_size() == 1);
+    here.share.fetch(*lanes, here.share.offers()[0]);
+    REQUIRE(run([&] { return here.share.report().phase == Phase::done; }));
+    CHECK(here.card.files[town_path] == town() && link && !closing(link));
+    // It breaks: another connection, and on from there.
+    here.card.files.clear();
+    here.share.fetch(*lanes, here.share.offers()[0]);
+    REQUIRE(run([&] { return here.share.report().at > town().size() / 2; }));
+    end_channel();
+    close(link);
+    CHECK(world.adv);
+    const auto first = link;
+    REQUIRE(run([&] { return here.share.report().phase == Phase::done; }));
+    CHECK(here.card.files[town_path] == town() && link != first);
+    // While a message is being sent to them, over the same connection.
+    CHECK(radio.send(address(9), frame("thanks"), 6));
+    pump();
+    Peer peer;
+    answer_all(link, peer);
+    CHECK(only(EventKind::delivered) && !closing(link));
+    here.share.stop();
+    here.step();
+    radio.end_lanes();
+    radio_moves();
+    CHECK(closing(link));  // ours, and nothing needs it any more
+    close(link);
+    CHECK(reserved() == 0 && buffers_out() == 0);
+    // They cannot be reached at all.
+    lanes = radio.lanes(address(9), false);
+    here.share.ask(*lanes);
+    for (int i = 0; i < 9000 && here.share.report().phase != Phase::failed; ++i) {
+        here.now += 80;
+        here.step();
+        pump();
+        if (world.connecting) connect_failed();
+    }
+    CHECK(here.share.report().phase == Phase::failed &&
+          here.share.report().trouble == map::Trouble::lost && reserved() == 0);
+    CHECK(none());
+    radio.end_lanes();
+    pump();
+}
+
+// Somebody who breaks the rules of the packets, and NimBLE in trouble.
+void stream_troubles() {
+    fresh({address(9)});
+    const auto h = secured(9);
+    auto* lanes = radio.lanes(address(9), true);
+    pump();
+    const auto arrive = [](Bytes b) {
+        auto& c = ble_stub::channel;
+        REQUIRE(c.rx);
+        auto* om = c.rx;
+        c.rx = nullptr;
+        om->bytes = std::move(b);
+        auto e = at_channel(BLE_L2CAP_EVENT_COC_DATA_RECEIVED);
+        e.receive.sdu_rx = om;
+        c.cb(&e, nullptr);
+    };
+    Bytes full(bt::stream_packet, 7);
+    full[0] = static_cast<std::uint8_t>(bt::stream_load);
+    full[1] = bt::stream_load >> 8;
+    for (const Bytes& bad : {Bytes{}, Bytes{1}, Bytes{1, 0, 5}, Bytes(bt::stream_packet, 0),
+                             Bytes(bt::stream_packet, 0xff), Bytes(bt::stream_packet - 1, 1)}) {
+        REQUIRE(come(h));
+        arrive(bad);
+        CHECK(ble_stub::channel.closing);
+        radio_moves();
+        char b[8];
+        CHECK(lanes->open(0) && lanes->read(0, b, sizeof b) == -1 && lanes->write(0, b, 1) == -1);
+        lanes->close(0);
+        radio_moves();
+        CHECK(!lanes->open(0));
+    }
+    // More than this side has read yet: they have to wait, nothing is lost.
+    REQUIRE(come(h));
+    unsigned packets = 0;
+    while (ble_stub::channel.rx && packets < 100) {
+        arrive(full);
+        ++packets;
+    }
+    CHECK(packets == bt::stream_room / bt::stream_load);
+    std::vector<std::uint8_t> all(40000);
+    std::size_t n = 0;
+    for (int got; (got = lanes->read(0, all.data() + n, 5000)) > 0;) {
+        n += static_cast<std::size_t>(got);
+        pump();
+        if (ble_stub::channel.rx && packets < 14) {
+            arrive(full);
+            ++packets;
+        }
+    }
+    CHECK(packets == 14 && n == packets * bt::stream_load);
+    CHECK(std::count(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(n), 7) ==
+          static_cast<std::ptrdiff_t>(n));
+    // What was written before close() still goes out.
+    Far far;
+    far.link = h;
+    far.there = true;
+    REQUIRE(lanes->write(0, all.data(), 9000) == 9000);
+    lanes->close(0);
+    CHECK(!lanes->open(0));
+    Bytes heard;
+    for (int i = 0; i < 50 && !ble_stub::channel.closing; ++i) {
+        pump();
+        std::uint8_t b[4096];
+        const int got = far.read(0, b, sizeof b);
+        if (got > 0) heard.insert(heard.end(), b, b + got);
+    }
+    while (true) {
+        std::uint8_t b[4096];
+        const int got = far.read(0, b, sizeof b);
+        if (got <= 0) break;
+        heard.insert(heard.end(), b, b + got);
+    }
+    CHECK(heard == Bytes(all.begin(), all.begin() + 9000));
+    radio_moves();
+    CHECK(!lanes->open(0) && bt::stream.flow.load() == bt::Flow::waiting);
+    // A packet NimBLE does not take, for each reason.
+    for (const int rc : {BLE_HS_ENOMEM, BLE_HS_EBUSY, BLE_HS_EBADDATA, BLE_HS_ENOTCONN}) {
+        REQUIRE(come(h));
+        ble_stub::send_rc = rc;
+        CHECK(lanes->write(0, "x", 1) == 1);
+        pump();
+        CHECK(ble_stub::channel.closing);
+        radio_moves();
+        lanes->close(0);
+        radio_moves();
+    }
+    // Bluetooth is switched off in the middle, and the lane knows it.
+    REQUIRE(come(h));
+    CHECK(lanes->write(0, "x", 1) == 1);
+    radio.stop();
+    ble_stub::channel.open = false;
+    os_mbuf_free_chain(ble_stub::channel.rx);
+    os_mbuf_free_chain(ble_stub::channel.tx);
+    ble_stub::channel = {};
+    char b[4];
+    CHECK(lanes->open(0) && lanes->read(0, b, 4) == -1 && lanes->write(0, b, 1) == -1);
+    lanes->close(0);
+    CHECK(!lanes->dial() && !radio.lanes(address(9), true));
+    fresh({address(9)});
+    CHECK(radio.lanes(address(9), true) != nullptr);
+    pump();
+    CHECK(buffers_out() == 0);
+    REQUIRE(come(secured(9)));
+    radio.end_lanes();
+    pump();
+    CHECK(ble_stub::channel.closing);
+    radio_moves();
+    CHECK(buffers_out() == 0);
+}
+
 int main() {
     start_and_stop();
     random_numbers_from_the_start();
@@ -1005,6 +1440,9 @@ int main() {
     pairing_again_during_a_send();
     idle_connections_are_closed();
     forgetting();
+    giving_a_map();
+    getting_a_map();
+    stream_troubles();
     for (std::uint64_t seed = 1; seed <= 40; ++seed)
         random_orders(seed, 20000);
     return meshable_test::summary("idf_bluetooth");

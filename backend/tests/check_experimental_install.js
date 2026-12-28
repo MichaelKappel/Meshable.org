@@ -17,37 +17,48 @@ async function run(board,mode){
   // and which version and board the program is for.
   const row=(type,kind,offset,size)=>{const r=Buffer.alloc(32);r.writeUInt16LE(0x50aa,0);r[2]=type;r[3]=kind;r.writeUInt32LE(offset,4);r.writeUInt32LE(size,8);return r;};
   const app=Buffer.alloc(288);app[0]=0xe9;app.writeUInt32LE(0xabcd5432,32);app.write(version+'-'+board,48);app.write('meshable_native_probe',80);
-  const images=[Buffer.from('boot'),Buffer.concat([row(1,2,0x9000,0x6000),row(0,0,0x10000,0x100000),Buffer.alloc(32,0xff)]),app];
+  const images=[Buffer.from('boot'),Buffer.concat([row(1,2,0x9000,0x6000),row(1,1,0xf000,0x1000),row(0,16,0x10000,0x300000),
+    row(0,17,0x310000,0x300000),row(1,0,0x610000,0x2000),Buffer.alloc(32,0xff)]),app];
+  const before=Buffer.concat([row(1,2,0x9000,0x6000),row(1,1,0xf000,0x1000),row(0,0,0x10000,0x100000),Buffer.alloc(96,0xff)]);
   const parts=['bootloader.bin','partition-table.bin','meshable_native_probe.bin'].map((name,i)=>({
-    offset:i*32768,path:base+name,bytes:images[i].length,sha256:hash('sha256',images[i]),md5:hash('md5',images[i])}));
+    offset:[0,0x8000,0x10000][i],path:base+name,bytes:images[i].length,sha256:hash('sha256',images[i]),md5:hash('md5',images[i])}));
   const data={version,builds:[{chipFamily:'ESP32-S3',parts}]};
   const calls=[],ids={},el=name=>ids[name]??=element(),checks=Array.from({length:4},element);
   el('guide-device').selectedOptions=[{textContent:board}];
   el('flash-stages').children=Array.from({length:6},element);
   // Update modes keep saved data; the other scenarios run a fresh install.
-  el('keep-data').checked=['keep','layout'].includes(mode);
+  const update=['keep','grow','stop-program','stop-boot','stop-switch','stop-layout','bad-program','bad-boot'].includes(mode);
+  el('keep-data').checked=update||mode==='layout';
   const container=el('experimental-connect');
   container.dataset={board,manifest:base+'manifest.json',version};
   const registers=[];
   let reads=0,fetches=0,resolve,wrote=null;
+  // What a device in use has where: the update goes beside it.
+  const former=['grow','stop-layout'].includes(mode), otherBoot=former||mode.endsWith('-boot'), flash=new Map([[0x10000,app]]);
+  const PROGRAM=0x310000,ROW=0x610000;
   class Transport {async disconnect(){calls.push('disconnect');}}
   class ESPLoader {
     async main(){this.chip={CHIP_NAME:mode==='chip'?'ESP32':'ESP32-S3',getPsramCap:async()=>board==='deck'?1:0};return this.chip.CHIP_NAME;}
     async getSecurityInfo(){return {flashCryptCnt:mode==='locked'?7:0,parsedFlags:{}};}
     async detectFlashSize(){return '16MB';}
     async eraseFlash(){calls.push('erase');}
-    async readFlash(offset,size){calls.push('read');
-      return mode==='layout'?new Uint8Array(size).fill(0xff):Uint8Array.from(images.find((_,i)=>parts[i].offset===offset).subarray(0,size));}
+    async readFlash(offset,size){
+      if(offset>=ROW){calls.push(wrote?'row':'which');return Uint8Array.from((flash.get(offset)||Buffer.alloc(size,0xff)).subarray(0,size));}
+      calls.push('read');
+      if(former&&offset===0x8000)return Uint8Array.from(before.subarray(0,size));
+      return mode==='layout'?new Uint8Array(size).fill(0xff):Uint8Array.from((offset===0x8000?images[1]:flash.get(offset)).subarray(0,size));}
     async writeFlash(options){
-      calls.push('write');wrote=Array.from(options.fileArray,f=>f.address);  // from the other realm
-      options.fileArray.forEach((f,i)=>options.reportProgress(i,3,4));
-      if(mode==='lost')throw Error('USB lost');
+      assert.equal(options.fileArray.length,1);const {address,data}=options.fileArray[0];
+      calls.push('write');(wrote??=[]).push(address);
+      options.reportProgress(0,3,4);
+      if(mode==='lost'||address==={'stop-program':PROGRAM,'stop-boot':0,'stop-switch':ROW,'stop-layout':0x8000}[mode])throw Error('USB lost');
+      flash.set(address,Buffer.from(data));
     }
     async flashMd5sum(offset,size){
       if(offset===0x9000){assert.equal(size,0x6000);calls.push('saved');return 'ab';}
-      const known=parts.find(p=>p.offset===offset);assert.equal(size,known.bytes);
-      if(!wrote){calls.push('table');return mode==='layout'?'0':known.md5.toUpperCase();}
-      calls.push('verify');return mode==='mismatch'?'0':known.md5;}
+      const known=parts.find(p=>p.offset===(offset===PROGRAM?0x10000:offset));assert.equal(size,known.bytes);
+      if(!wrote){calls.push(offset?'table':'boot');return (offset?mode==='layout'||former:otherBoot)?'0':known.md5.toUpperCase();}
+      calls.push('verify');return mode==='mismatch'||offset==={'bad-program':PROGRAM,'bad-boot':0}[mode]?'0':known.md5;}
     // The restart (v0.1.244). GPIO_STRAP bit 3 is clear when BOOT was held.
     async readReg(address){assert.equal(address,0x60004038);
       if(mode==='stubborn'&&wrote)throw Error('no answer');
@@ -125,22 +136,45 @@ async function run(board,mode){
     assert.equal(calls.includes('reset'),['cancel','locked'].includes(mode));
     return;
   }
-  const facts=el('review-facts').innerText;
+  const facts=el('review-facts').innerText, said=el('experimental-status').textContent, log=el('flash-log').innerText;
+  if(update)assert.equal(button,'Update and keep my data');
+  const looked=['port','table',...(former?['read']:[]),'which','which','which','which','read','boot','asked','saved'];
   if(mode==='keep'){
-    // Same layout: no erase, the layout itself is not rewritten, and the chip's
+    // Same layout, same bootloader: only the program goes in, beside the one
+    // that runs, is checked, and then the row that starts it. The chip's
     // checksum over the saved data is the same before and after.
-    assert.deepEqual(calls,['port','table','read','asked','saved','write','verify','verify','verify','saved','reset','release','disconnect','open','close']);
-    assert.deepEqual(wrote,[0,0x10000]);
-    assert.equal(button,'Update and keep my data');assert.match(facts,/Stay on the device/);
-    assert.match(el('experimental-status').textContent,/unchanged/);
+    assert.deepEqual(calls,[...looked,'write','verify','write','row','verify','row','verify','verify','saved','reset','release','disconnect','open','close']);
+    assert.deepEqual(wrote,[PROGRAM,ROW]);
+    assert.match(facts,/Stay on the device/);assert.ok(facts.includes('goes back to Meshable '+version));
+    assert.match(said,/unchanged/);assert.match(said,/half a minute/);assert.ok(said.includes('goes back to Meshable '+version));
+    assert.match(log,/Switch to the new version · read back, complete/);
     assert.equal(container.children.length,0);return;
+  }
+  if(mode==='grow'){
+    // A layout from before: nothing is erased, and the new one is written last.
+    assert.deepEqual(calls,[...looked,'write','verify','write','verify','write','row','write','verify','verify','verify','row','verify','saved','reset','release','disconnect','open','close']);
+    assert.deepEqual(wrote,[PROGRAM,0,ROW,0x8000]);
+    assert.match(facts,/second place for the program/);assert.match(said,/unchanged/);return;
+  }
+  if(update){
+    // Stopped on the way. Unless the bootloader or the layout was open at that
+    // moment, the old version still starts, and is started again.
+    const open=['stop-boot','stop-layout','bad-boot'].includes(mode);
+    assert.deepEqual(wrote,{'stop-program':[PROGRAM],'bad-program':[PROGRAM],'stop-boot':[PROGRAM,0],'bad-boot':[PROGRAM,0],
+      'stop-switch':[PROGRAM,ROW],'stop-layout':[PROGRAM,0,ROW,0x8000]}[mode]);
+    assert.match(said,mode.startsWith('bad')?/Stopped during readback verification/:/Stopped during write/);
+    assert.equal(/cannot start until the installation is complete/.test(said),open);
+    assert.equal(said.includes('still has Meshable '+version),!open);
+    assert.match(said,/[Cc]ontacts and settings/);
+    assert.equal(calls.includes('reset'),!open);
+    assert.ok(el('install-outcome').hidden!==false&&!/Installed/.test(said));return;
   }
   assert.equal(button,'Erase everything and install');
   if(mode==='layout'){
-    assert.deepEqual(calls.slice(0,5),['port','table','read','asked','erase']);
-    assert.match(facts,/divided differently/);return;
+    assert.deepEqual(calls.slice(0,10),['port','table','read','which','which','which','which','read','asked','erase']);
+    assert.match(facts,/divided differently/);assert.deepEqual(wrote,parts.map(p=>p.offset));return;
   }
-  assert.ok(calls.indexOf('asked')<calls.indexOf('erase'));assert.deepEqual(wrote,parts.map(p=>p.offset));
+  assert.ok(calls.indexOf('asked')<calls.indexOf('erase'));assert.deepEqual(wrote,mode==='lost'?[0]:parts.map(p=>p.offset));
   assert.match(el('flash-log').innerText,/75%/);
   if(['lost','mismatch'].includes(mode)){assert.ok(!calls.includes('reset')&&!registers.length);return;}
   if(['recovery','vanish'].includes(mode)){
@@ -150,7 +184,7 @@ async function run(board,mode){
     assert.ok(!calls.includes('reset'));assert.match(el('flash-log').innerText,/Meshable display ready/);return;
   }
   assert.deepEqual(registers,[[0x12C,0,1]]);  // and the reset line even when the chip stops answering
-  assert.deepEqual(calls,['port','table','read','asked','erase','write','verify','verify','verify','reset','release','disconnect','open','close']);
+  assert.deepEqual(calls,['port','table','which','which','which','which','read','asked','erase','write','write','write','verify','verify','verify','reset','release','disconnect','open','close']);
   assert.match(el('flash-log').innerText,/Meshable display ready/);
   assert.match(el('flash-phase').textContent,/fault/);
   // The outcome prompt links pre-filled GitHub reports for this device and version.
@@ -215,7 +249,7 @@ async function reconnect(){
 }
 // v0.1.245: restarts the device makes by itself. Each entry of `lives` is what
 // one connection prints before its port goes away; null: it never comes back.
-async function restarts(lives,{afterWrite=true,stop}={}){
+async function restarts(lives,{afterWrite=true,stop,version}={}){
   const ids={},el=name=>ids[name]??=element(),phases=[];
   el('guide-device').selectedOptions=[{textContent:'pager'}];
   el('flash-stages').children=Array.from({length:6},element);
@@ -232,12 +266,37 @@ async function restarts(lives,{afterWrite=true,stop}={}){
   ctx.clockNow=()=>now;vm.runInContext('Date.now=()=>clockNow()',ctx);
   vm.runInContext(source('flash-console'),ctx);
   const ui=window.flashConsole;
-  if(afterWrite){ui.lock();await ui.listen(port(),true);ui.unlock();}else await el('monitor-usb').onclick();
+  if(version){ui.lock();await ui.restartAndWatch(port(),async()=>{},version);ui.unlock();}
+  else if(afterWrite){ui.lock();await ui.listen(port(),true);ui.unlock();}else await el('monitor-usb').onclick();
   assert.ok(!ui.busy);
   return {log:el('flash-log').innerText,phase:el('flash-phase').textContent,phases,button:el('monitor-usb').textContent};
 }
 const booted=(reason,ready=true)=>`I (300) meshable: Start reason: ${reason}\n${ready?'I (900) meshable: Meshable display ready: Pager\n':''}`;
 const times=(text,words)=>text.split(words).length-1;
+// v0.1.257: whether the device keeps the new version. The installation itself
+// is over by then; the line comes 15 s after the first screen.
+async function trials(){
+  const on=(...programs)=>programs.map(p=>'I (400) meshable: Program: '+p+'\n').join('');
+  let r=await restarts([booted('power on or RST button')+on('0.1.257 on trial, start 1 of 3','0.1.257 runs well and is kept')]);
+  assert.match(r.phases[0],/keeps the new version/);assert.ok(!/HELP/.test(r.log));
+  r=await restarts([booted('a program fault',false)+on('0.1.257 on trial, start 3 of 3'),
+    'I (300) meshable: Start reason: a program fault\n'+on('0.1.257 did not run well. Back on 0.1.256.')+'I (900) meshable: Meshable display ready: Pager\n',null]);
+  assert.match(r.phases[1],/Back on the old version/);assert.equal(times(r.log,'HELP   The new version did not run well'),1);
+  assert.ok(!/charge the battery/.test(r.log.split('The new version did not')[1]));
+  r=await restarts([on('The update did not start. Back on 0.1.256.')+booted('power on or RST button'),null]);
+  assert.match(r.phases[0],/Back on the old version/);
+  // An old version from before v0.1.257 only says which one it is, once.
+  const report=v=>`I (22000) meshable: Check: Meshable ${v} on a T-LoRa Pager, running for 22 s\n`;
+  r=await restarts([booted('power on or RST button')+report('0.1.255')+report('0.1.255'),null],{version:'0.1.257'});
+  assert.match(r.phases[0],/Back on the old version/);assert.equal(times(r.log,'HELP'),1);
+  for(const options of [{version:'0.1.255'},{}]){  // the version just installed, or no installation at all
+    r=await restarts([booted('power on or RST button')+report('0.1.255'),null],options);
+    assert.match(r.phases[0],/display ready/);assert.ok(!/HELP/.test(r.log));
+  }
+  // Every start names its version; that alone is nothing to talk about.
+  r=await restarts([on('0.1.257')+booted('power on or RST button'),null]);
+  assert.match(r.phases[0],/display ready/);assert.ok(!/HELP/.test(r.log));
+}
 async function restarting(){
   const dip='the supply voltage dropped too low (brownout), while the LoRa radio started, 5 s after start, ';
   // The owner's log: ready, then gone. The reason comes with the next start.
@@ -265,8 +324,10 @@ async function restarting(){
   assert.match(r.log,/Monitor stopped/);assert.ok(!/did not reconnect/.test(r.log));
 }
 (async()=>{
-  for(const board of ['pager','deck'])for(const mode of ['monitor','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','recovery','vanish','stubborn','keep','layout','locked'])await run(board,mode);
+  const modes=['monitor','grow','pending','bad','corrupt','offline','chip','changed','cancel','lost','mismatch','success','recovery','vanish','stubborn','keep','stop-program','stop-boot','stop-switch','stop-layout','bad-program','bad-boot','layout','locked'];
+  for(const board of ['pager','deck'])for(const mode of modes)await run(board,mode);
   await reconnect();
   await restarting();
-  console.log('34 console and flash scenarios (fresh install and keep-data update) plus restart reconnection and repeated restarts passed with USB doubles.');
+  await trials();
+  console.log(2*modes.length+' console and flash scenarios (fresh install and keep-data update) plus restart reconnection, repeated restarts and versions on trial passed with USB doubles.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

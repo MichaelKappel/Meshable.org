@@ -8,7 +8,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"backend"))
-from app.domain.flash_validation import partition_factory, validate_image
+from app.domain.flash_validation import program_places, validate_image
 
 TARGET = 'lilygo-tlora-pager-lr1121'
 CLASSIFICATION = 'compile-only; not approved for flashing'
@@ -16,6 +16,9 @@ LIMIT = 16 * 1024 * 1024
 FILES = {'bootloader/bootloader.bin': 'bootloader.bin',
          'partition_table/partition-table.bin': 'partition-table.bin',
          'meshable_native_probe.bin': 'meshable_native_probe.bin'}
+# ESP-IDF adds it for a layout with two program places. An erased chip already
+# holds what is in it, so it is checked and left out.
+BLANK_RECORD = 'ota_data_initial.bin'
 
 
 def unique(pairs):
@@ -48,9 +51,10 @@ def inspect(build, config):
     if obj['write_flash_args'] != args:
         raise ValueError('Unexpected write-flash options')
     files = obj['flash_files']
-    if not isinstance(files,dict) or len(files)!=3 or set(files.values()) != set(FILES):
-        raise ValueError('Expected only bootloader, partition table and native probe app')
+    if not isinstance(files,dict) or len(set(files.values())) != len(files) or set(files.values())-{BLANK_RECORD} != set(FILES):
+        raise ValueError('Expected only bootloader, partition table, native probe app and a blank record')
     parts = []
+    blank = None
     content = {}
     for key, rel in files.items():
         if not re.fullmatch(r'0x[0-9a-fA-F]{1,8}', key):
@@ -59,6 +63,11 @@ def inspect(build, config):
         data = regular(build, rel, LIMIT).read_bytes()
         if offset % 4096 or offset+len(data)>LIMIT:
             raise ValueError('Unaligned or out-of-flash extent')
+        if rel == BLANK_RECORD:
+            if data.strip(b'\xff'):
+                raise ValueError('The record of which program starts is not blank')
+            blank = (offset, len(data))
+            continue
         if rel != 'partition_table/partition-table.bin':
             validate_image(data)
         content[rel] = (offset, data)
@@ -70,10 +79,13 @@ def inspect(build, config):
     offsets = re.findall(r'^CONFIG_PARTITION_TABLE_OFFSET=(0x[0-9a-fA-F]+)$', Path(config).read_text(), re.M)
     if len(offsets)!=1 or int(offsets[0],16)!=table_offset or content['bootloader/bootloader.bin'][0]!=0 or table_offset < 4096:
         raise ValueError('Bootloader or partition offset mismatch')
-    app_offset, app_size = partition_factory(table, table_offset)
+    places, record = program_places(table, table_offset)
+    app_offset, app_size = places[0]
     actual, app = content['meshable_native_probe.bin']
     if actual != app_offset or len(app)>app_size:
-        raise ValueError('Application not within factory partition')
+        raise ValueError('Application not within its partition')
+    if blank != record:
+        raise ValueError('The blank record does not match the partition table')
     return {'schema':1,'classification':CLASSIFICATION,'device':('lilygo-t-deck-plus-915' if Path(config).parent.parent.name.startswith('build-deck-v') else TARGET),'chip':'ESP32-S3',
             'flash_bytes':LIMIT,'settings':settings,'parts':parts}
 

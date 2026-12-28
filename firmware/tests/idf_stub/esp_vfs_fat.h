@@ -89,6 +89,15 @@ inline esp_err_t esp_vfs_fat_sdspi_mount(const char*, const sdmmc_host_t*,
 inline esp_err_t esp_vfs_fat_sdcard_unmount(const char*, sdmmc_card_t*) {
     return ESP_OK;
 }
+namespace portable_stub {
+inline std::uint64_t free_bytes{std::uint64_t{8} << 30};
+inline bool info_fails{};
+}  // namespace portable_stub
+inline esp_err_t esp_vfs_fat_info(const char*, std::uint64_t* all, std::uint64_t* free) {
+    *all = std::uint64_t{32} << 30;
+    *free = portable_stub::free_bytes;
+    return portable_stub::info_fails ? ESP_ERR_INVALID_STATE : ESP_OK;
+}
 inline esp_err_t esp_vfs_fat_sdcard_format(const char*, sdmmc_card_t*) {
     return ESP_ERR_INVALID_STATE;
 }

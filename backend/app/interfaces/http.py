@@ -7,7 +7,7 @@ import json
 from urllib.parse import quote, parse_qs
 from pathlib import Path
 from app.domain.catalog import VARIANTS, checked_text, profile, REPORT_URL, TESTER_URL
-from app.application import discovery
+from app.application import continents, discovery
 from app.application.catalog import CatalogService
 from app.application.capabilities import CAPABILITIES, MATURITY_LABELS
 from app.deployment import SCREEN_ASSETS, inspect_identity, read_expected
@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.255"
+SOURCE_VERSION = "0.1.258"
 PREVIEW_VERSION = SOURCE_VERSION
 # Shown while the Pager's firmware is being built: what can be tried meanwhile.
 PAGER_PRACTICE = ('<li><strong>Try it here.</strong> <a href="/pager-trial#demo">Two simulated Pagers</a> exchange messages, '
@@ -93,7 +93,7 @@ class Portal:
         self.template = load(ROOT / 'templates/index.html').decode('utf-8').replace('<!-- PREVIEW_VERSION -->', PREVIEW_VERSION).replace('<!-- SOURCE_VERSION -->', SOURCE_VERSION)
         self.trial = load(ROOT / 'templates/pager-trial.html')
         self.static = {f'/static/{name}': (kind, load(ROOT / 'static' / name))
-                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('map-tiles.js', 'application/javascript'), ('map-maker.js', 'application/javascript'), ('device-health.js', 'application/javascript'), ('device-time.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
+                       for name, kind in [('site.css', 'text/css'), ('getting-started.js', 'application/javascript'), ('installer.js', 'application/javascript'), ('card-maps.js', 'application/javascript'), ('map-tiles.js', 'application/javascript'), ('map-maker.js', 'application/javascript'), ('device-health.js', 'application/javascript'), ('device-time.js', 'application/javascript'), ('flash-console.js', 'application/javascript'), ('device-check.js', 'application/javascript'), ('experimental-install.js', 'application/javascript'), ('esptool-js-0-7-1.js', 'application/javascript'), ('esptool-js-licenses.txt', 'text/plain'), ('answers.js', 'application/javascript'), ('file-check.js', 'application/javascript'), ('flash-plan.js', 'application/javascript'), ('admin.js', 'application/javascript'), ('owner-access.js', 'application/javascript'), ('diagnostic-access.js', 'application/javascript'), ('manual.js', 'application/javascript'), ('sounds.js', 'application/javascript'), ('support.js', 'application/javascript'), ('learn.js', 'application/javascript'), ('join.js', 'application/javascript'), ('deployment-check.js', 'application/javascript'), ('meshable-logo.png', 'image/png'), ('favicon-16.png', 'image/png'), ('favicon-32.png', 'image/png'), ('meshable-hero.webp', 'image/webp')] + [(Path(asset).name, 'image/png') for asset in SCREEN_ASSETS]}
         self.sections = {name: load(ROOT / 'templates' / f'{name}.html').decode('utf-8')
                          for name in ('join', 'bluetooth', 'portable-profiles', 'maps', 'getting-started', 'answers', 'install', 'install-experimental', 'install-build', 'install-practice', 'device-guide', 'recovery', 'releases', 'file-check', 'flash-plan', 'admin', 'admin-setup', 'docs', 'status', 'contribute', 'disclaimer', 'terms', 'privacy', 'devices', 'support', 'tour', 'deployment', 'learn', 'deployment-check', 'build-readiness', *('doc-' + slug for slug, _, _ in MANUAL_CHAPTERS))}
 
@@ -315,6 +315,8 @@ class Portal:
             elif section == 'getting-started':
                 content = self.hardware_content(section, guide, False)
             content = content.replace('<!-- SUPPORT_MATRIX -->', self.support_matrix()).replace('<!-- DEVICE_OPTIONS -->', options).replace('<!-- RELEASE_COUNT -->', str(int(bool(active_release)))).replace('<!-- MANUAL_NAV -->', nav).replace('<!-- MANUAL_CARDS -->', chapter_cards).replace('<!-- DEVICE_CARDS -->', ''.join(cards)).replace('<!-- CAPABILITY_ROWS -->', rows).replace('<!-- CONTRIBUTION_TASKS -->', tasks).replace('<!-- TOUR_CARDS -->', tour).replace('<!-- LESSON_CARDS -->', lessons)
+            if path == '/maps':
+                content = content.replace('<!-- CONTINENTS -->', continents.cards(lambda t: escape(t, quote=True)))
             if path == '/answers':
                 content = content.replace('<!-- PUBLIC_ANSWERS -->', discovery.answer_html())
             if path == '/support':
@@ -412,6 +414,13 @@ class Portal:
                 headers.append(('Location', ADMIN_PAGE_ALIASES[path] + ('?' + query if query else '')))
             start_response(status, headers)
             return [b'']
+        # Maps for devices (v0.1.258): large, so read and sent in pieces.
+        if path.startswith(continents.PATH + '/') and method in ('GET', 'HEAD'):
+            answer = continents.respond(path, environ.get('HTTP_RANGE', ''), head=method == 'HEAD')
+            if answer:
+                status, extra, body = answer
+                start_response(status, [h for h in HEADERS if h[0] != 'Cache-Control'] + [('Cache-Control', 'no-cache'), ('X-Robots-Tag', 'noindex')] + extra)
+                return body
         # Accept one trailing slash only for known public pages. Apache may
         # add it when the project root has a physical docs/ directory.
         if path.endswith('/') and path != '/' and path[:-1] in PAGE_ROUTES:

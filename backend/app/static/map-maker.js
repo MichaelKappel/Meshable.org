@@ -183,7 +183,10 @@
       a.download = file;
       a.textContent = `Save ${file} (${(made.blob.size / 1e6).toFixed(1)} MB)`;
       find('map-result').hidden = false;
-      say('map-status', 'Your map is ready. Save it, then put it on the card as shown below.');
+      // Straight onto the card if one is chosen on this page (card-maps.js).
+      const event = new CustomEvent('meshable-map', { cancelable: true, detail: { name: file, blob: made.blob } });
+      say('map-status', document.dispatchEvent(event) ? 'Your map is ready. Save it, then put it on the card as shown below.'
+        : 'Your map is ready and goes onto the card now. See below.');
     } catch (e) {
       say('map-status', e && e.name === 'AbortError' ? 'Stopped. Nothing was saved.' : e.message);
     } finally {

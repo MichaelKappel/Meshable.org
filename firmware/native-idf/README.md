@@ -77,7 +77,7 @@ The compile-only synthetic probe exercises the portable inbox filter and network
 
 ## Private flash-file preflight
 
-The compile receipt now also validates and records SHA-256 and sizes for the SDK-generated flasher_args.json, bootloader, partition table and native app. Offsets come from the actual build and are checked against the SDK config and factory partition; no default address is assumed for the application. This narrowly supports the compile-only factory-layout candidate, not production OTA or arbitrary firmware. After a genuine successful compile and verified receipt, use an existing empty private directory outside the source and evidence:
+The compile receipt now also validates and records SHA-256 and sizes for the SDK-generated flasher_args.json, bootloader, partition table and native app. Offsets come from the actual build and are checked against the SDK config and the partition table; no default address is assumed for the application. The table holds one place for the program (up to v0.1.256) or two of the same size and ESP-IDF's record of which one starts, whose blank image is checked and left out: a fresh installation finds it blank anyway. The installer writes updates ([two program places](../../docs/long-term-memory/architecture/web-installer.md#two-program-places-v01257)); the device never fetches one itself. After a genuine successful compile and verified receipt, use an existing empty private directory outside the source and evidence:
 
 ```sh
 python tools/native_flash_plan.py /absolute/private/native-evidence /absolute/private/candidate-files

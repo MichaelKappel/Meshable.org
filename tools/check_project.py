@@ -27,6 +27,7 @@ clock_contract
 message_times
 device_check
 places_and_sharing
+meeting_points_and_home
 maps_from_the_card
 time_zones
 idf_time_contract

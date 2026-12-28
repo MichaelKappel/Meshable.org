@@ -7,6 +7,7 @@
 #include "app/shell_page.hpp"
 #include "display/raster.hpp"
 #include "map_card.hpp"
+#include "net_sim.hpp"
 #include "meshable/contacts/check_service.hpp"
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -626,6 +628,214 @@ void places_tour(Model model, KeyLabels keys) {
     a.key(Key::character, 'm');
     run(2);
     shot(a, "71-map-near");
+
+    // v0.1.256: Alex says where to meet, Sam keeps where the car is and hides his home.
+    places::Meeting mill{};
+    mill.call("Old mill");
+    mill.at = at(44.4290, -89.1290).at;
+    auto& alex = b.d.app.place_host();
+    for (std::size_t i = 0; i < alex.place_people(); ++i)
+        if (std::string(alex.place_person(i).name) == "Sam") (void)alex.tell(alex.place_person(i).id, mill);
+    run(15);
+    for (int i = 0; i < 6; ++i) a.key(Key::back);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("Alex") || !a.d.choose("Message")) return;
+    a.tick();
+    shot(a, "72-meeting-message");
+    for (int i = 0; i < 6; ++i) a.key(Key::back);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("Places and map") || !a.d.choose("Where am I?")) return;
+    run(2);
+    if (!a.d.choose("Keep this place")) return;
+    for (const char ch : std::string("Car")) a.key(Key::character, ch);
+    shot(a, "73-point-name");
+    a.key(Key::select);
+    run(1);
+    shot(a, "74-point-kept");
+    if (!a.d.choose("Tell it to someone")) return;
+    shot(a, "75-point-tell");
+    a.key(Key::back);
+    a.key(Key::back);
+    a.sky = at(44.4308, -89.1212);
+    run(8);
+    shot(a, "76-places-points");
+    if (!a.d.choose("Old mill")) return;
+    run(1);
+    shot(a, "77-point");
+    if (!a.d.choose("Show it on the map")) return;
+    a.key(Key::character, 'o');
+    a.d.app.map_pan(60, -30);
+    run(4);
+    shot(a, "78-map-points");
+    a.key(Key::back);
+    a.key(Key::back);
+    if (!a.d.choose("Where am I?") || !a.d.choose("Hide my place around here")) return;
+    run(8);
+    shot(a, "79-home");
+}
+
+// v0.1.258: the maps on the card, one given to a contact over Wi-Fi, the
+// continent from the website, and a copy for another card.
+struct MapDev : Dev {
+    sim::SimNet net;
+    map::Passing pass;
+    sim::MemoryStore own;
+    MapDev(sim::Air& air, LoraAir& lair, sim::Street& street, std::uint8_t last, Model m, KeyLabels keys)
+        : Dev(air, lair, last, m, keys), net(street) {
+        pass.mover.attach(&net, &pass.share);
+        pass.share.card_in();
+        d.app.attach_passing(&pass, &own);
+    }
+    void work(int rounds, sim::Website* web = nullptr) {
+        for (int i = 0; i < rounds; ++i) {
+            tick(20);
+            net.tick();
+            if (pass.share.take(d.now)) {
+                pass.share.work(card);
+                pass.share.done();
+            }
+            if (web) web->step();
+        }
+    }
+};
+void maps_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    sim::Street street;
+    sim::Website web;
+    street.website = &web.air;
+    street.routers = {{"Garden house", "tomatoes 12"}, {"Bakery", "", true}, {"BOAT-5G", "x"}};
+    MapDev a(air, lair, street, 0xa1, model, keys), b(air, lair, street, 0xa2, model, keys);
+    const auto town = town_map::bytes(town_map::dark);
+    auto larger = town;  // the rest of it is never read
+    larger.resize(4600000);
+    for (const char* name : {"North America", "Europe", "Asia", "Africa", "South America", "Oceania", "Antarctica"})
+        web.maps.push_back({name, larger});
+    a.card.files.clear();
+    a.card.files["MESHABLE/MAPS/Old town.pmtiles"] = larger;
+    a.card.files["MESHABLE/MAPS/Lake and hills.pmtiles"] = town;
+    b.card.files.clear();
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 5; ++i)
+            for (MapDev* x : {&a, &b}) x->tick(200);
+    };
+    const auto home = [](Dev& x) {
+        for (int i = 0; i < 12; ++i) x.key(Key::back);
+        x.d.app.show();
+        x.tick();
+    };
+    run(60);
+    for (MapDev* x : {&a, &b}) {
+        home(*x);
+        if (!x->d.choose("My network") || !x->d.choose("People nearby") || !x->d.choose(x == &a ? "Alex" : "Sam"))
+            return;
+        home(*x);
+    }
+    if (!a.d.choose("Places") || !a.d.choose("Maps on the card")) return;
+    run(1);
+    shot(a, "80-maps");
+    if (!a.d.choose("Old town")) return;
+    shot(a, "81-map-one");
+    if (!a.d.choose("Give it to someone")) return;
+    shot(a, "82-map-whom");
+    if (!a.d.choose("Alex")) return;
+    for (int i = 0; i < 400 && a.pass.mover.stage() != map::Mover::Stage::open; ++i) {
+        a.work(5);
+        b.work(5);
+    }
+    shot(a, "83-map-giving");
+    if (a.d.choose("Show it as a code")) {
+        shot(a, "84-map-code");
+        a.key(Key::back);
+    }
+    home(b);
+    if (!b.d.choose("Places") || !b.d.choose("Maps on the card")) return;
+    b.work(20);
+    shot(b, "85-map-invited");
+    if (!b.d.choose("Get Old town")) return;
+    for (int i = 0; i < 900 && b.pass.mover.report().at < 1700000; ++i) {
+        a.work(1);
+        b.work(1);
+    }
+    shot(b, "86-map-coming");
+    shot(a, "87-map-going");
+    for (int i = 0; i < 4000 && b.pass.mover.busy(); ++i) {
+        a.work(1);
+        b.work(1);
+    }
+    shot(b, "88-map-came");
+    if (!a.d.choose("Stop") || !b.d.choose("Done")) return;
+    if (!b.d.choose("Get a map")) return;
+    shot(b, "89-map-source");
+    if (!b.d.choose("meshable.org")) return;
+    b.work(20, &web);
+    shot(b, "90-map-networks");
+    if (!b.d.choose("Garden house")) return;
+    b.type("tomatoes 12");
+    shot(b, "91-map-password");
+    b.key(Key::select);
+    for (int i = 0; i < 3000 && b.pass.mover.report().at < 2900000; ++i) b.work(1, &web);
+    shot(b, "92-map-continent");
+    for (int i = 0; i < 9000 && b.pass.mover.busy(); ++i) b.work(1, &web);
+    if (!b.d.choose("Done") || !b.d.choose("Get a map") || !b.d.choose("meshable.org")) return;
+    for (int i = 0; i < 300 && b.pass.mover.stage() != map::Mover::Stage::choosing; ++i) b.work(1, &web);
+    shot(b, "93-map-continents");
+    if (!b.d.choose("Stop")) return;
+    // To another card.
+    if (!a.d.choose("Old town") || !a.d.choose("Copy to another card")) return;
+    const auto copy = [&] {
+        for (int i = 0; i < 2000 && a.pass.copy.take(); ++i) {
+            a.pass.copy.work(a.card);
+            a.pass.copy.done();
+        }
+        a.tick();
+    };
+    copy();
+    shot(a, "94-map-copy");
+    a.pass.copy.card_out();
+    const auto own = a.card.files;
+    a.card.files.clear();
+    a.card.id = 4711;
+    (void)a.pass.copy.card_in(4711);
+    copy();
+    shot(a, "95-map-copied");
+}
+
+// The big picture from the website, as it comes with this source.
+void continent_tour(Model model, KeyLabels keys) {
+    std::ifstream file(MESHABLE_CONTINENT, std::ios::binary);
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+    if (bytes.empty()) return;
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0xb1, model, keys);
+    setup(a, "Sam", false);
+    a.card.files.clear();
+    a.card.files["MESHABLE/MAPS/North America.pmtiles"] = bytes;
+    a.maps.changed();
+    clocks::Fix f{};
+    f.at = {418781000, -876298000};
+    f.about_m = 8;
+    f.satellites = 9;
+    a.sky = f;
+    a.d.app.set_rows(model == Model::pager ? ui::pager_legible.rows : 13);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("Places")) return;
+    const auto run = [&a](int seconds) {
+        for (int i = 0; i < seconds * 5; ++i) a.tick(200);
+    };
+    run(5);
+    if (!a.d.choose("Map")) return;
+    run(3);
+    for (int i = 0; i < 20 && a.d.app.map_open(); ++i) a.key(Key::character, 'o');
+    for (int i = 0; i < 5; ++i) a.key(Key::character, 'i');
+    run(3);
+    shot(a, "96-continent");
 }
 
 // v0.1.232: two devices switch LoRa to MeshCore and find each other.
@@ -873,10 +1083,14 @@ int main(int argc, char** argv) {
     check_tour(Model::tdeck_plus, deck_keys);
     places_tour(Model::pager, pager_keys);
     places_tour(Model::tdeck_plus, deck_keys);
+    maps_tour(Model::pager, pager_keys);
+    maps_tour(Model::tdeck_plus, deck_keys);
+    continent_tour(Model::pager, pager_keys);
+    continent_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (144: the compact device tools
+    // Every scripted screen must have rendered (194: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
-    // the question about unreadable data, the join code, the time and the places).
-    return written.size() == 144 ? 0 : 1;
+    // the question about unreadable data, the join code, the time, the places and the maps).
+    return written.size() == 194 ? 0 : 1;
 }

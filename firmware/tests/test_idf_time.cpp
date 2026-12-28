@@ -85,14 +85,15 @@ void the_report() {
     t.begin();
     native_check::IdfCheck check(b.app, "T-LoRa Pager");
     b.app.show();
-    RestartTrail::Report start{};
-    start.cause = RestartCause::power_dip;
+    native_restart::Boot boot(b.app);
+    sdk_system_stub::reason = ESP_RST_BROWNOUT;
+    boot.begin();
     unsigned asked = 0;
     const auto go = [&](std::uint64_t ms) {
         for (std::uint64_t i = 0; i < ms; i += 20) {
             run(t, 20);
             b.app.service(static_cast<std::uint64_t>(clock_us) / 1000);
-            check.step(start, t, [&](checks::Report& r) {
+            check.step(boot, t, [&](checks::Report& r) {
                 ++asked;
                 r.measured(checks::Part::touch, checks::Result::fails, "no panel found");
             });
@@ -125,7 +126,32 @@ void the_report() {
     usb_stub::sent = "MESHABLE-CHECK 1\n";
     go(1000);
     CHECK(lines.size() > before + 10 && lines.back().rfind("Check: end, ", 0) == 0);
-    check.step(start, t, [](checks::Report&) {});
+    check.step(boot, t, [](checks::Report&) {});
+
+    // An update says more than the reset that came with it (v0.1.257).
+    auto& s = sdk_ota_stub::state;
+    const auto started = [&](std::uint32_t mine, std::uint32_t other) {
+        s = {};
+        s.set(0, 1, mine);
+        s.set(1, 2, other);
+        s.versions[1] = "0.1.258-pager";
+        boot.begin();
+        usb_stub::sent = "MESHABLE-CHECK 1\n";
+        go(1000);
+        const auto at = std::find_if(lines.rbegin(), lines.rend(), [](const std::string& l) {
+            return l.rfind("Check: start ", 0) == 0;
+        });
+        return at == lines.rend() ? std::string() : *at;
+    };
+    const std::string version = version_text;
+    CHECK(started(ESP_OTA_IMG_VALID, ESP_OTA_IMG_ABORTED) ==
+          "Check: start look: 0.1.258 did not run well. Back on " + version + ".");
+    CHECK(started(ESP_OTA_IMG_PENDING_VERIFY, ESP_OTA_IMG_VALID) ==
+          "Check: start works: " + version + " on trial, start 1 of 3");
+    sdk_system_stub::reason = ESP_RST_POWERON;
+    CHECK(started(ESP_OTA_IMG_VALID, ESP_OTA_IMG_VALID) ==
+          "Check: start works: power on or RST button");
+    s = {};
 }
 
 void from_a_computer() {

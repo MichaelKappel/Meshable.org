@@ -1,6 +1,8 @@
 #pragma once
 #include "../../core/include/meshable/portable_profile.hpp"
 #include "../../core/include/meshable/contacts/identity_store.hpp"
+#include "../../core/include/meshable/map/copy.hpp"
+#include "../../core/include/meshable/map/share.hpp"
 #include "../../core/include/meshable/map/viewer.hpp"
 #include "driver/sdspi_host.h"
 #include "sdmmc_cmd.h"
@@ -99,7 +101,8 @@ public:
         device.gpio_cs = static_cast<gpio_num_t>(cs);
         esp_vfs_fat_mount_config_t opts{};
         opts.format_if_mount_failed = false;
-        opts.max_files = 2;
+        // The identity or the messages, a map that is read and one that comes.
+        opts.max_files = 4;
         if (card_) return Mount::uncertain;
         quiet_sdk();
         const auto result = esp_vfs_fat_sdspi_mount("/card", &host, &device, &opts, &card_);
@@ -156,6 +159,8 @@ public:
         return ::close(fd) == 0 && ok;
     }
     bool eject() override {
+        close();
+        close_part();
         if (!card_ || esp_vfs_fat_sdcard_unmount("/card", card_) != ESP_OK) return false;
         card_ = nullptr;
         return true;
@@ -191,8 +196,8 @@ public:
         const bool ok = ::write(fd, data, size) == static_cast<ssize_t>(size) && ::fsync(fd) == 0;
         return ::close(fd) == 0 && ok;
     }
-    // v0.1.255: maps, only ever read. A folder is gone through in one go, so
-    // it stays open between two calls for the same one.
+    // v0.1.255: maps. A folder is gone through in one go, so it stays open
+    // between two calls for the same one.
     bool entry(const char* folder, unsigned index, char* name, std::size_t size,
                bool& is_folder) noexcept override {
         if (!index || !folder_ || index != folder_next_) {
@@ -238,13 +243,79 @@ public:
         map_size_ = 0;
         close_folder();
     }
+    // v0.1.258: a map that comes in. It is written under another name and gets
+    // its own when it is whole; a file that exists is never written over.
+    bool begin_part() noexcept override {
+        drop_part();
+        if (!same() || (::mkdir("/card/MESHABLE", 0777) != 0 && errno != EEXIST) ||
+            (::mkdir("/card/MESHABLE/MAPS", 0777) != 0 && errno != EEXIST))
+            return false;
+        part_ = ::open(card_path(map::part_file).data(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+        return part_ >= 0;
+    }
+    bool resume_part(std::uint32_t size) noexcept override {
+        close_part();
+        struct stat about {};
+        part_ = ::open(card_path(map::part_file).data(), O_WRONLY | O_APPEND);
+        if (part_ >= 0 && ::fstat(part_, &about) == 0 && about.st_size >= 0 &&
+            static_cast<std::uint32_t>(about.st_size) == size)
+            return true;
+        close_part();
+        return false;
+    }
+    bool append(const void* data, std::size_t n) noexcept override {
+        return part_ >= 0 && ::write(part_, data, n) == static_cast<ssize_t>(n);
+    }
+    bool end_part() noexcept override {
+        if (part_ < 0) return false;
+        const bool ok = ::fsync(part_) == 0;
+        const int fd = part_;
+        part_ = -1;
+        return ::close(fd) == 0 && ok;
+    }
+    bool name_part(const char* path) noexcept override {
+        close_part();
+        // FAT renames onto nothing only; other file systems would replace it.
+        struct stat about {};
+        const auto to = card_path(path);
+        return same() && ::stat(to.data(), &about) != 0 &&
+               ::rename(card_path(map::part_file).data(), to.data()) == 0;
+    }
+    void drop_part() noexcept override {
+        close_part();
+        (void)::unlink(card_path(map::part_file).data());
+    }
+    bool remove(const char* path) noexcept override {
+        close();
+        return same() && ::unlink(card_path(path).data()) == 0;
+    }
+    bool room(std::uint64_t& bytes) noexcept override {
+        std::uint64_t all = 0;
+        return esp_vfs_fat_info("/card", &all, &bytes) == ESP_OK;
+    }
+    // The number its maker gave it, folded.
+    std::uint64_t card() noexcept override {
+        std::uint64_t h = 14695981039346656037ull;
+        for (const auto b : initial_)
+            h = (h ^ b) * 1099511628211ull;
+        return card_ ? h | 1u : 0;
+    }
 
 private:
+    static std::array<char, map::path_max + 8> card_path(const char* path) noexcept {
+        std::array<char, map::path_max + 8> out{};
+        (void)std::snprintf(out.data(), out.size(), "/card/%s", path);
+        return out;
+    }
+    void close_part() noexcept {
+        if (part_ >= 0) (void)::close(part_);
+        part_ = -1;
+    }
     void close_folder() noexcept {
         if (folder_) (void)::closedir(folder_);
         folder_ = nullptr;
     }
-    int map_{-1};
+    int map_{-1}, part_{-1};
     std::uint32_t map_size_{};
     DIR* folder_{};
     unsigned folder_next_{};
@@ -275,7 +346,15 @@ class CardService {
         chats_saved,
         chats_error,
         map_draw,
-        map_done
+        map_done,
+        share_work,
+        share_done,
+        copy_work,
+        copy_done,
+        guest,       // another card is in while a map is copied to it
+        look_again,  // our own is back: is it still as it was?
+        returned,
+        leave_guest
     };
     Disk files_;
     Journal journal_{files_};
@@ -291,6 +370,12 @@ class CardService {
     using CardRead = contacts::IdentityStore::CardRead;
     contacts::IdentityStore* identity_{};
     map::Viewer* viewer_{};  // v0.1.255: draws maps from the card, one tile a job
+    map::Share* share_{};    // v0.1.258: passes them on
+    map::Copy* copy_{};      // and copies one to another card
+    // The other card is in, or none, while a map is copied: nothing but that
+    // map is read or written, and the identity stays the one it was.
+    bool away_{}, guest_in_{};
+    std::uint64_t guest_{};
     std::array<std::uint8_t, contacts::identity_file::file_max> id_buf_{};
     std::size_t id_len_{};
     CardRead id_read_{CardRead::empty};
@@ -371,8 +456,16 @@ class CardService {
         id_len_ = n;
         return CardRead::ok;
     }
-    void identity_in() {
+    void maps_in() {
         if (viewer_) viewer_->card_in();
+        if (share_) share_->card_in();
+    }
+    void maps_out() {
+        if (viewer_) viewer_->card_out();
+        if (share_) share_->card_out();
+    }
+    void identity_in() {
+        maps_in();
         if (!identity_) return;
         std::uint32_t g = 0;
         const std::uint8_t* p = nullptr;
@@ -383,8 +476,22 @@ class CardService {
         identity_->card_in(r, p, l, g, chats_usable_, check_chats());
     }
     void identity_out() {
-        if (viewer_) viewer_->card_out();
+        maps_out();
+        away_ = guest_in_ = false;
         if (identity_) identity_->card_out();
+    }
+    bool copying() const { return copy_ && copy_->guests(); }
+    // Whether the own card came back as it went. Another device may have used
+    // it in between: then it is a card like any other that goes in.
+    bool unchanged() const {
+        std::uint32_t g = 0;
+        const std::uint8_t* p = nullptr;
+        std::size_t l = 0;
+        if (!identity_) return true;
+        if (id_read_ == CardRead::empty) return identity_->unwritten();
+        return id_read_ == CardRead::ok &&
+               contacts::identity_file::check(id_buf_.data(), id_len_, g, p, l) &&
+               identity_->is_as_written(g, check_chats().generation);
     }
     static void worker(void* ctx) {
         auto& self = *static_cast<CardService*>(ctx);
@@ -398,10 +505,21 @@ class CardService {
         const auto result = files_.mount(cs_);
         if (result == Mount::absent) return Job::checked;
         if (result != Mount::connected) return Job::uncertain;
+        if (away_) {
+            guest_ = files_card();
+            return Job::guest;
+        }
+        read_all();
+        return Job::inserted;
+    }
+    std::uint64_t files_card() {
+        if constexpr (std::is_base_of_v<map::Files, Disk>) return files_.card();
+        return 0;
+    }
+    void read_all() {
         loaded_ = journal_.load(snapshot_);
         id_read_ = identity_ ? read_identity() : CardRead::empty;
         if (identity_) read_chats();
-        return Job::inserted;
     }
     Job detach() {
         // All files are closed between operations. Never flush a pending
@@ -420,6 +538,10 @@ public:
     // v0.1.236: the app's identity store; attach before start().
     void attach_identity(contacts::IdentityStore* store) { identity_ = store; }
     void attach_viewer(map::Viewer* viewer) { viewer_ = viewer; }
+    void attach_maps(map::Share* share, map::Copy* copy) {
+        share_ = share;
+        copy_ = copy;
+    }
     bool start(int cs) {
         if (started_ || unavailable_) return false;
         cs_ = cs;
@@ -487,6 +609,17 @@ public:
         } else if (j == Job::map_draw) {
             if constexpr (std::is_base_of_v<map::Files, Disk>) viewer_->work(files_);
             done = Job::map_done;
+        } else if (j == Job::share_work) {
+            if constexpr (std::is_base_of_v<map::Files, Disk>) share_->work(files_);
+            done = Job::share_done;
+        } else if (j == Job::copy_work) {
+            if constexpr (std::is_base_of_v<map::Files, Disk>) copy_->work(files_);
+            done = Job::copy_done;
+        } else if (j == Job::look_again) {
+            read_all();
+            done = Job::returned;
+        } else if (j == Job::leave_guest) {
+            done = detach();
         } else if (j == Job::check) {
             // One failed command is insufficient reason to discard dirty RAM.
             done = (files_.same() || files_.same()) ? Job::checked : detach();
@@ -510,6 +643,11 @@ public:
                 }
                 return false;
             case Job::uncertain:
+                if (copying()) {  // a card this device cannot read, or a bad contact
+                    checked_ = now;
+                    job_.store(Job::idle);
+                    return redraw;
+                }
                 identity_out();
                 boundary_ = !uncertain_;
                 uncertain_ = present_ = removing_ = true;
@@ -520,6 +658,18 @@ public:
                 job_.store(Job::idle);
                 return true;
             case Job::detached:
+                if (copying()) {
+                    // Expected: the cards are being changed. Everything about
+                    // the own one stays as it is until it is back.
+                    maps_out();
+                    copy_->card_out();
+                    away_ = removing_ = true;
+                    guest_in_ = false;
+                    checked_ = now;
+                    job_.store(Job::idle);
+                    return true;
+                }
+                if (copy_) copy_->card_out();
                 // Keep the local UI suspended through a rapid profile swap.
                 // Require a fresh empty probe before handing input back.
                 identity_out();
@@ -539,6 +689,37 @@ public:
                 checked_ = now;
                 redraw = true;
                 identity_in();
+                break;
+            case Job::guest:
+                // Broken off meanwhile: it has to be taken for what it is.
+                if (!copying()) {
+                    away_ = false;
+                    job_.store(Job::leave_guest);
+                    return true;
+                }
+                removing_ = false;
+                checked_ = now;
+                redraw = true;
+                if (copy_->card_in(guest_)) {
+                    away_ = false;
+                    job_.store(Job::look_again);
+                    return true;
+                }
+                guest_in_ = true;
+                break;
+            case Job::returned:
+                uncertain_ = removing_ = false;
+                present_ = true;
+                book.open(loaded_, snapshot_, journal_.recovered(), journal_.read_only());
+                checked_ = now;
+                redraw = true;
+                if (unchanged()) {
+                    maps_in();
+                } else {
+                    boundary_ = true;
+                    identity_out();
+                    identity_in();
+                }
                 break;
             case Job::error:
                 book.write_failed();
@@ -566,7 +747,18 @@ public:
                 viewer_->done();
                 redraw = true;
                 break;
+            case Job::share_done:
+                share_->done();
+                break;
+            case Job::copy_done:
+                copy_->done();
+                redraw = true;
+                break;
             case Job::checked:
+                if (removing_ && copying()) {
+                    checked_ = now;  // no card yet
+                    break;
+                }
                 if (removing_) {
                     // A transient filesystem error must not expose local RAM.
                     if (!retry_mount_) {
@@ -591,8 +783,27 @@ public:
                 return redraw;
         }
         Job next = Job::idle;
+        if (copy_ && copy_->take_leaving() && away_) {
+            // Given up with another card in, or none. What is in is looked at
+            // as if it went in now.
+            boundary_ = true;
+            const bool guest = guest_in_;
+            identity_out();
+            if (guest) {
+                job_.store(Job::leave_guest);
+                return true;
+            }
+        }
         if (removing_) {
-            if (now - checked_ >= (retry_mount_ ? 250u : 1500u)) next = Job::mount;
+            if (now - checked_ >= (copying() ? 700u : retry_mount_ ? 250u : 1500u))
+                next = Job::mount;
+        } else if (guest_in_) {
+            if (now - checked_ >= 400u) {
+                checked_ = now;
+                next = Job::check;
+            } else if (copy_->take()) {
+                next = Job::copy_work;
+            }
         } else if (present_ && book.snapshot(now, snapshot_))
             next = book.formatting() ? Job::format : Job::write;
         else if (present_ && identity_ && now >= id_retry_ &&
@@ -619,6 +830,10 @@ public:
             next = present_ ? Job::check : Job::mount;
         } else if (present_ && viewer_ && viewer_->take()) {
             next = Job::map_draw;  // when nothing has to be saved
+        } else if (present_ && copy_ && copy_->take()) {
+            next = Job::copy_work;
+        } else if (present_ && share_ && share_->take(now)) {
+            next = Job::share_work;
         }
         if (next != state) job_.store(next);
         return redraw;

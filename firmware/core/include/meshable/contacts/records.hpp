@@ -54,4 +54,12 @@ inline constexpr std::size_t private_slots = 4;
 inline constexpr std::size_t channel_keys_max = 4 + private_slots * (1 + name_max + 16);
 static_assert(hashtag_slots + private_slots + 1 == mesh::CoreNode::channels_capacity);
 
+// Places the owner keeps and the home zone (v0.1.256), my_places.hpp. Together
+// they fit into the 256 bytes every version since v0.1.236 has left free for
+// new records on a card, so an older one still reads it.
+inline constexpr const char* my_places = "myplaces";
+inline constexpr std::size_t my_points = 8;
+inline constexpr std::size_t my_places_max = 1 + 1 + 8 + 1 + my_points * (8 + 1 + 20);
+static_assert(3 + 8 + my_places_max <= 256);
+
 }  // namespace meshable::contacts::records

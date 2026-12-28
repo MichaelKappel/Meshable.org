@@ -40,6 +40,9 @@ inline BaseType_t xTaskNotifyWait(std::uint32_t clear_entry, std::uint32_t clear
 }
 
 inline void vTaskDelay(TickType_t) {}
+inline TickType_t xTaskGetTickCount() {
+    return 0;
+}
 inline unsigned uxTaskGetStackHighWaterMark(TaskHandle_t) {
     return 4096;
 }

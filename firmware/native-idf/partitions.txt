@@ -1,0 +1,16 @@
+# Read by ESP-IDF as a partition table (CSV), sdkconfig.defaults and sdkconfig.deck.
+# The memory of both devices (v0.1.257): 16 MB, of which this names 6.07.
+# Two places for the program: an update goes into the one that is not running,
+# so a pulled cable or a version that cannot start leaves the old one usable.
+# otadata is ESP-IDF's record of which one starts; blank means ota_0.
+# nvs stays where every version had it, so contacts, keys and settings survive
+# the step from the layouts before: one program place of 1 MB (to v0.1.255) or
+# 3 MB (v0.1.256) at 0x10000, otherwise the same. The installer knows those by
+# their rows: device-check.js, FORMER. A later layout keeps nvs in its place
+# again and adds this one there.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+ota_0,    app,  ota_0,   0x10000,  0x300000
+ota_1,    app,  ota_1,   0x310000, 0x300000
+otadata,  data, ota,     0x610000, 0x2000

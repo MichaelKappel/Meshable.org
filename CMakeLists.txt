@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.255 LANGUAGES CXX)
+project(Meshable VERSION 0.1.258 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -119,6 +119,21 @@ if(BUILD_TESTING)
       INCLUDES firmware/tests/idf_stub firmware/boards/lilygo/tlora-pager-lr1121
       LIBS dualmesh_core Threads::Threads)
     set_tests_properties(storage_task_handoff_integration PROPERTIES TIMEOUT 20)
+    # Threads and sockets of this computer instead of the SDK's (v0.1.258).
+    meshable_add_test(idf_wifi_threads test_idf_wifi
+      SOURCES firmware/tests/test_idf_wifi.cpp
+      INCLUDES firmware/tests/wifi_stub firmware/core/include firmware/tests
+      LIBS Threads::Threads)
+    set_tests_properties(idf_wifi_threads PROPERTIES TIMEOUT 120)
+    add_executable(test_continent firmware/tests/test_continent.cpp)
+    target_include_directories(test_continent PRIVATE firmware/core/include firmware/tests)
+    target_compile_options(test_continent PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME maps_from_the_website COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_maps_site.py
+               --fetch $<TARGET_FILE:test_idf_wifi> --view $<TARGET_FILE:test_continent>)
+      set_tests_properties(maps_from_the_website PROPERTIES TIMEOUT 300)
+    endif()
   endif()
   meshable_add_test(messaging_contract test_messaging
     SOURCES firmware/tests/test_messaging.cpp
@@ -140,7 +155,7 @@ if(BUILD_TESTING)
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
   foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
-                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_places test_map test_upgrade test_long_run)
+                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_places test_meeting test_map test_share test_mover test_upgrade test_long_run)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -182,7 +197,10 @@ if(BUILD_TESTING)
   # What works on a device, for its owner and for whoever helps (v0.1.254).
   add_test(NAME device_check COMMAND test_device_check)
   add_test(NAME places_and_sharing COMMAND test_places)
+  add_test(NAME meeting_points_and_home COMMAND test_meeting)
   add_test(NAME maps_from_the_card COMMAND test_map)
+  add_test(NAME maps_passed_on COMMAND test_share)
+  add_test(NAME maps_on_their_way COMMAND test_mover)
   add_test(NAME update_from_older COMMAND test_upgrade)
   add_test(NAME long_run COMMAND test_long_run)
   # Shared UI foundation: fonts, theme, renderer, layout, screenshot goldens.
@@ -192,6 +210,8 @@ if(BUILD_TESTING)
   # that every scripted screen renders.
   add_executable(meshable_ui_gallery tools/ui_gallery/ui_gallery.cpp)
   target_link_libraries(meshable_ui_gallery PRIVATE dualmesh_core)
+  target_compile_definitions(meshable_ui_gallery PRIVATE
+    MESHABLE_CONTINENT="${CMAKE_CURRENT_SOURCE_DIR}/backend/continents/north-america.pmtiles")
   target_include_directories(meshable_ui_gallery PRIVATE firmware/core/include firmware/tests
                              firmware/boards/lilygo/tlora-pager-lr1121 tools/ui_gallery)
   if(MSVC)

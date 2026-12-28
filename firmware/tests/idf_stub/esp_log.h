@@ -13,6 +13,7 @@ template <class... A>
 inline void stub_log_any(const char*, const char*, A...) {}
 #define ESP_LOGI(tag, ...) stub_log_any(tag, __VA_ARGS__)
 #define ESP_LOGW(tag, ...) stub_log_any(tag, __VA_ARGS__)
+#define ESP_LOGE(tag, ...) stub_log_any(tag, __VA_ARGS__)
 typedef enum {
     ESP_LOG_NONE,
     ESP_LOG_ERROR,

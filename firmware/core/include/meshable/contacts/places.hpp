@@ -6,6 +6,7 @@
 // end; there is none "until I say so", because that is the one people forget.
 #include "../place/finder.hpp"
 #include "card.hpp"
+#include "my_places.hpp"
 #include <algorithm>
 #include <array>
 
@@ -70,6 +71,7 @@ struct Share {
     };
     DeviceId who{};
     std::uint8_t bits{};  // how exact; 0: no such sharing
+    std::uint8_t told{};  // how exact it was the last time; less in the home zone
     bool once{}, group{};
     State state{State::waiting};
     std::uint64_t until{};  // its end
@@ -137,12 +139,12 @@ public:
             if (s.used() && now >= s.until) s = {};
     }
     // The next one to tell about this place, or null. Afterwards call told().
-    Share* due(places::Point here, std::uint64_t now) noexcept {
+    Share* due(places::Point here, std::uint64_t now, const MyPlaces& mine) noexcept {
         for (auto& s : shares_) {
             if (!s.used() || now < s.retry) continue;
             if (!s.sent_at) return &s;
             if (s.once || now - s.sent_at < (s.group ? group_gap_ms : gap_ms)) continue;
-            const auto next = places::coarse(here, s.bits);
+            const auto next = places::coarse(here, mine.told(here, s.bits));
             if (now - s.sent_at >= still_ms ||
                 (next != s.sent && places::distance(next, s.sent) >= moved_m))
                 return &s;
@@ -156,8 +158,10 @@ public:
     static bool ours(std::uint32_t token) noexcept {
         return token >= first_token && token <= last_token;
     }
-    void told(Share& s, places::Point here, std::uint32_t token, std::uint64_t now) noexcept {
-        s.sent = places::coarse(here, s.bits);
+    void told(Share& s, places::Point here, std::uint32_t token, std::uint64_t now,
+              const MyPlaces& mine) noexcept {
+        s.told = static_cast<std::uint8_t>(mine.told(here, s.bits));
+        s.sent = places::coarse(here, s.told);
         s.sent_at = now ? now : 1;
         s.token = token;
         s.state = Share::State::sent;

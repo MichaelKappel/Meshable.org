@@ -23,7 +23,7 @@
 #include "sha256.hpp"
 #include "x25519.hpp"
 #include "../contacts/radio_settings.hpp"
-#include "../place/geo.hpp"
+#include "../place/meeting.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -42,7 +42,7 @@ inline constexpr std::uint8_t sync_word = 0x2b;
 inline constexpr std::uint8_t default_hop_limit = 3;
 // Port numbers.
 inline constexpr std::uint32_t port_text = 1, port_position = 3, port_nodeinfo = 4,
-                               port_routing = 5;
+                               port_routing = 5, port_waypoint = 8;
 // Device roles and hardware models announced in node info.
 inline constexpr std::uint32_t role_client = 0;  // repeats packets (relay on)
 inline constexpr std::uint32_t role_client_mute = 1;
@@ -712,6 +712,69 @@ inline std::size_t encode_position(const Position& p, std::uint8_t* out, std::si
     w.field_varint(5, p.source);
     w.field_varint(23, p.bits);
     return w.ok() ? w.size() : 0;
+}
+
+// meshtastic.Waypoint (v0.1.256): number, place, end in Unix seconds (0: none,
+// 1: deleted), who alone may change it, name, description, icon. The apps know
+// one by its number, so the same name from the same device is the same point.
+inline constexpr std::size_t waypoint_max = 64;
+inline std::uint32_t waypoint_number(std::uint32_t node, const char* name) noexcept {
+    std::uint32_t h = 2166136261u ^ node;  // FNV-1a
+    for (; *name; ++name)
+        h = (h ^ static_cast<unsigned char>(*name)) * 16777619u;
+    return h ? h : 1;
+}
+inline std::size_t encode_waypoint(const places::Meeting& m, std::uint32_t node,
+                                   std::uint32_t until, std::uint8_t* out,
+                                   std::size_t cap) noexcept {
+    ProtoWriter w(out, cap);
+    const bool gone = !m.at.valid();
+    w.field_varint(1, waypoint_number(node, m.name));
+    if (!gone) {
+        w.field_fixed32(2, static_cast<std::uint32_t>(m.at.lat));
+        w.field_fixed32(3, static_cast<std::uint32_t>(m.at.lon));
+    }
+    if (gone || until) w.field_varint(4, gone ? 1 : until);
+    w.field_varint(5, node);
+    const char* name = *m.name ? m.name : "Meeting point";
+    w.field_bytes(6, name, std::strlen(name));
+    w.field_fixed32(8, 0x1f4cd);  // a round pushpin
+    return w.ok() ? w.size() : 0;
+}
+// False: no place in it and not a deletion either.
+inline bool decode_waypoint(const std::uint8_t* in, std::size_t n, places::Meeting& out) noexcept {
+    ProtoReader r(in, n);
+    places::Meeting m{};
+    std::uint32_t lat = 0, lon = 0;
+    std::uint64_t v = 0, until = 0;
+    unsigned field = 0, wire = 0, both = 0;
+    while (r.next(field, wire)) {
+        if (wire == 5 && (field == 2 || field == 3)) {
+            if (!r.fixed32(field == 2 ? lat : lon)) return false;
+            both |= field == 2 ? 1u : 2u;
+        } else if (wire == 0 && field == 4) {
+            if (!r.varint(until)) return false;
+        } else if (wire == 2 && field == 6) {
+            const std::uint8_t* d = nullptr;
+            std::size_t len = 0;
+            if (!r.bytes(d, len)) return false;
+            contacts::Text<30> name{};
+            assign_lossy(name, d, len);
+            m.call(name.view() == places::meeting_words ? std::string_view{} : name.view());
+        } else if (wire == 0) {
+            if (!r.varint(v)) return false;
+        } else if (!r.skip(wire)) {
+            return false;
+        }
+    }
+    if (r.bad()) return false;
+    m.at = {static_cast<std::int32_t>(lat), static_cast<std::int32_t>(lon)};
+    if (until == 1)
+        m.at = {};
+    else if (!m.at.valid() || both != 3)
+        return false;
+    out = m;
+    return true;
 }
 
 // meshtastic.Routing: only error_reason (field 3). 0 = delivered.

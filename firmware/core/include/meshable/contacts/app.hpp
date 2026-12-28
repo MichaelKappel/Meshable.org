@@ -20,6 +20,7 @@
 #include "time_pages.hpp"
 #include "way.hpp"
 #include "../mesh/meshcore_node.hpp"
+#include "../place/continent.hpp"
 #include "../sound/chime.hpp"
 #include "../ui/page.hpp"
 #include <algorithm>
@@ -119,7 +120,8 @@ public:
         return view_ == View::chat || view_ == View::channels ||
                (view_ == View::setup && setup_step_ == 1) ||
                (view_ == View::time && time_pages_.typing()) ||
-               (view_ == View::check && check_pages_.typing());
+               (view_ == View::check && check_pages_.typing()) ||
+               (view_ == View::places && place_pages_.typing());
     }
     void show_capitals(Capitals c) noexcept { capitals_ = c; }
     // Sound (v0.1.246). The host owns the speaker: it plays what take_chime()
@@ -184,9 +186,20 @@ public:
         places_on_ = true;
         places_.viewer = viewer;
     }
+    // Maps on their way (v0.1.258), which outlive a change of identity, too.
+    // `device`: where the device keeps what belongs on no card.
+    void attach_passing(map::Passing* passing, Store* device) noexcept {
+        places_.passing = passing;
+        device_store_ = device;
+        home_known_ = false;  // read when it is needed: the store may open later
+    }
+    // Wi-Fi or a stream over Bluetooth is running, and why the screen should
+    // tell: maps are on their way.
+    bool passing_maps() const noexcept { return places_.passing && places_.passing->mover.busy(); }
     places::Finder& finder() noexcept { return places_.finder; }
     bool sharing_place() const noexcept { return places_.shares.size() != 0; }
     const PlaceData& place_data() const noexcept { return places_; }
+    PlaceHost& place_host() noexcept { return *this; }
     // The map is on the screen: a trackball moves it, and so does a finger. A
     // device with a wheel leaves that to the letters.
     bool map_open() const noexcept {
@@ -276,7 +289,7 @@ public:
         battery_low_ = !external_power && percent < (battery_low_ ? 20u : 15u);
         battery_ = Battery{percent, external_power};
     }
-    bool battery_low() const noexcept { return battery_low_; }
+    bool battery_low() const noexcept override { return battery_low_; }
     // Shown on the first screen for a while, e.g. why the device restarted.
     // The text must outlive the app (a literal).
     void set_start_note(const char* text) noexcept { start_note_ = text; }
@@ -589,7 +602,7 @@ private:
                 check_input(key, c);
                 break;
             case View::places:
-                places_input(key, lower);
+                places_input(key, c, lower);
                 break;
             case View::unreadable:
                 unreadable_input(key);
@@ -740,6 +753,7 @@ private:
                 break;
         }
         if (saved_.bluetooth) power_on();
+        load_mine();
         load_chats();
         for (std::size_t i = 0; i < saved_.book.size();) {  // doubles saved before v0.1.251
             const Card card = saved_.book.at(i)->card;
@@ -896,6 +910,8 @@ private:
         auto* clock = clock_;
         auto* checks = checks_;
         auto* viewer = places_.viewer;
+        auto* passing = places_.passing;
+        auto* device_store = device_store_;
         const bool places_on = places_on_;
         place_pages_.leave();
         const auto battery = battery_;
@@ -922,6 +938,8 @@ private:
         checks_ = checks;
         places_on_ = places_on;
         places_.viewer = viewer;
+        places_.passing = passing;
+        device_store_ = device_store;
         battery_ = battery;
         arrivals_ = arrivals;
         codes_ = codes;
@@ -1304,9 +1322,11 @@ private:
             if (!c.card.has_meshcore_key()) return false;
             return core_->send_text(c.card.meshcore_key, entry.text.chars.data(), entry.token);
         }
+        const auto utc = clock_ ? clock_->at(now_) : 0;
         return lora_ && lora_->send_text(
                             c.card.id == everyone_id() ? mesh::meshtastic::broadcast : c.card.node,
-                            entry.text.chars.data(), packet_id(entry.id), entry.token);
+                            entry.text.chars.data(), packet_id(entry.id), entry.token,
+                            utc ? utc + static_cast<std::uint32_t>(meeting_ms / 1000) : 0);
     }
 
     // Outstanding sends per message: delivered when either path succeeds,
@@ -1891,6 +1911,7 @@ private:
     bool message_place(const DeviceId& who, unsigned bits) noexcept override {
         const auto* here = places_.finder.here(now_);
         if (!here) return false;
+        bits = places_.mine.told(here->at, bits);
         char at[40], line[text_max + 1];
         places::point_words(places::coarse(here->at, bits), at, sizeof at);
         if (bits >= 32)
@@ -1902,6 +1923,296 @@ private:
         text.assign(line);
         return chat_.queue(who, text, 0, now_).has_value();
     }
+    // ---- meeting points (v0.1.256) -----------------------------------------------
+    // They are messages, so nothing else is kept of them: the pages read them
+    // out of the conversations with contacts and of the own private network.
+    // Lines of strangers on a public channel stay lines.
+    static constexpr std::uint64_t meeting_ms = 7ull * 24 * 3600 * 1000;
+    static bool meeting_in(const Entry& e, places::Meeting& what, Name& from) noexcept {
+        auto line = e.text.view();
+        if (is_channel(e.peer)) {  // "Ann: Meeting point ..."
+            const auto colon = line.find(": ");
+            if (colon == line.npos || !from.assign(line.substr(0, colon))) return false;
+            line.remove_prefix(colon + 2);
+        }
+        return places::read_meeting(line, what);
+    }
+    std::size_t meetings(Told* out, std::size_t room) const noexcept override {
+        std::size_t n = 0;
+        const auto utc = clock_ ? clock_->at(now_) : 0;
+        for (std::size_t i = chat_.size(); i-- > 0 && n < room;) {
+            const auto& e = *chat_.at(i);
+            if (e.direction != Direction::incoming) continue;
+            const auto* c = saved_.book.find(e.peer);
+            if (!c && !(e.peer == everyone_id() && own_network())) continue;
+            Told t{};
+            t.who = e.peer;
+            if (c) t.from = c->card.name;
+            if (!meeting_in(e, t.what, t.from)) continue;
+            t.dated = !e.earlier || (utc && e.when);
+            t.ago = !e.earlier                ? now_ - e.created
+                    : t.dated && utc > e.when ? std::uint64_t{utc - e.when} * 1000
+                                              : 0;
+            if (t.ago > meeting_ms) continue;
+            // The last word on a name counts, be it that it is off.
+            bool newer = false;
+            for (std::size_t k = 0; k < n; ++k)
+                newer = newer || (out[k].who == t.who && out[k].from == t.from &&
+                                  std::strcmp(out[k].what.name, t.what.name) == 0);
+            if (!newer) out[n++] = t;
+        }
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < n; ++i)
+            if (out[i].what.at.valid()) out[kept++] = out[i];
+        return kept;
+    }
+    bool tell(const DeviceId& who, const places::Meeting& what) noexcept override {
+        MessageText text{};
+        places::write_meeting(what, text.chars.data(), text.chars.size());
+        return chat_.queue(who, text, 0, now_).has_value();
+    }
+    // Calls `each(peer)` for everybody whose last word from us on this point is
+    // that there is one.
+    template <class Each>
+    void told_of(const char* name, Each each) const noexcept {
+        std::array<DeviceId, Chat::capacity> asked{};
+        std::size_t n = 0;
+        for (std::size_t i = chat_.size(); i-- > 0;) {
+            const auto& e = *chat_.at(i);
+            places::Meeting m{};
+            if (e.direction != Direction::outgoing || !places::read_meeting(e.text.view(), m) ||
+                std::strcmp(m.name, name) != 0 ||
+                std::find(asked.begin(), asked.begin() + static_cast<std::ptrdiff_t>(n), e.peer) !=
+                    asked.begin() + static_cast<std::ptrdiff_t>(n))
+                continue;
+            asked[n++] = e.peer;
+            if (m.at.valid() && e.status != Status::failed) each(e.peer);
+        }
+    }
+    std::size_t know(const char* name) const noexcept override {
+        std::size_t n = 0;
+        told_of(name, [&n](const DeviceId&) { ++n; });
+        return n;
+    }
+    void take_back(const char* name) noexcept override {
+        places::Meeting off{};
+        off.call(name);
+        std::array<DeviceId, 8> who{};
+        std::size_t n = 0;
+        told_of(name, [&](const DeviceId& id) {
+            if (n < who.size()) who[n++] = id;
+        });
+        for (std::size_t i = 0; i < n; ++i)
+            (void)tell(who[i], off);
+    }
+    void forget(const Told& what) noexcept override {
+        chat_.remove([&what](const Entry& e) {
+            places::Meeting m{};
+            Name from = what.from;
+            return e.direction == Direction::incoming && e.peer == what.who &&
+                   meeting_in(e, m, from) && from == what.from &&
+                   std::strcmp(m.name, what.what.name) == 0;
+        });
+    }
+    void keep(const MyPlaces& mine) noexcept override {
+        std::uint8_t b[records::my_places_max];
+        save_blob(records::my_places, b, mine.encode(b, sizeof b));
+    }
+    void load_mine() noexcept {
+        std::uint8_t b[records::my_places_max];
+        std::size_t n = sizeof b;
+        if (store_->load_blob(records::my_places, b, n)) places_.mine.decode(b, n);
+    }
+    std::uint32_t dice() noexcept override {
+        std::uint32_t v = 0;
+        (void)link_->random(reinterpret_cast<std::uint8_t*>(&v), sizeof v);
+        return v;
+    }
+
+    // ---- maps for others and from them (v0.1.258) ----------------------------------
+    // Who gets one is told by a message, so it goes whichever way messages go;
+    // the map itself goes over Wi-Fi, or over Bluetooth to a paired contact.
+    static constexpr std::uint64_t invite_ms = 15ull * 60 * 1000, invite_wait_ms = 25000;
+    bool can_tell(const Contact& c) const noexcept {
+        return lora_reaches(c) || (power_ == Power::on && c.paired());
+    }
+    std::size_t readers() const noexcept override {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < saved_.book.size(); ++i)
+            n += can_tell(*saved_.book.at(i));
+        return n;
+    }
+    Reader reader(std::size_t i) const noexcept override {
+        for (std::size_t k = 0; k < saved_.book.size(); ++k) {
+            const auto& c = *saved_.book.at(k);
+            if (can_tell(c) && i-- == 0)
+                return {c.card.id, c.card.name.chars.data(),
+                        power_ == Power::on && c.paired() && link_->has_lanes()};
+        }
+        return {};
+    }
+    bool open_way(const map::Shelf& what, bool page) noexcept {
+        std::uint8_t dice[12];
+        auto& m = places_.passing->mover;
+        if (!m.has_wifi() || !link_->random(dice, sizeof dice)) return false;
+        m.give(what, page, dice);
+        invite_ = 0;
+        return true;
+    }
+    bool offer_openly(const map::Shelf& what, bool page) noexcept override {
+        return places_.passing && open_way(what, page);
+    }
+    bool offer(const DeviceId& who, const map::Item& what, bool bluetooth) noexcept override {
+        const auto* c = saved_.book.find(who);
+        if (!places_.passing || !c || !can_tell(*c)) return false;
+        auto& m = places_.passing->mover;
+        map::Shelf one{};
+        one.at[one.size++] = what;
+        map::Invite i{};
+        i.name = map::title_of(what.path);
+        i.bluetooth = bluetooth;
+        map::size_words(what.bytes, i.size, sizeof i.size);
+        if (bluetooth) {
+            auto* way = link_->lanes(c->address, true);
+            if (!way) return false;
+            lanes_on_ = true;
+            m.give(one, *way);
+        } else {
+            if (!open_way(one, false)) return false;
+            fit(i.network, sizeof i.network, "%s", m.network());
+            fit(i.key, sizeof i.key, "%s", m.key());
+        }
+        char line[text_max + 1];
+        map::write_invite(i, line, sizeof line);
+        MessageText text{};
+        const auto token = std::strlen(line) <= text_limit(*c) && text.assign(line)
+                               ? chat_.queue(who, text, 0, now_)
+                               : std::nullopt;
+        if (!token) {
+            m.stop();
+            return false;
+        }
+        invite_ = *token;
+        invited_at_ = now_;
+        return true;
+    }
+    std::size_t invites(Invited* out, std::size_t room) const noexcept override {
+        std::size_t n = 0;
+        for (std::size_t i = chat_.size(); i-- > 0 && n < room;) {
+            const auto& e = *chat_.at(i);
+            const auto* c = saved_.book.find(e.peer);
+            Invited o{};
+            // Only from contacts, and as long as their device waits.
+            if (!c || e.direction != Direction::incoming || e.earlier ||
+                now_ - e.created > invite_ms || e.created < taken_until_ ||
+                !map::read_invite(e.text.chars.data(), o.what))
+                continue;
+            if (o.what.bluetooth ? !(power_ == Power::on && c->paired() && link_->has_lanes())
+                                 : !places_.passing || !places_.passing->mover.has_wifi())
+                continue;
+            o.who = e.peer;
+            o.name = c->card.name.chars.data();
+            bool newer = false;
+            for (std::size_t k = 0; k < n; ++k)
+                newer = newer || out[k].who == o.who;
+            if (!newer) out[n++] = o;
+        }
+        return n;
+    }
+    bool accept(const Invited& i) noexcept override {
+        const auto* c = saved_.book.find(i.who);
+        if (!places_.passing || !c) return false;
+        auto& m = places_.passing->mover;
+        invite_ = 0;
+        if (i.what.bluetooth) {
+            auto* way = link_->lanes(c->address, false);
+            if (!way) return false;
+            lanes_on_ = true;
+            m.get(*way, i.what.name);
+        } else {
+            m.get(i.what.network, i.what.key, false, &i.what.name);
+        }
+        return true;
+    }
+    const HomeWifi& home() const noexcept override {
+        if (!home_known_) load_home();
+        return home_;
+    }
+    // Name and key, each with its length; in the device's own memory.
+    static constexpr const char* home_record = "homewifi";
+    void keep_home(const HomeWifi& wifi) noexcept override {
+        home_ = wifi;
+        home_known_ = true;
+        std::uint8_t b[sizeof wifi.name + sizeof wifi.key + 1]{1};
+        std::memcpy(b + 1, wifi.name, sizeof wifi.name);
+        std::memcpy(b + 1 + sizeof wifi.name, wifi.key, sizeof wifi.key);
+        if (device_store_) (void)device_store_->save_blob(home_record, b, sizeof b);
+    }
+    void load_home() const noexcept {
+        home_known_ = true;
+        std::uint8_t b[sizeof home_.name + sizeof home_.key + 1]{};
+        std::size_t n = sizeof b;
+        home_ = {};
+        if (!device_store_ || !device_store_->load_blob(home_record, b, n) || n != sizeof b ||
+            b[0] != 1)
+            return;
+        std::memcpy(home_.name, b + 1, sizeof home_.name - 1);
+        std::memcpy(home_.key, b + 1 + sizeof home_.name, sizeof home_.key - 1);
+    }
+    const char* continent() const noexcept override {
+        if (const auto* here = places_.finder.here(now_)) return places::continent_of(here->at);
+        const auto* by_radio = places::continent_of_region(saved_.settings.meshtastic.region);
+        return by_radio ? by_radio : "";
+    }
+    // Every loop, whatever page is open.
+    void service_passing() noexcept {
+        if (!places_.passing) return;
+        auto& pass = *places_.passing;
+        auto& m = pass.mover;
+        // The message goes first: over Bluetooth it could not go afterwards.
+        if (invite_) {
+            const auto* e = std::as_const(chat_).find(invite_);
+            if (!e || e->status == Status::delivered || e->status == Status::failed ||
+                now_ - invited_at_ > invite_wait_ms)
+                invite_ = 0;
+        }
+        const bool wifi = m.on_wifi();
+        if (wifi && !invite_ && power_ != Power::off && power_ != Power::failed) {
+            power_off();
+            bluetooth_waits_ = true;
+        }
+        m.service(now_, !invite_ && (!wifi || power_ == Power::off || power_ == Power::failed));
+        if (bluetooth_waits_ && !m.on_wifi()) {
+            bluetooth_waits_ = false;
+            if (saved_.bluetooth) power_on();
+        }
+        if (lanes_on_ && !m.busy()) {
+            lanes_on_ = false;
+            link_->end_lanes();
+        }
+        // What came is on the map at once, and is given on, too.
+        auto* viewer = places_.viewer;
+        if (pass.share.take_change()) {
+            if (viewer) viewer->changed();
+            shelf_new_ = true;
+        }
+        if (shelf_new_ && viewer && viewer->maps() == map::Viewer::Maps::some) {
+            map::Shelf s{};
+            viewer->shelf(s);
+            if (m.goal() == map::Mover::Goal::give_page) m.maps(s);
+            shelf_new_ = false;
+        }
+        const auto stage = m.stage();
+        if (stage != passing_stage_ && stage == map::Mover::Stage::done &&
+            m.goal() != map::Mover::Goal::give && m.goal() != map::Mover::Goal::give_page) {
+            taken_until_ = now_;
+            note("The map is on the card. See Places.", View::list);
+            arrived(Chime::message);
+        }
+        passing_stage_ = stage;
+        if (battery_low_ && m.busy()) m.stop();
+    }
+
     void place_in_message(const DeviceId& who, const MessageText& text) noexcept {
         const char* words = text.chars.data();
         places::Point at{};
@@ -1942,6 +2253,7 @@ private:
                             ? clock_->look().units == clocks::Units::miles
                             : saved_.settings.meshtastic.region == 1;
         take_places();
+        service_passing();
         auto& shares = places_.shares;
         shares.service(now_);
         if (shares.running()) places_.finder.need(now_);
@@ -1949,7 +2261,7 @@ private:
         places_.people.service(now_);
         const auto* here = places_.finder.here(now_, Shares::fresh_ms);
         if (!here || !shares.running()) return;
-        if (auto* s = shares.due(here->at, now_)) send_place(*s, *here);
+        if (auto* s = shares.due(here->at, now_, places_.mine)) send_place(*s, *here);
     }
     void send_place(Share& s, const clocks::Fix& here) noexcept {
         const auto* c = s.group ? nullptr : saved_.book.find(s.who);
@@ -1962,19 +2274,21 @@ private:
         // it said that it came from GPS.
         p.time = clock_ ? clock_->at(now_) : 0;
         p.source = 0;
-        p.bits = s.bits;
+        p.bits = static_cast<std::uint8_t>(places_.mine.told(here.at, s.bits));
         const auto token = s.group ? 0 : places_.shares.next_token();
         // A network that is no longer private gets nothing.
         const bool ok =
             mt_running() && (s.group ? own_network() : c && c->card.node) &&
             lora_->send_position(s.group ? mesh::meshtastic::broadcast : c->card.node, p, token);
         if (ok)
-            places_.shares.told(s, here.at, token, now_);
+            places_.shares.told(s, here.at, token, now_, places_.mine);
         else
             places_.shares.not_now(s, now_);
     }
-    void places_input(Key key, char c) noexcept {
-        if (key == Key::character && c == 'u' && clock_) {  // the other kind of distances
+    void places_input(Key key, char typed, char c) noexcept {
+        if (place_pages_.typing()) c = typed;
+        // The other kind of distances.
+        if (key == Key::character && c == 'u' && clock_ && !place_pages_.typing()) {
             auto look = clock_->look();
             look.units = places_.miles ? clocks::Units::metric : clocks::Units::miles;
             clock_->change(look);
@@ -5721,6 +6035,14 @@ private:
     PlaceData places_{};
     PlacePages place_pages_{};
     bool places_on_{};
+    // Maps on their way (v0.1.258).
+    Store* device_store_{};
+    mutable HomeWifi home_{};
+    mutable bool home_known_{};
+    std::uint32_t invite_{};  // the message that tells about a map, while it goes out
+    std::uint64_t invited_at_{}, taken_until_{};
+    bool bluetooth_waits_{}, lanes_on_{}, shelf_new_{};
+    map::Mover::Stage passing_stage_{};
     std::uint32_t check_node_{};
     bool check_asked_{}, check_tag_{}, save_failed_{};
     std::optional<Battery> battery_{};

@@ -37,6 +37,12 @@ class SourceInventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"Unclassified source file"):
                     list(package.source_files(archival=True))
 
+    def test_every_continent_is_packed(self):
+        folder=package.ROOT/'backend/continents'
+        named=package.continent_files()
+        self.assertEqual(len(named),7)
+        self.assertEqual({p.name for p in folder.iterdir()},{Path(name).name for name in named})
+
     def test_symlink_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td); (root/'docs').mkdir(); (root/'docs'/'missing.md').symlink_to(root/'missing')

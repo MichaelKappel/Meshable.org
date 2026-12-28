@@ -1,8 +1,12 @@
 // Emulator only: parts of the firmware that host tests cannot show, on real
-// ESP-IDF with FreeRTOS, NVS and the device's own stack size. One image holds
-// every check; a byte in the "scene" partition says which one runs. Each ends
-// with a line "CHECK <name> PASS" or "CHECK <name> FAIL <why>".
+// ESP-IDF with FreeRTOS, NVS, the device's own stack size and its memory
+// layout. One image holds every check; the first byte of the place for radio
+// calibration, which nothing here uses, says which one runs. Each ends with a
+// line "CHECK <name> PASS" or "CHECK <name> FAIL <why>"; for an update, over
+// which the device restarts, tools/emulator.py reads the lines "START".
 // The emulator has no LoRa chip, no Bluetooth and no screen: this is no device.
+#include "esp_app_desc.h"
+#include "esp_flash.h"
 #include "esp_partition.h"
 #include "esp_random.h"
 #include "esp_rom_crc.h"
@@ -10,6 +14,7 @@
 #include "idf_boot.hpp"
 #include "idf_contact_store.hpp"
 #include "idf_time.hpp"
+#include "idf_update.hpp"
 #include "idf_worker.hpp"
 #include "meshable/contacts/app.hpp"
 #include "meshable/version.hpp"
@@ -17,6 +22,7 @@
 #include "nvs_flash.h"
 #include "saved_before.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -373,14 +379,40 @@ void clock_restart() {
         return result("clock-restart", "another time");
     result("clock-restart", nullptr);
 }
+// An update (v0.1.257) with the real bootloader and its record. The program in
+// the second place behaves as `act` says; the rules are the firmware's own.
+void update_places(std::uint8_t act) {
+    const auto* here = esp_ota_get_running_partition();
+    const bool second = here->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1;
+    if (second && act == 'd') std::abort();  // dead before anything of ours runs
+    native_update::IdfUpdate update;
+    update.begin();
+    char text[80];
+    update.trial().describe(text, sizeof text);
+    std::printf("START %s at %x: %s\n", esp_app_get_description()->version,
+                static_cast<unsigned>(here->address), text);
+    std::fflush(stdout);
+    const bool on_trial = update.trial().start() == Trial::Start::on_trial;
+    vTaskDelay(pdMS_TO_TICKS(500));
+    if (second && on_trial && act == 'c') std::abort();
+    if (second && on_trial && act == 'r' && std::strstr(text, "start 1")) esp_restart();
+    if (update.trial().start() == Trial::Start::usual) {
+        std::printf("START ends\n");
+        std::fflush(stdout);
+        return;
+    }
+    while (!update.trial().settled()) {
+        update.step(true, static_cast<std::uint64_t>(esp_timer_get_time()) / 1000);
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    esp_restart();  // is it still so after the next start?
+}
 }  // namespace
 
 extern "C" void app_main() {
-    const auto* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
-                                             static_cast<esp_partition_subtype_t>(0x40), "scene");
-    std::uint8_t scene = 0xff;
-    if (p) esp_partition_read(p, 0, &scene, 1);
-    switch (scene) {
+    std::uint8_t scene[2] = {0xff, 0xff};
+    (void)esp_flash_read(nullptr, scene, 0xf000, sizeof scene);
+    switch (scene[0]) {
         case 1:
             app_stack();
             break;
@@ -398,6 +430,9 @@ extern "C" void app_main() {
             break;
         case 6:
             clock_restart();
+            break;
+        case 7:
+            update_places(scene[1]);
             break;
         default:
             result("scene", "unknown");

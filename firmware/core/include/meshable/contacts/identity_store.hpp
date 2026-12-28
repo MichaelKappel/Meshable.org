@@ -45,7 +45,8 @@ inline constexpr std::size_t payload_max =
     record_room(records::core_peers, records::core_peers_max) +
     record_room(records::core_places, records::core_places_max) +
     record_room(records::channels, records::channels_max) +
-    record_room(records::channel_keys, records::channel_keys_max) + 256;
+    record_room(records::channel_keys, records::channel_keys_max) +
+    record_room(records::my_places, records::my_places_max) + 256;
 static_assert(saved_max <= 0xffff && records::mesh_peers_max <= 0xffff &&
                   records::core_peers_max <= 0xffff,
               "a record's length is 16 bits");
@@ -117,6 +118,7 @@ public:
         writes_ = std::max<unsigned>(writes_, everywhere ? 2 : 1);
     }
     bool usable() const noexcept { return usable_; }
+    std::uint32_t generation() const noexcept { return generation_; }
     bool waiting() const noexcept { return writes_ && log_; }
     // The whole file to write now. `generation` goes back to written().
     bool take(std::uint8_t* out, std::size_t capacity, std::size_t& size,
@@ -217,6 +219,12 @@ public:
             dirty_ = true;
         }
     }
+    // A card that was out for a moment (v0.1.258): it holds what was last read
+    // from it or written to it, or has never held anything.
+    bool is_as_written(std::uint32_t generation, std::uint32_t chats) const noexcept {
+        return image_serial_ && generation == gen_ && chats == chats_.generation();
+    }
+    bool unwritten() const noexcept { return image_serial_ && !gen_; }
     bool dirty() const noexcept { return dirty_ && image_serial_ && image_serial_ == current_; }
     // The conversation file, likewise.
     bool take_chats(std::uint8_t* out, std::size_t capacity, std::size_t& size,

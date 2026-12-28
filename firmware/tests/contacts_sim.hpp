@@ -3,7 +3,9 @@
 // Models what the NimBLE adapter promises: pairing only between devices in
 // pairing mode, a numeric code on both sides, bonds on both sides after both
 // confirm, and messages accepted only from bonded, trusted, in-range peers.
+#include "lanes_sim.hpp"
 #include "meshable/contacts/app.hpp"
+#include <optional>
 #include <algorithm>
 #include <array>
 #include <map>
@@ -91,6 +93,19 @@ public:
         return false;
     }
     void push(Event e) { events.push_back(e); }
+
+    // Streams for maps (v0.1.258): `streams` is the air both sides share.
+    LaneAir* streams{};
+    std::optional<Giver> gives;
+    std::optional<Getter> gets;
+    unsigned lanes_ended = 0;
+    bool has_lanes() const noexcept override { return streams != nullptr; }
+    meshable::map::Lanes* lanes(const Address& peer, bool give) noexcept override {
+        if (!on || !streams || !bonded(peer)) return nullptr;
+        if (give) return &gives.emplace(*streams);
+        return &gets.emplace(*streams);
+    }
+    void end_lanes() noexcept override { ++lanes_ended; }
 
 private:
     Air& air_;

@@ -2,10 +2,10 @@
 <div class="panel step" role="navigation" aria-label="On this page"><p><a href="#dark">It does not start</a> · <a href="#download-mode">Download mode</a> · <a href="#installer">What the installer says</a> · <a href="#unreadable">Saved data not readable</a> · <a href="#other-firmware">Back to Meshtastic</a> · <a href="#before">Before you install</a></p></div>
 <section class="panel step"><h2 id="dark">The device does not start after an installation</h2>
 <ol>
-<li><strong>Press RST once</strong> with all other keys released and wait ten seconds. After an installation in download mode the screen can stay dark until then.</li>
+<li><strong>Press RST once</strong> with all other keys released and wait ten seconds. After an installation in download mode the screen can stay dark until then. After an update to v0.1.257 or later, do it up to three times: if the new version does not start, <a href="/docs/device#two-versions">the version from before comes back</a> by itself.</li>
 <li><strong>Charge it</strong> for half an hour with a cable straight into the computer or a charger, not a hub. A nearly empty battery restarts the device over and over.</li>
 <li><strong>Read what it says.</strong> Open <a href="/install">Install</a>, choose <strong>Monitor USB</strong> and press RST. The line <code>Start reason:</code> tells why it started.</li>
-<li><strong>Install again</strong> in <a href="#download-mode">download mode</a>. An installation that was cut off cannot start, but it does no lasting harm: leave <strong>Keep contacts and settings</strong> ticked and your data stays.</li>
+<li><strong>Install again</strong> in <a href="#download-mode">download mode</a>. A first installation that was cut off cannot start, but it does no lasting harm: leave <strong>Keep contacts and settings</strong> ticked and your data stays.</li>
 </ol></section>
 <section class="panel step"><h2 id="download-mode">Download mode</h2>
 <p>The installer reaches it by itself most of the time. Do it by hand when no USB port appears, or when the device keeps restarting. Close other programs that use the port first.</p>
@@ -22,7 +22,7 @@
 <tr><td>This does not look like a T-Deck Plus</td><td>The chip has no memory built in.</td><td>Go on only if you are sure what you hold.</td></tr>
 <tr><td>USB gives contradicting answers</td><td>Data was damaged on the way.</td><td>Another cable, another port, no hub.</td></tr>
 <tr><td>Contacts and settings: cannot stay</td><td>Other firmware divides the memory differently.</td><td>Save what you still need from that firmware, then choose <strong>Erase everything and install</strong>.</td></tr>
-<tr><td>Stopped during write</td><td>The cable, power or browser was interrupted. The device cannot start until the installation is complete.</td><td>Connect again and repeat it with <strong>Keep contacts and settings</strong> ticked.</td></tr>
+<tr><td>Stopped, but the device still has the version before</td><td>The cable, power or browser was interrupted while the new version was written beside the old one.</td><td>If the screen stays dark, tap RST once. Install again when you like.</td></tr><tr><td>Stopped, and the device cannot start until the installation is complete</td><td>It was interrupted during an installation that erases everything, or in one of the few moments in which a part is written that every start needs.</td><td>Connect again and repeat it with <strong>Keep contacts and settings</strong> ticked.</td></tr><tr><td>The new version did not run well on this device</td><td>It did not light up its screen and run for 15 seconds in three starts, so the device went back to the version before.</td><td>Go on with that one. Your data is still there. Please copy the log and <a href="/support#report-device-help">report it</a>.</td></tr>
 </tbody></table></div></section>
 <section class="panel step"><h2 id="unreadable">The device says “Saved data not readable”</h2>
 <figure class="screen-shot wide"><img src="/static/screen-pager-unreadable.png" alt="Pager: Saved data not readable. This version cannot read the contacts and keys on this device. They are still there. Two choices: Go on, but save nothing; Erase them and start new." width="480" height="222" loading="lazy"><figcaption>Your data stays untouched until you choose.</figcaption></figure>

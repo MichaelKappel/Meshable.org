@@ -280,16 +280,20 @@ public:
     void clear() noexcept {
         keep_only([](const DeviceId&) { return false; });
     }
-    // In place: a copy of the whole log (about 12 KB) would overflow the
-    // 8 KB device task stack.
     template <class Wanted>
     void keep_only(Wanted wanted) noexcept {
+        remove([&wanted](const Entry& e) { return !wanted(e.peer); });
+    }
+    // In place: a copy of the whole log (about 12 KB) would overflow the
+    // 8 KB device task stack.
+    template <class Unwanted>
+    void remove(Unwanted unwanted) noexcept {
         std::rotate(items_.begin(), items_.begin() + static_cast<std::ptrdiff_t>(head_),
                     items_.end());
         head_ = 0;
         std::size_t n = 0;
         for (std::size_t i = 0; i < size_; ++i)
-            if (wanted(items_[i].peer)) {
+            if (!unwanted(items_[i])) {
                 if (n != i) items_[n] = items_[i];
                 ++n;
             }

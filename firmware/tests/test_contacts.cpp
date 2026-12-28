@@ -199,6 +199,19 @@ void card_codec() {
     const auto unknown = decode_card(other, n);
     REQUIRE(unknown);
     CHECK(unknown->model == Model::unknown);
+    // One byte for each part of the version, and 0.1.256 comes after 0.1.255.
+    for (const unsigned patch : {0u, 236u, 255u, 256u, 257u, 511u, 512u, 999u}) {
+        Card one{};
+        one.id.fill(3);
+        one.name.assign("Ann");
+        one.firmware = {0, 1, static_cast<std::uint16_t>(patch)};
+        std::uint8_t b[card_max];
+        const auto length = encode(one, b, sizeof b);
+        CHECK(b[21] == 0 && b[22] == 1 + patch / 256 && b[23] == patch % 256);
+        const auto read = decode_card(b, length);
+        REQUIRE(read);
+        CHECK(read->firmware == one.firmware);
+    }
 }
 
 void frame_codec() {

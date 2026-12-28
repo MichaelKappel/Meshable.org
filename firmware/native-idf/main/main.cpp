@@ -13,7 +13,10 @@
 #include "idf_boot.hpp"
 #include "idf_check.hpp"
 #include "idf_gps.hpp"
+#include "idf_outer.hpp"
 #include "idf_random.hpp"
+#include "idf_wifi.hpp"
+#include "meshable/map/mover.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(42);
 extern "C" void app_main() {
     (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
@@ -22,9 +25,10 @@ extern "C" void app_main() {
     static meshable::native_bt::IdfContactStore contacts_store;
     // v0.1.236: an SD card carries a whole identity; without one the base
     // identity in NVS is used. The card service feeds this store.
-    static meshable::contacts::IdentityStore identity_store(contacts_store);
+    static auto& identity_store =
+        meshable::native_memory::outer<meshable::contacts::IdentityStore>(contacts_store);
     static meshable::native_bt::IdfBluetooth bluetooth;
-    static meshable::contacts::App contacts_app(
+    static auto& contacts_app = meshable::native_memory::outer<meshable::contacts::App>(
         bluetooth, identity_store, meshable::contacts::Model::tdeck_plus,
         meshable::firmware_version, meshable::contacts::deck_keys);
     contacts_app.set_first_run_setup(true);
@@ -35,6 +39,12 @@ extern "C" void app_main() {
     static meshable::map::Viewer maps;  // from the card (v0.1.255)
     session.attach_viewer(&maps);
     contacts_app.attach_places(&maps);
+    // Maps for others and from them (v0.1.258): Wi-Fi is on only meanwhile.
+    static meshable::native_wifi::IdfWifi wifi;
+    static auto& passing = meshable::native_memory::outer<meshable::map::Passing>();
+    passing.mover.attach(&wifi, &passing.share);
+    session.attach_maps(&passing.share, &passing.copy);
+    contacts_app.attach_passing(&passing, &contacts_store);
     static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
     session.attach_settings(&device_settings);
     static meshable::native_restart::Boot boot(contacts_app);
@@ -51,10 +61,10 @@ extern "C" void app_main() {
     // until the user has chosen a region; no NFC reader on this device.
     static meshable::native_radio::IdfSx1262 lora_radio(session,
                                                         meshable::native_radio::tdeck_sx1262);
-    static meshable::mesh::Node lora_node(lora_radio);
+    static auto& lora_node = meshable::native_memory::outer<meshable::mesh::Node>(lora_radio);
     contacts_app.attach_lora(&lora_node);
     // v0.1.232: MeshCore on the same radio; one network runs at a time.
-    static meshable::mesh::CoreNode core_node(lora_radio);
+    static auto& core_node = meshable::native_memory::outer<meshable::mesh::CoreNode>(lora_radio);
     contacts_app.attach_meshcore(&core_node);
     // v0.1.235: X25519 and Ed25519 on the second core, off the UI loop.
     static meshable::native_worker::IdfWorker crypto_worker;  // started after the identity line
@@ -67,7 +77,7 @@ extern "C" void app_main() {
         while (session.step()) {
             boot.step(session.visible());
             device_time.step();
-            device_check.step(boot.report(), device_time,
+            device_check.step(boot, device_time,
                               [&](meshable::checks::Report& r) { session.facts(r); });
             vTaskDelay(pdMS_TO_TICKS(20) + 1);
         }
@@ -103,8 +113,11 @@ extern "C" void app_main() {
 #include "idf_check.hpp"
 #include "idf_contact_store.hpp"
 #include "idf_gps.hpp"
+#include "idf_outer.hpp"
 #include "idf_random.hpp"
 #include "idf_time.hpp"
+#include "idf_wifi.hpp"
+#include "meshable/map/mover.hpp"
 #include "meshable/version.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(meshable::pager_board::display_bl, meshable::pager_board::keyboard_bl);
 #endif
@@ -233,9 +246,10 @@ extern "C" void app_main() {
     static meshable::native_bt::IdfContactStore contacts_store;
     // v0.1.236: an SD card carries a whole identity; without one the base
     // identity in NVS is used. The card service feeds this store.
-    static meshable::contacts::IdentityStore identity_store(contacts_store);
+    static auto& identity_store =
+        meshable::native_memory::outer<meshable::contacts::IdentityStore>(contacts_store);
     static meshable::native_bt::IdfBluetooth bluetooth;
-    static meshable::contacts::App contacts_app(
+    static auto& contacts_app = meshable::native_memory::outer<meshable::contacts::App>(
         bluetooth, identity_store, meshable::contacts::Model::pager, meshable::firmware_version,
         meshable::contacts::pager_keys);
     static IdfPagerSession session(stock, &contacts_app);
@@ -243,6 +257,12 @@ extern "C" void app_main() {
     static meshable::map::Viewer maps;  // from the card (v0.1.255)
     session.board().attach_viewer(&maps);
     contacts_app.attach_places(&maps);
+    // Maps for others and from them (v0.1.258): Wi-Fi is on only meanwhile.
+    static meshable::native_wifi::IdfWifi wifi;
+    static auto& passing = meshable::native_memory::outer<meshable::map::Passing>();
+    passing.mover.attach(&wifi, &passing.share);
+    session.board().attach_maps(&passing.share, &passing.copy);
+    contacts_app.attach_passing(&passing, &contacts_store);
     static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
     session.board().attach_settings(&device_settings);
     // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay
@@ -251,9 +271,9 @@ extern "C" void app_main() {
     // acknowledgement or this device's node info.
     // LR1121 or SX1262 edition, chosen by a chip check on the first LoRa start.
     static meshable::native_radio::IdfPagerRadio lora_radio(session.board());
-    static meshable::mesh::Node lora_node(lora_radio);
-    static meshable::mesh::CoreNode core_node(
-        lora_radio);  // v0.1.232: MeshCore, one network at a time
+    static auto& lora_node = meshable::native_memory::outer<meshable::mesh::Node>(lora_radio);
+    // v0.1.232: MeshCore, one network at a time
+    static auto& core_node = meshable::native_memory::outer<meshable::mesh::CoreNode>(lora_radio);
     static meshable::native_nfc::IdfSt25r3916 nfc_reader(session.board());
     contacts_app.attach_lora(&lora_node);
     contacts_app.attach_meshcore(&core_node);
@@ -331,7 +351,7 @@ extern "C" void app_main() {
         }
         boot.step(announced);
         device_time.step();
-        device_check.step(boot.report(), device_time, [&](meshable::checks::Report& r) {
+        device_check.step(boot, device_time, [&](meshable::checks::Report& r) {
             session.facts(r, device_time.chip());
         });
         vTaskDelay(1);

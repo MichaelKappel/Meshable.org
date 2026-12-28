@@ -118,7 +118,8 @@
     if (!ui.lock()) return ui.line('USB','Stop monitoring before installing.','warn');
     const target=id('guide-device').selectedOptions[0].textContent;
     const keep=id('keep-data')?.checked!==false;
-    let transport, port, loader, awake, before=null, erased=false, verified=false, refused='', phase='USB connection';
+    // `old`: the version that still starts if the installation stops now (v0.1.257).
+    let transport, port, loader, awake, before=null, old='', erased=false, verified=false, refused='', phase='USB connection';
     // Computed by the chip: the saved data itself never leaves the device.
     const digest=()=>loader.flashMd5sum(saved.offset,saved.bytes);
     container.hidden=true;
@@ -163,32 +164,47 @@
         await loader.eraseFlash();
         ui.line('ERASE','Flash erased.','ok');
       }else{
-        erased=true;  // writing starts now: a stop leaves the device needing a retry
+        erased=true;  // writing starts now
         ui.stage(2,'Keeping saved data');
-        ui.line('KEEP','No full erase: only the bootloader and Meshable OS are rewritten.','ok');
+        ui.line('KEEP',found.old?'No full erase: the new version goes beside '+found.old+', which stays on the device.':'No full erase.','ok');
       }
-      phase='write';
-      // The layout is the same when data stays, so it is left alone: a cable
-      // pulled while that one sector is written would lose the way to the data.
-      const todo=files.map((file,i)=>({file,label:labels[i]})).filter((x,i)=>erase||i!==1);
-      let last=-1, bucket=-1;
-      ui.stage(3,'Writing bootloader',0);
-      await loader.writeFlash({fileArray:todo.map(x=>x.file),flashMode:'keep',flashFreq:'keep',flashSize:'keep',
-        eraseAll:false,compress:true,reportProgress(i,n,total){
-          if(!todo[i]||!(total>0))return;
-          const pct=Math.min(100,Math.max(0,Math.floor(100*n/total)));
-          ui.stage(3,(i+1)+'/'+todo.length+' · '+todo[i].label,pct);
-          if(last!==i || Math.floor(pct/10)!==bucket){
-            ui.line('WRITE',todo[i].label+' @ 0x'+todo[i].file.address.toString(16)+' · '+pct+'%');
-            last=i;bucket=Math.floor(pct/10);
-          }
-        }});
-      phase='readback verification';
-      for(const [i,p] of parts.entries()){
-        ui.stage(4,'Checking '+labels[i],Math.floor(i*100/3));
-        const digest=await loader.flashMd5sum(p.offset,p.bytes);
-        if(digest.toLowerCase()!==p.md5) throw Error('Readback mismatch for '+labels[i]);
-        ui.line('VERIFY',labels[i]+' · chip checksum matched.','ok');
+      // An update goes beside the program that runs, and only a new version that
+      // is complete is made the one to start. `needed`: without this one the
+      // device cannot start at all, so a stop while it is written does matter.
+      const steps=erase?parts.map((p,i)=>({part:i,address:p.offset,data:files[i].data})):found.steps;
+      const name=s=>s.part===null?'Switch to the new version':labels[s.part];
+      const matches=async s=>{
+        if(s.part!==null)return (await loader.flashMd5sum(s.address,parts[s.part].bytes)).toLowerCase()===parts[s.part].md5;
+        const row=await loader.readFlash(s.address,32);
+        return row.length===32&&row.every((v,i)=>v===s.data[i]);
+      };
+      const readBack=async s=>{if(!await matches(s))throw Error('Readback mismatch for '+name(s));};
+      ui.stage(3,'Writing',0);
+      for(const [i,step] of steps.entries()){
+        const needed=!erase&&(step.part===0||step.part===1);
+        phase='write';
+        old=needed?'':found.old;
+        let bucket=-1;
+        await loader.writeFlash({fileArray:[{address:step.address,data:step.data}],flashMode:'keep',flashFreq:'keep',flashSize:'keep',
+          eraseAll:false,compress:true,reportProgress(_,n,total){
+            if(!(total>0))return;
+            const pct=Math.min(100,Math.max(0,Math.floor(100*n/total)));
+            ui.stage(3,(i+1)+'/'+steps.length+' · '+name(step),pct);
+            if(Math.floor(pct/10)===bucket)return;
+            bucket=Math.floor(pct/10);
+            ui.line('WRITE',name(step)+' @ 0x'+step.address.toString(16)+' · '+pct+'%');
+          }});
+        // Before the next one builds on it.
+        phase='readback verification';
+        if(!erase)await readBack(step);
+        old=found.old;
+      }
+      // All of it once more, with what was left alone because it is the same.
+      const written=[...steps,...parts.map((p,i)=>({part:i,address:p.offset})).filter(p=>p.part!==2&&!steps.some(s=>s.part===p.part))];
+      for(const [i,step] of written.entries()){
+        ui.stage(4,'Checking '+name(step),Math.floor(i*100/written.length));
+        await readBack(step);
+        ui.line('VERIFY',name(step)+(step.part===null?' · read back, complete.':' · chip checksum matched.'),'ok');
       }
       const intact=erase||await digest()===before;
       if(!erase)ui.line('VERIFY','Contacts and settings · '+(intact?'unchanged.':'changed during the update. Check them on the device.'),intact?'ok':'error');
@@ -196,16 +212,21 @@
       id('after-install').open=true;
       showOutcome(target);
       status.textContent='Installed and verified'+(erase?'':intact?'; contacts and settings are unchanged':', but contacts and settings changed: check them on the device')+
-        '. The device restarts now: look at its screen, then tell us below whether Meshable started. If the screen stays dark, tap RST once.';
+        '. The device restarts now: look at its screen, then tell us below whether Meshable started. '+
+        (found.old?'Leave it on for half a minute: then it keeps the new version. If the screen stays dark, tap RST once and it goes back to '+found.old+'.':
+          'If the screen stays dark, tap RST once.');
       try {
-        await ui.restartAndWatch(port, async()=>{await restart(loader,port);await Promise.race([transport.disconnect().catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);transport=null;});
+        await ui.restartAndWatch(port, async()=>{await restart(loader,port);await Promise.race([transport.disconnect().catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);transport=null;},version);
       } catch(e) {
         // The write is already verified; a lost boot log is not a failed install.
         ui.line('USB','Boot log unavailable ('+String(e.message||'USB closed').slice(0,120)+'). Check the device screen.','warn');
         ui.stage(-1,'Installed and verified · check the device screen',0);
       }
     } catch(e) {
+      // Out of the loader, if USB still answers: the old version runs again.
+      if(!verified&&old&&loader)await Promise.race([restart(loader,port).catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);
       const message=verified?'Installed and verified. Check the device screen.':
+        old?'Stopped during '+phase+'. The device still has '+old+' and your contacts and settings: if its screen stays dark, tap RST once. To update, connect it and install again.':
         erased?'Stopped during '+phase+'. The device cannot start until the installation is complete: check USB and install again.'+
           (before!==null?' Contacts and settings are still there: leave "Keep contacts and settings" ticked.':''):
         (refused||(e.name==='NotFoundError'?'USB selection cancelled.':'The '+phase+' stopped. Release BOOT and press RST if the screen stays dark.'))+' Nothing was changed.';

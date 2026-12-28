@@ -17,9 +17,27 @@ SOURCE_SUFFIXES = {'.md', '.uai', '.human', '.cpp', '.hpp', '.py', '.txt', '.css
 WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 'requirements.txt', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'review_candidate.py', 'verify_deployment.py', 'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'DEPLOYMENT-ID.txt'}
 WEB_SUFFIXES = {'.py', '.css', '.html', '.js'}
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
-SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation', 'deck-kept', 'pager-delete', 'pager-time', 'pager-time-zone', 'deck-days', 'pager-check', 'pager-check-keys', 'deck-check-touch', 'pager-places', 'pager-sharing', 'deck-person', 'pager-map', 'deck-map'))
+SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation', 'deck-kept', 'pager-delete', 'pager-time', 'pager-time-zone', 'deck-days', 'pager-check', 'pager-check-keys', 'deck-check-touch', 'pager-places', 'pager-sharing', 'deck-person', 'pager-map', 'deck-map', 'deck-places', 'pager-point', 'pager-map-giving', 'pager-maps', 'deck-map-coming', 'pager-map-continent'))
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
+# The big picture of each continent, by the website's own table: name, size, digest.
+# They are not in the website's own manifest, which is checked on many requests.
+def continent_files():
+    module = ROOT / 'backend/app/application/continents.py'
+    if not module.is_file():
+        return {}
+    text = module.read_text(encoding='utf-8')
+    table = re.search(r'^CONTINENTS = \((.*?)^\)$', text, re.S | re.M)
+    rows = re.findall(r"\('[^']+', '([a-z-]+\.pmtiles)', (\d+),\s*'([0-9a-f]{64})'\)", table[1] if table else '')
+    out = {}
+    for name, size, digest in rows:
+        path = ROOT / 'backend/continents' / name
+        if not path.is_file() or path.stat().st_size != int(size) or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError('A continent is missing or not what continents.py says: ' + name)
+        out['backend/continents/' + name] = path
+    return out
+
+
 SECRET_PATTERN = re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|(?:password|api[_-]?key|secret|token)\s*=\s*[\"\'][^\"\'\n]{8,}[\"\']', re.I)
 
 
@@ -44,6 +62,7 @@ def check_file(path):
 PRIVATE_SOURCE = "docs/long-term-memory/research/creative-method-source.pdf"
 
 def source_files(*, archival=False):
+    continents = continent_files()
     for p in ROOT.rglob('*'):
         if p.is_symlink():
             raise ValueError(f'Unexpected symlink in source: {p.relative_to(ROOT)}')
@@ -58,7 +77,7 @@ def source_files(*, archival=False):
             raise ValueError('Private original excluded from public root')
         if any(x in {'__pycache__', '.venv', '.git', '.pio', 'build', 'exports', '.pytest_cache'} for x in rel.parts):
             continue
-        if rel.as_posix() in SOURCE_FIXED or rel.as_posix() in {'backend/' + name for name in BRAND_ASSETS} or (rel.parts[0] in SOURCE_DIRS and (p.suffix in SOURCE_SUFFIXES or p.name == '.gitkeep' or rel.as_posix() in ('firmware/native-idf/sdkconfig.defaults','firmware/native-idf/sdkconfig.deck'))):
+        if rel.as_posix() in continents or rel.as_posix() in SOURCE_FIXED or rel.as_posix() in {'backend/' + name for name in BRAND_ASSETS} or (rel.parts[0] in SOURCE_DIRS and (p.suffix in SOURCE_SUFFIXES or p.name == '.gitkeep' or rel.as_posix() in ('firmware/native-idf/sdkconfig.defaults','firmware/native-idf/sdkconfig.deck'))):
             # Only inert placeholders may be exported from active intake.
             if rel.parts[0] == 'agent-file-handoff' and (p.name != '.gitkeep' or p.stat().st_size):
                 raise ValueError('Unprocessed intake cannot be packaged')

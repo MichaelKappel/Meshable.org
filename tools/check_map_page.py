@@ -6,7 +6,8 @@ The map service is played by an invented town (backend/tests/map_town.js), so
 nothing leaves this computer. Checked: nothing is asked of the service before
 the visitor wants the map; it is asked only for what the page says, never more
 than four at once; the file can be read by this program, which knows the format
-only from its specification; trouble and a stop leave no file behind.
+only from its specification; trouble and a stop leave no file behind. And the
+tool for memory cards: a continent onto one, and from that onto another.
 --fixture also writes firmware/tests/town_map.hpp, a few tiles of that town as
 the page made them, for the device's own tests and pictures. Needs Playwright
 with Chromium, and Node.
@@ -332,6 +333,67 @@ def check(page, service, url, pictures):
     return found
 
 
+# Two memory cards, played by folders of the browser's own private storage.
+CARDS = """
+window.inserted = 'FIRST';
+window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(window.inserted, { create: true });
+window.onCard = async card => {
+  const out = {};
+  try {
+    const top = await (await navigator.storage.getDirectory()).getDirectoryHandle(card);
+    const maps = await (await top.getDirectoryHandle('MESHABLE')).getDirectoryHandle('MAPS');
+    for await (const [name, file] of maps.entries()) out[name] = (await file.getFile()).size;
+  } catch (e) { out.error = e.name; }
+  window.answer = out;
+};
+"""
+
+
+def check_cards(context, url, pictures):
+    """A continent from the website onto a card, and from that card onto another."""
+    found = []
+
+    def expect(ok, what):
+        if not ok:
+            found.append(what)
+
+    context.add_init_script(CARDS)
+    page = context.new_page()
+    page.on("pageerror", lambda e: found.append(f"script error: {e}"))
+    page.goto(url + "/maps")
+
+    def on_card(card):
+        page.evaluate("card => { window.answer = null; window.onCard(card); }", card)
+        until(page, "() => window.answer")
+        return page.evaluate("() => window.answer")
+    says = "() => document.getElementById('card-status').textContent"
+
+    def told(part, step):
+        look = f"() => document.getElementById('card-status').textContent.includes({json.dumps(part)})"
+        until(page, look)
+        expect(page.evaluate(look), f"{step}: {page.evaluate(says)}")
+    page.click("#card-pick")
+    told("No map on it yet", "a new card")
+    page.click('[data-continent="Antarctica"]')
+    told("Antarctica is on the card", "a continent")
+    size = int(page.get_attribute('[data-continent="Antarctica"]', "data-bytes"))
+    expect(on_card("FIRST") == {"Antarctica.pmtiles": size}, f"the first card holds {on_card('FIRST')}")
+    page.click('[data-continent="Antarctica"]')
+    told("already", "the same again")
+    page.click("#card-copy")
+    told("put the other one in", "reading")
+    page.evaluate("() => { window.inserted = 'SECOND'; }")
+    page.click("#card-pick")
+    told("1 map written", "the other card")
+    expect(on_card("SECOND") == {"Antarctica.pmtiles": size}, f"the second card holds {on_card('SECOND')}")
+    if pictures:
+        page.locator("#card").screenshot(path=pictures / "maps-card.png")
+        page.locator("#pass").screenshot(path=pictures / "maps-pass.png")
+        page.locator("#world").screenshot(path=pictures / "maps-world.png")
+    page.close()
+    return found
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--pictures", type=Path, help="directory for a picture of the page and the file")
@@ -351,6 +413,8 @@ def main(argv=None):
             page = browser.new_page(viewport={"width": 1100, "height": 900})
             page.route(SERVICE + "**", service.answer)
             found = check(page, service, f"http://127.0.0.1:{server.server_port}", args.pictures)
+            found += check_cards(browser.new_context(viewport={"width": 1100, "height": 900}),
+                                 f"http://127.0.0.1:{server.server_port}", args.pictures)
             if args.fixture:
                 write_fixture(page, service)
         finally:

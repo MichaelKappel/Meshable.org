@@ -3,6 +3,7 @@
 // Meshable devices and the record store. Board adapters implement these
 // (NimBLE and NVS on ESP32-S3); host tests use simulated versions.
 #include "book.hpp"
+#include "../map/lanes.hpp"
 
 namespace meshable::contacts {
 
@@ -62,6 +63,16 @@ public:
     // Random bytes for keys and message numbers, with Bluetooth on or off.
     // False when the device has no randomness yet: some sources need the radio.
     virtual bool random(std::uint8_t* out, std::size_t size) noexcept = 0;
+    // A stream to one contact, for maps (v0.1.258): `give` waits for them to
+    // come, otherwise this device goes to them. One at a time, for the card's
+    // task. Null: this link has none, or the contact is not one of its own.
+    virtual bool has_lanes() const noexcept { return false; }
+    virtual map::Lanes* lanes(const Address& peer, bool give) noexcept {
+        (void)peer;
+        (void)give;
+        return nullptr;
+    }
+    virtual void end_lanes() noexcept {}
 
 protected:
     ~Link() = default;

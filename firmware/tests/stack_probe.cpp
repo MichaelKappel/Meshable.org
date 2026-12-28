@@ -53,6 +53,12 @@ void main_paint(const ui::Picture& p, ui::Pixel* out) {
 void task_map(map::Viewer& viewer, map::Files& files) {
     viewer.work(files);
 }
+void task_share(map::Share& share, map::Files& files) {
+    share.work(files);
+}
+void task_copy(map::Copy& copy, map::Files& files) {
+    copy.work(files);
+}
 void main_clock(clocks::Keeper& keeper, std::uint64_t now) {
     keeper.start(now);
     keeper.step(now);

@@ -10,9 +10,9 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 
 | Check | Command | Covers |
 | --- | --- | --- |
-| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 123 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
+| Everything local, per profile | `python tools/check_project.py [--profile ubsan, asan or coverage]` | format, 124 host tests (required names are listed in the tool), simulator sessions, tool and website tests, every website script check, handoff |
 | **The whole release** | `python tools/check_release.py --work DIR [--sdk IDF --user NAME] --previous OLD.zip` | packs, unpacks and runs everything in this table on exactly those files, plus the update over an older version; goes on where it stopped |
-| Browser and installer | `python tools/check_browser.py`, `check_pages.py`, `check_installer.py`, `check_map_page.py` | the played chimes and tools; every page at three sizes; 22 installer runs against a simulated ESP32-S3; the map page against an invented town |
+| Browser and installer | `python tools/check_browser.py`, `check_pages.py`, `check_installer.py`, `check_map_page.py` | the played chimes and tools; every page at three sizes; 23 installer scenarios against a simulated ESP32-S3, among them updates stopped at many points; the map page against an invented town |
 | Updates | `test_upgrade` (records in `tests/saved_before.hpp`), `check_release.py --only update` | devices started from what v228 to v250 really saved, straight and from a card, and a card with messages from v252 (`test_message_times`); the site unpacked over an older one |
 | Long runs | `test_long_run`, `test_app_monkey`; `check_release.py --only long-runs --first-seed N`, 40 runs with other seeds for every version | hours in a lossy mesh and random keys, with rules that must hold whatever happens |
 | Bad input | `python tools/fuzz.py [--only NAMES] [--runs N] [--seed S]`; in the rehearsal as `bad-input` | fifteen targets, from single records to whole devices that get correctly sealed packets with damaged contents; what has to hold for any input stands in `tools/fuzz/targets.cpp` |
@@ -21,7 +21,7 @@ Current authority: [current progress](progress.uai#current-root-milestone) and [
 | Firmware images | ESP-IDF builds and the host workshop | [release procedure](operations.uai#release-procedure), steps 4 and 5 |
 | Test gaps | `tools/coverage.py --under 80`, `tools/mutate.py FILE --tests A,B` | lines no test runs; planted bugs no test notices |
 | Stack | `tools/stack_depth.py` | the deepest call chains of the main task and the worker |
-| Emulator | `python tools/emulator.py --sdk IDF --build DIR` | the main task's stack, repeated faults, saved data in a newer format and from older versions, the time over a restart, on real ESP-IDF; no radio, Bluetooth or display |
+| Emulator | `python tools/emulator.py --sdk IDF --build DIR` | the main task's stack, repeated faults, saved data in a newer format and from older versions, the time over a restart, and what the real bootloader does with a new version that runs well, crashes, is damaged or incomplete; `--programs DIR`, then `check_installer.py --images DIR --old DIR/old.bin --keep KEPT`, then `--starts KEPT` starts what stopped updates left; no radio, Bluetooth or display |
 
 Rules: a pass counts only for the round it ran in. A simulated chip, stub or emulator is not a device; devices are tested by the owner ([list](next-actions.uai#owner-tests-most-useful-first)). Every fault found on a device gets a test that would have caught it. Drivers run against simulated chips (`tests/sim_radio_chips.hpp`, `tests/idf_stub/`), decoders of received bytes under the mutation fuzzer, the app under random input with restarts. Accepted screenshots are compared by checksum: look at a changed picture before accepting it.
 

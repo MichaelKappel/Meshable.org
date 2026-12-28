@@ -7,6 +7,8 @@ import struct
 LIMIT = 16 * 1024 * 1024
 NAMES = ('bootloader.bin', 'partition-table.bin', 'meshable_native_probe.bin')
 CLASSIFICATION = 'compile-only; not approved for flashing'
+# ESP-IDF's kinds of program partition, and the two sectors of its record.
+FACTORY, OTA_0, RECORD_BYTES = 0x00, 0x10, 0x2000
 
 
 def unique(pairs):
@@ -51,10 +53,13 @@ def program_name(data):
     return tuple(data[at:at+32].split(b'\0')[0].decode('ascii', 'replace') for at in (48, 80))
 
 
-def partition_factory(data, table_offset):
+def program_places(data, table_offset):
+    """Where programs go: ([(offset, size), ...], record). One place, as up to
+    v0.1.256, or two of the same size with ESP-IDF's record of which one starts
+    (offset, size). A fresh installation writes the first place."""
     if not data or len(data) > 4096 or len(data) % 32:
         raise ValueError('Invalid partition table length')
-    spans, factories = [], []
+    spans, programs, records = [], {}, []
     ended = False
     for i in range(0, len(data), 32):
         entry = data[i:i+32]
@@ -73,15 +78,23 @@ def partition_factory(data, table_offset):
         magic, typ, subtype, offset, size = struct.unpack_from('<HBBII', entry)
         if magic != 0x50aa or not size or offset % 4096 or size % 4096 or offset < table_offset+4096 or offset+size > LIMIT:
             raise ValueError('Invalid partition extent')
-        if typ == 0 and offset % 65536:
-            raise ValueError('Unaligned app partition')
+        if typ == 0:
+            if offset % 65536:
+                raise ValueError('Unaligned app partition')
+            if subtype in programs:
+                raise ValueError('Two program places of the same kind')
+            programs[subtype] = (offset, size)
+        elif typ == 1 and subtype == 0:
+            records.append((offset, size))
         spans.append((offset, offset+size))
-        if typ == 0 and subtype == 0:
-            factories.append((offset, size))
     spans.sort()
-    if not ended or len(factories) != 1 or any(a[1] > b[0] for a,b in zip(spans,spans[1:])):
-        raise ValueError('Expected nonoverlapping table with one factory app')
-    return factories[0]
+    if not ended or any(a[1] > b[0] for a, b in zip(spans, spans[1:])):
+        raise ValueError('Expected a complete nonoverlapping table')
+    if list(programs) == [FACTORY] and not records:
+        return [programs[FACTORY]], None
+    if sorted(programs) != [OTA_0, OTA_0+1] or programs[OTA_0][1] != programs[OTA_0+1][1] or len(records) != 1 or records[0][1] != RECORD_BYTES:
+        raise ValueError('Expected one program place, or two of the same size and their record')
+    return [programs[OTA_0], programs[OTA_0+1]], records[0]
 
 
 def plan_parts(plan):
@@ -124,7 +137,7 @@ def unpack_candidate(raw):
         files[p['file']] = data
     if cursor != len(raw):
         raise ValueError('Unexpected upload tail')
-    offset, size = partition_factory(files[NAMES[1]],parts[1]['offset'])
+    offset, size = program_places(files[NAMES[1]],parts[1]['offset'])[0][0]
     if offset != parts[2]['offset'] or parts[2]['bytes'] > size:
-        raise ValueError('Application outside factory partition')
+        raise ValueError('Application outside its partition')
     return plan, files

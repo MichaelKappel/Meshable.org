@@ -36,7 +36,7 @@ const MeshablePlan = (() => {
   }
   // Web Crypto has no MD5. Check table structure here; the private server checks MD5 if present.
   function verifyPartition(buf, tableOffset, app) {
-    const a=new Uint8Array(buf), d=new DataView(buf), spans=[], factories=[];
+    const a=new Uint8Array(buf), d=new DataView(buf), spans=[], programs=new Map(), records=[];
     if(!a.length || a.length>4096 || a.length%32) throw Error('Invalid partition table length.');
     let ended=false;
     for(let i=0;i<a.length;i+=32){
@@ -49,11 +49,18 @@ const MeshablePlan = (() => {
       }
       const type=entry[2], subtype=entry[3], offset=d.getUint32(i+4,true), size=d.getUint32(i+8,true);
       if(d.getUint16(i,true)!==0x50aa || !size || offset%4096 || size%4096 || offset<tableOffset+4096 || offset+size>max || (type===0 && offset%65536)) throw Error('Invalid partition extent.');
-      spans.push([offset,offset+size]);if(type===0 && subtype===0)factories.push([offset,size]);
+      spans.push([offset,offset+size]);
+      if(type===0){if(programs.has(subtype))throw Error('Two program places of the same kind.');programs.set(subtype,[offset,size]);}
+      else if(type===1 && subtype===0)records.push(size);
     }
     spans.sort((x,y)=>x[0]-y[0]);
-    if(!ended || factories.length!==1 || spans.some((s,i)=>i>0 && spans[i-1][1]>s[0])) throw Error('Expected nonoverlapping table with one factory app.');
-    if(factories[0][0]!==app.offset || app.bytes>factories[0][1]) throw Error('Application outside factory partition.');
+    if(!ended || spans.some((s,i)=>i>0 && spans[i-1][1]>s[0])) throw Error('Expected a complete nonoverlapping table.');
+    // One place for the program (kind 0), or two (16 and 17) and the record of which one starts.
+    const [one,first,second]=[0,16,17].map(kind=>programs.get(kind));
+    if(!(one && programs.size===1 && !records.length) && !(first && second && programs.size===2 && first[1]===second[1] && records.length===1 && records[0]===8192))
+      throw Error('Expected one program place, or two of the same size and their record.');
+    const [at,room]=one||first;
+    if(at!==app.offset || app.bytes>room) throw Error('Application outside its partition.');
   }
   async function verify(plan, files, subtle) {
     const parts=validate(plan);

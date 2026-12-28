@@ -35,14 +35,28 @@ struct ble_uuid_any_t {
         ble_uuid128_t u128;
     };
 };
+struct os_mempool {
+    unsigned blocks;
+    std::uint32_t size;
+};
+struct os_mbuf_pool {
+    unsigned free, all;
+    std::uint16_t size;
+};
+struct os_mbuf_pkthdr {
+    std::uint32_t any[2];
+};
 struct os_mbuf {
     std::vector<std::uint8_t> bytes;
+    os_mbuf_pool* pool{};
 };
+#define OS_MEMPOOL_BYTES(n, size) ((n) * (((size) + 3) / 4 * 4))
 #define OS_MBUF_PKTLEN(om) ((om)->bytes.size())
 
 inline constexpr int BLE_UUID_TYPE_128 = 128, BLE_HS_FOREVER = 0x7fffffff, BLE_HS_ENOMEM = 6,
                      BLE_HS_ENOTCONN = 7, BLE_HS_EDONE = 14, BLE_HS_EBUSY = 15,
                      BLE_HS_ETIMEOUT = 13, BLE_HS_EALREADY = 2, BLE_HS_ERR_ATT_BASE = 0x100,
+                     BLE_HS_EBADDATA = 10, BLE_HS_ESTALLED = 32, BLE_HS_EAUTHOR = 25,
                      BLE_ERR_REM_USER_CONN_TERM = 0x13;
 inline constexpr std::uint16_t BLE_HS_CONN_HANDLE_NONE = 0xffff;
 inline constexpr int BLE_ATT_ERR_INSUFFICIENT_AUTHEN = 5, BLE_ATT_ERR_INSUFFICIENT_AUTHOR = 8,
@@ -194,6 +208,20 @@ struct ble_npl_callout {
     bool ready, armed;
     std::uint32_t due;
 };
+
+struct ble_gap_upd_params {
+    std::uint16_t itvl_min, itvl_max, latency, supervision_timeout, min_ce_len, max_ce_len;
+};
+inline constexpr std::uint8_t BLE_GAP_LE_PHY_2M_MASK = 2;
+inline int ble_gap_set_prefered_le_phy(std::uint16_t, std::uint8_t, std::uint8_t, std::uint16_t) {
+    return 0;
+}
+inline int ble_gap_set_data_len(std::uint16_t, std::uint16_t, std::uint16_t) {
+    return 0;
+}
+inline int ble_gap_update_params(std::uint16_t, const ble_gap_upd_params*) {
+    return 0;
+}
 
 namespace ble_stub {
 enum class Proc { mtu, service, chars, read, write };
@@ -435,6 +463,130 @@ inline int ble_hs_mbuf_to_flat(const os_mbuf* om, void* out, std::uint16_t cap,
 inline int os_mbuf_append(os_mbuf* om, const void* d, std::uint16_t n) {
     const auto* p = static_cast<const std::uint8_t*>(d);
     om->bytes.insert(om->bytes.end(), p, p + n);
+    return 0;
+}
+
+inline int os_mempool_init(os_mempool* p, std::uint16_t blocks, std::uint32_t size, void* memory,
+                           char*) {
+    *p = {blocks, size};
+    return memory ? 0 : 1;
+}
+inline int os_mbuf_pool_init(os_mbuf_pool* p, os_mempool*, std::uint16_t size, std::uint16_t n) {
+    *p = {n, n, size};
+    return 0;
+}
+inline os_mbuf* os_mbuf_get_pkthdr(os_mbuf_pool* p, std::uint8_t) {
+    if (!p->free || ble_stub::world.no_mbuf) return nullptr;
+    --p->free;
+    auto* om = new os_mbuf;
+    om->pool = p;
+    return om;
+}
+inline int os_mbuf_free_chain(os_mbuf* om) {
+    if (!om || !om->pool) return 0;
+    ++om->pool->free;
+    delete om;
+    return 0;
+}
+inline int os_mbuf_copydata(const os_mbuf* om, int at, int n, void* out) {
+    if (at < 0 || n < 0 || static_cast<std::size_t>(at + n) > om->bytes.size()) return -1;
+    std::memcpy(out, om->bytes.data() + at, static_cast<std::size_t>(n));
+    return 0;
+}
+
+// ---- channels with credits (v0.1.258) ------------------------------------------------
+// The rules the adapter has to live with, as in NimBLE's ble_l2cap_coc.c: one
+// packet at a time each way; a packet that the other side has no buffer for is
+// taken all the same and `stalled`; one that arrives here with no buffer ready
+// would end the channel, so the test's other device looks at `rx` first.
+struct ble_l2cap_event;
+using ble_l2cap_event_fn = int(ble_l2cap_event*, void*);
+struct ble_l2cap_chan {
+    std::uint16_t conn{};
+    ble_l2cap_event_fn* cb{};
+    bool connecting{}, open{}, closing{}, stalled{};
+    os_mbuf* rx{};       // waits for a packet
+    os_mbuf* tx{};       // on its way while stalled
+    unsigned granted{};  // packets the other side has buffers for
+    std::deque<std::vector<std::uint8_t>> sent;
+};
+inline constexpr int BLE_L2CAP_EVENT_COC_CONNECTED = 0, BLE_L2CAP_EVENT_COC_DISCONNECTED = 1,
+                     BLE_L2CAP_EVENT_COC_ACCEPT = 2, BLE_L2CAP_EVENT_COC_DATA_RECEIVED = 3,
+                     BLE_L2CAP_EVENT_COC_TX_UNSTALLED = 4;
+struct ble_l2cap_event {
+    int type;
+    struct {
+        int status;
+        std::uint16_t conn_handle;
+        ble_l2cap_chan* chan;
+    } connect;
+    struct {
+        std::uint16_t conn_handle;
+        ble_l2cap_chan* chan;
+    } disconnect;
+    struct {
+        std::uint16_t conn_handle, peer_sdu_size;
+        ble_l2cap_chan* chan;
+    } accept;
+    struct {
+        std::uint16_t conn_handle;
+        ble_l2cap_chan* chan;
+        os_mbuf* sdu_rx;
+    } receive;
+    struct {
+        std::uint16_t conn_handle;
+        ble_l2cap_chan* chan;
+        int status;
+    } tx_unstalled;
+};
+namespace ble_stub {
+inline ble_l2cap_chan channel;  // there is one at most
+inline ble_l2cap_event_fn* server{};
+inline int send_rc{}, channel_rc{};
+}  // namespace ble_stub
+inline int ble_l2cap_create_server(std::uint16_t, std::uint16_t, ble_l2cap_event_fn* cb, void*) {
+    ble_stub::server = cb;
+    return 0;
+}
+inline int ble_l2cap_connect(std::uint16_t h, std::uint16_t, std::uint16_t, os_mbuf* rx,
+                             ble_l2cap_event_fn* cb, void*) {
+    auto& c = ble_stub::channel;
+    if (ble_stub::channel_rc) return ble_stub::channel_rc;
+    if (!ble_stub::world.links.count(h)) return BLE_HS_ENOTCONN;
+    if (c.open || c.connecting) return BLE_HS_ENOMEM;
+    c = {};
+    c.conn = h;
+    c.cb = cb;
+    c.connecting = true;
+    c.rx = rx;
+    return 0;
+}
+inline int ble_l2cap_recv_ready(ble_l2cap_chan* c, os_mbuf* rx) {
+    if (c->rx) return BLE_HS_EBUSY;
+    c->rx = rx;
+    return 0;
+}
+inline int ble_l2cap_disconnect(ble_l2cap_chan* c) {
+    if (!c->open) return BLE_HS_ENOTCONN;
+    c->closing = true;
+    return 0;
+}
+inline int ble_l2cap_send(ble_l2cap_chan* c, os_mbuf* om) {
+    if (ble_stub::send_rc) {
+        const int rc = ble_stub::send_rc;
+        ble_stub::send_rc = 0;
+        if (rc != BLE_HS_EBUSY && rc != BLE_HS_EBADDATA) os_mbuf_free_chain(om);
+        return rc;
+    }
+    if (c->tx) return BLE_HS_EBUSY;
+    if (!c->granted) {
+        c->tx = om;
+        c->stalled = true;
+        return BLE_HS_ESTALLED;
+    }
+    --c->granted;
+    c->sent.push_back(om->bytes);
+    os_mbuf_free_chain(om);
     return 0;
 }
 

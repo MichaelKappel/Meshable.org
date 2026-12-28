@@ -57,7 +57,55 @@ public:
     void close() noexcept override { open_ = nullptr; }
     bool closed() const { return !open_; }
 
+    // ---- maps that come in (v0.1.258) ----
+    std::uint64_t free{std::uint64_t{1} << 34}, id{77};
+    bool knows_room{true}, read_only{};
+    std::size_t write_after{static_cast<std::size_t>(-1)};  // then no write works
+    std::size_t writes{};
+    bool writing() const { return writing_; }
+    bool has_part() const { return files.count(meshable::map::part_file) != 0; }
+
+    bool begin_part() noexcept override {
+        drop_part();
+        if (read_only) return false;
+        files[meshable::map::part_file];
+        return writing_ = true;
+    }
+    bool resume_part(std::uint32_t size) noexcept override {
+        return writing_ = has_part() && files[meshable::map::part_file].size() == size;
+    }
+    bool append(const void* data, std::size_t n) noexcept override {
+        if (!writing_ || ++writes > write_after || n > free) return false;
+        free -= n;
+        const auto* b = static_cast<const std::uint8_t*>(data);
+        auto& f = files[meshable::map::part_file];
+        f.insert(f.end(), b, b + n);
+        return true;
+    }
+    bool end_part() noexcept override {
+        const bool ok = writing_;
+        writing_ = false;
+        return ok;
+    }
+    bool name_part(const char* path) noexcept override {
+        if (!has_part() || files.count(path)) return false;
+        files[path] = files[meshable::map::part_file];
+        files.erase(meshable::map::part_file);
+        return true;
+    }
+    void drop_part() noexcept override {
+        writing_ = false;
+        files.erase(meshable::map::part_file);
+    }
+    bool remove(const char* path) noexcept override { return files.erase(path) != 0; }
+    bool room(std::uint64_t& bytes) noexcept override {
+        bytes = free;
+        return knows_room;
+    }
+    std::uint64_t card() noexcept override { return id; }
+
 private:
+    bool writing_{};
     const std::vector<std::uint8_t>* open_{};
 };
 

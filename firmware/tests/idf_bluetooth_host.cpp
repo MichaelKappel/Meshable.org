@@ -30,6 +30,10 @@ bool IdfBluetooth::send(const Address&, const Frame&, std::uint32_t) noexcept {
 bool IdfBluetooth::forget(const Address&) noexcept {
     return false;
 }
+map::Lanes* IdfBluetooth::lanes(const contacts::Address&, bool) noexcept {
+    return nullptr;
+}
+void IdfBluetooth::end_lanes() noexcept {}
 bool IdfBluetooth::poll(Event&) noexcept {
     return false;
 }

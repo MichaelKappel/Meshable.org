@@ -5,11 +5,15 @@ simulated ESP32-S3 (tools/sim_esp32s3.js) and an offer built from synthetic
 images, or from real ones with --images DIR for the Pager and --deck-images
 DIR for the T-Deck Plus (bootloader.bin, partition-table.bin,
 meshable_native_probe.bin). After every run the whole 16 MB flash is compared
-with what it must hold. Needs Playwright and Chromium; called by
-tools/check_browser.py, or run alone.
+with what it must hold. An update is also stopped at many points, and each
+time ESP-IDF's rules say which version the device would start; with --keep DIR
+only updates run and those flash images are left there for tools/emulator.py
+--starts DIR, which starts them with the real bootloader. Needs Playwright and
+Chromium; called by tools/check_browser.py, or run alone.
 """
 import argparse
 import datetime
+import gzip
 import hashlib
 import os
 import random
@@ -54,11 +58,59 @@ def layout(*rows):
     return (entries + b'\xeb\xeb' + b'\xff' * 14 + hashlib.md5(entries, usedforsecurity=False).digest()).ljust(3072, b'\xff')
 
 
+# firmware/native-idf/partitions.txt, and the layouts before: one place for the
+# program, of 1 MB up to v0.1.255 and of 3 MB in v0.1.256.
+SAVED, RADIO = (1, 2, 0x9000, 0x6000, 'nvs'), (1, 1, 0xf000, 0x1000, 'phy_init')
+PLACES, RECORD = (0x10000, 0x310000), 0x610000
+CURRENT = layout(SAVED, RADIO, (0, 0x10, PLACES[0], 0x300000, 'ota_0'), (0, 0x11, PLACES[1], 0x300000, 'ota_1'),
+                 (1, 0, RECORD, 0x2000, 'otadata'))
+FORMER = [layout(SAVED, RADIO, (0, 0, 0x10000, size, 'factory')) for size in (0x100000, 0x300000)]
+NEW, TRYING, GOOD, INVALID, CALLED_OFF = range(5)
+
+
+def row(count, state):
+    """One row of ESP-IDF's record of which program starts."""
+    number = struct.pack('<I', count)
+    return number + b'\xff' * 20 + struct.pack('<II', state, zlib.crc32(number, 0xffffffff))
+
+
+def rows(flash):
+    """[(count, state) or None] as the bootloader reads them."""
+    found = []
+    for at in (RECORD, RECORD + 0x1000):
+        count, state, check = struct.unpack_from('<I20xII', flash, at)
+        good = count not in (0, 0xffffffff) and check == zlib.crc32(flash[at:at + 4], 0xffffffff)
+        found.append((count, state) if good else None)
+    return found
+
+
+def starts(flash, programs, boots):
+    """What ESP-IDF's bootloader would start: a key of `programs`, or ''."""
+    if not any(flash.startswith(b) for b in boots):
+        return ''
+    table = flash[0x8000:0x8C00]
+    end = table.find(b'\xeb\xeb')
+    if end < 0 or hashlib.md5(table[:end], usedforsecurity=False).digest() != table[end + 16:end + 32]:
+        return ''
+    # One place: that one. Two: the highest number that was not called off, and
+    # the other one when it is not a complete program.
+    order = [0x10000]
+    if table[2 * 32 + 3] == 0x10:
+        # A program that was started once and did not say that it runs well.
+        known = [r for r in rows(flash) if r and r[1] not in (TRYING, INVALID, CALLED_OFF)]
+        first = (max(known)[0] - 1) % 2 if known else 0
+        order = [PLACES[first], PLACES[1 - first]]
+    for at in order:
+        for name, data in programs.items():
+            if flash.startswith(data, at):
+                return name
+    return ''
+
+
 def synthetic(version, board):
     """Three images that look like the real ones to the installer."""
     boot = b'\xe9\x03\x02\x4f' + body(random.Random(1), 20476)
-    table = layout((1, 2, 0x9000, 0x6000, 'nvs'), (1, 1, 0xf000, 0x1000, 'phy_init'), (0, 0, 0x10000, 0x100000, 'factory'))
-    return boot, table, program('meshable_native_probe', f'{version}-{board}')
+    return boot, CURRENT, program('meshable_native_probe', f'{version}-{board}')
 
 
 def offer(images, version, deck=False):
@@ -71,12 +123,33 @@ def offer(images, version, deck=False):
             'manifest': path + 'manifest.json', 'parts': parts}, manifest, dict(zip(NAMES, images))
 
 
-def expected(images, before=None):
-    flash = bytearray(before or b'\xff' * FLASH)
-    for at, d in zip(OFFSETS, images):
+def written(flash, *files):
+    flash = bytearray(flash)
+    for at, d in files:
         end = -(-(at + len(d)) // 4096) * 4096
         flash[at:end] = d.ljust(end - at, b'\xff')
     return bytes(flash)
+
+
+def expected(images):
+    """After an installation that erases everything."""
+    return written(b'\xff' * FLASH, *zip(OFFSETS, images))
+
+
+def updated(images, before):
+    """After an update of a device that holds `before`: the new program beside
+    the one that runs, and a row that has the bootloader try it."""
+    known = rows(before)
+    proven = [i for i, r in enumerate(known) if r and r[1] == GOOD]
+    if proven:
+        mine = max(proven, key=lambda i: known[i])
+        runs, sector = (known[mine][0] - 1) % 2, 1 - mine
+    else:
+        runs, sector = 0, max((0, 1), key=lambda i: (known[i] or (0,))[0])
+    count = max((r[0] for r in known if r), default=0) + 1
+    count += (count - 1) % 2 == runs
+    return written(before, (PLACES[1 - runs], images[2]), (0, images[0]), (RECORD + sector * 0x1000, row(count, NEW)),
+                   (0x8000, images[1]))
 
 
 class Bench:
@@ -183,6 +256,11 @@ def b64(d):
     return base64.b64encode(d).decode()
 
 
+def leave(folder, number, starts, flash):
+    """For tools/emulator.py --starts: 16 MB, most of it empty."""
+    Path(folder, f'{number:03}-{starts}.bin.gz').write_bytes(gzip.compress(flash, 1))
+
+
 def same(got, want, what):
     if got != want:
         at = next(i for i in range(len(want)) if got[i] != want[i])
@@ -192,19 +270,27 @@ def same(got, want, what):
 KEEP, ERASE = 'Update and keep my data', 'Erase everything and install'
 
 
-def in_use(images, app):
-    """The flash of a device in use: this layout, saved data and a program."""
+def in_use(images, app, table=None, boot=None):
+    """The flash of a device in use: a layout, saved data and a program that was
+    installed first, so that the bootloader wrote the first row itself."""
     used = bytearray(b'\xff' * FLASH)
-    used[0x8000:0x8000 + len(images[1])] = images[1]
+    boot, table = boot or images[0], table or images[1]
+    used[:len(boot)] = boot
+    used[0x8000:0x8000 + len(table)] = table
     used[0x9000:0xF000] = random.Random(1).randbytes(0x6000)  # contacts, keys and settings
     used[0x10000:0x10000 + len(app)] = app
+    if table == images[1]:
+        used[RECORD:RECORD + 32] = row(1, GOOD)
     return bytes(used)
 
 
-def scenarios(browser, url, sets, version):
+def scenarios(browser, url, sets, version, keep=None, former=None):
     """Yields the name of each scenario after it passed."""
     images, deck = sets['pager'], sets['deck']
-    used = in_use(images, program('meshable_native_probe', '1', 0x50000, 2))  # as every version before v0.1.249
+    # A program from before v0.1.249 does not say its version.
+    first = sets.get('old') or program('meshable_native_probe', '1', 0x50000, 2)
+    second = program('meshable_native_probe', version.rsplit('.', 1)[0] + '.201-pager', 0x60000, 3)
+    used = in_use(images, first)
     other = used[:0x8000] + layout((1, 2, 0x9000, 0x5000, 'nvs'), (1, 0, 0xe000, 0x2000, 'otadata'),
                                    (0, 0x10, 0x10000, 0x640000, 'app0')) + used[0x8C00:]
 
@@ -214,12 +300,17 @@ def scenarios(browser, url, sets, version):
     b = bench()
     b.open(before=used)
     assert b.install() == KEEP
-    same(b.flash(), expected(images, used), 'update')
-    assert b.chip('erases') == 0 and [w[0] for w in b.chip('writes')] == [0, 0x10000], b.chip('writes')
-    for words in ('Right for the T-LoRa Pager', 'Meshable before v0.1.249', '16 MB', 'Stay on the device'):
+    same(b.flash(), updated(images, used), 'update')
+    assert b.chip('erases') == 0 and [w[0] for w in b.chip('writes')] == [PLACES[1], RECORD + 0x1000], b.chip('writes')
+    for words in ('Right for the T-LoRa Pager', '16 MB', 'Stay on the device', 'The device goes back to Meshable'):
         assert words in b.card, (words, b.card)
+    if 'old' not in sets:
+        assert 'Meshable before v0.1.249' in b.card, b.card
     assert b.chip('mode') == 'app' and b.chip('resets')[-1] == 'usb:app', b.chip('resets')
+    # Started once and not again: a second reset would use up one of its starts.
+    assert b.chip('running') == 1, b.chip('resets')
     assert b.status().startswith('Installed and verified; contacts and settings are unchanged'), b.status()
+    assert 'half a minute' in b.status(), b.status()
     log = b.log()
     assert log.count('chip checksum matched') == 3 and 'Contacts and settings · unchanged' in log and 'Meshable display ready' in log
     assert not re.search(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', log), 'a MAC address is in the log'
@@ -236,6 +327,90 @@ def scenarios(browser, url, sets, version):
     b.done()
     yield 'another layout is erased only after the button says so'
 
+    # The device goes on: the update after this one takes the first place again,
+    # and one that was called off or never tried is written over, never the
+    # program that runs.
+    for name, record, target in (
+            ('the second place runs', (row(1, GOOD), row(2, GOOD)), PLACES[0]),
+            ('the first one again', (row(3, GOOD), row(2, GOOD)), PLACES[1]),
+            ('the last update was called off', (row(1, GOOD), row(2, CALLED_OFF)), PLACES[1]),
+            ('it was never started', (row(1, GOOD), row(2, NEW)), PLACES[1]),
+            ('it is on trial', (row(1, GOOD), row(2, TRYING)), PLACES[1]),
+            ('called off in the first place', (row(3, CALLED_OFF), row(2, GOOD)), PLACES[0]),
+            ('no record at all', (b'\xff' * 32, b'\xff' * 32), PLACES[1])):
+        before = written(used, (PLACES[1], second), (RECORD, record[0]), (RECORD + 0x1000, record[1]))
+        b = bench()
+        b.open(before=before)
+        assert b.install() == KEEP
+        same(b.flash(), updated(images, before), name)
+        assert b.chip('writes')[0][0] == target, (name, b.chip('writes'))
+        runs = first if target == PLACES[1] else second
+        assert b.flash()[PLACES[target == PLACES[0]]:].startswith(runs), name
+        assert ('0.1.201' in b.card) == (runs == second), (name, b.card)
+        b.done()
+    yield 'an update goes into the place that is not in use, after seven different histories'
+
+    # Wherever the cable is pulled: the device starts the old version, or the
+    # new one once it is complete, and the page says so. Only the moments in
+    # which another bootloader or a new layout is written leave it without a
+    # start; the next try finds contacts and settings in every case.
+    count = 0
+    boot = former or b'\xe9\x03\x02\x4f' + body(random.Random(9), 19000)
+    for name, before in (
+            ('update', used), ('update with another bootloader', in_use(images, first, boot=boot)),
+            ('from one place of 1 MB', in_use(images, first, FORMER[0], boot)),
+            ('from one place of 3 MB', in_use(images, first, FORMER[1], boot))):
+        step = before[0x8000:0x8C00] != images[1]
+        want = updated(images, before)
+        writes = [PLACES[1], *([0] if before.startswith(boot) else []), RECORD + (0 if step else 0x1000), *([0x8000] if step else [])]
+        b = bench()
+        b.open(before=before, pullAfter=1000)
+        assert b.install() == KEEP and ('second place for the program' in b.card) == step, b.card
+        same(b.flash(), want, name)
+        assert b.chip('erases') == 0 and [w[0] for w in b.chip('writes')] == writes, b.chip('writes')
+        assert b.status().startswith('Installed and verified; contacts and settings are unchanged'), b.status()
+        blocks = 1000 - b.chip('pullAfter')
+        b.done()
+        programs, boots, seen = {'old': first, 'new': images[2]}, (boot, images[0]), []
+        assert (starts(before, programs, boots), starts(want, programs, boots)) == ('old', 'new'), name
+        # The first block, the middle of the program and each of the last ones:
+        # everything after the program is one block or two. The layout of
+        # v0.1.256 only differs at its end.
+        some = {0, blocks // 2, *range(blocks - len(writes), blocks)}
+        if before[0x8000:0x8C00] == FORMER[1]:
+            some = {0, blocks // 2, blocks - 1}
+        if keep:
+            some = {*range(0, blocks, 8), *range(blocks - 8, blocks)}
+        for after in sorted(some):
+            b = bench()
+            b.open(before=before, pullAfter=after)
+            b.install()
+            torn, said = b.flash(), b.status()
+            will = starts(torn, programs, boots)
+            seen.append(will)
+            assert 'Stopped during write' in said, (name, after, said)
+            assert ('still has Meshable' in said) == (will != ''), (name, after, will, said)
+            assert ('cannot start until' in said) == (will == ''), (name, after, will, said)
+            assert torn[0x9000:0xF000] == used[0x9000:0xF000] and torn[0x10000:].startswith(first), (name, after)
+            if keep:
+                count += 1
+                leave(keep, count, will or 'nothing', torn)
+                b.done()
+                continue
+            b.page.evaluate('simChip.replug(true); simChip.bootButton = false')
+            assert b.install() == KEEP and 'Stay on the device' in b.card, (name, after, b.card)
+            same(b.flash(), updated(images, torn), f'{name}: retry after {after} blocks')
+            assert b.status().startswith('Installed and verified; contacts and settings are unchanged'), b.status()
+            b.done()
+        # Never while the program is written, by far the longest part.
+        assert ('' in seen) == (len(writes) > 2) and seen[:2] == ['old'] * 2, (name, seen)
+        if keep:
+            count += 1
+            leave(keep, count, 'new', want)
+    yield 'a cable pulled at any point of four kinds of update: the old or the new version starts, as the page says'
+    if keep:
+        return  # the rest has nothing to leave
+
     b = bench()
     b.open(before=used)
     assert b.install(keep=False) == ERASE and 'Erased, as you chose' in b.card
@@ -248,7 +423,7 @@ def scenarios(browser, url, sets, version):
     b.open(before=used)
     b.page.evaluate('simChip.powerOn(true); simChip.bootButton = false')  # BOOT held at power-on, then released
     b.install()
-    same(b.flash(), expected(images, used), 'manual download mode')
+    same(b.flash(), updated(images, used), 'manual download mode')
     assert b.chip('mode') == 'app' and b.chip('resets')[-1] == 'watchdog:app', b.chip('resets')
     b.done()
     yield 'a device put into download mode by hand also restarts'
@@ -265,7 +440,7 @@ def scenarios(browser, url, sets, version):
         before = in_use(images, app)
         b.open(before=before)
         assert b.install() == button and words in b.card, (name, b.card)
-        same(b.flash(), expected(images, before if button == KEEP else None), name)
+        same(b.flash(), updated(images, before) if button == KEEP else expected(images), name)
         b.done()
     yield 'installed now: older, newer, wrong board, interrupted and another program'
 
@@ -335,23 +510,25 @@ def scenarios(browser, url, sets, version):
     b.done()
     yield 'cable pulled while the question waits: nothing changed'
 
+    # A bit that does not take the write: the old version goes on, is started
+    # again by itself, and the row that would start the new one is not written.
     b = bench()
-    b.open(before=used, pullAfter=5)
-    b.install()
-    assert 'Stopped during write' in b.status() and 'still there' in b.status(), b.status()
-    kept = b.flash()
-    assert kept[0x8000:0xF000] == used[0x8000:0xF000]
-    b.page.evaluate('simChip.replug(true); simChip.bootButton = false')
-    assert b.install() == KEEP
-    same(b.flash(), expected(images, kept), 'retry')
-    assert b.status().startswith('Installed and verified') and b.chip('mode') == 'app'
-    b.done()
-    yield 'cable pulled while writing: told so, saved data intact, retry works'
-
-    b = bench()
-    b.open(before=used, flipAt=0x10000 + 77777)
+    b.open(before=used, flipAt=PLACES[1] + 77777)
     b.install()
     assert 'Readback mismatch for Meshable OS' in b.log() and 'Installed' not in b.status(), b.status()
+    assert 'still has Meshable' in b.status() and b.chip('mode') == 'app', b.status()
+    assert b.flash()[RECORD:RECORD + 0x2000] == used[RECORD:RECORD + 0x2000]
+    b.done()
+    b = bench()
+    b.open(before=used, flipAt=RECORD + 0x1000)  # nor is a row that is wrong believed
+    b.install()
+    assert 'Readback mismatch for Switch' in b.log() and 'still has Meshable' in b.status(), b.status()
+    assert starts(b.flash(), {'old': first, 'new': images[2]}, images[:1]) == 'old'
+    b.done()
+    b = bench()
+    b.open(before=used, flipAt=0x10000 + 77777)
+    b.install(keep=False)
+    assert 'Readback mismatch for Meshable OS' in b.log() and 'cannot start until' in b.status(), b.status()
     assert b.chip('running') == 0
     b.done()
     yield 'one wrong bit in flash is caught before the device restarts'
@@ -373,7 +550,7 @@ def scenarios(browser, url, sets, version):
     b = bench()
     b.open(before=used_deck, query='?device=deck&ready=1', psram=1)
     assert b.install() == KEEP and 'Right for the T-Deck Plus' in b.card
-    same(b.flash(), expected(deck, used_deck), 'T-Deck')
+    same(b.flash(), updated(deck, used_deck), 'T-Deck')
     b.done()
     b = bench()
     b.open(before=used_deck, query='?device=deck&ready=1')
@@ -402,7 +579,7 @@ def scenarios(browser, url, sets, version):
     b.page.locator('#monitor-usb').click()
     b.wait('Monitor stopped.')
     assert b.status().startswith('Installed and verified'), b.status()
-    same(b.flash(), expected(images, used), 'restarting device')
+    same(b.flash(), updated(images, used), 'restarting device')
     b.done()
     yield 'a device that keeps restarting: followed, reason shown, advice given once'
 
@@ -546,13 +723,15 @@ def boot_log(reason):
     return ['ESP-ROM:esp32s3-20210327', f'I (300) meshable: Start reason: {reason}', 'Meshable display ready: Pager']
 
 
-def run(playwright, images=None, deck_images=None):
+def run(playwright, images=None, deck_images=None, old=None, former=None, keep=None):
     sys.path.insert(0, str(ROOT / 'backend'))
     from unittest.mock import patch
     import app
     from app.interfaces import http
     version = http.SOURCE_VERSION
     sets = {'pager': images or synthetic(version, 'pager'), 'deck': deck_images or synthetic(version, 'deck')}
+    if old:
+        sets['old'] = old
     offers = {deck: offer(sets['deck' if deck else 'pager'], version, deck) for deck in (False, True)}
     executable = os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('google-chrome')
     count = 0
@@ -561,7 +740,7 @@ def run(playwright, images=None, deck_images=None):
             Thread(target=server.serve_forever, daemon=True).start()
             browser = playwright.chromium.launch(**({'executable_path': executable} if executable else {}))
             try:
-                for name in scenarios(browser, f'http://127.0.0.1:{server.server_port}', sets, version):
+                for name in scenarios(browser, f'http://127.0.0.1:{server.server_port}', sets, version, keep, former):
                     print('installer: ' + name, flush=True)
                     count += 1
             finally:
@@ -574,8 +753,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--images', type=Path, help='folder with the three real Pager images')
     parser.add_argument('--deck-images', type=Path, help='folder with the three real T-Deck Plus images')
+    parser.add_argument('--old', type=Path, help='the program of the Pager before the update')
+    parser.add_argument('--former', type=Path, help='and its bootloader, when that is another one')
+    parser.add_argument('--keep', type=Path, help='leaves the flash of interrupted updates in this folder, and ends after them')
     args = parser.parse_args()
+    if args.keep:
+        args.keep.mkdir(parents=True)
     from playwright.sync_api import sync_playwright
     chosen = [d and tuple((d / n).read_bytes() for n in NAMES) for d in (args.images, args.deck_images)]
+    chosen += [f and f.read_bytes() for f in (args.old, args.former)] + [args.keep]
     with sync_playwright() as p:
         print(f'{run(p, *chosen)} installer scenarios passed.')

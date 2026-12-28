@@ -197,6 +197,10 @@ Use GET /answers for the visible questions and GET /api/v1/answers for their fix
 
 After an approved deployment, verify the served website and inspect /answers, /support and the sitemap. Check canonical HTTPS routing on the actual host. Search visibility, crawler adoption, answer citations and indexing require separate observations.
 
+## Maps of the continents (v0.1.258)
+
+The ZIP is about 66 MB larger than before: `backend/continents/` holds one map file for each continent, 1 to 19 MB. After the deployment open `/maps`: all seven continents must be offered. A file that is missing or was cut off while it was uploaded is not offered, because the site compares each one with the digest in `backend/app/application/continents.py`; uploading that one file again is enough, then restart the app. The files are not part of `DEPLOYMENT-ID.txt`.
+
 ## New host or reinstalled app: set up the build tools once (v0.1.225)
 
 If `meshable-private/` is gone (a new host, or the Python app or project folder was recreated without a backup), the installer shows "Firmware build tools are not set up on this server yet" and `/api/v1/firmware-build` answers `not_ready` with reason `builder_setup_required`.

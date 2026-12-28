@@ -39,7 +39,7 @@ class ManualTests(unittest.TestCase):
                     target = urlsplit(link)
                     if target.scheme or target.netloc: continue
                     path = target.path or route
-                    self.assertTrue(path in pages or path in self.portal.static or path in ('/admin', '/health/live', '/health/ready') or path.startswith('/api/v1/'), (route, link))
+                    self.assertTrue(path in pages or path in self.portal.static or path in ('/admin', '/health/live', '/health/ready') or path.startswith(('/api/v1/', '/maps/world/')), (route, link))
                     if target.fragment and path in pages:
                         self.assertIn(target.fragment, pages[path].ids, (route, link))
     def test_reception_health_manual(self):

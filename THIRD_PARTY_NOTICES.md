@@ -13,6 +13,16 @@ Version 0.1.69 wire envelope work uses independently authored structural parsing
 
 Linux host simulator fixture verifier uses installed OpenSSL 3 Crypto API; Apache-2.0 applies to OpenSSL 3.x. No bundled library, target dependency or upstream Meshtastic implementation import. Optional Python cryptography fixture oracle is local development validation only. [Provider and rights evidence](docs/long-term-memory/reports/mt-pki-fixture-ingress-proof.md#research-disposition); provider version mismatch and full release audit remain open.
 
+## Natural Earth map data
+
+The maps of the continents in `backend/continents` are drawn by
+`tools/make_continents.py` from Natural Earth vector data, version 5, scale
+1:10 million (https://www.naturalearthdata.com, files of
+https://github.com/nvkelso/natural-earth-vector). Natural Earth is in the
+public domain; its terms ask for no permission and no credit. The words on the
+maps are set in the Inter font (SIL Open Font License); no font file is
+distributed here.
+
 ## LilyGoLib Pager panel initialization values
 
 The in-development `firmware/native-idf/main/pager_panel_startup.hpp` uses

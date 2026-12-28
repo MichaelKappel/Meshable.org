@@ -12,8 +12,8 @@
 // (style/zoom/x/y.png), at the places Meshable, Meshtastic and MeshCore devices
 // look for them.
 #include "../ui/picture.hpp"
-#include "archive.hpp"
 #include "png.hpp"
+#include "shelf.hpp"
 
 namespace meshable::map {
 
@@ -90,6 +90,43 @@ public:
         open_ = false;
         if (!busy_) release();
     }
+    // The list of maps is wanted, without looking at one (v0.1.258).
+    void look() noexcept {
+        look_ = true;
+        if (known_ && !found_ && !busy_) known_ = scanned_ = other_ = false;
+    }
+    // Something was put on the card or taken from it: look again.
+    void changed() noexcept {
+        look_ = true;
+        if (busy_)
+            again_ = true;
+        else
+            forget_maps();
+    }
+    // Deletes one of them; the list is made anew afterwards.
+    void remove(const char* path) noexcept {
+        if (!card_) return;
+        (void)std::snprintf(remove_, sizeof remove_, "%s", path);
+        changed();
+    }
+    // The maps in one file each, as things to pass on.
+    void shelf(Shelf& out) const noexcept {
+        out = {};
+        if (!known_) return;
+        for (std::size_t i = 0; i < found_; ++i)
+            if (!sources_[i].folder) {
+                auto& to = out.at[out.size++];
+                (void)std::snprintf(to.path, sizeof to.path, "%s", sources_[i].path);
+                to.bytes = sources_[i].bytes;
+                to.about = sources_[i].about;
+            }
+    }
+    // Who made what is on the screen. The website's continents are drawn from
+    // Natural Earth, which asks for no credit but gets it; every other map is
+    // taken to be of OpenStreetMap, which does.
+    const char* credit() const noexcept {
+        return !shown_ok_ ? nullptr : shown_street_ ? "(c) OpenStreetMap" : "Natural Earth";
+    }
     void show(const View& v) noexcept { wanted_ = v; }
     // The finished picture, null before the first, and what it shows.
     const ui::Pixel* base() const noexcept { return shown_ok_ ? front_.get() : nullptr; }
@@ -136,7 +173,12 @@ public:
     void card_out() noexcept { forget(); }
     // Something to do: the object is the task's until done().
     bool take() noexcept {
-        if (busy_ || !card_ || !open_ || (known_ && (!found_ || up_to_date()))) return false;
+        if (busy_ || !card_ || !(open_ || look_)) return false;
+        if (*remove_) {
+            std::memcpy(removing_, remove_, sizeof removing_);
+            remove_[0] = 0;
+        }
+        if (known_ && (!open_ || !found_ || up_to_date())) return false;
         if (known_ && !(back_ && front_ && work_)) {
             const std::size_t n = std::size_t{width_} * height_;
             front_.reset(new (std::nothrow) ui::Pixel[n]);
@@ -154,19 +196,26 @@ public:
     }
     void done() noexcept {
         busy_ = false;
+        if (again_) forget_maps();
         known_ = scanned_;
+        if (known_) look_ = false;
         if (!open_) return release();
         if (!finished_) return;
         finished_ = false;
         std::swap(front_, back_);
         shown_ = job_;
         shown_ok_ = true;
+        shown_street_ = street_;
         ++number_;
     }
 
     // ---- the card's task ----------------------------------------------------------
     // One step: the list of maps, one tile, or putting the picture together.
     void work(Files& files) noexcept {
+        if (*removing_) {
+            (void)files.remove(removing_);  // the list shows what came of it
+            removing_[0] = 0;
+        }
         if (!scanned_) return scan(files);
         ++serial_;
         for (std::int32_t ty = tile(job_.y - height_ / 2);
@@ -199,7 +248,9 @@ private:
     struct Source {
         bool folder{};
         char path[path_max]{};
+        std::uint32_t bytes{};
         Archive::About about{};
+        bool street{true};
         bool covers(places::Point p) const noexcept {
             return folder || (p.lat >= about.low.lat && p.lat <= about.high.lat &&
                               p.lon >= about.low.lon && p.lon <= about.high.lon);
@@ -209,6 +260,7 @@ private:
         std::uint8_t z{};
         std::uint32_t x{}, y{}, used{};         // used: 0 for a free place
         std::unique_ptr<ui::Pixel[]> pixels{};  // null: no map has it
+        bool street{};                          // of OpenStreetMap
     };
 
     bool up_to_date() const noexcept { return shown_ok_ && shown_ == wanted_; }
@@ -238,7 +290,7 @@ private:
         for (auto& c : cache_)
             if (c.used < to->used) to = &c;
         auto pixels = std::move(to->pixels);
-        *to = {static_cast<std::uint8_t>(z), x, y, serial_, nullptr};
+        *to = {static_cast<std::uint8_t>(z), x, y, serial_, nullptr, false};
         if (!pixels) pixels.reset(new (std::nothrow) ui::Pixel[tile_px * tile_px]);
         if (!pixels) return;
         View middle{static_cast<std::uint8_t>(z),
@@ -249,6 +301,7 @@ private:
             if (z < s.about.least || z > s.about.most || !near(s, middle)) continue;
             if (!paint(files, i, z, x, y, pixels.get())) continue;
             to->pixels = std::move(pixels);
+            to->street = s.street;
             return;
         }
     }
@@ -291,6 +344,7 @@ private:
         return ok && Png::tile(packed.get(), at.size, work_.get(), out);
     }
     void put_together() noexcept {
+        street_ = false;
         const std::int32_t left = job_.x - width_ / 2, top = job_.y - height_ / 2,
                            px = static_cast<std::int32_t>(tile_px);
         for (std::int32_t row = 0; row < height_; ++row) {
@@ -312,6 +366,7 @@ private:
                         out[i] = ui::grid_pixel(ui::night, wx + i, wy);
                     continue;
                 }
+                street_ = street_ || c->street;
                 // The part of the coarser tile that this one is.
                 const auto part = [up](std::uint32_t t, std::int32_t in) noexcept {
                     const auto sub = static_cast<std::int32_t>(t & ((1u << up) - 1));
@@ -332,15 +387,6 @@ private:
             look_in(files, folder, folder[0] == 'm' && folder[3] == 's');
         files.close();
         scanned_ = true;
-    }
-    static bool ends_so(const char* name, const char* end) noexcept {
-        const auto n = std::strlen(name), m = std::strlen(end);
-        if (n < m) return false;
-        for (std::size_t i = 0; i < m; ++i) {
-            const char c = name[n - m + i];
-            if ((c >= 'A' && c <= 'Z' ? c + 32 : c) != end[i]) return false;
-        }
-        return true;
     }
     // A folder named by a number is a zoom step.
     static int zoom_folder(const char* name) noexcept {
@@ -367,7 +413,7 @@ private:
                 } else if (deeper) {
                     look_in(files, path, false);
                 }
-            } else if (ends_so(name, ".pmtiles") && found_ < sources_.size()) {
+            } else if (ends_so(name, maps_end) && found_ < sources_.size()) {
                 keep_archive(files, path);
             }
         }
@@ -383,6 +429,7 @@ private:
     void keep_archive(Files& files, const char* path) noexcept {
         if (!files.open(path)) return;
         Archive a{};
+        const auto bytes = files.size();
         const bool ok = a.begin(files);
         files.close();
         if (!ok || a.about().kind != Archive::Kind::png) {
@@ -392,7 +439,12 @@ private:
         auto& s = sources_[found_++];
         s = {};
         (void)std::snprintf(s.path, sizeof s.path, "%s", path);
+        s.bytes = bytes;
         s.about = a.about();
+        const auto title = title_of(path);
+        for (const char* continent : {"North America", "South America", "Europe", "Africa", "Asia",
+                                      "Oceania", "Antarctica"})
+            if (same_words(title.data(), continent)) s.street = false;
     }
 
     void release() noexcept {
@@ -405,20 +457,31 @@ private:
         archive_of_ = 0;
         shown_ok_ = finished_ = false;
     }
+    // Which maps there are, not what is on the screen; the pictures are drawn anew.
+    void forget_maps() noexcept {
+        known_ = scanned_ = other_ = again_ = finished_ = shown_ok_ = false;
+        found_ = archive_of_ = 0;
+        archive_ = {};
+        for (auto& c : cache_)
+            c.used = 0;
+    }
     void forget() noexcept {
-        busy_ = false;
+        busy_ = again_ = false;
         release();
         card_ = known_ = scanned_ = other_ = false;
         found_ = 0;
+        remove_[0] = removing_[0] = 0;
     }
 
     std::uint16_t width_{}, height_{};
-    bool open_{}, busy_{}, card_{}, known_{}, shown_ok_{};
+    bool open_{}, look_{}, again_{}, busy_{}, card_{}, known_{}, shown_ok_{}, shown_street_{};
     View wanted_{}, shown_{};
     std::uint32_t number_{};
+    char remove_[path_max]{};
     // The task's while busy_.
+    char removing_[path_max]{};
     View job_{};
-    bool scanned_{}, other_{}, finished_{};
+    bool scanned_{}, other_{}, finished_{}, street_{};
     unsigned steps_{};
     std::uint32_t serial_{};
     std::array<Source, 8> sources_{};
