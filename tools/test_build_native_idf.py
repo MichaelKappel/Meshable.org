@@ -57,7 +57,7 @@ class NativeBuildTests(unittest.TestCase):
 class SDKTrackedTreeTests(unittest.TestCase):
     """Actual Git worktrees; synthetic commits, not the Espressif SDK."""
     def setUp(self):
-        import os, subprocess
+        import os
         from unittest.mock import patch
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name).resolve();self.sdk=self.root/'sdk';self.sub=self.root/'origin'

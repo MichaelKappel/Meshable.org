@@ -9,11 +9,11 @@ import re
 import secrets
 import tempfile
 import fcntl
-import stat
 import time
 import subprocess
 import sys
 from zipfile import ZipFile, ZIP_STORED
+from app.domain import private_files
 from app.domain.flash_validation import LIMIT, unpack_candidate
 from app.domain.candidate_review import bounded_file, inspect_bundle, verify_review, key_bytes, MAX_BUNDLE, MAX_REVIEW
 
@@ -236,12 +236,8 @@ def _web_marker(path, build_id, *, create=False):
             os.link(tmp,path)
         finally: os.unlink(tmp)
         return
-    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-    with os.fdopen(fd,'rb') as stream:
-        info=os.fstat(stream.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid()
-                or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1
-                or info.st_size!=64 or stream.read(65)!=build_id.encode('ascii')):
+    with private_files.opened(path,64) as (stream,info):
+        if stream.read(65)!=build_id.encode('ascii'):
             raise ValueError('Invalid web build marker')
         return int(info.st_mtime*1000)
 

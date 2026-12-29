@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/text.hpp"
 #include "workspace.hpp"
 #include <algorithm>
 namespace meshable::pager_app {
@@ -9,19 +10,6 @@ struct ArchiveRow {
     unsigned segment{}, entry{};
     HistoryEntry message{};
 };
-inline unsigned char archive_fold(unsigned char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<unsigned char>(c + 32) : c;
-}
-inline bool archive_contains(std::string_view text, std::string_view query) noexcept {
-    if (query.size() > text.size()) return false;
-    for (std::size_t i = 0; i <= text.size() - query.size(); ++i) {
-        std::size_t j = 0;
-        while (j < query.size() && archive_fold(text[i + j]) == archive_fold(query[j]))
-            ++j;
-        if (j == query.size()) return true;
-    }
-    return false;
-}
 // All archive views share the same printable, typed history admission.
 inline bool archive_entry_valid(const HistoryEntry& e) noexcept {
     return e.peer.valid_nonempty() && e.body.valid_nonempty() &&
@@ -32,7 +20,7 @@ inline bool archive_entry_valid(const HistoryEntry& e) noexcept {
 inline bool archive_matches(const HistoryEntry& e, std::optional<dualmesh::Network> network,
                             std::string_view query) noexcept {
     return (!network || e.network == *network) &&
-           (archive_contains(e.peer.view(), query) || archive_contains(e.body.view(), query));
+           (base::holds(e.peer.view(), query) || base::holds(e.body.view(), query));
 }
 class ArchiveBrowser final {
 public:

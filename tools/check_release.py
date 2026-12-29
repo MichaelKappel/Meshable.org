@@ -295,6 +295,7 @@ def step_emulator(c, log):
     python(log, "tools/check_installer.py", "--images", programs, "--old", programs / "old.bin",
            "--keep", kept, cwd=c.tree)
     python(log, *emulator, "--no-build", "--starts", kept, **user)
+    python(log, "tools/check_loader.py", "--images", programs, cwd=c.tree, env=sdk_environment(c))
 
 
 def step_update(c, log):

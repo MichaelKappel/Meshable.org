@@ -652,17 +652,7 @@ void share_group() {
     CHECK(a.choose("Places and map") && a.choose("Share my place") && !a.shows("everyone on it"));
     home(a);
     // The same private network on both.
-    Channel own{};
-    own.name.assign("Family");
-    own.key_size = 16;
-    own.key.fill(7);
-    for (auto* p : {&a, &b}) {
-        Saved s = p->app->state();
-        s.channel = own;
-        p->store.bytes.assign(saved_max, 0);
-        p->store.bytes.resize(encode(s, p->store.bytes.data(), p->store.bytes.size()));
-        p->boot();
-    }
+    own_network(a, b);
     t.go(20000);
     REQUIRE(a.node.running() && !a.app->state().channel.public_key());
     CHECK(a.choose("Places and map") && a.choose("Share my place") && a.shows("everyone on it") &&
@@ -865,11 +855,7 @@ void pages_alone() {
     t.pages.open();
     t.look();
     const auto l = t.lines();
-    const auto line_of = [&](const char* text) {
-        for (std::size_t i = 0; i < l.size(); ++i)
-            if (l[i].find(text) != std::string::npos) return i;
-        return l.size();
-    };
+    const auto line_of = [&](const char* text) { return line_with(l, text); };
     CHECK(line_of("Bob") < line_of("Cid") && line_of("Cid") < line_of("Ann") &&
           line_of("Ann") < l.size());
     CHECK(l[line_of("Bob")].find("440 m N") != std::string::npos);

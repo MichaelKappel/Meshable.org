@@ -4,7 +4,6 @@ A direct child observation is not a process-tree containment or quota proof.
 The native ledger remains separate and untouched. An interrupted probe occupies
 its own one-time evidence slot; no reset, retry or recovery is implicit.
 """
-from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from .build_jobs import _directory, _regular
+from app.domain import private_files, strict_json
 
 SLOT = 'attached-probe'
 MARKER = b'meshable-attached-probe-v1\n'
@@ -37,26 +36,8 @@ os.write(1, b'meshable-attached-probe-v1\\n')
 '''
 
 
-@contextmanager
 def _slot(root, create=False):
-    root = Path(root)
-    if not root.is_absolute() or root.resolve(strict=True) != root or sys.platform != 'linux':
-        raise ValueError('Unsafe root')
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fds = []
-    try:
-        r = os.open(root, flags); fds.append(r); _directory(r)
-        p = os.open('meshable-private', flags, dir_fd=r); fds.append(p); _directory(p, 0o700)
-        if create:
-            try:
-                os.mkdir(SLOT, 0o700, dir_fd=p); os.fsync(p)
-            except FileExistsError:
-                pass
-        d = os.open(SLOT, flags, dir_fd=p); fds.append(d); _directory(d, 0o700)
-        yield d
-    finally:
-        for fd in reversed(fds):
-            os.close(fd)
+    return private_files.folder(root, SLOT, create=create)
 
 
 def _validate(row):
@@ -72,24 +53,14 @@ def _validate(row):
 
 
 def _read(fd):
-    with os.fdopen(os.open('status.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), 'rb') as f:
-        _regular(f.fileno()); data = f.read(4097)
-    if len(data)>4096: raise ValueError('Oversized attached probe record')
-    def unique(pairs):
-        out = {}
-        for k,v in pairs:
-            if k in out: raise ValueError('Duplicate field')
-            out[k]=v
-        return out
-    return _validate(json.loads(data, object_pairs_hook=unique))
+    return _validate(strict_json.loads(private_files.read('status.json', 4096, dir_fd=fd)))
 
 
 def _write(fd, row, *, initial=False):
     data = (json.dumps(_validate(row), sort_keys=True, separators=(',', ':'))+'\n').encode('ascii')
     # Fixed pending name is intentionally never recovered/overwritten on failure.
     name = 'status.json' if initial else 'pending.json'
-    with os.fdopen(os.open(name, os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600, dir_fd=fd), 'wb') as f:
-        f.write(data); f.flush(); os.fsync(f.fileno())
+    private_files.write_new(name, data, dir_fd=fd)
     if not initial:
         os.replace(name, 'status.json', src_dir_fd=fd, dst_dir_fd=fd)
     os.fsync(fd)

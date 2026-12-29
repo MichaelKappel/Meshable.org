@@ -2,6 +2,7 @@
 // Pagers that set up, exchange a join tag and message each other over
 // Meshtastic (simulated LoRa air), including private networks and channel
 // chat. Bluetooth is present but never turned on.
+#include "meshable/base/bytes.hpp"
 #include "check.hpp"
 #include "meshable/contacts/app.hpp"
 #include "meshable/contacts/identity_store.hpp"
@@ -338,6 +339,13 @@ void record_v2() {
     CHECK(dc && dc->node == 0x55667788);
 }
 
+// The same key several times.
+template <class D>
+void again(D& d, Key key, int times, std::uint64_t now) {
+    for (int i = 0; i < times; ++i)
+        d.app.input(key, 0, now);
+}
+
 // ---- simulated devices ------------------------------------------------------
 struct QuietLink final : Link {
     std::uint32_t seed;
@@ -566,8 +574,7 @@ void setup(Device& d, const char* name, std::size_t region_down, std::uint64_t& 
     CHECK(has(d.screen(), "Welcome to Meshable"));
     d.app.input(Key::select, 0, now);
     CHECK(has(d.screen(), "Your name"));
-    for (int i = 0; i < 20; ++i)
-        d.app.input(Key::erase, 0, now);
+    again(d, Key::erase, 20, now);
     d.type(name, now);
     d.app.input(Key::select, 0, now);
     CHECK(has(d.screen(), "Where are you?"));
@@ -615,11 +622,9 @@ void end_to_end() {
     CHECK(has(screen, "Channel: LongFast") && has(screen, "public") &&
           !has(screen, "Your Meshtastic ID: !"));
     // The lines that do not fit are read by going on past the last choice.
-    for (int i = 0; i < 20; ++i)
-        a.app.input(Key::down, 0, now);
+    again(a, Key::down, 20, now);
     CHECK(has(a.screen(), "Your Meshtastic ID: !") && has(a.screen(), "Passed on for others: 0"));
-    for (int i = 0; i < 20; ++i)
-        a.app.input(Key::up, 0, now);
+    again(a, Key::up, 20, now);
     CHECK(a.screen() == screen);
     a.app.input(Key::down, 0, now);  // Make a tag
     a.app.input(Key::select, 0, now);
@@ -683,7 +688,7 @@ void end_to_end() {
         bool has_alice = false;
         for (std::size_t i = 2; i + 36 <= peers.size(); i += 36)
             has_alice =
-                has_alice || mesh::meshtastic::get32(peers.data() + i) == a.app.node_number();
+                has_alice || meshable::base::little32(peers.data() + i) == a.app.node_number();
         CHECK(peers.size() >= 38 && peers[0] == 1 && has_alice);
     }
     ui::Page page{};
@@ -747,8 +752,7 @@ void end_to_end() {
     a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);  // My network
     CHECK(a.app.view() == App::View::network);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::up, 0, now);
+    again(a, Key::up, 3, now);
     a.app.input(Key::down, 0, now);  // Make a tag
     a.app.input(Key::select, 0, now);
     CHECK(a.app.tag_stage() == App::TagStage::key_choice &&
@@ -861,8 +865,7 @@ void tag_failures() {
 template <class D>
 void open_row(D& d, const char* words, std::uint64_t now) {
     const std::string row = std::string("> ") + words;
-    for (int i = 0; i < 40; ++i)
-        d.app.input(Key::up, 0, now);
+    again(d, Key::up, 40, now);
     for (int i = 0; i < 40 && !has(d.screen(), row.c_str()); ++i)
         d.app.input(Key::down, 0, now);
     CHECK(has(d.screen(), row.c_str()));
@@ -1134,10 +1137,8 @@ void meshcore_end_to_end() {
     a.app.input(Key::back, 0, now);
     a.app.hide();
     a.app.show();
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::down, 0, now);  // Everyone, Bob, Pair, My network
+    again(a, Key::up, 8, now);
+    again(a, Key::down, 3, now);  // Everyone, Bob, Pair, My network
     a.app.input(Key::select, 0, now);
     REQUIRE(a.app.view() == App::View::network);
     open_row(a, "People nearby", now);
@@ -1148,10 +1149,8 @@ void meshcore_end_to_end() {
     CHECK(a.app.view() == App::View::contact && a.app.state().book.size() == 1);
     // Announce sends an advert at once.
     a.app.input(Key::back, 0, now);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::down, 0, now);
+    again(a, Key::up, 8, now);
+    again(a, Key::down, 3, now);
     a.app.input(Key::select, 0, now);
     open_row(a, "People nearby", now);
     const auto adverts = b.core.stats().adverts;
@@ -1164,8 +1163,7 @@ void meshcore_end_to_end() {
     a.app.show();
     a.app.input(Key::back, 0, now);
     a.app.input(Key::back, 0, now);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
+    again(a, Key::up, 8, now);
     auto screen = a.screen();
     CHECK(has(screen, "Public") && has(screen, "Bob"));
     a.app.input(Key::down, 0, now);
@@ -1191,8 +1189,7 @@ void meshcore_end_to_end() {
     // Public channel: Bob sees "Alice: ...".
     a.app.input(Key::back, 0, now);
     a.app.input(Key::back, 0, now);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
+    again(a, Key::up, 8, now);
     a.app.input(Key::select, 0, now);
     CHECK(a.app.view() == App::View::chat && has(a.screen(), "Public - everyone nearby"));
     a.type("hello all", now);
@@ -1214,18 +1211,15 @@ void meshcore_end_to_end() {
     // Meshtastic; the Meshtastic-only network items come back.
     a.app.input(Key::back, 0, now);
     a.app.input(Key::back, 0, now);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::down, 0, now);
+    again(a, Key::up, 8, now);
+    again(a, Key::down, 3, now);
     a.app.input(Key::select, 0, now);  // My network
     REQUIRE(a.app.view() == App::View::network);
     screen = a.screen();
     CHECK(!has(screen, "Help relay messages") && has(screen, "MeshCore: 910.525 MHz"));
     open_row(a, "Region and radio settings", now);
     REQUIRE(a.app.view() == App::View::settings);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::down, 0, now);
+    again(a, Key::down, 3, now);
     a.app.input(Key::select, 0, now);  // LoRa uses
     CHECK(!a.app.use_meshcore() && has(a.screen(), "LoRa uses: Meshtastic"));
     tick({&a}, now, 300);
@@ -1247,10 +1241,8 @@ void meshcore_message_length() {
     auto network = [&](CoreDevice& d, int row) {  // My network > My radio settings > row
         d.app.hide();
         d.app.show();
-        for (int i = 0; i < 4; ++i)
-            d.app.input(Key::back, 0, now);
-        for (int i = 0; i < 9; ++i)
-            d.app.input(Key::up, 0, now);
+        again(d, Key::back, 4, now);
+        again(d, Key::up, 9, now);
         const int people = static_cast<int>(d.app.state().book.size());
         for (int i = 0; i < 2 + people; ++i)
             d.app.input(Key::down, 0, now);
@@ -1258,8 +1250,7 @@ void meshcore_message_length() {
         REQUIRE(d.app.view() == App::View::network);
         open_row(d, "Region and radio settings", now);
         REQUIRE(d.app.view() == App::View::settings);
-        for (int i = 0; i < row; ++i)
-            d.app.input(Key::down, 0, now);
+        again(d, Key::down, row, now);
         d.app.input(Key::select, 0, now);
     };
     for (auto* d : {&a, &b}) {
@@ -1273,12 +1264,9 @@ void meshcore_message_length() {
     auto open = [&](int row) {  // 0 Public, 1 Bob
         a.app.hide();
         a.app.show();
-        for (int i = 0; i < 4; ++i)
-            a.app.input(Key::back, 0, now);
-        for (int i = 0; i < 9; ++i)
-            a.app.input(Key::up, 0, now);
-        for (int i = 0; i < row; ++i)
-            a.app.input(Key::down, 0, now);
+        again(a, Key::back, 4, now);
+        again(a, Key::up, 9, now);
+        again(a, Key::down, row, now);
         a.app.input(Key::select, 0, now);
         if (row) a.app.input(Key::select, 0, now);
         REQUIRE(a.app.view() == App::View::chat);
@@ -1369,10 +1357,8 @@ void nearby_and_announce() {
           has(a.screen(), "Meshtastic node, not paired"));
     // Announce: once, then "a moment ago" within a minute, then again.
     a.app.input(Key::back, 0, now);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::down, 0, now);  // Everyone, Ben, Pair, My network
+    again(a, Key::up, 8, now);
+    again(a, Key::down, 3, now);  // Everyone, Ben, Pair, My network
     a.app.input(Key::select, 0, now);
     REQUIRE(a.app.view() == App::View::network);
     open_row(a, "People nearby", now);
@@ -1405,7 +1391,7 @@ void names_survive_a_restart() {
     tick({&a, &b}, now, 60000);
     REQUIRE(names.size() == 2 + 4 + 1 + 3);
     CHECK(names[0] == 1 && names[1] == 1 && names[6] == 3 && names[7] == 'B');
-    CHECK(mesh::meshtastic::get32(names.data() + 2) == b.app.node_number());
+    CHECK(meshable::base::little32(names.data() + 2) == b.app.node_number());
 
     // Someone else comes by: kept, but not at once.
     const auto first = names;
@@ -1485,14 +1471,12 @@ void hashtag_channel_app() {
         d->type("test", now);
         d->app.input(Key::select, 0, now);
         CHECK(has(d->screen(), "Already joined."));
-        for (int i = 0; i < 4; ++i)
-            d->app.input(Key::erase, 0, now);
+        again(*d, Key::erase, 4, now);
     }
     // #test is in the list after Public; Ann writes there, Ben reads it there.
     a.app.input(Key::back, 0, now);
     a.app.input(Key::back, 0, now);
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
+    again(a, Key::up, 8, now);
     auto screen = a.screen();
     CHECK(has(screen, "Public") && has(screen, "#test"));
     a.app.input(Key::down, 0, now);
@@ -1588,8 +1572,7 @@ void slow_worker_app() {
     a.app.input(Key::back, 0, now);
     a.app.hide();
     a.app.show();
-    for (int i = 0; i < 8; ++i)
-        a.app.input(Key::up, 0, now);
+    again(a, Key::up, 8, now);
     a.app.input(Key::down, 0, now);  // Ben
     a.app.input(Key::select, 0, now);
     REQUIRE(a.app.view() == App::View::contact);
@@ -1698,11 +1681,9 @@ void sd_identities() {
     CHECK(a.app.use_meshcore() && a.core.running() && !a.node.running());
     CHECK(a.app.meshcore_key() == card_core && a.app.channel_count() == 1);
     CHECK(has(a.screen(), "Now using the identity on this SD card."));
-    for (int i = 0; i < 40; ++i)
-        a.app.input(Key::up, 0, now);
-    for (int i = 0; i < 3; ++i)
-        a.app.input(Key::down, 0, now);  // after Everyone and #walk
-    a.app.input(Key::select, 0, now);    // My network
+    again(a, Key::up, 40, now);
+    again(a, Key::down, 3, now);       // after Everyone and #walk
+    a.app.input(Key::select, 0, now);  // My network
     open_row(a, "Region and radio settings", now);
     CHECK(a.app.view() == App::View::settings && has(a.screen(), "Identity: on this SD card"));
     a.app.input(Key::back, 0, now);

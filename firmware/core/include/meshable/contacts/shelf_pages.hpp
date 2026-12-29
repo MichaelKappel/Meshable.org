@@ -11,6 +11,7 @@
 #include "../map/viewer.hpp"
 #include "../ui/qr.hpp"
 #include "../version.hpp"
+#include "choosing.hpp"
 #include "keys.hpp"
 #include "look.hpp"
 
@@ -83,24 +84,26 @@ protected:
     ~ShelfHost() = default;
 };
 
-class ShelfPages : private AppLook {
+enum class ShelfPage : std::uint8_t {
+    list,
+    map,   // one of them: `at_`
+    whom,  // give it to
+    how,   // Wi-Fi or Bluetooth
+    giving,
+    code,      // for a phone's camera
+    source,    // get one from
+    missing,   // what is not there yet
+    networks,  // near
+    key,       // of one of them
+    coming,
+    copy,
+    ask,    // whom to ask for a map
+    theirs  // our maps, for somebody who asks: `who_`
+};
+
+class ShelfPages : private Choosing<ShelfPage> {
 public:
-    enum class Page : std::uint8_t {
-        list,
-        map,   // one of them: `at_`
-        whom,  // give it to
-        how,   // Wi-Fi or Bluetooth
-        giving,
-        code,      // for a phone's camera
-        source,    // get one from
-        missing,   // what is not there yet
-        networks,  // near
-        key,       // of one of them
-        coming,
-        copy,
-        ask,    // whom to ask for a map
-        theirs  // our maps, for somebody who asks: `who_`
-    };
+    using Page = ShelfPage;
 
     void open() noexcept {
         to(Page::list);
@@ -149,10 +152,7 @@ public:
     void open_source() noexcept { to(Page::source); }
 
     void service(map::Viewer* viewer, map::Passing& pass, std::uint64_t now) noexcept {
-        if (note_ && now >= note_until_) {
-            note_ = nullptr;
-            asked_ = false;
-        }
+        if (forget_note(now)) asked_ = false;
         if (viewer && viewer->maps() != map::Viewer::Maps::some && now >= look_next_) {
             viewer->look();
             look_next_ = now + 3000;
@@ -174,16 +174,13 @@ public:
             return true;
         }
         Rows rows;
-        const auto n = list(rows, pass, host);
-        if (cursor_ >= n) cursor_ = n ? n - 1 : 0;
-        if (key == Key::up || key == Key::down) {
-            if (key == Key::down ? cursor_ + 1 < n : cursor_ > 0)
-                cursor_ += key == Key::down ? 1 : static_cast<std::size_t>(-1);
+        list(rows, pass, host);
+        if (move(key, rows.size())) {
             asked_ = false;
             return true;
         }
         if (key == Key::back) return back(pass);
-        if (key == Key::select && n) choose(rows[cursor_], viewer, pass, host, now);
+        if (key == Key::select && !rows.empty()) choose(rows[cursor_], viewer, pass, host, now);
         return true;
     }
 
@@ -191,21 +188,16 @@ public:
               const ShelfHost& host, const KeyLabels& keys) const noexcept {
         p.tone = ui::sky;
         see(viewer, host);
-        char text[64];
         if (page_ == Page::code) return draw_code(p, pass, keys);
         if (page_ == Page::key) return draw_key(p, keys);
         Rows rows;
-        const auto n = list(rows, pass, host);
-        const auto cursor = cursor_ < n ? cursor_ : n ? n - 1 : 0;
+        list(rows, pass, host);
         head(p, viewer, pass, host);
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto at = draw_row(p, i == cursor, rows[i], pass, host);
-            if (i == cursor) p.anchor = at;
-        }
+        draw_rows(p, rows, [&](bool chosen, const Row& row) noexcept {
+            return draw_row(p, chosen, row, pass, host);
+        });
         foot(p, viewer, pass, host);
-        if (note_) notice_lines(p, note_);
-        fit(text, sizeof text, "%s: choose  %s: back", keys.select, keys.back);
-        hint(p, text);
+        draw_end(p, keys);
     }
 
 private:
@@ -241,25 +233,15 @@ private:
         password,  // of that Wi-Fi, once more
         done
     };
-    struct Row {
-        Do what{};
-        std::size_t index{};
-    };
-    using Rows = std::array<Row, 40>;
+    using Row = Choice<Do>;
+    using Rows = Choices<Do, 40>;
     static constexpr std::size_t invites_max = 3, askings_max = 3;
-    static constexpr std::uint64_t note_ms = 6000;
     using Stage = map::Mover::Stage;
     using Goal = map::Mover::Goal;
     using Step = map::Copy::Step;
 
-    void say(const char* text, std::uint64_t now) noexcept {
-        note_ = text;
-        note_until_ = now + note_ms;
-    }
     void to(Page page) noexcept {
-        page_ = page;
-        cursor_ = 0;
-        note_ = nullptr;
+        Choosing::to(page);
         asked_ = false;
     }
     // What the rows of a page are about, as it is at this moment.
@@ -334,96 +316,93 @@ private:
     }
 
     // ---- what can be chosen ---------------------------------------------------------
-    std::size_t list(Rows& rows, const map::Passing& pass, const ShelfHost& host) const noexcept {
-        std::size_t n = 0;
-        const auto add = [&](Do what, std::size_t index = 0) noexcept {
-            if (n < rows.size()) rows[n++] = {what, index};
-        };
+    void list(Rows& rows, const map::Passing& pass, const ShelfHost& host) const noexcept {
         const auto& m = pass.mover;
         switch (page_) {
             case Page::list:
-                if (m.stage() != Stage::idle) add(Do::moving);
-                if (pass.copy.step() != Step::idle) add(Do::copying);
+                if (m.stage() != Stage::idle) rows.add(Do::moving);
+                if (pass.copy.step() != Step::idle) rows.add(Do::copying);
                 for (std::size_t i = 0; i < invites_size_; ++i)
-                    add(Do::invited, i);
+                    rows.add(Do::invited, i);
                 for (std::size_t i = 0; i < askings_size_; ++i)
-                    add(Do::asking, i);
+                    rows.add(Do::asking, i);
                 if (m.has_streets() && known_ && (wishes_size_ || lacks_continent(host)))
-                    add(Do::missing);
+                    rows.add(Do::missing);
                 for (std::size_t i = 0; i < shelf_.size; ++i)
-                    add(Do::map, i);
-                add(Do::get);
-                add(Do::page);
+                    rows.add(Do::map, i);
+                rows.add(Do::get);
+                rows.add(Do::page);
                 break;
             case Page::map:
-                add(Do::give);
-                add(Do::copy);
-                add(Do::remove);
+                rows.add(Do::give);
+                rows.add(Do::copy);
+                rows.add(Do::remove);
                 break;
             case Page::whom:
                 for (std::size_t i = 0; i < host.readers(); ++i)
-                    add(Do::reader, i);
-                add(Do::anyone);
+                    rows.add(Do::reader, i);
+                rows.add(Do::anyone);
                 break;
             case Page::how:
-                add(Do::wifi);
-                add(Do::bluetooth);
+                rows.add(Do::wifi);
+                rows.add(Do::bluetooth);
                 break;
             case Page::giving:
-                if (m.stage() == Stage::open && !m.over_bluetooth()) add(Do::code);
-                add(m.busy() ? Do::stop : Do::done);
+                if (m.stage() == Stage::open && !m.over_bluetooth()) rows.add(Do::code);
+                rows.add(m.busy() ? Do::stop : Do::done);
                 break;
             case Page::source:
                 for (std::size_t i = 0; i < invites_size_; ++i)
-                    add(Do::invited, i);
-                add(Do::near);
-                if (host.readers()) add(Do::ask);
-                add(Do::site);
+                    rows.add(Do::invited, i);
+                rows.add(Do::near);
+                if (host.readers()) rows.add(Do::ask);
+                rows.add(Do::site);
                 if (host.home().set()) {
-                    add(Do::other);
-                    add(Do::forget);
+                    rows.add(Do::other);
+                    rows.add(Do::forget);
                 }
                 break;
             case Page::missing:
                 if (wishes_size_ || lacks_continent(host)) {
-                    add(Do::load);
-                    if (host.readers()) add(Do::ask);
+                    rows.add(Do::load);
+                    if (host.readers()) rows.add(Do::ask);
                 }
-                add(Do::near);
-                if (host.home().set() && (wishes_size_ || lacks_continent(host))) add(Do::other);
+                rows.add(Do::near);
+                if (host.home().set() && (wishes_size_ || lacks_continent(host)))
+                    rows.add(Do::other);
                 break;
             case Page::ask:
                 for (std::size_t i = 0; i < host.readers(); ++i)
-                    add(Do::reader, i);
+                    rows.add(Do::reader, i);
                 break;
             case Page::theirs:
                 for (std::size_t i = 0; i < shelf_.size; ++i)
-                    add(Do::fitting, i);
+                    rows.add(Do::fitting, i);
                 break;
             case Page::networks:
                 for (std::size_t i = 0; i < near_size_; ++i)
-                    add(Do::network, i);
-                if (!m.looking()) add(Do::again);
+                    rows.add(Do::network, i);
+                if (!m.looking()) rows.add(Do::again);
                 break;
             case Page::coming:
                 if (m.stage() == Stage::choosing)
                     for (std::size_t i = 0; i < m.offers_size(); ++i)
-                        add(Do::offer, i);
+                        rows.add(Do::offer, i);
                 if (m.stage() == Stage::failed && over_home(m) && host.home().set()) {
-                    if (m.why() == map::Mover::Why::key) add(Do::password);
-                    add(Do::retry);
+                    if (m.why() == map::Mover::Why::key) rows.add(Do::password);
+                    rows.add(Do::retry);
                 }
-                add(m.busy() ? Do::stop : Do::done);
+                rows.add(m.busy() ? Do::stop : Do::done);
                 break;
             case Page::copy:
-                add(pass.copy.step() == Step::done || pass.copy.step() == Step::failed ? Do::done
-                                                                                       : Do::stop);
+                rows.add(pass.copy.step() == Step::done || pass.copy.step() == Step::failed
+                             ? Do::done
+                             : Do::stop);
                 break;
             case Page::code:
             case Page::key:
                 break;
         }
-        return n;
     }
     // Over the owner's own Wi-Fi, not from a device nearby.
     static bool over_home(const map::Mover& m) noexcept {
@@ -1197,10 +1176,7 @@ private:
         }
     }
 
-    Page page_{};
-    std::size_t cursor_{};
-    const char* note_{};
-    std::uint64_t note_until_{}, look_next_{};
+    std::uint64_t look_next_{};
     bool asked_{};
     map::Item at_{};
     DeviceId who_{};

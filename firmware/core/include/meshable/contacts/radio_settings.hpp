@@ -248,19 +248,19 @@ inline bool adoptable(Match m) noexcept {
     return m == Match::different || m == Match::we_unset;
 }
 
-inline Match compare(const MeshtasticSettings& ours, const MeshtasticSettings& theirs) noexcept {
-    if (!meshtastic::valid(theirs)) return Match::unsupported;
-    if (!ours.set() && !theirs.set()) return Match::unset;
+// `same`: whether they hear each other, both being set.
+template <class Settings>
+Match compare(const Settings& ours, const Settings& theirs, bool valid, bool same) noexcept {
+    if (!valid) return Match::unsupported;
+    if (!ours.set()) return theirs.set() ? Match::we_unset : Match::unset;
     if (!theirs.set()) return Match::they_unset;
-    if (!ours.set()) return Match::we_unset;
-    return ours == theirs ? Match::same : Match::different;
+    return same ? Match::same : Match::different;
+}
+inline Match compare(const MeshtasticSettings& ours, const MeshtasticSettings& theirs) noexcept {
+    return compare(ours, theirs, meshtastic::valid(theirs), ours == theirs);
 }
 inline Match compare(const MeshCoreSettings& ours, const MeshCoreSettings& theirs) noexcept {
-    if (!meshcore::valid(theirs)) return Match::unsupported;
-    if (!ours.set() && !theirs.set()) return Match::unset;
-    if (!theirs.set()) return Match::they_unset;
-    if (!ours.set()) return Match::we_unset;
-    return meshcore::same_channel(ours, theirs) ? Match::same : Match::different;
+    return compare(ours, theirs, meshcore::valid(theirs), meshcore::same_channel(ours, theirs));
 }
 
 // Short descriptions for 40-column screens. Output is always NUL-terminated.

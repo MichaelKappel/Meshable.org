@@ -6,6 +6,7 @@
 //
 // A map file comes from anywhere, so every length is checked: a damaged one
 // ends in "no", never beyond a buffer.
+#include "meshable/base/bytes.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -47,8 +48,7 @@ public:
     // How many bytes it says it holds; 0: it is not packed like that.
     static std::size_t gzip_size(const std::uint8_t* in, std::size_t n) noexcept {
         if (n < 18 || in[0] != 0x1f || in[1] != 0x8b) return 0;
-        const std::uint8_t* t = in + n - 4;
-        return t[0] | std::size_t{t[1]} << 8 | std::size_t{t[2]} << 16 | std::size_t{t[3]} << 24;
+        return base::little32(in + n - 4);
     }
 
 private:

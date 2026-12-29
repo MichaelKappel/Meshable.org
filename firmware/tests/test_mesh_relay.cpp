@@ -73,6 +73,24 @@ void across_a_line() {
     CHECK(m.count(0, Kind::delivered, 0x101) == 1 && m.count(0, Kind::passed_on, 0x101) == 1);
 }
 
+// Written one after the other, they arrive one after the other (v0.1.262).
+void two_in_a_row() {
+    Mesh m(2, true);
+    m.together();
+    m.settle();
+    for (std::uint32_t i = 0; i < 40; ++i) {
+        const std::uint32_t id = 0x1000 + 2 * i;
+        CHECK(m.nodes[0]->send_text(Mesh::number(1), "one", id, id) &&
+              m.nodes[0]->send_text(Mesh::number(1), "two", id + 1, id + 1));
+        m.events[1].clear();
+        m.run(30000);
+        std::vector<std::uint32_t> heard;
+        for (const auto& e : m.events[1])
+            if (e.kind == Kind::text) heard.push_back(e.id);
+        CHECK((heard == std::vector<std::uint32_t>{id, id + 1}));
+    }
+}
+
 // What is lost on the way is sent again and passed on again. Before v0.1.248
 // a relay took the repeat for something it had done already.
 void lost_on_the_way() {
@@ -679,6 +697,7 @@ void remembers() {
 
 int main() {
     across_a_line();
+    two_in_a_row();
     lost_on_the_way();
     own_repeats();
     a_late_answer();

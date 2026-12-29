@@ -7,10 +7,13 @@
 // same keys give symbols and capitals (v0.1.246).
 #include "../native-idf/main/pager_panel_startup.hpp"
 #include "check.hpp"
+#include "shell_doubles.hpp"
 #include "contacts_sim.hpp"
 #include <string>
 
 using namespace meshable;
+using shell_doubles::NoRadio;
+using shell_doubles::Power;
 using pager_app::Action;
 using pager_app::Screen;
 
@@ -43,33 +46,11 @@ static_assert(map[space].chord == Action::screen_off && map[space].character == 
 static_assert(!map[key_of('q')].chorded && !map[caps].chorded && !map[caps].modifier &&
               map[caps].capital);
 
-struct NoRadio final : dualmesh::IProtocol {
-    explicit NoRadio(dualmesh::Network n) : n_(n) {}
-    dualmesh::Network n_;
-    std::uint32_t tx_epoch() const noexcept override { return 1; }
-    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override {
-        return dualmesh::Error::none;
-    }
-    dualmesh::Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    dualmesh::Error submit(const dualmesh::Message&) noexcept override {
-        return dualmesh::Error::offline;
-    }
-    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override {
-        return dualmesh::ServiceState::idle;
-    }
-};
-struct NoPower final : pager_power::RegisterIo, pager_gauge::WordReader {
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
 struct Bench {
     NoRadio mt{dualmesh::Network::meshtastic}, mc{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages{mt, mc};
     dualmesh::Inbox inbox;
-    NoPower power;
+    Power power;
     pager_monitor::Monitor monitor{power, power};
     pager_app::Shell shell{messages, inbox, monitor};
     pager_app::Controller controls{shell};
@@ -192,7 +173,7 @@ void maps_without_a_modifier_keep_back_on_press() {
     NoRadio mt{dualmesh::Network::meshtastic}, mc{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages{mt, mc};
     dualmesh::Inbox inbox;
-    NoPower power;
+    Power power;
     pager_monitor::Monitor monitor{power, power};
     pager_app::Shell shell{messages, inbox, monitor};
     pager_app::Controller controls{shell};

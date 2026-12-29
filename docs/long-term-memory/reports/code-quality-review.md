@@ -430,3 +430,47 @@ Best explanation: the supply dropped when the screen light and the LoRa radio st
 ### State
 
 Host coverage 95.7% of 21,544 lines; 101 host tests, 328 tool tests, 240 website tests and 14 installer scenarios. Not run on hardware. Still open: whether power really was the cause (the next log says), the items of sections 12 and 13.
+
+## 15. Follow-up in 0.1.262 (owner, 2026-12-29: once and only once)
+
+The owner: "Let's do a code debt round focused on quality and "once and only once" and dry "do not repeat yourself" coding standards."
+
+**Measured first.** `tools/repeats.py` finds pieces of 70 words or more with the same shape, whatever their names, numbers and texts, because a copy is made to change exactly those; tables of data do not count. A finder that wants equal names sees 22% of it in the firmware.
+
+| Area | Repeated words before | After |
+| --- | --- | --- |
+| Firmware, without the two font tables | 8,013 (1.8%) | 4,388 (1.0%) |
+| Website (server and scripts) | 773 (0.9%) | 388 (0.5%) |
+| Tools | 6,349 (3.2%) | 1,638 (0.9%) |
+| Tests | 16,941 (2.6%) | 13,188 (2.0%) |
+
+**What has one place now**
+
+| What | Before | Now |
+| --- | --- | --- |
+| Numbers in bytes, CRC-32 | about 25 places, 6 times the CRC | `base/bytes.hpp` |
+| Kinds of characters, hexadecimal and decimal digits, clipped text | 10 files | `base/text.hpp` |
+| Lines of waiting things that move up | 6 loops in the two mesh nodes | `base/queue.hpp` |
+| SHA-256 and SHA-512 | two classes | one method with the numbers of each, `mesh/sha2.hpp` |
+| Starting the radio, asking it, the queue, the hourly limit, one packet on the air | both mesh nodes | `mesh/sender.hpp` |
+| The LoRa chips | two drivers of 420 and 380 lines | `idf_lora_chip.hpp`, a table of command numbers for each chip, and what only one of them does |
+| Connecting the parts of a device | written twice in `main.cpp` | `idf_device.hpp` |
+| Marked row, keys, notes that go away | three groups of pages, and 18 times in the app | `contacts/choosing.hpp`, `App::moved()` |
+| Private files of the website | six ways to open and check one | `app/domain/private_files.py`, `strict_json.py` |
+| The list of the site's pictures of a screen | four files | `app/deployment.py` |
+| Checks of the owner's reports | nine programs with the same rules | `tools/kept_reports.py` |
+| A browser with the site | five programs | `tools/site_browser.py` |
+| Invented radios, folders, screens in tests | up to eleven copies | `shell_doubles.hpp`, `instant_air.hpp`, `screenshots.hpp`, `temp_folder.hpp`, `gate.hpp`, `test_tools.hpp` |
+
+**Proof that behaviour stayed:** all 240 pictures of the device pages are the same, byte by byte, before and after; every byte that both radio drivers send to their simulated chips in 3,676 checks is the same, except that the SX1262 driver reads one register a step later; the records older versions saved are read as before; both device programs are a little smaller.
+
+**Found on the way**
+
+- **Two messages sent in a row could arrive in the wrong order.** Each waits a random moment before it goes, so the second one could go first: about half of the time when both were waiting, on both networks. Now the second never goes before the first. The order test in `test_places` had passed by luck; `two_in_a_row` in `test_meshcore` and `test_mesh_relay` fails without the change.
+- The LR1121 driver took no notice when it could not clear a damaged frame; the SX1262 driver called it a fault. Both do now, checked by a failure at every step (`failures_on_the_air`).
+- MeshCore devices spread their waiting times by their own key now, as Meshtastic ones did by their number.
+- The bad-input search had its own build and had not followed two merges. It is compiled with the host tests now (`bad_input_builds`).
+- Nine tests of the host's build ran five times, because test classes were built on each other: 67 runs, now 23 different tests.
+
+**Left on purpose:** pieces that only look alike (lists of words for states), the fixed records of the older Device tools and the SD workspace, which no device writes any more, and repeated steps in long tests, where a reader wants to see them.
+

@@ -3,6 +3,8 @@
 // protobuf round trips, and two simulated nodes exchanging acknowledged
 // direct messages, channel messages and node info over a shared air model.
 #include "check.hpp"
+#include "instant_air.hpp"
+#include "test_tools.hpp"
 #include "meshable/mesh/node.hpp"
 #include <cstring>
 #include <cstdlib>
@@ -18,26 +20,14 @@ using namespace meshable::mesh;
 namespace mtc = meshable::contacts::meshtastic;
 
 namespace {
+using sim::Air;
+using sim::SimRadio;
 // Where `text` occurs in a frame, or its end.
 template <typename Frame>
 auto find_text(const Frame& f, std::string_view text) {
     return std::search(f.begin(), f.end(), text.begin(), text.end());
 }
-std::vector<std::uint8_t> hex(const char* s) {
-    std::vector<std::uint8_t> out;
-    auto v = [](char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; };
-    int high = -1;
-    for (; *s; ++s) {
-        if (*s == ' ') continue;
-        if (high < 0)
-            high = v(*s);
-        else {
-            out.push_back(static_cast<std::uint8_t>(high * 16 + v(*s)));
-            high = -1;
-        }
-    }
-    return out;
-}
+using meshable_test::hex;
 
 void aes_vectors() {
     // FIPS-197 Appendix C.1 and C.3.
@@ -208,66 +198,6 @@ void frames() {
     other.name.assign("Other");
     CHECK(!meshtastic::parse(frame, n, other, mtc::long_fast, p));
     CHECK(!meshtastic::parse(frame, 16, def, mtc::long_fast, p));
-}
-
-// Shared air: whatever one radio transmits, every other configured radio
-// on the same frequency receives once the transmission completes.
-struct Air;
-struct SimRadio final : LoRaRadio {
-    Air* air{};
-    meshtastic::LoRaParams p{};
-    bool configured{}, sending{}, busy{}, refuse{};
-    bool hold{};  // the transmission is still going on
-    std::vector<Frame> inbox;
-    std::vector<std::vector<std::uint8_t>> sent;
-    int done{};
-    bool configure(const meshtastic::LoRaParams& lp) noexcept override {
-        p = lp;
-        configured = true;
-        return true;
-    }
-    bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
-    bool channel_busy() noexcept override { return busy; }
-    Event poll(Frame& out) noexcept override {
-        if (done && !hold) {
-            --done;
-            return Event::tx_done;
-        }
-        if (inbox.empty()) return Event::none;
-        out = inbox.front();
-        inbox.erase(inbox.begin());
-        return Event::received;
-    }
-    void sleep() noexcept override { configured = false; }
-    std::int8_t max_power_dbm(bool wide) const noexcept override { return wide ? 13 : 22; }
-};
-struct Air {
-    std::vector<SimRadio*> radios;
-    bool drop_all{};
-    // Out of range pairs (both directions); everything else hears everything.
-    std::vector<std::pair<const SimRadio*, const SimRadio*>> apart;
-    bool hears(const SimRadio* a, const SimRadio* b) const {
-        for (const auto& [x, y] : apart)
-            if ((x == a && y == b) || (x == b && y == a)) return false;
-        return true;
-    }
-};
-bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
-    if (!configured || refuse) return false;
-    sent.emplace_back(d, d + n);
-    ++done;
-    if (!air->drop_all)
-        for (auto* r : air->radios)
-            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz &&
-                air->hears(this, r)) {
-                Frame f{};
-                std::memcpy(f.data.data(), d, n);
-                f.size = n;
-                f.rssi_dbm = -80;
-                f.snr_db = 7;
-                r->inbox.push_back(f);
-            }
-    return true;
 }
 
 NodeConfig config(std::uint32_t node, const char* name, std::uint8_t region = 1) {
@@ -565,16 +495,9 @@ void relay_limits() {
 }
 
 // ---- v0.1.222 PKI direct messages --------------------------------------------
-std::vector<std::uint8_t> unhex(const char* h) {
-    std::vector<std::uint8_t> out;
-    auto v = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-    for (; h[0] && h[1]; h += 2)
-        out.push_back(static_cast<std::uint8_t>(v(h[0]) << 4 | v(h[1])));
-    return out;
-}
 x25519::Key key32(const char* h) {
     x25519::Key k{};
-    const auto v = unhex(h);
+    const auto v = hex(h);
     std::copy(v.begin(), v.begin() + 32, k.begin());
     return k;
 }
@@ -609,7 +532,7 @@ void pki_codec() {
     d.payload_size = std::strlen(text);
     std::uint8_t frame[meshtastic::max_frame];
     const auto n = meshtastic::build_pki(h, d, *ab, 0xdeadbeef, frame, sizeof frame);
-    const auto expected = unhex(oracle_frame);
+    const auto expected = hex(oracle_frame);
     CHECK(n == expected.size() && std::equal(expected.begin(), expected.end(), frame));
     CHECK(frame[13] == 0 && n == meshtastic::header_size + 13 + meshtastic::pki_overhead);
     // The oracle's frame decrypts; any changed byte or the wrong key fails.
@@ -634,7 +557,7 @@ void pki_codec() {
     // A small-order public key gives no key.
     CHECK(!meshtastic::pki_key(a, x25519::Key{}));
     // Node info with a public key, as the official protobuf serializes it.
-    const auto official = unhex(
+    const auto official = hex(
         "0a092130303031303030611205416c6963651a04303030612867380142207b4e909bbe7ffe44c465a220037d60"
         "8ee35897d31ef9"
         "72f07f74892cb0f73f13");
@@ -673,7 +596,7 @@ void pki_codec() {
         CHECK(meshtastic::data_size(d) == 13);
     }
     // want_response in the bitfield (newer firmware).
-    const auto bits = unhex("08044802");
+    const auto bits = hex("08044802");
     const auto dd = meshtastic::decode_data(bits.data(), bits.size());
     CHECK(dd && dd->want_response && dd->bitfield == 2 && dd->portnum == meshtastic::port_nodeinfo);
 }
@@ -1277,17 +1200,17 @@ void aead_and_ack_proofs() {
     const auto mac =
         hmac_sha256(reinterpret_cast<const std::uint8_t*>("Jefe"), 4,
                     {{reinterpret_cast<const std::uint8_t*>(jefe), std::strlen(jefe)}});
-    const auto rfc4231 = unhex("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    const auto rfc4231 = hex("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
     CHECK(std::equal(rfc4231.begin(), rfc4231.end(), mac.begin()));
     // ACK proof: Bob (0x2000b) acknowledges Alice's 0x12345678.
     const auto pair = key32(pair_key);
     const std::uint8_t plain[] = {0x18, 0x00};
     const auto proof = meshtastic::ack_proof(pair, 0x2000b, 0x1000a, 0x12345678, plain, 2);
-    const auto expected = unhex("60b1cdb2243f415c");
+    const auto expected = hex("60b1cdb2243f415c");
     CHECK(std::equal(expected.begin(), expected.end(), proof.begin()));
     std::uint8_t routing[16];
     const auto rn = meshtastic::encode_routing_with_proof(0, proof, routing, sizeof routing);
-    const auto wire = unhex("1800220860b1cdb2243f415c");
+    const auto wire = hex("1800220860b1cdb2243f415c");
     CHECK(rn == wire.size() && std::equal(wire.begin(), wire.end(), routing));
     std::uint8_t rest[24];
     std::size_t rest_size = sizeof rest;
@@ -1313,8 +1236,8 @@ void aead_and_ack_proofs() {
     d.payload_size = 10;
     std::uint8_t frame[meshtastic::max_frame];
     const auto n = meshtastic::build(h, d, ch, lf, frame, sizeof frame);
-    const auto oracle = unhex(
-        "ffffffff0a0001000403020163a6000a0a61d0bcabf2f0db43cd82ceee0e65f6403efcf8060d08395ad1");
+    const auto oracle =
+        hex("ffffffff0a0001000403020163a6000a0a61d0bcabf2f0db43cd82ceee0e65f6403efcf8060d08395ad1");
     CHECK(n == oracle.size() && std::equal(oracle.begin(), oracle.end(), frame));
     meshtastic::Parsed p;
     CHECK(meshtastic::parse(oracle.data(), oracle.size(), ch, lf, p) &&

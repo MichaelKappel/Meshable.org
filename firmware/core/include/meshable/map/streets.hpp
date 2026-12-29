@@ -534,21 +534,9 @@ private:
             if (names_[i].weight < least->weight) least = &names_[i];
         if (n.weight > least->weight) *least = n;
     }
-    struct PointPen {
-        std::int32_t x{}, y{};
-        bool there{};
-        void move(std::int32_t gx, std::int32_t gy) noexcept {
-            if (there) return;
-            x = gx;
-            y = gy;
-            there = true;
-        }
-        void line(std::int32_t, std::int32_t) noexcept {}
-        void close() noexcept {}
-    };
     // Whether the first point of a feature is on this tile, and where.
     bool spot(const Feature& f, StreetName& n) const noexcept {
-        PointPen pen;
+        FirstPoint pen;
         walk(f.geometry, pen);
         const float x = static_cast<float>(pen.x) * scale_ - left_,
                     y = static_cast<float>(pen.y) * scale_ - top_;

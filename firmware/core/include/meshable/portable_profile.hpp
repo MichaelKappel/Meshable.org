@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -27,23 +28,13 @@ protected:
 };
 
 inline std::uint32_t checksum(const Record& r) {
-    std::uint32_t v = ~0u;
-    for (unsigned i = 0; i < 700; ++i) {
-        v ^= r[i];
-        for (int b = 0; b < 8; ++b)
-            v = (v >> 1) ^ ((v & 1) ? 0xedb88320u : 0u);
-    }
-    return ~v;
+    return base::crc32(r.data(), 700);
 }
 inline void put32(Record& r, unsigned pos, std::uint32_t n) {
-    for (unsigned i = 0; i < 4; ++i)
-        r[pos + i] = static_cast<std::uint8_t>(n >> (8 * i));
+    base::put_little32(r.data() + pos, n);
 }
 inline std::uint32_t get32(const Record& r, unsigned pos) {
-    std::uint32_t n = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        n |= std::uint32_t(r[pos + i]) << (8 * i);
-    return n;
+    return base::little32(r.data() + pos);
 }
 template <std::size_t N>
 bool valid_text(const Record& r, unsigned pos) {

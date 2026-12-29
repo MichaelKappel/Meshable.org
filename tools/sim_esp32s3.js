@@ -158,6 +158,7 @@
       this.send(slip([1, op, data.length & 255, data.length >> 8, ...bytes32(value), ...data]));
     }
     async frame(f) {
+      if (this.deaf) return;
       if (this.reading) return this.acknowledged();
       const op = f[1], d = Uint8Array.from(f.slice(8));
       switch (op) {
@@ -175,7 +176,7 @@
           const hex = await window.simMd5(Array.from(chip.flash.subarray(at, at + n)));
           return this.reply(op, 0, hex.match(/../g).map(x => parseInt(x, 16) ^ (chip.lies ? 1 : 0)));
         }
-        case 0xd2: this.reading = {at: le(d, 0), end: le(d, 0) + le(d, 4), block: le(d, 8)}; this.reply(op); return this.more();
+        case 0xd2: this.reading = {from: le(d, 0), at: le(d, 0), end: le(d, 0) + le(d, 4), block: le(d, 8)}; this.reply(op); return this.more();
         default: return this.reply(op);  // RAM upload, SPI set-up, baud rate
       }
     }
@@ -188,7 +189,16 @@
     acknowledged() {
       const r = this.reading;
       if (r.at < r.end) return this.more();
-      this.reading = null;  // the stub then sends a digest that esptool-js ignores
+      this.reading = null;
+      // The real loader ends a read with its checksum, and does not hear what
+      // is sent before that (v0.1.261; tools/check_loader.py runs the real one).
+      this.deaf = true;
+      const {from, end} = r;
+      setTimeout(async () => {
+        const hex = await window.simMd5(Array.from(chip.flash.subarray(from, end)));
+        this.deaf = false;
+        this.send(slip(hex.match(/../g).map(x => parseInt(x, 16))));
+      }, 3);
     }
     async block(op, d) {
       if (!deflate) return;

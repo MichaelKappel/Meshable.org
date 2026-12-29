@@ -1,5 +1,4 @@
 """Real filesystem and flock tests, no native or SDK actions."""
-import json
 import os
 from pathlib import Path
 import subprocess

@@ -210,7 +210,7 @@ void clock_input(const std::uint8_t* d, std::size_t n) {
     std::copy(d, d + std::min(n, head.size()), head.begin());
     std::copy(head.begin(), head.begin() + 11, desk.registers.begin());
     std::copy(head.begin() + 11, head.begin() + 19, desk.look.begin());
-    desk.memory = {static_cast<clocks::Source>(head[19]), card_file::get32(&head[20])};
+    desk.memory = {static_cast<clocks::Source>(head[19]), base::little32(&head[20])};
     if (n > head.size()) desk.usb = desk.sky = Bytes(d + head.size(), d + n);
     clocks::Clock clock;
     clocks::Keeper keeper(clock, desk);
@@ -684,7 +684,7 @@ void meshtastic_device(const std::uint8_t* d, std::size_t n) {
         mt::pki_nonce(h.id, 7, h.from, nonce);
         (void)(aes.set_key(s.pair.data(), s.pair.size()) &&
                mesh::ccm::encrypt(aes, nonce, nullptr, 0, body, m, body, body + m, mt::pki_tag));
-        mt::put32(body + m + mt::pki_tag, 7);
+        base::put_little32(body + m + mt::pki_tag, 7);
         return out;
     });
 }

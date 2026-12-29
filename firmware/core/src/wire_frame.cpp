@@ -1,15 +1,26 @@
 #include "dualmesh/wire_frame.hpp"
+#include "meshable/base/bytes.hpp"
+#include "meshable/base/text.hpp"
 namespace dualmesh::wire {
 namespace {
-std::uint32_t little32(const std::uint8_t* p) noexcept {
-    return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) |
-           (std::uint32_t(p[3]) << 24);
+using meshable::base::little32;
+// Four bytes behind what is there, the lowest first.
+void add32(PlainData& p, std::uint32_t v) noexcept {
+    meshable::base::put_little32(p.bytes.data() + p.length, v);
+    p.length += 4;
 }
-int nibble(char c) noexcept {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
+// Reads a message written in hexadecimal digits and gives it to `decode`.
+template <class Data>
+DataStatus from_hex(std::string_view hex, Data& out,
+                    DataStatus (&decode)(const std::uint8_t*, std::size_t,
+                                         Data&) noexcept) noexcept {
+    if (hex.empty() || hex.size() > 2 * mt_data_capacity || hex.size() % 2)
+        return DataStatus::bad_length;
+    PlainData p{};
+    if (!meshable::base::read_hex(hex.data(), p.bytes.data(), hex.size() / 2))
+        return DataStatus::malformed;
+    p.length = hex.size() / 2;
+    return decode(p.bytes.data(), p.length, out);
 }
 }  // namespace
 Status inspect(const Frame& f, Envelope& out) noexcept {
@@ -72,11 +83,7 @@ Status decode_hex(Network n, std::string_view hex, Frame& out) noexcept {
     if (!valid_network(n)) return Status::bad_network;
     if (hex.empty() || hex.size() > 2 * max_frame || hex.size() % 2) return Status::bad_hex;
     std::array<std::uint8_t, max_frame> bytes{};
-    for (std::size_t i = 0; i < hex.size() / 2; ++i) {
-        const int a = nibble(hex[2 * i]), b = nibble(hex[2 * i + 1]);
-        if (a < 0 || b < 0) return Status::bad_hex;
-        bytes[i] = static_cast<std::uint8_t>(a * 16 + b);
-    }
+    if (!meshable::base::read_hex(hex.data(), bytes.data(), hex.size() / 2)) return Status::bad_hex;
     return decode(n, bytes.data(), hex.size() / 2, out);
 }
 Status serialize(const Frame& f, std::array<std::uint8_t, max_frame>& out,
@@ -171,49 +178,72 @@ std::size_t text_budget(std::uint32_t reply, bool has_bits, std::uint8_t bits) n
     const auto limit = mt_data_capacity - overhead;
     return limit < mt_text_capacity ? limit : mt_text_capacity;
 }
-DataStatus decode_text_data(const std::uint8_t* p, std::size_t n, TextData& out) noexcept {
+namespace {
+// Goes through fields that may each come once. `field(tag, at)` reads one, whose
+// value starts at `at`, and says which one it was as a bit. `needed`: those that
+// must be there.
+struct Seen {
+    DataStatus status{};
+    unsigned bit{};
+};
+template <class Field>
+DataStatus read_fields(const std::uint8_t* p, std::size_t n, unsigned needed,
+                       Field field) noexcept {
     if (!p || !n || n > mt_data_capacity) return DataStatus::bad_length;
-    TextData candidate{};
     unsigned seen = 0;
-    std::size_t i = 0;
-    while (i < n) {
-        const auto tag = p[i++];
-        unsigned mask = 0, v = 0;
+    for (std::size_t at = 0; at < n;) {
+        const auto tag = p[at++];
+        const Seen f = field(tag, at);
+        if (f.status != DataStatus::ok) return f.status;
+        if (seen & f.bit) return DataStatus::malformed;
+        seen |= f.bit;
+    }
+    return (seen & needed) == needed ? DataStatus::ok : DataStatus::malformed;
+}
+// The number of the port, which decides what the payload is.
+DataStatus read_port(const std::uint8_t* p, std::size_t n, std::size_t& at,
+                     unsigned port) noexcept {
+    unsigned v = 0;
+    if (!small_varint(p, n, at, v)) return DataStatus::malformed;
+    return v == port ? DataStatus::ok : DataStatus::unsupported;
+}
+// A packet number, which is never zero.
+DataStatus read_number(const std::uint8_t* p, std::size_t n, std::size_t& at,
+                       std::uint32_t& out) noexcept {
+    if (n - at < 4) return DataStatus::malformed;
+    out = little32(p + at);
+    at += 4;
+    return out ? DataStatus::ok : DataStatus::unsupported;
+}
+}  // namespace
+DataStatus decode_text_data(const std::uint8_t* p, std::size_t n, TextData& out) noexcept {
+    TextData candidate{};
+    const auto field = [&](std::uint8_t tag, std::size_t& at) noexcept -> Seen {
+        unsigned v = 0;
         switch (tag) {
             case 8:
-                mask = 1;
-                if (!small_varint(p, n, i, v)) return DataStatus::malformed;
-                if (v != 1) return DataStatus::unsupported;
-                break;
+                return {read_port(p, n, at, 1), 1};
             case 18:
-                mask = 2;
-                if (!small_varint(p, n, i, v) || v > n - i) return DataStatus::malformed;
-                if (v == 0 || v > mt_text_capacity) return DataStatus::bad_length;
-                if (!text_valid(p + i, v)) return DataStatus::bad_text;
+                if (!small_varint(p, n, at, v) || v > n - at) return {DataStatus::malformed};
+                if (v == 0 || v > mt_text_capacity) return {DataStatus::bad_length};
+                if (!text_valid(p + at, v)) return {DataStatus::bad_text};
                 candidate.length = v;
                 for (unsigned j = 0; j < v; ++j)
-                    candidate.bytes[j] = p[i++];
-                break;
+                    candidate.bytes[j] = p[at++];
+                return {DataStatus::ok, 2};
             case 61:
-                mask = 4;
-                if (n - i < 4) return DataStatus::malformed;
-                candidate.reply_id = little32(p + i);
-                i += 4;
-                if (!candidate.reply_id) return DataStatus::unsupported;
-                break;
+                return {read_number(p, n, at, candidate.reply_id), 4};
             case 72:
-                mask = 8;
-                if (!small_varint(p, n, i, v)) return DataStatus::malformed;
+                if (!small_varint(p, n, at, v)) return {DataStatus::malformed};
                 candidate.has_bitfield = true;
                 candidate.bitfield = static_cast<std::uint8_t>(v);
-                break;
+                return {DataStatus::ok, 8};
             default:
-                return DataStatus::unsupported;
+                return {DataStatus::unsupported};
         }
-        if (seen & mask) return DataStatus::malformed;
-        seen |= mask;
-    }
-    if ((seen & 3) != 3) return DataStatus::malformed;
+    };
+    const auto status = read_fields(p, n, 1 | 2, field);
+    if (status != DataStatus::ok) return status;
     if (candidate.length >
         text_budget(candidate.reply_id, candidate.has_bitfield, candidate.bitfield))
         return DataStatus::bad_length;
@@ -234,8 +264,7 @@ DataStatus encode_text_data(const TextData& t, PlainData& out) noexcept {
         p.bytes[p.length++] = t.bytes[i];
     if (t.reply_id) {
         p.bytes[p.length++] = 61;
-        for (unsigned j = 0; j < 4; ++j)
-            p.bytes[p.length++] = static_cast<std::uint8_t>(t.reply_id >> (8 * j));
+        add32(p, t.reply_id);
     }
     if (t.has_bitfield) {
         p.bytes[p.length++] = 72;
@@ -245,15 +274,7 @@ DataStatus encode_text_data(const TextData& t, PlainData& out) noexcept {
     return DataStatus::ok;
 }
 DataStatus decode_text_hex(std::string_view hex, TextData& out) noexcept {
-    if (hex.empty() || hex.size() > 2 * mt_data_capacity || hex.size() % 2)
-        return DataStatus::bad_length;
-    PlainData p{};
-    for (std::size_t i = 0; i < hex.size(); i += 2) {
-        const int a = nibble(hex[i]), b = nibble(hex[i + 1]);
-        if (a < 0 || b < 0) return DataStatus::malformed;
-        p.bytes[p.length++] = static_cast<std::uint8_t>(a * 16 + b);
-    }
-    return decode_text_data(p.bytes.data(), p.length, out);
+    return from_hex(hex, out, decode_text_data);
 }
 const char* data_status_name(DataStatus s) noexcept {
     switch (s) {
@@ -276,44 +297,29 @@ bool known_reason(unsigned v) noexcept {
 }
 }  // namespace
 DataStatus decode_routing_data(const std::uint8_t* p, std::size_t n, RoutingData& out) noexcept {
-    if (!p || !n || n > mt_data_capacity) return DataStatus::bad_length;
     RoutingData candidate{};
-    unsigned seen = 0;
-    std::size_t i = 0;
-    while (i < n) {
-        const auto tag = p[i++];
-        unsigned mask = 0, v = 0;
+    const auto field = [&](std::uint8_t tag, std::size_t& at) noexcept -> Seen {
+        unsigned v = 0;
         switch (tag) {
             case 8:
-                mask = 1;
-                if (!small_varint(p, n, i, v)) return DataStatus::malformed;
-                if (v != 5) return DataStatus::unsupported;
-                break;
+                return {read_port(p, n, at, 5), 1};
             case 18:
-                mask = 2;
-                if (!small_varint(p, n, i, v) || v > n - i) return DataStatus::malformed;
+                if (!small_varint(p, n, at, v) || v > n - at) return {DataStatus::malformed};
                 // Exactly one explicit error_reason, including explicit NONE (zero).
-                if (v != 2 || p[i] != 24) return DataStatus::unsupported;
-                candidate.reason = p[i + 1];
-                i += 2;
-                if (!known_reason(candidate.reason)) return DataStatus::unsupported;
-                break;
+                if (v != 2 || p[at] != 24) return {DataStatus::unsupported};
+                candidate.reason = p[at + 1];
+                at += 2;
+                if (!known_reason(candidate.reason)) return {DataStatus::unsupported};
+                return {DataStatus::ok, 2};
             case 53:
-                mask = 4;
-                if (n - i < 4) return DataStatus::malformed;
-                candidate.request_id = little32(p + i);
-                i += 4;
-                if (!candidate.request_id) return DataStatus::unsupported;
-                break;
+                return {read_number(p, n, at, candidate.request_id), 4};
             default:
-                return DataStatus::unsupported;
+                return {DataStatus::unsupported};
         }
-        if (seen & mask) return DataStatus::malformed;
-        seen |= mask;
-    }
-    if (seen != 7) return DataStatus::malformed;
-    out = candidate;
-    return DataStatus::ok;
+    };
+    const auto status = read_fields(p, n, 1 | 2 | 4, field);
+    if (status == DataStatus::ok) out = candidate;
+    return status;
 }
 DataStatus encode_routing_data(const RoutingData& t, PlainData& out) noexcept {
     if (!t.request_id || !known_reason(t.reason)) return DataStatus::unsupported;
@@ -326,20 +332,11 @@ DataStatus encode_routing_data(const RoutingData& t, PlainData& out) noexcept {
     p.bytes[5] = t.reason;
     p.bytes[6] = 53;
     p.length = 7;
-    for (unsigned j = 0; j < 4; ++j)
-        p.bytes[p.length++] = static_cast<std::uint8_t>(t.request_id >> (8 * j));
+    add32(p, t.request_id);
     out = p;
     return DataStatus::ok;
 }
 DataStatus decode_routing_hex(std::string_view hex, RoutingData& out) noexcept {
-    if (hex.empty() || hex.size() > 2 * mt_data_capacity || hex.size() % 2)
-        return DataStatus::bad_length;
-    PlainData p{};
-    for (std::size_t i = 0; i < hex.size(); i += 2) {
-        const int a = nibble(hex[i]), b = nibble(hex[i + 1]);
-        if (a < 0 || b < 0) return DataStatus::malformed;
-        p.bytes[p.length++] = static_cast<std::uint8_t>(a * 16 + b);
-    }
-    return decode_routing_data(p.bytes.data(), p.length, out);
+    return from_hex(hex, out, decode_routing_data);
 }
 }  // namespace dualmesh::wire

@@ -4,6 +4,7 @@
 #include "../../core/include/meshable/map/map_log.hpp"
 #include "../../core/include/meshable/place/way_file.hpp"
 #include "idf_maps.hpp"
+#include "idf_card_id.hpp"
 #include "driver/sdspi_host.h"
 #include "sdmmc_cmd.h"
 #include "driver/gpio.h"
@@ -59,16 +60,7 @@ class SdFiles final : public Media, public map::Files {
     bool mounted_identity(const Cid& c) const {
         // Compare the SDK identity captured during init with a fresh CMD10.
         // A swap during mount must not bind a new CID to old FAT metadata.
-        const auto& id = card_->cid;
-        const auto serial = (std::uint32_t(c[9]) << 24) | (std::uint32_t(c[10]) << 16) |
-                            (std::uint32_t(c[11]) << 8) | c[12];
-        if (id.mfg_id != c[0] || id.oem_id != (int(c[1]) << 8 | c[2]) || id.revision != c[8] ||
-            static_cast<std::uint32_t>(id.serial) != serial ||
-            id.date != (int(c[13] & 15) << 8 | c[14]))
-            return false;
-        for (unsigned i = 0; i < 5; ++i)
-            if (static_cast<std::uint8_t>(id.name[i]) != c[3 + i]) return false;
-        return true;
+        return native_sd::same_card(card_->cid, c);
     }
     bool identify(Cid& cid) {
         if (!card_) return false;

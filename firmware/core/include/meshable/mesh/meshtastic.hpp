@@ -18,9 +18,10 @@
 // Sources: meshtastic/firmware .github/copilot-instructions.md (develop),
 // meshtastic-sdk docs/protocol.md section 10; checked against Python
 // `cryptography` and the official `meshtastic` protobuf package.
+#include "meshable/base/bytes.hpp"
 #include "aes.hpp"
 #include "ccm.hpp"
-#include "sha256.hpp"
+#include "sha2.hpp"
 #include "x25519.hpp"
 #include "../contacts/radio_settings.hpp"
 #include "../place/meeting.hpp"
@@ -354,25 +355,23 @@ inline std::uint8_t flags(std::uint8_t hop_limit, bool want_ack) noexcept {
     return static_cast<std::uint8_t>((hop_limit & 7) | (want_ack ? 0x08 : 0) |
                                      ((hop_limit & 7) << 5));
 }
-inline void put32(std::uint8_t* p, std::uint32_t v) noexcept {
-    for (unsigned i = 0; i < 4; ++i)
-        p[i] = static_cast<std::uint8_t>(v >> (8 * i));
-}
-inline std::uint32_t get32(const std::uint8_t* p) noexcept {
-    return std::uint32_t{p[0]} | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 |
-           std::uint32_t{p[3]} << 24;
-}
 inline void put_header(const Header& h, std::uint8_t* out) noexcept {
-    put32(out, h.to);
-    put32(out + 4, h.from);
-    put32(out + 8, h.id);
+    base::put_little32(out, h.to);
+    base::put_little32(out + 4, h.from);
+    base::put_little32(out + 8, h.id);
     out[12] = h.flags;
     out[13] = h.channel;
     out[14] = h.next_hop;
     out[15] = h.relay;
 }
 inline Header get_header(const std::uint8_t* in) noexcept {
-    return Header{get32(in), get32(in + 4), get32(in + 8), in[12], in[13], in[14], in[15]};
+    return Header{base::little32(in),
+                  base::little32(in + 4),
+                  base::little32(in + 8),
+                  in[12],
+                  in[13],
+                  in[14],
+                  in[15]};
 }
 
 // Nonce: packet id (LE) | 4 zero bytes | sender node (LE) | 4 zero bytes,
@@ -383,8 +382,8 @@ inline bool crypt(const Key& key, std::uint32_t from, std::uint32_t id, std::uin
     Aes aes;
     if (!aes.set_key(key.bytes.data(), key.size)) return false;
     std::uint8_t nonce[16]{};
-    put32(nonce, id);
-    put32(nonce + 8, from);
+    base::put_little32(nonce, id);
+    base::put_little32(nonce + 8, from);
     return aes.ctr(nonce, data, size);
 }
 
@@ -412,8 +411,10 @@ public:
     }
     void field_fixed32(unsigned field, std::uint32_t v) noexcept {
         tag(field, 5);
-        for (unsigned i = 0; i < 4; ++i)
-            byte(static_cast<std::uint8_t>(v >> (8 * i)));
+        std::uint8_t b[4];
+        base::put_little32(b, v);
+        for (const auto x : b)
+            byte(x);
     }
     bool ok() const noexcept { return ok_; }
     std::size_t size() const noexcept { return n_; }
@@ -465,7 +466,7 @@ public:
     }
     bool fixed32(std::uint32_t& v) noexcept {
         if (end_ - p_ < 4) return fail();
-        v = get32(p_);
+        v = base::little32(p_);
         p_ += 4;
         return true;
     }
@@ -799,9 +800,9 @@ inline AckProof ack_proof(const std::array<std::uint8_t, 32>& pair_key, std::uin
                           std::uint32_t ack_to, std::uint32_t request_id,
                           const std::uint8_t* routing, std::size_t routing_size) noexcept {
     std::uint8_t ids[15] = {'a', 'c', 'k'};
-    put32(ids + 3, ack_from);
-    put32(ids + 7, ack_to);
-    put32(ids + 11, request_id);
+    base::put_little32(ids + 3, ack_from);
+    base::put_little32(ids + 7, ack_to);
+    base::put_little32(ids + 11, request_id);
     const auto mac =
         hmac_sha256(pair_key.data(), pair_key.size(), {{ids, sizeof ids}, {routing, routing_size}});
     AckProof p{};
@@ -879,10 +880,10 @@ inline constexpr std::size_t aead_tag = 12;
 inline void aead_inputs(const Header& h, std::uint8_t nonce[ccm::nonce_size],
                         std::uint8_t aad[8]) noexcept {
     std::memset(nonce, 0, ccm::nonce_size);
-    put32(nonce, h.id);
-    put32(nonce + 8, h.from);
-    put32(aad, h.from);
-    put32(aad + 4, h.to);
+    base::put_little32(nonce, h.id);
+    base::put_little32(nonce + 8, h.from);
+    base::put_little32(aad, h.from);
+    base::put_little32(aad + 4, h.to);
 }
 inline bool aead_seal(const Key& key, const Header& h, std::uint8_t* data, std::size_t n) noexcept {
     Aes aes;
@@ -943,9 +944,9 @@ inline std::optional<PkiKey> pki_key(const x25519::Key& ours_private,
 }
 inline void pki_nonce(std::uint32_t id, std::uint32_t extra, std::uint32_t from,
                       std::uint8_t out[ccm::nonce_size]) noexcept {
-    put32(out, id);
-    put32(out + 4, extra);
-    put32(out + 8, from);
+    base::put_little32(out, id);
+    base::put_little32(out + 4, extra);
+    base::put_little32(out + 8, from);
     out[12] = 0;
 }
 // A direct message encrypted for one node: channel hash 0, Data encrypted
@@ -968,7 +969,7 @@ inline std::size_t build_pki(const Header& h, const Data& d, const PkiKey& key,
     if (!aes.set_key(key.data(), key.size()) ||
         !ccm::encrypt(aes, nonce, nullptr, 0, body, n, body, body + n, pki_tag))
         return 0;
-    put32(body + n + pki_tag, extra_nonce);
+    base::put_little32(body + n + pki_tag, extra_nonce);
     return header_size + n + pki_overhead;
 }
 // True for a frame that may be a PKI direct message (channel hash 0 and
@@ -984,7 +985,7 @@ inline bool parse_pki(const std::uint8_t* frame, std::size_t size, const PkiKey&
     const std::uint8_t* body = frame + header_size;
     Aes aes;
     std::uint8_t nonce[ccm::nonce_size];
-    pki_nonce(out.header.id, get32(body + n + pki_tag), out.header.from, nonce);
+    pki_nonce(out.header.id, base::little32(body + n + pki_tag), out.header.from, nonce);
     if (!aes.set_key(key.data(), key.size()) ||
         !ccm::decrypt(aes, nonce, nullptr, 0, body, n, body + n, pki_tag, out.plain.data()))
         return false;

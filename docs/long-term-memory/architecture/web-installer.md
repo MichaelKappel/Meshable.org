@@ -52,6 +52,14 @@ Before, an update overwrote the only program: a pulled cable or a version that d
 
 Checks: `test_idf_boot` (keeping, three starts, going back, with a model of the bootloader), `check_device_check.js` (15 records, every layout, torn layouts), `check_experimental_install.js` (a stop at each write), `tools/check_installer.py` in Chromium (seven histories; four kinds of update stopped at many points, each compared with ESP-IDF's rules), and `tools/emulator.py`, which starts the real bootloader: nine cases from a version that runs well to one that crashes, is damaged or is incomplete, and with `--starts` the flash images that `check_installer.py --keep` left of stopped updates. No real device has made the step.
 
+## Reading the flash (v0.1.261)
+
+`loader.readFlash` is only called through `deviceCheck.read`: it takes the 16 bytes of MD5 with which Espressif's loader ends each read and compares them. Without that, the loader is still sending them when the next question arrives, and does not hear it; three seconds later the page gives up. Seen on the owner's Pager with v0.1.260 (2026-12-28), and with the same loader in the emulator. A newer esptool-js (0.8) waits by itself; `read` must go when the library changes, or it waits for a second checksum. 0.8.x was a few days old and brings another loader, so 0.7.1 stays until a round tests the change.
+
+The check only reads. After an unclear answer it starts once more from the beginning; if that fails, the log names the question and the device is started again.
+
+`tools/check_loader.py` runs the page against the real ROM and loader of an emulated ESP32-S3 in download mode: an update from each of the two layouts and a fresh installation. `tools/sim_esp32s3.js` stays the faster test of many cases; what it answers has to be compared with the real loader whenever the page asks something new.
+
 ## Not adopted from A09
 
 - 64 KB for saved data (A09-REQ-11): still 24 KB. A second partition for it can join the layout the way the second program place did.

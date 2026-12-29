@@ -121,6 +121,9 @@ def main():
     mode.add_argument('--write', action='store_true')
     mode.add_argument('--check', action='store_true')
     args = parser.parse_args()
+    from package import website_rules  # the website's own list
+    if sorted('app/static/' + published for _, published in SCREENS) != sorted(website_rules().SCREEN_ASSETS):
+        sys.exit('The pictures named here and in backend/app/deployment.py are not the same.')
     fresh = render(args.gallery)
     stale = []
     for name, published in SCREENS:

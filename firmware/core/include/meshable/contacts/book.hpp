@@ -1,6 +1,7 @@
 #pragma once
 // Paired contacts and this device's own identity and settings, plus the
 // integrity-checked record they are saved in.
+#include "meshable/base/bytes.hpp"
 #include "card.hpp"
 #include "../mesh/meshtastic.hpp"
 #include "../reset.hpp"
@@ -46,7 +47,7 @@ inline DeviceId heard_id(std::uint32_t meshtastic_node) noexcept {
     DeviceId id{};
     id[0] = 'M';
     id[1] = 'T';
-    mesh::meshtastic::put32(id.data() + 2, meshtastic_node);
+    base::put_little32(id.data() + 2, meshtastic_node);
     return id;
 }
 
@@ -278,10 +279,7 @@ namespace detail {
 // Fills `s`, which starts empty; on corrupt data it is left half filled.
 inline Load read_saved(const std::uint8_t* data, std::size_t size, Saved& s) noexcept {
     if (!data || size < 12 || size > saved_max) return Load::corrupt;
-    std::uint32_t stored = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        stored |= std::uint32_t{data[size - 4 + i]} << (8 * i);
-    if (crc32(data, size - 4) != stored) return Load::corrupt;
+    if (crc32(data, size - 4) != base::little32(data + size - 4)) return Load::corrupt;
     Reader r(data, size - 4);
     std::uint8_t m{}, b{}, k{}, version{}, flags{}, count{}, len{};
     std::uint16_t reserved{};

@@ -2,8 +2,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from native_research import BASE, RAW, ORIGINALS, verify_native_research, reviewed_native_image_collision
-from package import SECRET_PATTERN
+from native_research import BASE, RAW, ORIGINALS, verify_native_research
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,15 +29,3 @@ class NativeResearchTests(unittest.TestCase):
             ledger.write_bytes(ledger.read_bytes() + b'changed')
             with self.assertRaisesRegex(ValueError, 'ledger mismatch'):
                 verify_native_research(root)
-
-    def test_collision_exception_is_exact_digest_bound(self):
-        hits = 0
-        for _, name, *_ in ORIGINALS:
-            rel = RAW / name
-            body = (ROOT / rel).read_bytes()
-            for match in SECRET_PATTERN.finditer(body):
-                hits += 1
-                self.assertTrue(reviewed_native_image_collision(rel, body, match))
-                self.assertFalse(reviewed_native_image_collision(rel, body + b'changed', match))
-                self.assertFalse(reviewed_native_image_collision(Path('docs') / name, body, match))
-        self.assertEqual(hits, 4)

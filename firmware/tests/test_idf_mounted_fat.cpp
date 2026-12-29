@@ -16,12 +16,15 @@
 #include <vector>
 #include <iterator>
 #include "check.hpp"
+#include "shell_doubles.hpp"
 using namespace meshable;
 using namespace native_sd;
 using namespace pager_storage;
 using namespace pager_app;
 using namespace pager_bus;
 using namespace dualmesh;
+using shell_doubles::Radio;
+using shell_doubles::Power;
 namespace fs = std::filesystem;
 struct Owner final : PreparedSdOwner {
     PreparedSdConditions evidence{7, 12, 1, true, true, true, true, true, true, true};
@@ -138,23 +141,6 @@ static void sector(std::size_t lba, void* ptr) {
     } else
         std::memset(data, static_cast<int>(lba & 255), 512);
 }
-class Radio final : public IProtocol {
-    Network n_;
-
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    ServiceState service(DecodedMessage&) noexcept override { return ServiceState::idle; }
-    Error submit(const Message&) noexcept override { return Error::offline; }
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
 static void journals(Fixture& f, const char* path) {
     SessionAccess access(f.fat, f.fat.identity());
     VfsSdSlots wrong(access, 7, "/unowned");

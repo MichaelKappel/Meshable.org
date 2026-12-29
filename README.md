@@ -1,4 +1,4 @@
-# Meshable OS — v0.1.260 development handoff
+# Meshable OS — v0.1.262 development handoff
 
 Messages without the internet, for people who know nothing about mesh networks. Meshable OS turns a **LILYGO T-LoRa Pager** or **T-Deck Plus** into a messenger that reaches others by Bluetooth or by LoRa radio, and speaks both **Meshtastic** and **MeshCore**, one network at a time. It installs from the browser at **https://meshable.org/install**.
 

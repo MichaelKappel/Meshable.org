@@ -10,6 +10,7 @@
 //
 // Like the maps it has two sides. The main loop owns the way and says what to do
 // next (take, done); the card's own task only moves bytes (work).
+#include "meshable/base/text.hpp"
 #include "../clock/calendar.hpp"
 #include "../map/files.hpp"
 #include "way.hpp"
@@ -20,14 +21,7 @@ inline constexpr const char *ways_folder = "MESHABLE/ROUTES", *ways_end = ".gpx"
                             *way_now = "MESHABLE/ROUTES/NOW.gpx",
                             *way_next = "MESHABLE/ROUTES/NEXT.gpx";
 
-// As much of a text as there is room for.
-template <std::size_t N>
-void copy_text(char (&out)[N], const char* text) noexcept {
-    std::size_t n = 0;
-    for (; text[n] && n + 1 < N; ++n)
-        out[n] = text[n];
-    out[n] = 0;
-}
+using base::copy_text;
 
 // ---- the text ------------------------------------------------------------------------
 namespace gpx {
@@ -156,9 +150,8 @@ private:
         } else if (is("/src")) {
             copy_ = copy_ || std::strcmp(text_, "copy") == 0;
         } else if (is("/number") && !any_) {
-            id_ = 0;
-            for (const char* t = text_; *t >= '0' && *t <= '9'; ++t)
-                id_ = id_ * 10 + static_cast<std::uint32_t>(*t - '0');
+            const char* t = text_;
+            id_ = static_cast<std::uint32_t>(base::read_number(t));
         }
     }
     template <class Add>
@@ -184,24 +177,8 @@ private:
                 ++t;
             if (*t != '"' && *t != '\'') return false;
             ++t;
-            const bool minus = *t == '-';
-            if (minus || *t == '+') ++t;
-            std::int64_t v = 0;
-            unsigned before = 0, after = 0;
-            for (; *t >= '0' && *t <= '9' && before < 4; ++t, ++before)
-                v = v * 10 + (*t - '0');
-            if (!before || before > 3) return false;
-            if (*t == '.')
-                for (++t; *t >= '0' && *t <= '9'; ++t)
-                    if (after < 7) {
-                        v = v * 10 + (*t - '0');
-                        ++after;
-                    }
-            for (; after < 7; ++after)
-                v *= 10;
-            if (v > limit) return false;
-            out = static_cast<std::int32_t>(minus ? -v : v);
-            return true;
+            if (*t == '+' && base::is_digit(t[1])) ++t;
+            return read_degrees(t, limit, out) >= 0;
         }
         return false;
     }

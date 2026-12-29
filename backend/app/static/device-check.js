@@ -93,11 +93,43 @@
     return {saved, places, record};
   }
 
+  // MD5 (RFC 1321): what the loader in the chip signs each of its reads with.
+  function md5(bytes) {
+    const turns = [[7,12,17,22],[5,9,14,20],[4,11,16,23],[6,10,15,21]], full = (bytes.length + 72) & ~63;
+    const all = new Uint8Array(full), view = new DataView(all.buffer), sum = new Uint32Array([0x67452301,0xefcdab89,0x98badcfe,0x10325476]);
+    all.set(bytes); all[bytes.length] = 0x80; view.setUint32(full-8, bytes.length*8, true);
+    for (let at = 0; at < full; at += 64) {
+      let [a,b,c,d] = sum;
+      for (let i = 0; i < 64; i++) {
+        const round = i >> 4, s = turns[round][i & 3];
+        const f = round === 0 ? b & c | ~b & d : round === 1 ? d & b | ~d & c : round === 2 ? b ^ c ^ d : c ^ (b | ~d);
+        const g = [i, 5*i+1, 3*i+5, 7*i][round] & 15;
+        const x = (a + f + Math.floor(Math.abs(Math.sin(i+1)) * 2**32) + view.getUint32(at + g*4, true)) >>> 0;
+        [a,b,c,d] = [d, (b + (x << s | x >>> 32-s)) >>> 0, b, c];
+      }
+      [a,b,c,d].forEach((v, i) => sum[i] += v);
+    }
+    return new Uint8Array(sum.buffer);
+  }
+  // Reads a piece of the flash. The loader ends each read with a checksum of
+  // it. esptool-js 0.7.1 does not wait for that, and a question that follows at
+  // once is lost in the chip: nothing answers any more. Seen on the owner's
+  // Pager with v0.1.260, and repeated with the real loader (tools/check_loader.py).
+  async function read(loader, at, bytes) {
+    const data = await loader.readFlash(at, bytes), sum = await loader.transport.read(3000);
+    if (data.length !== bytes || !equal(sum, md5(data))) throw Error('USB gives contradicting answers. Try another cable or port.');
+    return data;
+  }
   // Looks at the device. `stop` is the reason why nothing may be written;
   // otherwise `erase` says whether saved data has to go. If it stays, `steps`
   // are the writes in their order: {part, address, data}, `part` the number of
   // a downloaded file or null for the record of which program starts.
-  async function inspect(loader, {board, version, parts, files, keep}) {
+  async function inspect(loader, wish) {
+    const about = {now:'the chip lock'};
+    try { return await look(loader, wish, about); }
+    catch (e) { e.during = about.now; throw e; }  // for the log: which question
+  }
+  async function look(loader, {board, version, parts, files, keep}, about) {
     const facts = [], want = BOARDS[board], {places, record} = plan(board, version, parts, files);
     const note = (name, value, style = 'ok') => facts.push({name, value, style});
     const stop = reason => { facts[facts.length-1].style = 'stop'; return {facts, stop:reason, erase:false, steps:[], old:'', warning:''}; };
@@ -109,10 +141,12 @@
     note('Chip lock', locks.join(' and ') || 'None');
     if (locks.length) return stop('This chip is locked for other firmware. Writing to it could make it unusable for good.');
 
+    about.now = 'the size of the memory';
     const size = await loader.detectFlashSize();
     note('Flash memory', size?.replace('MB',' MB') || 'No answer');
     if (!(parseInt(size) >= 16 && /\dMB$/.test(size))) return stop('Meshable needs 16 MB of flash memory.');
 
+    about.now = 'the kind of chip';
     const builtIn = await loader.chip.getPsramCap(loader);
     const fits = builtIn === want.builtIn, other = Object.values(BOARDS).find(b => b !== want && b.builtIn === builtIn);
     note('Chip', fits ? 'Right for the '+want.name : other ? 'Looks like a '+other.name : 'Not the one in a '+want.name, fits ? 'ok' : 'warn');
@@ -122,9 +156,10 @@
 
     // The chip's own checksum first; reading the table back only tells what
     // else is there. A wrong answer over USB must not look like another layout.
+    about.now = 'how the memory is divided';
     const table = parts[1];
     const same = (await loader.flashMd5sum(table.offset, table.bytes)).toLowerCase() === table.md5;
-    const there = same ? files[1].data : await loader.readFlash(table.offset, table.bytes);
+    const there = same ? files[1].data : await read(loader, table.offset, table.bytes);
     if (!same && (there.length !== table.bytes || equal(there, files[1].data)))
       throw Error('USB gives contradicting answers. Try another cable or port.');
     const rows = partitions(there), ours = partitions(files[1].data);
@@ -136,18 +171,20 @@
     const cut = !same && rows.length <= ours.length && rows.every((r, i) => like(r, [ours[i].type,ours[i].kind,ours[i].offset,ours[i].bytes]));
     // Read twice: a wrong answer here would aim at the program that runs.
     let start = null;
+    about.now = 'which program starts';
     if (same || former || cut) {
       const known = [];
       for (const sector of [0, 1]) {
-        const at = record.offset + sector*SECTOR, one = await loader.readFlash(at, ROW);
-        if (one.length !== ROW || !equal(one, await loader.readFlash(at, ROW)))
+        const at = record.offset + sector*SECTOR, one = await read(loader, at, ROW);
+        if (one.length !== ROW || !equal(one, await read(loader, at, ROW)))
           throw Error('USB gives contradicting answers. Try another cable or port.');
         known.push(one);
       }
       start = choose(known);
     }
     const home = start ? places[start.runs] : rows.find(r => r.type === 0);
-    const now = home && program(await loader.readFlash(home.offset, HEADER));
+    about.now = 'the program that is installed';
+    const now = home && program(await read(loader, home.offset, HEADER));
     const back = !!now?.version && newer(now.version, version);
     note('Installed now',
       now?.meshable ? 'Meshable '+(now.version || 'before v0.1.249')+(now.version === version ? ', this version' : '')+(now.board && now.board !== board ? ' for the '+BOARDS[now.board].name : '') :
@@ -168,6 +205,7 @@
     // because the device still finds its way without one until that moment.
     const steps = [];
     if (!erase) {
+      about.now = 'the bootloader';
       const boot = parts[0], known = (await loader.flashMd5sum(boot.offset, boot.bytes)).toLowerCase() === boot.md5;
       steps.push({part:2, address:places[start.next].offset, data:files[2].data});
       if (!known) steps.push({part:0, address:boot.offset, data:files[0].data});
@@ -180,5 +218,5 @@
     ].filter(Boolean).join(' ');
     return {facts, stop:'', erase, steps, old, warning};
   }
-  window.deviceCheck = {plan, inspect, choose, partitions, program, newer, name:board => BOARDS[board].name};
+  window.deviceCheck = {plan, inspect, read, md5, choose, partitions, program, newer, name:board => BOARDS[board].name};
 })();

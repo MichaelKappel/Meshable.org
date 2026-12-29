@@ -4,9 +4,10 @@
 // tag, no associated data) produced by Python `cryptography` 50.0.1 AESCCM
 // with the key SHA-256(RFC 7748 6.1 shared secret).
 #include "check.hpp"
+#include "test_tools.hpp"
 #include "meshable/mesh/ccm.hpp"
 #include "meshable/mesh/drbg.hpp"
-#include "meshable/mesh/sha256.hpp"
+#include "meshable/mesh/sha2.hpp"
 #include "meshable/mesh/x25519.hpp"
 #include <string>
 #include <vector>
@@ -14,13 +15,7 @@
 using namespace meshable::mesh;
 
 namespace {
-std::vector<std::uint8_t> hex(const char* s) {
-    std::vector<std::uint8_t> out;
-    auto v = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-    for (; s[0] && s[1]; s += 2)
-        out.push_back(static_cast<std::uint8_t>(v(s[0]) << 4 | v(s[1])));
-    return out;
-}
+using meshable_test::hex;
 template <class A>
 std::string to_hex(const A& a, std::size_t n) {
     static const char d[] = "0123456789abcdef";

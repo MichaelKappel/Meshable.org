@@ -1,8 +1,9 @@
 """Verify the separate H01–H10 hardware intake, not semantic comprehension."""
-import hashlib
 import re
 from pathlib import Path
 from urllib.parse import quote
+
+from kept_reports import digest, figures, inventory, original, verify_crosswalk, verify_routes
 
 BASE = Path('docs/long-term-memory/research')
 RAW = BASE/'raw-hardware'
@@ -22,20 +23,23 @@ NAMES = (
     'LoRa Regional Frequency Plans.md',
 )
 
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
+# Reviewed accidents of the secret scan inside preserved pictures: see kept_reports.
+IMAGE_COLLISIONS = (
+    ('Elecrow ThinkNode M5 Technical Analysis.md', 'e3bbe378becc22c569896fac5b15319a487ad4fa04fb71fe5f33320edb158cea', 'c07b1ac1c2efbb7efbae44b0c897fb495680683e262e9cacbf00808fbc2b1cfe', '3e9a2e43176afab94db0fc88b77b1fcd31c7c3c629aa69efcc833a4a72b1e248'),
+    ('Heltec LoRa V4 Touchscreen Kit.md', '672989e77a5b88a7a904902430817ef9c0cefc427f00a6d4999b417dee45d93c', '72339c17d9b0dd8bfe69efb5b89f82999aeb6502d950642a6870bcc68b9fe577', '2662333f88547b60a3fd87bddd76ecafb23873106c1733a16319529c200fc1ed'),
+    ('LILYGO T-Deck Max Analysis.md', 'cf11b021a6eeca423fd2427e15ba6d407ff1344cbfce98beee90d7b158290616', '708f0437104901821a88cd531e491c206d7f8322572adacc025b37c79449b929', 'af6730cac14121559ceb6eb819e48697d7236cb250b8f403bae1e1b370448561'),
+    ('SenseCAP T1000-E Technical Analysis.md', 'e76a2e529fd7b7d8227ae896d9501be3ad331357ee8067e23778429b039c9b0c', 'db5f8b996d6faf71ce6bcf34d90c2d5aabe1202d531854dd601d4d3a7c68f0dc', '42e4ad23aae27b61027a3208ff73f0c5ec5ee3cf05bdf92cf8dc3c17e31d875c'),
+    ('SenseCAP T1000-E Technical Analysis.md', 'e76a2e529fd7b7d8227ae896d9501be3ad331357ee8067e23778429b039c9b0c', 'db5f8b996d6faf71ce6bcf34d90c2d5aabe1202d531854dd601d4d3a7c68f0dc', '5fd5d888d6bf0816a5069da35a1bb328df5791a24cb9ced50164f4da79f8520e'),
+)
 
-def inventory(root):
+def sections(root):
     entries = {}
     originals = []
     for n,name in enumerate(NAMES,1):
         rid=f'H{n:02}'
         p=root/RAW/name
-        if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root.resolve()):
-            raise ValueError('Unsafe hardware original: '+name)
-        data=p.read_bytes()
-        figures=len(re.findall(rb'^\[image\d+\]: <data:image/png;base64,',data,re.M))
-        originals.append((rid,name,len(data),figures,sha(data)))
+        data=original(root,p,'hardware')
+        originals.append((rid,name,len(data),figures(data),digest(data)))
         lines=data.decode('utf-8').splitlines()
         heads=[(i,m[1]) for i,line in enumerate(lines) if (m:=re.match(r'^#{1,6}\s+(.+)$',line))]
         if not heads or heads[0][0]!=0:
@@ -43,7 +47,7 @@ def inventory(root):
         for k,(start,title) in enumerate(heads):
             end=heads[k+1][0] if k+1<len(heads) else len(lines)
             anchor=re.sub(r'[^\w -]','',title.strip().lower()).replace(' ','-')
-            entries[f'{rid}-S{k+1:03}']=(f'{start+1}-{end}',sha('\n'.join(lines[start:end]).encode()),'raw-hardware/'+quote(name)+'#'+anchor,title)
+            entries[f'{rid}-S{k+1:03}']=(f'{start+1}-{end}',digest('\n'.join(lines[start:end]).encode()),'raw-hardware/'+quote(name)+'#'+anchor,title)
     return originals,entries
 
 # Minimum reviewed routes retained as an explicit review baseline. A future
@@ -68,34 +72,13 @@ def verify_memory_routes(root, expected):
     """Require each reviewed hardware claim in exactly its owning typed record."""
     if not REQUIRED_FOCUSED <= set(expected):
         raise ValueError('Previously focused hardware section demoted or missing')
-    found = set()
-    for p in (root/'.uai').glob('*.uai'):
-        text = p.read_text()
-        for line in text.splitlines():
-            m = ROUTE_PATTERN.match(line)
-            if not m:
-                continue
-            ident = m[1]
-            if ident in found or expected.get(ident) != (p.stem, line):
-                raise ValueError('Hardware memory route mismatched, duplicate or misplaced: '+ident)
-            found.add(ident)
-        # Require each owning route under the named section, not elsewhere.
-        own = {ident: line for ident,(owner,line) in expected.items() if owner==p.stem}
-        if own:
-            if text.count(ROUTE_HEADING+'\n') != 1:
-                raise ValueError('Missing or duplicate hardware route heading: '+p.stem)
-            block = text.split(ROUTE_HEADING+'\n',1)[1].split('\n## ',1)[0]
-            if any(line not in block.splitlines() for line in own.values()):
-                raise ValueError('Hardware route outside owning section: '+p.stem)
-    if found != set(expected):
-        raise ValueError('Missing hardware memory route: '+', '.join(sorted(set(expected)-found)))
+    verify_routes(root, expected, ROUTE_PATTERN, ROUTE_HEADING, 'Hardware memory route')
 
 
 def verify_hardware(root):
     root=Path(root)
-    if (root/RAW).is_symlink() or set(p.name for p in (root/RAW).iterdir())!=set(NAMES):
-        raise ValueError('Hardware research inventory differs')
-    originals,entries=inventory(root)
+    paths=inventory(root,RAW,NAMES,'Hardware research')
+    originals,entries=sections(root)
     if originals[-1] != ('H10', NAMES[-1], 592789, 6, '983368846626533c18efdaed64691de20af75cf99971e12df81f60a3c56f49dc'):
         raise ValueError('H10 immutable original digest mismatch')
     declared=re.findall(r'^\| (H\d\d) \| ([^|]+) \| (\d+) \| (\d+) \| `([a-f0-9]{64})` \|$',(root/MANIFEST).read_text(),re.M)
@@ -103,17 +86,17 @@ def verify_hardware(root):
         raise ValueError('Hardware original digest or metadata mismatch')
     # Review baseline includes source, owner, claim, requirement, component and review state.
     h10_rows=[line for line in (root/LEDGER).read_text().splitlines() if line.startswith('| H10-S')]
-    if sha(('\n'.join(h10_rows)+'\n').encode()) != '6cbb54689f7e1cfede95966a5ed641ea466b81e67da44f0031b78b900d76ee2d':
+    if digest(('\n'.join(h10_rows)+'\n').encode()) != '6cbb54689f7e1cfede95966a5ed641ea466b81e67da44f0031b78b900d76ee2d':
         raise ValueError('H10 focused review baseline changed')
     rows={}; expected_routes={}; expected_registry=[]; counts={a:[0,0] for a,*_ in originals}
     for line in (root/LEDGER).read_text().splitlines():
         if not re.match(r'^\| H\d\d-S\d+ \|',line):continue
         c=[x.strip() for x in line.strip('|').split('|')]
         if len(c)!=12:raise ValueError('Hardware section field count')
-        ident,span,digest,link,owner,knowledge,versions,evidence,disposition,requirement,component,review=c
+        ident,span,sha,link,owner,knowledge,versions,evidence,disposition,requirement,component,review=c
         if ident in rows or ident not in entries:raise ValueError('Hardware section unknown/duplicate')
         a,b,d,_=entries[ident]
-        if (span,digest,link)!=(a,b,f'[Original]({d})'):raise ValueError('Hardware section source mismatch')
+        if (span,sha,link)!=(a,b,f'[Original]({d})'):raise ValueError('Hardware section source mismatch')
         m=re.fullmatch(r'\[([a-z-]+)\]\(\.\./\.\./\.\./\.uai/\1\.uai(#[a-z-]+)?\)',owner)
         if not m or not (root/'.uai'/f'{m[1]}.uai').is_file():raise ValueError('Hardware section owner missing')
         if not all((knowledge,versions,evidence,requirement,component)):raise ValueError('Incomplete hardware section')
@@ -134,11 +117,5 @@ def verify_hardware(root):
     if totals!=[(k,str(n),str(f),str(n-f)) for k,(n,f) in counts.items()]:raise ValueError('Stale hardware review counts')
     verify_memory_routes(root, expected_routes)
     registry=(root/REGISTRY).read_text()
-    header='## Focused hardware memory routes'
-    if registry.count(header+'\n')!=1:
-        raise ValueError('Hardware crosswalk heading missing or duplicate')
-    actual_registry=re.findall(r'^\| H\d\d-S\d+ \|.*$',registry,re.M)
-    block=registry.split(header+'\n',1)[1].split('\n## ',1)[0]
-    if actual_registry!=expected_registry or any(line not in block.splitlines() for line in actual_registry):
-        raise ValueError('Hardware crosswalk differs from focused ledger')
-    return {root/RAW/n for n in NAMES},len(rows),sum(x[1] for x in counts.values()),sum(x[3] for x in originals)
+    verify_crosswalk(registry,'## Focused hardware memory routes',r'^\| H\d\d-S\d+ \|.*$',expected_registry,'Hardware')
+    return paths,len(rows),sum(x[1] for x in counts.values()),sum(x[3] for x in originals)

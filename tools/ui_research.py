@@ -2,11 +2,11 @@
 Reports are inert evidence; structural inventory does not certify their claims.
 Owner routes are checked for placement and provenance, not for correctness.
 """
-import base64
-import hashlib
 import re
 from pathlib import Path
 from urllib.parse import quote
+
+from kept_reports import ledgers, own_block, verify_ledgers
 
 BASE = Path('docs/long-term-memory/research')
 RAW = BASE / 'raw-ui'
@@ -67,20 +67,6 @@ ITEM = re.compile(r'^- \*\*(U0\d-[A-Z0-9]+)\*\* \((' + '|'.join(STATES) + r')\):
                   r'\(\.\./docs/long-term-memory/research/raw-ui/([^)#]+)#([^)]+)\)\.$', re.M)
 
 
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def reviewed_ui_image_collision(rel, data, match):
-    if rel.parent != RAW:
-        return False
-    end = data.find(b'\n', match.end())
-    line = data[data.rfind(b'\n', 0, match.start())+1:end if end >= 0 else len(data)].rstrip(b'\r')
-    if not re.fullmatch(rb'\[image\d+\]: <data:image/png;base64,[A-Za-z0-9+/=]+>', line):
-        return False
-    return (rel.name, digest(data), digest(line), digest(match.group())) in IMAGE_COLLISIONS
-
-
 def route_rows():
     files = {rid: name for rid, name, *_ in ORIGINALS}
     return [f'| {ident} | [{owner}](../../../.uai/{owner}.uai#{OWNER_ANCHOR}) | {state} | '
@@ -112,12 +98,10 @@ def verify_ui_routes(root, slugger):
             if OWNER_HEADING+'\n' in text:
                 raise ValueError('Empty UI research section in '+path.stem)
             continue
-        if text.count(OWNER_HEADING+'\n') != 1:
-            raise ValueError('UI research section heading missing or duplicate: '+path.stem)
-        block = text.split(OWNER_HEADING+'\n', 1)[1].split('\n## ', 1)[0]
+        block = own_block(text, OWNER_HEADING, path.stem, 'UI research section')
         for ident, state, summary, name, anchor in items:
             line = next(l for l in text.splitlines() if l.startswith(f'- **{ident}** '))
-            if ident in found or ident not in expected or line not in block.splitlines():
+            if ident in found or ident not in expected or line not in block:
                 raise ValueError('UI research route duplicate, unknown or outside its section: '+ident)
             if expected[ident] != (path.stem, state, name, anchor):
                 raise ValueError('UI research route disagrees with registry: '+ident)
@@ -129,51 +113,9 @@ def verify_ui_routes(root, slugger):
     return len(found), len(set(found.values()))
 
 
-def ledgers(root):
-    root = Path(root)
-    folder = root / RAW
-    paths = {folder/name for _, name, *_ in ORIGINALS}
-    if folder.is_symlink() or not folder.is_dir() or set(folder.iterdir()) != paths:
-        raise ValueError('UI research original inventory mismatch')
-    rows = []
-    spans = ['ID\tFirst line\tLast line\tExact span SHA256\tHeading']
-    figures = ['ID\tLine\tMedia type\tDecoded bytes\tSHA256 of decoded image']
-    for rid, name, size, count, fig_count, sha in ORIGINALS:
-        path = folder/name
-        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
-            raise ValueError('Unsafe UI research original')
-        data = path.read_bytes()
-        if len(data) != size or digest(data) != sha:
-            raise ValueError('UI research original bytes changed: '+name)
-        lines = data.splitlines(keepends=True)
-        heads = [i for i, line in enumerate(lines) if re.match(rb'^#{1,6} +', line)]
-        if len(heads) != count or heads[0] != 0:
-            raise ValueError('UI research heading count mismatch')
-        for j, (a, b) in enumerate(zip(heads, heads[1:]+[len(lines)]), 1):
-            spans.append(f'{rid}-S{j:03}\t{a+1}\t{b}\t{digest(b"".join(lines[a:b]))}\t{lines[a].decode().strip()}')
-        seen = set()
-        for j, line in enumerate(lines, 1):
-            match = re.fullmatch(rb'\[image(\d+)\]: <data:image/([^;]+);base64,([A-Za-z0-9+/=]+)>', line.rstrip(b'\r\n'))
-            if match:
-                if match[1] in seen:
-                    raise ValueError('Duplicate image reference')
-                seen.add(match[1])
-                img = base64.b64decode(match[3], validate=True)
-                figures.append(f'{rid}-F{match[1].decode()}\t{j}\t{match[2].decode()}\t{len(img)}\t{digest(img)}')
-        if len(seen) != fig_count:
-            raise ValueError('UI research embedded figure count mismatch')
-        rows.append(f'| {rid} | [{name}](raw-ui/{quote(name)}) | {size} | {count} | {fig_count} | `{sha}` |')
-    return paths, rows, spans, figures
-
-
 def verify_ui_research(root, slugger):
     root = Path(root)
-    paths, rows, spans, figures = ledgers(root)
-    manifest = (root/BASE/MANIFEST).read_text(encoding='utf-8')
-    if re.findall(r'^\| U0\d \| .*$', manifest, re.M) != rows:
-        raise ValueError('UI research manifest mismatch')
-    for name, values in [(SECTIONS, spans), (FIGURES, figures)]:
-        if (root/BASE/name).read_text(encoding='utf-8') != '\n'.join(values)+'\n':
-            raise ValueError('UI research ledger mismatch: '+name)
+    paths, rows, spans, figures = ledgers(root, RAW, ORIGINALS, 'UI research')
+    verify_ledgers(root/BASE, MANIFEST, r'^\| U0\d \| .*$', rows, [(SECTIONS, spans), (FIGURES, figures)], 'UI research')
     routes, owners = verify_ui_routes(root, slugger)
     return paths, len(spans)-1, len(figures)-1, routes, owners

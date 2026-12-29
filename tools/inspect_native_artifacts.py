@@ -14,7 +14,7 @@ import subprocess
 
 from build_native_idf import digest, run, selected_paths
 from native_flash_plan import regular
-from verify_native_receipt import verify_receipt, unique_object
+from verify_native_receipt import verify_receipt, strict_json
 
 IMAGES = ('bootloader/bootloader.bin', 'meshable_native_probe.bin')
 SYMBOLS = ('mbedtls_hkdf', 'mbedtls_gcm_setkey', 'mbedtls_gcm_crypt_and_tag', 'mbedtls_gcm_auth_decrypt')
@@ -97,7 +97,7 @@ def inspect(directory, *, historical=False, on_step=None):
 def verify_inspection(directory, *, historical=False):
     """Verify local diagnostic binding/inventory, not independent tool authenticity."""
     base = Path(directory).resolve(); receipt = verify_receipt(base,historical=historical)
-    report = json.loads(regular(base,'offline-inspection.json',64*1024).read_text(), object_pairs_hook=unique_object)
+    report = strict_json.loads(regular(base,'offline-inspection.json',64*1024).read_text())
     if (not isinstance(report,dict) or set(report)!={'schema','classification','receipt_sha256','esptool_version','esptool_module_sha256','nm_sha256','images','defined_crypto_symbols','logs'} or
         type(report['schema']) is not int or report['schema']!=1 or report['classification']!=CLASSIFICATION or report['receipt_sha256']!=digest(base/'native-receipt.json') or
         report['images']!={name:receipt['artifacts'][name]['sha256'] for name in IMAGES} or

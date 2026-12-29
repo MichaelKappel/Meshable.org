@@ -16,7 +16,7 @@ from app.tour_captures import CAPTURES, LESSON_CAPTURES
 from app.handbook import render as render_handbook, POLICY as HANDBOOK_POLICY
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_VERSION = "0.1.260"
+SOURCE_VERSION = "0.1.262"
 PREVIEW_VERSION = SOURCE_VERSION
 # Shown while the Pager's firmware is being built: what can be tried meanwhile.
 PAGER_PRACTICE = ('<li><strong>Try it here.</strong> <a href="/pager-trial#demo">Two simulated Pagers</a> exchange messages, '

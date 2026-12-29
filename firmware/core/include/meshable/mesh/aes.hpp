@@ -149,16 +149,12 @@ private:
     }
     static void inv_mix_columns(std::uint8_t s[16]) noexcept {
         for (unsigned c = 0; c < 4; ++c) {
-            std::uint8_t* col = s + c * 4;
-            const std::uint8_t a0 = col[0], a1 = col[1], a2 = col[2], a3 = col[3];
-            col[0] =
-                static_cast<std::uint8_t>(gmul(a0, 14) ^ gmul(a1, 11) ^ gmul(a2, 13) ^ gmul(a3, 9));
-            col[1] =
-                static_cast<std::uint8_t>(gmul(a0, 9) ^ gmul(a1, 14) ^ gmul(a2, 11) ^ gmul(a3, 13));
-            col[2] =
-                static_cast<std::uint8_t>(gmul(a0, 13) ^ gmul(a1, 9) ^ gmul(a2, 14) ^ gmul(a3, 11));
-            col[3] =
-                static_cast<std::uint8_t>(gmul(a0, 11) ^ gmul(a1, 13) ^ gmul(a2, 9) ^ gmul(a3, 14));
+            std::uint8_t a[4];
+            std::memcpy(a, s + c * 4, 4);
+            for (unsigned r = 0; r < 4; ++r)
+                s[c * 4 + r] =
+                    static_cast<std::uint8_t>(gmul(a[r], 14) ^ gmul(a[(r + 1) % 4], 11) ^
+                                              gmul(a[(r + 2) % 4], 13) ^ gmul(a[(r + 3) % 4], 9));
         }
     }
     void add_round_key(std::uint8_t s[16], unsigned round) const noexcept {
@@ -175,17 +171,12 @@ private:
     }
     static void mix_columns(std::uint8_t s[16]) noexcept {
         for (unsigned c = 0; c < 4; ++c) {
-            std::uint8_t* col = s + c * 4;
-            const std::uint8_t a0 = col[0], a1 = col[1], a2 = col[2], a3 = col[3];
-            const std::uint8_t all = static_cast<std::uint8_t>(a0 ^ a1 ^ a2 ^ a3);
-            col[0] =
-                static_cast<std::uint8_t>(a0 ^ all ^ xtime(static_cast<std::uint8_t>(a0 ^ a1)));
-            col[1] =
-                static_cast<std::uint8_t>(a1 ^ all ^ xtime(static_cast<std::uint8_t>(a1 ^ a2)));
-            col[2] =
-                static_cast<std::uint8_t>(a2 ^ all ^ xtime(static_cast<std::uint8_t>(a2 ^ a3)));
-            col[3] =
-                static_cast<std::uint8_t>(a3 ^ all ^ xtime(static_cast<std::uint8_t>(a3 ^ a0)));
+            std::uint8_t a[4];
+            std::memcpy(a, s + c * 4, 4);
+            const unsigned all = a[0] ^ a[1] ^ a[2] ^ a[3];
+            for (unsigned r = 0; r < 4; ++r)
+                s[c * 4 + r] = static_cast<std::uint8_t>(
+                    a[r] ^ all ^ xtime(static_cast<std::uint8_t>(a[r] ^ a[(r + 1) % 4])));
         }
     }
 

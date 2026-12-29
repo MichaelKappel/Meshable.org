@@ -6,7 +6,10 @@
 // packets built independently from the MeshCore source; the codec's
 // rejection rules; and simulated companions exchanging adverts, private
 // messages with acknowledgements and learned routes, through a repeater.
+#include "meshable/base/bytes.hpp"
 #include "check.hpp"
+#include "instant_air.hpp"
+#include "test_tools.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
 #include <algorithm>
 #include <cstring>
@@ -18,22 +21,10 @@ namespace mc = meshable::mesh::meshcore;
 namespace cs = meshable::contacts;
 
 namespace {
+using sim::Air;
+using sim::SimRadio;
 
-std::vector<std::uint8_t> hex(const char* s) {
-    std::vector<std::uint8_t> out;
-    auto v = [](char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; };
-    int high = -1;
-    for (; *s; ++s) {
-        if (*s == ' ') continue;
-        if (high < 0)
-            high = v(*s);
-        else {
-            out.push_back(static_cast<std::uint8_t>(high * 16 + v(*s)));
-            high = -1;
-        }
-    }
-    return out;
-}
+using meshable_test::hex;
 template <std::size_t N>
 std::array<std::uint8_t, N> arr(const char* s) {
     const auto v = hex(s);
@@ -236,9 +227,9 @@ void golden_packets() {
         mc::mac_then_decrypt(secret, plain, sizeof plain, q.payload.data() + 2, q.payload_len - 2);
     REQUIRE(pl == 16);
     CHECK(plain[0] == 2 && plain[1] == 0x42 && plain[2] == 0x17 && (plain[3] & 15) == mc::type_ack);
-    CHECK(meshtastic::get32(plain + 4) == golden_ack);
+    CHECK(meshable::base::little32(plain + 4) == golden_ack);
     std::uint8_t extra[6];
-    meshtastic::put32(extra, golden_ack);
+    meshable::base::put_little32(extra, golden_ack);
     extra[4] = 0;
     extra[5] = 0x5a;
     const std::uint8_t route[2] = {0x42, 0x17};
@@ -315,64 +306,6 @@ void radio_parameters() {
     CHECK(!core_params({927900, 500000, 9, 5}));  // channel runs past 928 MHz
     CHECK(!core_params({145000, 62500, 7, 5}));   // amateur band: not without a licence
     CHECK(!core_params({}));
-}
-
-// ---- simulated air -------------------------------------------------------------------
-struct Air;
-struct SimRadio final : LoRaRadio {
-    Air* air{};
-    meshtastic::LoRaParams p{};
-    bool configured{}, busy{};
-    std::vector<Frame> inbox;
-    std::vector<std::vector<std::uint8_t>> sent;
-    int done{};
-    bool configure(const meshtastic::LoRaParams& lp) noexcept override {
-        p = lp;
-        configured = true;
-        return true;
-    }
-    bool transmit(const std::uint8_t* d, std::size_t n) noexcept override;
-    bool channel_busy() noexcept override { return busy; }
-    Event poll(Frame& out) noexcept override {
-        if (done) {
-            --done;
-            return Event::tx_done;
-        }
-        if (inbox.empty()) return Event::none;
-        out = inbox.front();
-        inbox.erase(inbox.begin());
-        return Event::received;
-    }
-    void sleep() noexcept override { configured = false; }
-    std::int8_t max_power_dbm(bool wide) const noexcept override { return wide ? 13 : 22; }
-};
-struct Air {
-    std::vector<SimRadio*> radios;
-    bool drop_all{};
-    const SimRadio* unheard{};  // sends, and nobody receives it
-    std::vector<std::pair<const SimRadio*, const SimRadio*>> apart;
-    bool hears(const SimRadio* a, const SimRadio* b) const {
-        for (const auto& [x, y] : apart)
-            if ((x == a && y == b) || (x == b && y == a)) return false;
-        return true;
-    }
-};
-bool SimRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
-    if (!configured) return false;
-    sent.emplace_back(d, d + n);
-    ++done;
-    if (!air->drop_all && air->unheard != this)
-        for (auto* r : air->radios)
-            if (r != this && r->configured && r->p.frequency_hz == p.frequency_hz &&
-                r->p.sync_word == p.sync_word && air->hears(this, r)) {
-                Frame f{};
-                std::memcpy(f.data.data(), d, n);
-                f.size = n;
-                f.rssi_dbm = -90;
-                f.snr_db = 5;
-                r->inbox.push_back(f);
-            }
-    return true;
 }
 
 // A minimal MeshCore repeater for the tests only: floods go out once more
@@ -1110,7 +1043,7 @@ void multipart_ack() {
     mc::Packet mp{};
     mp.set(mc::type_multipart, mc::route_direct);
     mp.payload[0] = (1 << 4) | mc::type_ack;
-    meshtastic::put32(mp.payload.data() + 1, ack);
+    meshable::base::put_little32(mp.payload.data() + 1, ack);
     mp.payload[5] = 0;
     mp.payload[6] = 0x33;
     mp.payload_len = 7;
@@ -1305,7 +1238,8 @@ void node_details() {
                                             p.payload_len - 2);
         REQUIRE(n == 16);  // no path, type 3, the ACK, the attempt, one random byte
         CHECK(plain[0] == 0 && (plain[1] & 15) == mc::type_ack);
-        CHECK(meshtastic::get32(plain + 2) == ack && plain[6] == (attempt > 3 ? attempt : 0));
+        CHECK(meshable::base::little32(plain + 2) == ack &&
+              plain[6] == (attempt > 3 ? attempt : 0));
     }
     // An advert that finds the worker's queue full is checked a moment later.
     RefusingWorker w;
@@ -1350,7 +1284,7 @@ void node_details() {
         CoreNode later(r);  // time goes on from what was saved, never back
         REQUIRE(later.restore(buf.data(), n));
         CHECK(later.find(k3.pub)->last_advert == 7);
-        const auto saved = meshtastic::get32(buf.data() + 4);
+        const auto saved = meshable::base::little32(buf.data() + 4);
         CHECK(later.clock_now() > saved - 1 && later.clock_now() <= saved + 1);
     }
 
@@ -1378,6 +1312,25 @@ void waiting_message_lets_others_pass() {
     s.run(3000);
     CHECK(s.ra.sent.size() == 1 && Sim::find(s.ea, CoreNode::EventKind::delivered, 2) &&
           !Sim::find(s.ea, CoreNode::EventKind::delivered, 1));
+}
+
+// Written one after the other, they arrive one after the other, however long
+// each of them waits for its turn (v0.1.262).
+void two_in_a_row() {
+    const auto ka = keys_from(a_seed), kb = keys_from(b_seed);
+    Sim s(false);
+    REQUIRE(s.a.start(core_config(ka, "Alice", golden_ts), s.now));
+    REQUIRE(s.b.start(core_config(kb, "Bob", golden_ts), s.now));
+    s.run(40000);
+    for (std::uint32_t i = 0; i < 40; ++i) {
+        s.eb.clear();
+        REQUIRE(s.a.send_text(kb.pub, "one", 2 * i + 1) && s.a.send_text(kb.pub, "two", 2 * i + 2));
+        s.run(5000);
+        std::string heard;
+        for (const auto& e : s.eb)
+            if (e.kind == CoreNode::EventKind::text) heard += e.text.view();
+        CHECK(heard == "onetwo");
+    }
 }
 
 std::size_t count_type(const SimRadio& r, std::uint8_t type) {
@@ -1582,6 +1535,7 @@ int main() {
     repeater_names();
     forgets_a_route();
     asks_along_a_route();
+    two_in_a_row();
     saved_peers_and_clock();
     refuses_bad_config();
     hashtag_channels();

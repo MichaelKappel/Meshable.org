@@ -5,6 +5,8 @@
 // matching the screen gallery (tools/ui_gallery, pager-0N-tools-*.png).
 // MESHABLE_SCREENSHOTS=<dir> writes each screen as a PPM for review.
 #include "check.hpp"
+#include "screenshots.hpp"
+#include "shell_doubles.hpp"
 #include "app/home_page.hpp"
 #include "app/shell_page.hpp"
 #include "meshable/ui/render.hpp"
@@ -15,38 +17,18 @@
 #include <vector>
 
 using namespace meshable;
+using shell_doubles::NoRadio;
+using shell_doubles::Power;
 using pager_app::Action;
 using pager_app::Screen;
 
 namespace {
-struct NoRadio final : dualmesh::IProtocol {
-    explicit NoRadio(dualmesh::Network n) : n_(n) {}
-    dualmesh::Network n_;
-    std::uint32_t tx_epoch() const noexcept override { return 1; }
-    dualmesh::Error admit_tx(const dualmesh::Message&) noexcept override {
-        return dualmesh::Error::none;
-    }
-    dualmesh::Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    dualmesh::Error submit(const dualmesh::Message&) noexcept override {
-        return dualmesh::Error::offline;
-    }
-    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override {
-        return dualmesh::ServiceState::idle;
-    }
-};
-struct NoPower final : pager_power::RegisterIo, pager_gauge::WordReader {
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
 
 struct Bench {
     NoRadio mt{dualmesh::Network::meshtastic}, mc{dualmesh::Network::meshcore};
     dualmesh::MessagingService messages{mt, mc};
     dualmesh::Inbox inbox;
-    NoPower power;
+    Power power;
     pager_monitor::Monitor monitor{power, power};
     pager_app::Shell shell{messages, inbox, monitor};
     pager_app::Controller controls{shell};
@@ -84,29 +66,9 @@ bool shows(const ui::Screen& s, const char* text) {
     return false;
 }
 std::uint32_t golden(const char* name, const ui::Screen& s, std::uint32_t expected) {
-    const auto& tier = ui::pager_legible;
-    std::vector<ui::Pixel> px(std::size_t{tier.width} * tier.height, ui::night.surface);
-    for (std::size_t r = 0; r < s.count && r < tier.rows; ++r)
-        ui::render_row(tier, ui::night, std::string_view(s.rows[r].text.data()), s.rows[r].role, 0,
-                       tier.cell_h, px.data() + r * tier.cell_h * tier.width, s.tone);
-    if (const char* dir = std::getenv("MESHABLE_SCREENSHOTS")) {
-        const std::string path = std::string(dir) + "/" + name + ".ppm";
-        if (FILE* f = std::fopen(path.c_str(), "wb")) {
-            std::fprintf(f, "P6\n%u %u\n255\n", tier.width, tier.height);
-            for (const auto p : px) {
-                const unsigned char rgb[3] = {static_cast<unsigned char>((p >> 11) << 3),
-                                              static_cast<unsigned char>(((p >> 5) & 63) << 2),
-                                              static_cast<unsigned char>((p & 31) << 3)};
-                std::fwrite(rgb, 1, 3, f);
-            }
-            std::fclose(f);
-        }
-    }
-    std::uint32_t h = 2166136261u;
-    for (const auto p : px) {
-        h ^= p;
-        h *= 16777619u;
-    }
+    const auto px = sim::paint(ui::pager_legible, s);
+    sim::dump(name, ui::pager_legible, px);
+    const auto h = sim::fnv(px);
     if (h != expected) std::printf("screenshot %s: 0x%08x (expected 0x%08x)\n", name, h, expected);
     CHECK(h == expected);
     return h;

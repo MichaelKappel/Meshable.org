@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include <array>
 #include <cstdint>
 #include <cstddef>
@@ -19,10 +20,7 @@ struct VolumeExtent {
 };
 namespace exfat_detail {
 inline std::uint64_t le(const Sector512& s, unsigned offset, unsigned bytes) noexcept {
-    std::uint64_t v = 0;
-    for (unsigned i = 0; i < bytes; ++i)
-        v |= std::uint64_t(s[offset + i]) << (8 * i);
-    return v;
+    return base::little<std::uint64_t>(s.data() + offset, bytes);
 }
 inline bool header(const Sector512& s, VolumeExtent e) noexcept {
     constexpr std::uint8_t magic[] = {0xeb, 0x76, 0x90, 'E', 'X', 'F', 'A', 'T', ' ', ' ', ' '};

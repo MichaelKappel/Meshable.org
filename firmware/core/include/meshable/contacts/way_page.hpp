@@ -3,28 +3,30 @@
 // tracking it, being led back along it, and the older ones on the card.
 //
 // A class of its own beside PlacePages, which opens it and shows the map.
+#include "meshable/base/text.hpp"
 #include "../clock/words.hpp"
 #include "../place/finder.hpp"
 #include "../place/way_file.hpp"
+#include "choosing.hpp"
 #include "keys.hpp"
 #include "look.hpp"
 
 namespace meshable::contacts {
 
-class WayPage : private AppLook {
+enum class WayView : std::uint8_t { main, older, sure };
+
+class WayPage : private Choosing<WayView> {
+    using Page = WayView;
+
 public:
     using Way = places::Way;
     using Keeper = places::WayKeeper;
     enum class After : std::uint8_t { stay, leave, map };
 
-    void open() noexcept {
-        page_ = Page::main;
-        cursor_ = 0;
-        note_ = nullptr;
-    }
+    void open() noexcept { to(Page::main); }
     // Every loop while the page is open.
     void service(Keeper& ways, std::uint64_t now) noexcept {
-        if (note_ && now >= until_) note_ = nullptr;
+        (void)forget_note(now);
         if (ways.take_unread()) {
             page_ = Page::older;
             say("There is no route in this file.", now);
@@ -35,19 +37,14 @@ public:
     After input(Key key, Keeper& ways, std::uint32_t dice, std::uint64_t now) noexcept {
         auto& way = *ways.way();
         Rows rows;
-        const auto n = list(rows, ways);
-        if (cursor_ >= n) cursor_ = n ? n - 1 : 0;
-        if (key == Key::up || key == Key::down) {
-            if (key == Key::down ? cursor_ + 1 < n : cursor_ > 0)
-                cursor_ += key == Key::down ? 1 : static_cast<std::size_t>(-1);
-            return After::stay;
-        }
+        list(rows, ways);
+        if (move(key, rows.size())) return After::stay;
         if (key == Key::back) {
             if (page_ == Page::main) return After::leave;
             to(Page::main);
             return After::stay;
         }
-        if (key != Key::select || !n) return After::stay;
+        if (key != Key::select || rows.empty()) return After::stay;
         switch (rows[cursor_].what) {
             case Do::start:
                 way.start(dice, now);
@@ -115,12 +112,10 @@ public:
             head(p, ways, finder, miles, now);
         }
         Rows rows;
-        const auto n = list(rows, ways);
-        const auto cursor = cursor_ < n ? cursor_ : n ? n - 1 : 0;
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto at = draw_row(p, i == cursor, rows[i], ways);
-            if (i == cursor) p.anchor = at;
-        }
+        list(rows, ways);
+        draw_rows(p, rows, [&](bool chosen, const Row& row) noexcept {
+            return draw_row(p, chosen, row, ways);
+        });
         if (page_ == Page::main && way.running()) {
             p.gap();
             ui::para(p, Role::muted,
@@ -128,10 +123,7 @@ public:
                      "every page say so.",
                      38);
         }
-        if (note_) notice_lines(p, note_);
-        char text[64];
-        fit(text, sizeof text, "%s: choose  %s: back", keys.select, keys.back);
-        hint(p, text);
+        draw_end(p, keys);
     }
 
     // ---- for the list of places and for the map ------------------------------------
@@ -174,7 +166,6 @@ public:
     }
 
 private:
-    enum class Page : std::uint8_t { main, older, sure };
     enum class Do : std::uint8_t {
         start,
         back,
@@ -188,73 +179,56 @@ private:
         keep,
         dropped
     };
-    struct Row {
-        Do what{};
-        std::size_t index{};
-    };
-    using Rows = std::array<Row, Keeper::kept_max>;
+    using Row = Choice<Do>;
+    using Rows = Choices<Do, Keeper::kept_max>;
     static constexpr std::uint16_t walking = 80;  // cm a second
 
-    void say(const char* text, std::uint64_t now) noexcept {
-        note_ = text;
-        until_ = now + 6000;
-    }
-    void to(Page page) noexcept {
-        page_ = page;
-        cursor_ = 0;
-        note_ = nullptr;
-    }
-    std::size_t list(Rows& rows, const Keeper& ways) const noexcept {
+    void list(Rows& rows, const Keeper& ways) const noexcept {
         const auto& way = *ways.way();
         const bool card = ways.card() != Keeper::Card::none;
-        std::size_t n = 0;
-        const auto add = [&](Do what, std::size_t index = 0) noexcept {
-            if (n < rows.size()) rows[n++] = {what, index};
-        };
         if (page_ == Page::sure) {
-            add(Do::keep);
-            add(Do::dropped);
-            return n;
+            rows.add(Do::keep);
+            rows.add(Do::dropped);
+            return;
         }
         if (page_ == Page::older) {
             for (std::size_t i = 0; ways.listed() && i < ways.kept(); ++i)
-                add(Do::open, i);
-            return n;
+                rows.add(Do::open, i);
+            return;
         }
-        if (ways.opening()) return 0;
+        if (ways.opening()) return;
         using State = Way::State;
         const bool two = way.size() + (way.tip() ? 1u : 0u) >= 2;
         switch (way.state()) {
             case State::none:
-                add(Do::start);
-                if (card) add(Do::older);
-                return n;
+                rows.add(Do::start);
+                if (card) rows.add(Do::older);
+                return;
             case State::recording:
-                if (two) add(Do::back);
-                add(Do::map);
-                add(Do::stop);
+                if (two) rows.add(Do::back);
+                rows.add(Do::map);
+                rows.add(Do::stop);
                 break;
             case State::following:
                 if (!way.guide().arrived) {
-                    add(Do::map);
-                    add(Do::on);
-                    add(Do::stop);
+                    rows.add(Do::map);
+                    rows.add(Do::on);
+                    rows.add(Do::stop);
                     break;
                 }
                 [[fallthrough]];
             case State::stopped:
                 if (two) {
-                    add(Do::back);
-                    add(Do::forth);
+                    rows.add(Do::back);
+                    rows.add(Do::forth);
                 }
-                add(Do::map);
-                add(Do::on);
-                add(Do::start);
-                if (card) add(Do::older);
+                rows.add(Do::map);
+                rows.add(Do::on);
+                rows.add(Do::start);
+                if (card) rows.add(Do::older);
                 break;
         }
-        add(Do::drop);
-        return n;
+        rows.add(Do::drop);
     }
     void head(ui::Page& p, const Keeper& ways, const places::Finder& finder, bool miles,
               std::uint64_t now) const noexcept {
@@ -329,9 +303,7 @@ private:
     }
     // "2026-12-28 1405" with the colon no file name may have.
     static void name_words(const char* name, char (&out)[Way::name_max + 2]) noexcept {
-        const auto digit = [name](std::size_t i) noexcept {
-            return name[i] >= '0' && name[i] <= '9';
-        };
+        const auto digit = [name](std::size_t i) noexcept { return base::is_digit(name[i]); };
         const auto n = std::strlen(name);
         if (n >= 15 && name[4] == '-' && name[7] == '-' && name[10] == ' ' && digit(11) &&
             digit(12) && digit(13) && digit(14) && (n == 15 || name[15] == ' '))
@@ -413,11 +385,6 @@ private:
         }
         return ui::Page::none;
     }
-
-    Page page_{};
-    std::size_t cursor_{};
-    const char* note_{};
-    std::uint64_t until_{};
 };
 
 }  // namespace meshable::contacts

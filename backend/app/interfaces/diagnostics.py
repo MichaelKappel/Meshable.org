@@ -15,6 +15,7 @@ import secrets
 import stat
 import time
 
+from app.domain import private_files
 from app.interfaces.admin import APP_ROOT
 
 PATH = '/admin/access'
@@ -30,6 +31,7 @@ RETRY_SECONDS = 30
 AUTO_DIRECTORY = 'meshable-diagnostics'
 REVIEW_NAME = 'query-reviewed.private'
 PENDING_NAME = 'protection-pending.private'
+TEMPORARY = ('.access-', '.private')  # never served, like every .private file
 REVIEW_CONTENT = b'meshable-diagnostics-query-reviewed-v1'
 # File Manager editors may save without an end-of-line or with LF/CRLF.
 REVIEW_VARIANTS = (REVIEW_CONTENT, REVIEW_CONTENT + b'\n', REVIEW_CONTENT + b'\r\n')
@@ -57,6 +59,13 @@ def site_root():
     if not valid:
         raise SetupBlocked('deployment_identity_mismatch')
     return root
+
+
+def make_folder(path):
+    try:
+        path.mkdir(mode=0o700, exist_ok=True)
+    except OSError:
+        raise SetupBlocked('storage_unavailable') from None
 
 
 def private_path(value):
@@ -171,16 +180,9 @@ def verify_http_denial(fd, path):
 def reviewed_file(fd):
     # An explicit owner assertion, not automatic certification of upstream logs.
     try:
-        file = os.open(REVIEW_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    except FileNotFoundError:
+        return private_files.read(REVIEW_NAME, REVIEW_MAX, dir_fd=fd, modes=(0o600, 0o644)) in REVIEW_VARIANTS
+    except (FileNotFoundError, ValueError):
         return False
-    with os.fdopen(file, 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) not in (0o600, 0o644)
-                or info.st_size not in {len(value) for value in REVIEW_VARIANTS}):
-            return False
-        return stream.read(REVIEW_MAX + 1) in REVIEW_VARIANTS
 
 
 def canonical(env):
@@ -225,10 +227,7 @@ def automatic_refresh(env, *, accepted=None):
     try:
         require_accepted(accepted)
         path = automatic_path(env)
-        try:
-            path.mkdir(mode=0o700, exist_ok=True)
-        except OSError:
-            raise SetupBlocked('storage_unavailable') from None
+        make_folder(path)
         with locked(path) as fd:
             # Under the same cross-process lock as issuance and redemption.
             # Ordinary visits do not touch protection state for valid tokens.
@@ -301,14 +300,7 @@ def utc(value):
 
 def read_state(fd, name=NAME):
     # Open nonblocking to avoid hangs on a substituted FIFO; validate the opened inode.
-    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    with os.fdopen(file, 'rb') as stream:
-        info = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
-                or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_size > 512):
-            raise ValueError('Private diagnostics file invalid')
-        raw = stream.read(513)
-    text = raw.decode('ascii')
+    text = private_files.read(name, 512, dir_fd=fd).decode('ascii')
     match = (OWNER_STATE if name == OWNER_NAME else STATE).fullmatch(text)
     if name == OWNER_NAME and not match and LEGACY_OWNER_STATE.fullmatch(text):
         raise LegacyOwnerState('Legacy query-bearing owner link')
@@ -330,34 +322,17 @@ def replace(fd, path, now, name=NAME):
     separator = '#'
     text = (f'{label}\nURL: {ORIGIN}{route}{separator}token={token}\n'
             f'Issued: {now}\nExpires: {expires}\nExpires UTC: {utc(expires)}\n')
-    temp = '.access-' + secrets.token_hex(16) + '.private'
-    file = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-    try:
-        with os.fdopen(file, 'wb') as stream:
-            stream.write(text.encode('ascii'))
-            stream.flush()
-            os.fsync(stream.fileno())
-        check_dir(fd, path)
-        os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
-        os.fsync(fd)
-        check_dir(fd, path)
-        if read_state(fd, name) != (token, now, expires):
-            raise ValueError('Private diagnostics readback failed')
-    finally:
-        try:
-            os.unlink(temp, dir_fd=fd)
-        except FileNotFoundError:
-            pass
+    private_files.replace(name, text.encode('ascii'), dir_fd=fd, temporary=TEMPORARY,
+                          still_there=lambda: check_dir(fd, path))
+    if read_state(fd, name) != (token, now, expires):
+        raise ValueError('Private diagnostics readback failed')
 
 
 def pending(fd):
     try:
-        info = os.stat(PENDING_NAME, dir_fd=fd, follow_symlinks=False)
+        private_files.check(os.stat(PENDING_NAME, dir_fd=fd, follow_symlinks=False), 0)
     except FileNotFoundError:
         return False
-    if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
-            or info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_size != 0):
-        raise ValueError('Invalid protection pending marker')
     return True
 
 
@@ -366,18 +341,13 @@ def begin_proof(fd):
     # observed denial failure must not revive a possibly exposed old token.
     previous = pending(fd)
     if not previous:
-        file = os.open(PENDING_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                       0o600, dir_fd=fd)
-        try:
-            os.fsync(file)
-        finally:
-            os.close(file)
+        private_files.write_new(PENDING_NAME, b'', dir_fd=fd)
         os.fsync(fd)
     # Record attempt time under the lock, including retries. A crashed or
     # failed request retains the marker and cannot cause an unbounded probe loop.
     now = time.time()
     os.utime(PENDING_NAME, (now, now), dir_fd=fd, follow_symlinks=False)
-    marker = os.open(PENDING_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    marker = os.open(PENDING_NAME, private_files.READ, dir_fd=fd)
     try:
         os.fsync(marker)
     finally:
@@ -397,10 +367,7 @@ def provision(value, *, rotate=False, refresh_expired=False, accepted=None):
     require_accepted(accepted)
     path = private_path(value)
     # Never chmod or repair an existing path; locked() validates identity/mode.
-    try:
-        path.mkdir(mode=0o700, exist_ok=True)
-    except OSError:
-        raise SetupBlocked('storage_unavailable') from None
+    make_folder(path)
     with locked(path) as fd:
         return provision_locked(fd, path, rotate=rotate, refresh_expired=refresh_expired, accepted=accepted)
 

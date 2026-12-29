@@ -6,9 +6,9 @@ docs/long-term-memory/research/batch-1c44-reports-intake.md and routed to typed 
 this check only proves the originals are the received bytes and that the review record
 names each of them once.
 """
-import hashlib
-import re
 from pathlib import Path
+
+from kept_reports import verify_table
 
 BASE = Path('docs/long-term-memory/research')
 RAW = BASE/'raw-batch-1c44'
@@ -40,33 +40,18 @@ ORIGINALS = (
 
 def verify_batch(root):
     root = Path(root)
-    raw = root/RAW
-    if raw.is_symlink() or not raw.is_dir() or {p.name for p in raw.iterdir()} != {o[1] for o in ORIGINALS}:
-        raise ValueError('Research batch 1c44 inventory differs')
-    intake = (root/INTAKE).read_text(encoding='utf-8')
-    if intake.count(BATCH) < 1:
+    if BATCH not in (root/INTAKE).read_text(encoding='utf-8'):
         raise ValueError('Research batch 1c44 intake does not name the batch')
-    paths = set()
-    for aid, name, size, figures, digest in ORIGINALS:
-        p = raw/name
-        if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root.resolve()):
-            raise ValueError('Unsafe research batch original: '+name)
-        data = p.read_bytes()
-        found = len(re.findall(rb'^\[image\d+\]: <data:image/png;base64,', data, re.M))
-        if (len(data), found, hashlib.sha256(data).hexdigest()) != (size, figures, digest):
-            raise ValueError('Research batch original changed: '+name)
-        if (BATCH.encode() not in data) or (aid+'-S13').encode() not in data:
-            raise ValueError('Research batch original lacks its identifiers: '+name)
-        row = f'| {aid} | {name} | {size} | {figures} | `{digest}` |'
-        if intake.count(row) != 1:
-            raise ValueError('Research batch intake row missing or duplicate: '+aid)
-        paths.add(p)
-    return paths
+    found = verify_table(root, RAW, INTAKE, ORIGINALS, 'Research batch 1c44')
+    for rid, (path, data) in found.items():
+        if BATCH.encode() not in data or (rid+'-S13').encode() not in data:
+            raise ValueError('Research batch original lacks its identifiers: '+path.name)
+    return {path for path, _ in found.values()}
 
 
 # Exact regex collisions inside preserved inline PNG base64, bound to the
 # original, the image line and the match (filled from the packager's scan).
-REVIEWED_IMAGE_COLLISIONS = frozenset({
+IMAGE_COLLISIONS = frozenset({
     ('Meshtastic_PKI__ACKs__and_Signatures.md', '26c51a03686c8e4fea93d9b380c26860fa4fb9fa179350a2ad89f5cff3296d9c', '40533b95655d38395ed0404fb2fc1e5008afa24ebee7b027ae45543f3e11d0fa', 'd8fed0c85642ed49dba6a824a69718601e8b7eb444bac61ccaed04da0cc4fe3f'),
     ('Meshtastic_PKI__ACKs__and_Signatures.md', '26c51a03686c8e4fea93d9b380c26860fa4fb9fa179350a2ad89f5cff3296d9c', '40533b95655d38395ed0404fb2fc1e5008afa24ebee7b027ae45543f3e11d0fa', 'a5eab05ad6b11e7e26d65458229952c9bbfc754a5245bb300f2896c1a5354b91'),
     ('Meshtastic_PKI__ACKs__and_Signatures.md', '26c51a03686c8e4fea93d9b380c26860fa4fb9fa179350a2ad89f5cff3296d9c', '732d291df057a9058ac301e80909db79b010fc783e0614a40fbc8ffea8ff223b', 'd1d3a8d507eea08241af414ea9db17b11a4f415ee987283ad73afdfcc4d172bb'),
@@ -75,15 +60,3 @@ REVIEWED_IMAGE_COLLISIONS = frozenset({
     ('Web_Installer_Keep-Data_Safety.md', '90119a8df96a287003082a63720feb479aeea9db927afba249124106afe93f74', '833bbcbdc8aee9431c1ba8789130cc1ff08d1ec81a0204fd497980b0e7ae7c4e', '4552f6bf0a1f82ba9fd29c3fcbee5c8accb8a9f095f4d797db9712d24f7c262e'),
     ('LoRa_Regional_Regulatory_Compliance.md', '3f5299a5df5eefa7898334d92945d8e9c097748fd0d8910eb41f83c6199abf4e', '97ff1dcd4f3138f39b66cc8339300acfdda3abe761f812809300059406fdcd3c', '1c556c881977f2fd4baf9094ac4605387ecfda8b8ba8e934777b3adb630aac03'),
 })
-
-
-def reviewed_batch_image_collision(rel, data, match):
-    if Path(rel).parent != RAW:
-        return False
-    end = data.find(b'\n', match.end())
-    line = data[data.rfind(b'\n', 0, match.start())+1:end if end >= 0 else len(data)].rstrip(b'\r')
-    if not re.fullmatch(rb'\[image\d+\]: <data:image/png;base64,[A-Za-z0-9+/=]+>', line):
-        return False
-    key = (Path(rel).name, hashlib.sha256(data).hexdigest(), hashlib.sha256(line).hexdigest(),
-           hashlib.sha256(match.group()).hexdigest())
-    return key in REVIEWED_IMAGE_COLLISIONS

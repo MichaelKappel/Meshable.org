@@ -3,47 +3,14 @@
 #include <cstdlib>
 #include <iostream>
 #include "check.hpp"
+#include "shell_doubles.hpp"
 using namespace dualmesh;
 using namespace meshable;
 using namespace pager_app;
 using namespace pager_storage;
-class Radio final : public IProtocol {
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    Error submit(const Message&) noexcept override { return Error::none; }
-    ServiceState service(DecodedMessage& decoded) noexcept override {
-        ++services;
-        if (!rx) return ServiceState::idle;
-        rx = false;
-        (void)decoded.sender.assign("peer");
-        (void)decoded.text.assign("during storage");
-        return ServiceState::received;
-    }
-    unsigned services{};
-    bool rx{};
-
-private:
-    Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
-class Alert final : public MessageAlert {
-public:
-    bool request(Network) noexcept override {
-        ++requests;
-        return true;
-    }
-    void set_muted(bool) noexcept override {}
-    void service() noexcept override { ++services; }
-    unsigned requests{}, services{};
-};
+using shell_doubles::Radio;
+using shell_doubles::Power;
+using shell_doubles::Alert;
 template <class Port, class Blob>
 class Slots final : public Port {
 public:
@@ -78,7 +45,7 @@ public:
     bool held{}, busy{}, fail{}, release_fail{};
 };
 int main() {
-    Radio mt(Network::meshtastic), mc(Network::meshcore);
+    Radio mt(Network::meshtastic, "during storage"), mc(Network::meshcore, "during storage");
     MessagingService messages(mt, mc);
     Inbox inbox;
     Power power;

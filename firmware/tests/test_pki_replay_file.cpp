@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include "check.hpp"
+#include "temp_folder.hpp"
 using namespace meshable::simulator;
 using namespace meshable::simulator::pki;
 using namespace dualmesh;
@@ -31,17 +32,9 @@ public:
     unsigned writes{};
 };
 int main() {
-    char tmp[] = "/tmp/meshable-replay-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", other = base / "other", full = base / "full",
-                              leaf = MountedDirectory::replay_leaf;
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("replay");
+    const fs::path &base = temporary.base, root = base / "state", other = base / "other",
+                   full = base / "full", leaf = MountedDirectory::replay_leaf;
     CHECK(fs::create_directory(root) && fs::create_directory(full));
     const auto msg = fixture(pki_vectors::message), routing = fixture(pki_vectors::routing);
     Result out{};

@@ -29,7 +29,7 @@ class OfflineInspectionTests(unittest.TestCase):
 
     def test_report_binds_images_receipt_and_logs_and_reports_missing_symbol(self):
         with tempfile.TemporaryDirectory() as td:
-            base=Path(td);r=synthetic(base);module=base/'esptool.py';module.write_text('fake');nm=base/'nm';nm.write_text('fake')
+            base=Path(td);synthetic(base);module=base/'esptool.py';module.write_text('fake');nm=base/'nm';nm.write_text('fake')
             def fake_run(args,log):
                 with log.open('a') as f:f.write('synthetic '+str(args)+'\n')
                 return '000123 T '+SYMBOLS[0] if '--defined-only' in args else 'synthetic'

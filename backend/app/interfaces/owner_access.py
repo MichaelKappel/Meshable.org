@@ -8,8 +8,8 @@ import hmac
 import json
 import os
 import secrets
-import stat
 import time
+from app.domain import private_files
 from app.interfaces import diagnostics as access
 
 SESSION = 'owner-session.private'
@@ -27,13 +27,7 @@ def enabled(fd):
 
 
 def read_session(fd):
-    f = os.open(SESSION, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    with os.fdopen(f, 'rb') as stream:
-        st = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600
-                or st.st_uid != os.geteuid() or st.st_nlink != 1 or st.st_size > 512):
-            raise ValueError('Invalid session file')
-        value = json.loads(stream.read(513))
+    value = json.loads(private_files.read(SESSION, 512, dir_fd=fd))
     if (not isinstance(value, dict) or set(value) != {'session', 'owner', 'build', 'issued', 'expires'}
             or any(not isinstance(value[k], str) or not access.TOKEN.fullmatch(value[k]) for k in ('session', 'owner', 'build'))
             or type(value['issued']) is not int or type(value['expires']) is not int
@@ -43,23 +37,10 @@ def read_session(fd):
 
 
 def write_session(fd, path, value):
-    temp = '.access-' + secrets.token_hex(16) + '.private'
-    f = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-    try:
-        with os.fdopen(f, 'wb') as stream:
-            stream.write(json.dumps(value, sort_keys=True).encode('ascii'))
-            stream.flush(); os.fsync(stream.fileno())
-        access.check_dir(fd, path)
-        os.replace(temp, SESSION, src_dir_fd=fd, dst_dir_fd=fd)
-        os.fsync(fd)
-        access.check_dir(fd, path)
-        if read_session(fd) != value:
-            raise ValueError('Session readback failed')
-    finally:
-        try:
-            os.unlink(temp, dir_fd=fd)
-        except FileNotFoundError:
-            pass
+    private_files.replace(SESSION, json.dumps(value, sort_keys=True).encode('ascii'), dir_fd=fd,
+                          temporary=access.TEMPORARY, still_there=lambda: access.check_dir(fd, path))
+    if read_session(fd) != value:
+        raise ValueError('Session readback failed')
 
 
 def cookie(value='', age=0):

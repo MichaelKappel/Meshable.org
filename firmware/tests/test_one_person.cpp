@@ -180,38 +180,33 @@ void met_on_meshtastic_first() {
     CHECK(w.b.shows("seen you around"));
 }
 
-// Sixteen people, one of them known only by key: they can still be paired.
-void a_full_list() {
-    Two w;
-    w.on_meshcore();
-    Saved s = w.a.app->state();
+// Strangers until nobody else has a place.
+void fill_up(Phone& p) {
+    Saved s = p.app->state();
     for (std::uint8_t i = 0; s.book.size() < ContactBook::capacity; ++i) {
         Card c{};
         c.id.fill(static_cast<std::uint8_t>(i + 1));
         c.name.assign("Someone");
         CHECK(s.book.put_remote(c) == ContactBook::Put::added);
     }
-    w.a.store.bytes.assign(saved_max, 0);
-    w.a.store.bytes.resize(encode(s, w.a.store.bytes.data(), saved_max));
-    w.a.boot();
-    CHECK(people(w.a).size() == ContactBook::capacity);
+    p.store.bytes.assign(saved_max, 0);
+    p.store.bytes.resize(encode(s, p.store.bytes.data(), saved_max));
+    p.boot();
+    CHECK(people(p).size() == ContactBook::capacity);
+}
+
+// Sixteen people, one of them known only by key: they can still be paired.
+void a_full_list() {
+    Two w;
+    w.on_meshcore();
+    fill_up(w.a);
     CHECK(!pair(w.a, w.b));  // says "one contact each", which Ann has not
     CHECK(people(w.a).size() == ContactBook::capacity);
     CHECK(w.a.app->state().book.at(0)->paired() && people(w.a)[0] == "Ben");
 
     // Somebody else still finds no place, and is told so.
     Two t;
-    s = t.a.app->state();
-    for (std::uint8_t i = 0; s.book.size() < ContactBook::capacity; ++i) {
-        Card c{};
-        c.id.fill(static_cast<std::uint8_t>(i + 1));
-        c.name.assign("Someone");
-        CHECK(s.book.put_remote(c) == ContactBook::Put::added);
-    }
-    t.a.store.bytes.assign(saved_max, 0);
-    t.a.store.bytes.resize(encode(s, t.a.store.bytes.data(), saved_max));
-    t.a.boot();
-    CHECK(people(t.a).size() == ContactBook::capacity);
+    fill_up(t.a);
     for (auto* p : {&t.a, &t.b})
         CHECK(p->choose("Turn Bluetooth on"));
     t.run(100);

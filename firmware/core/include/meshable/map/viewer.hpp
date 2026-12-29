@@ -11,6 +11,7 @@
 // Found on the card: one-file maps (*.pmtiles) of pictures or, since v0.1.259,
 // of street data that is drawn here; and folders of tiles (style/zoom/x/y.png);
 // at the places Meshable, Meshtastic and MeshCore devices look for them.
+#include "meshable/base/text.hpp"
 #include "../ui/picture.hpp"
 #include "png.hpp"
 #include "shelf.hpp"
@@ -536,11 +537,9 @@ private:
     }
     // A folder named by a number is a zoom step.
     static int zoom_folder(const char* name) noexcept {
-        int v = 0;
         const char* t = name;
-        for (; *t >= '0' && *t <= '9' && v < 100; ++t)
-            v = v * 10 + (*t - '0');
-        return t == name || *t || v > 22 ? -1 : v;
+        const auto v = base::read_number(t);
+        return t == name || *t || v > 22 ? -1 : static_cast<int>(v);
     }
     void look_in(Files& files, const char* folder, bool deeper) noexcept {
         int least = -1, most = -1;

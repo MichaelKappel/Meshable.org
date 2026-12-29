@@ -304,4 +304,43 @@ void every_setting(Check check) {
         check(0, 0, mesh::core_params(preset.settings));
 }
 
+// An SPI failure at any step of receiving or sending is a fault that is said
+// once, with the chip in reset and without power (v0.1.262: also while a broken
+// frame is cleared, which one of the two drivers had passed over).
+template <class Rig>
+void failures_on_the_air(std::uint32_t crc_error) {
+    using Event = meshable::mesh::LoRaRadio::Event;
+    const auto frame_comes = [](Rig& r, std::uint32_t error) {
+        r.chip.deliver({1, 2, 3}, 100, 0, error);
+        meshable::mesh::LoRaRadio::Frame f{};
+        return r.radio.poll(f);
+    };
+    const auto one_goes = [](Rig& r, std::uint32_t) {
+        const std::uint8_t one[] = {1};
+        return r.radio.transmit(one, 1) ? Event::none : Event::fault;
+    };
+    const auto at_every_step = [](auto step, std::uint32_t error, Event normal) {
+        int steps = 0;
+        for (int fail = -1; fail < steps; ++fail) {
+            Rig r;
+            CHECK(r.radio.configure(long_fast_us()));
+            const int before = r.chip.calls;
+            if (fail >= 0) r.chip.fail_at = before + fail;
+            const auto got = step(r, error);
+            if (fail < 0) {
+                CHECK(got == normal && !r.radio.faulted());
+                steps = r.chip.calls - before;
+                CHECK(steps >= 2);
+                continue;
+            }
+            CHECK(r.radio.faulted() && !r.board.powered);
+            meshable::mesh::LoRaRadio::Frame f{};
+            if (got != Event::fault) CHECK(r.radio.poll(f) == Event::fault);
+        }
+    };
+    at_every_step(frame_comes, 0, Event::received);
+    at_every_step(frame_comes, crc_error, Event::none);
+    at_every_step(one_goes, 0, Event::none);
+}
+
 }  // namespace meshable_sim

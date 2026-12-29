@@ -9,15 +9,11 @@ change. Needs Playwright with Chromium; the site runs on this computer only.
 """
 
 import argparse
-import os
-import runpy
-import shutil
 import sys
 from pathlib import Path
-from threading import Thread
-from wsgiref.simple_server import WSGIRequestHandler, make_server
 
-ROOT = Path(__file__).resolve().parents[1]
+from site_browser import application, visit
+
 SIZES = (("wide", 1200, 900), ("phone", 390, 844), ("small", 320, 640))
 # What the page itself can say about its size and its words.
 LOOK = """() => {
@@ -42,11 +38,6 @@ LOOK = """() => {
 
 PICTURES = """() => Promise.all([...document.images].map(i => {
   i.loading = 'eager'; return i.decode().catch(() => {}); }))"""
-
-
-class Quiet(WSGIRequestHandler):
-    def log_message(self, *_):
-        pass
 
 
 def problems(page, url, look):
@@ -80,33 +71,24 @@ def main(argv=None):
     parser.add_argument("--pictures", type=Path, help="directory for a picture of every page")
     parser.add_argument("--only", help="paths, separated by commas")
     args = parser.parse_args(argv)
-    from playwright.sync_api import sync_playwright
-
-    application = runpy.run_path(str(ROOT / "backend/passenger_wsgi.py"))["application"]
+    site = application()
     from app.interfaces.http import PAGE_ROUTES
 
     routes = args.only.split(",") if args.only else sorted(PAGE_ROUTES)
     if args.pictures:
         args.pictures.mkdir(parents=True, exist_ok=True)
     bad = 0
-    with make_server("127.0.0.1", 0, application, handler_class=Quiet) as server, sync_playwright() as p:
-        Thread(target=server.serve_forever, daemon=True).start()
-        executable = os.environ.get("CHROMIUM_PATH") or shutil.which("chromium") or shutil.which("google-chrome")
-        browser = p.chromium.launch(**({"executable_path": executable} if executable else {}))
-        try:
-            for tag, width, height in SIZES:
-                page = browser.new_page(viewport={"width": width, "height": height})
-                for route in routes:
-                    for problem in problems(page, f"http://127.0.0.1:{server.server_port}{route}", LOOK):
-                        print(f"{route} ({tag}): {problem}", flush=True)
-                        bad += 1
-                    if args.pictures:
-                        name = route.strip("/").replace("/", "-") or "home"
-                        page.screenshot(path=args.pictures / f"{name}-{tag}.png", full_page=True)
-                page.close()
-        finally:
-            browser.close()
-            server.shutdown()
+    with visit(site) as (browser, url):
+        for tag, width, height in SIZES:
+            page = browser.new_page(viewport={"width": width, "height": height})
+            for route in routes:
+                for problem in problems(page, url + route, LOOK):
+                    print(f"{route} ({tag}): {problem}", flush=True)
+                    bad += 1
+                if args.pictures:
+                    name = route.strip("/").replace("/", "-") or "home"
+                    page.screenshot(path=args.pictures / f"{name}-{tag}.png", full_page=True)
+            page.close()
     print(f"{len(routes)} pages at {len(SIZES)} sizes: " + (f"{bad} problems" if bad else "nothing wrong"))
     return 1 if bad else 0
 

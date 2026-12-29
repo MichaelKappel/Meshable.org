@@ -5,6 +5,7 @@
 // A class of its own beside App, like time_pages.hpp and check_pages.hpp. What
 // it knows of people and radios it asks through PlaceHost.
 #include "../clock/words.hpp"
+#include "choosing.hpp"
 #include "keys.hpp"
 #include "map_page.hpp"
 #include "shelf_pages.hpp"
@@ -71,30 +72,30 @@ struct PlaceData {
     }
 };
 
-class PlacePages : private AppLook {
+enum class PlacePage : std::uint8_t {
+    menu,
+    here,
+    person,
+    who,
+    exact,
+    time,
+    sharing,
+    map,
+    point,  // a meeting point: `at_`
+    name,   // of a new one
+    shelf,  // the maps on the card: shelf_pages.hpp
+    way     // where the owner walks: way_page.hpp
+};
+
+class PlacePages : private Choosing<PlacePage> {
 public:
-    enum class Page : std::uint8_t {
-        menu,
-        here,
-        person,
-        who,
-        exact,
-        time,
-        sharing,
-        map,
-        point,  // a meeting point: `at_`
-        name,   // of a new one
-        shelf,  // the maps on the card: shelf_pages.hpp
-        way     // where the owner walks: way_page.hpp
-    };
+    using Page = PlacePage;
 
     // From the list, or from one person's page (`who`).
     void open(const DeviceId* who = nullptr) noexcept {
         from_person_ = who != nullptr;
-        page_ = who ? Page::person : Page::menu;
+        to(who ? Page::person : Page::menu);
         if (who) who_ = *who;
-        cursor_ = 0;
-        note_ = nullptr;
         known_size_ = spots_size_ = 0;
         look_next_ = 0;
     }
@@ -141,7 +142,7 @@ public:
         d.finder.need(now);
         map_.service(d.finder.here(now));
         if (now >= look_next_) look_around(d, host, now);
-        if (note_ && now >= note_until_) note_ = nullptr;
+        (void)forget_note(now);
     }
 
     // False: the pages are left.
@@ -163,15 +164,10 @@ public:
             return true;
         }
         Rows rows;
-        const auto n = list(rows, d, host);
-        if (cursor_ >= n) cursor_ = n ? n - 1 : 0;
-        if (key == Key::up || key == Key::down) {
-            if (key == Key::down ? cursor_ + 1 < n : cursor_ > 0)
-                cursor_ += key == Key::down ? 1 : static_cast<std::size_t>(-1);
-            return true;
-        }
+        list(rows, d, host);
+        if (move(key, rows.size())) return true;
         if (key == Key::back) return back();
-        if (key == Key::select && n) choose(rows[cursor_], d, host, screen_rows, now);
+        if (key == Key::select && !rows.empty()) choose(rows[cursor_], d, host, screen_rows, now);
         return true;
     }
 
@@ -185,18 +181,13 @@ public:
         if (page_ == Page::way && d.ways)
             return way_.draw(p, *d.ways, d.finder, d.miles, now, keys);
         Rows rows;
-        const auto n = list(rows, d, host);
-        const auto cursor = cursor_ < n ? cursor_ : n ? n - 1 : 0;
+        list(rows, d, host);
         head(p, d, host, now);
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto at = draw_row(p, i == cursor, rows[i], d, host, now);
-            if (i == cursor) p.anchor = at;
-        }
+        draw_rows(p, rows, [&](bool chosen, const Row& row) noexcept {
+            return draw_row(p, chosen, row, d, host, now);
+        });
         foot(p, d, host);
-        if (note_) notice_lines(p, note_);
-        char text[64];
-        fit(text, sizeof text, "%s: choose  %s: back", keys.select, keys.back);
-        hint(p, text);
+        draw_end(p, keys);
     }
 
 private:
@@ -223,11 +214,8 @@ private:
         home,     // around this point, or around us
         home_off
     };
-    struct Row {
-        Do what{};
-        std::size_t index{};
-    };
-    using Rows = std::array<Row, 44>;
+    using Row = Choice<Do>;
+    using Rows = Choices<Do, 44>;
     // People whose place is known, the nearest first. Worked out once a second:
     // this arithmetic is slow on the device, and pages are drawn all the time.
     struct Known {
@@ -251,17 +239,7 @@ private:
     };
     static constexpr std::size_t others_max = 8;
     static constexpr const char* back_note = "Tap here again to go back.";
-    static constexpr std::uint64_t note_ms = 6000;
 
-    void say(const char* text, std::uint64_t now) noexcept {
-        note_ = text;
-        note_until_ = now + note_ms;
-    }
-    void to(Page page) noexcept {
-        page_ = page;
-        cursor_ = 0;
-        note_ = nullptr;
-    }
     bool back() noexcept {
         switch (page_) {
             case Page::menu:
@@ -387,45 +365,41 @@ private:
             if (known_[i].who == id) return &known_[i];
         return nullptr;
     }
-    std::size_t list(Rows& rows, const PlaceData& d, const PlaceHost& host) const noexcept {
-        std::size_t n = 0;
-        const auto add = [&](Do what, std::size_t index = 0) noexcept {
-            if (n < rows.size()) rows[n++] = {what, index};
-        };
+    void list(Rows& rows, const PlaceData& d, const PlaceHost& host) const noexcept {
         switch (page_) {
             case Page::menu: {
-                add(Do::map);
-                if (d.ways) add(Do::way);
-                add(Do::share);
-                add(Do::here);
-                if (shelf_.missing(d.viewer, d.passing, host)) add(Do::missing);
-                if (d.passing) add(Do::shelf);
+                rows.add(Do::map);
+                if (d.ways) rows.add(Do::way);
+                rows.add(Do::share);
+                rows.add(Do::here);
+                if (shelf_.missing(d.viewer, d.passing, host)) rows.add(Do::missing);
+                if (d.passing) rows.add(Do::shelf);
                 for (std::size_t i = 0; i < d.shares.size(); ++i)
-                    add(Do::sharing, i);
+                    rows.add(Do::sharing, i);
                 for (std::size_t i = 0; i < known_size_; ++i)
-                    add(Do::person, i);
+                    rows.add(Do::person, i);
                 for (std::size_t i = 0; i < spots_size_; ++i)
-                    add(Do::point, i);
+                    rows.add(Do::point, i);
                 break;
             }
             case Page::here:
-                if (here_) add(Do::find);
-                add(Do::share);
-                if (here_) add(Do::name_it);
+                if (here_) rows.add(Do::find);
+                rows.add(Do::share);
+                if (here_) rows.add(Do::name_it);
                 if (d.mine.has_home() || d.mine.unsure())
-                    add(Do::home_off);
+                    rows.add(Do::home_off);
                 else if (here_)
-                    add(Do::home);
+                    rows.add(Do::home);
                 break;
             case Page::point:
                 if (!at_.told.what.at.valid()) {
-                    add(Do::map);
+                    rows.add(Do::map);
                     break;
                 }
-                add(Do::find);
-                add(Do::tell);
-                add(Do::forget);
-                if (at_.mine && !d.mine.has_home() && !d.mine.unsure()) add(Do::home);
+                rows.add(Do::find);
+                rows.add(Do::tell);
+                rows.add(Do::forget);
+                if (at_.mine && !d.mine.has_home() && !d.mine.unsure()) rows.add(Do::home);
                 break;
             case Page::name:
             case Page::shelf:
@@ -433,37 +407,36 @@ private:
                 break;
             case Page::person: {
                 const auto who = person(host, who_);
-                if (d.people.find(who_)) add(Do::find);
+                if (d.people.find(who_)) rows.add(Do::find);
                 if (d.shares.of(who_))
-                    add(Do::sharing, shares_index(d));
+                    rows.add(Do::sharing, shares_index(d));
                 else if (who && (who->live || who->once))
-                    add(Do::share_to);
-                if (who && who->live) add(Do::ask);
-                if (!n) add(Do::map);
+                    rows.add(Do::share_to);
+                if (who && who->live) rows.add(Do::ask);
+                if (rows.empty()) rows.add(Do::map);
                 break;
             }
             case Page::who:
                 for (std::size_t i = 0; i < host.place_people(); ++i) {
                     const auto who = host.place_person(i);
-                    if (who.live || who.once) add(Do::with, i);
+                    if (who.live || who.once) rows.add(Do::with, i);
                 }
                 break;
             case Page::exact:
                 for (const std::size_t bits : {32u, 15u, 13u})
-                    add(Do::exact, bits);
+                    rows.add(Do::exact, bits);
                 break;
             case Page::time:
                 for (const std::size_t minutes : {0u, 60u, 240u, 480u})
-                    add(Do::time, minutes);
+                    rows.add(Do::time, minutes);
                 break;
             case Page::sharing:
-                add(Do::stop);
-                add(Do::map);
+                rows.add(Do::stop);
+                rows.add(Do::map);
                 break;
             case Page::map:
                 break;
         }
-        return n;
     }
     std::size_t shares_index(const PlaceData& d) const noexcept {
         std::size_t i = 0;
@@ -1271,8 +1244,7 @@ private:
         hint(p, (keys.typing ? pager : deck)[turn]);
     }
 
-    Page page_{}, map_from_{};
-    std::size_t cursor_{};
+    Page map_from_{};
     DeviceId who_{}, chosen_{};
     std::uint8_t bits_{32};
     bool from_person_{}, asked_from_person_{}, map_seen_{}, telling_{}, at_home_{};
@@ -1281,8 +1253,7 @@ private:
     Spot at_{}, picked_{};  // the point a page is about; the one named on the map
     std::array<Spot, MyPlaces::capacity + others_max> spots_{};
     std::size_t spots_size_{};
-    const char* note_{};
-    std::uint64_t note_until_{}, look_next_{}, card_next_{};
+    std::uint64_t look_next_{}, card_next_{};
     places::Point map_middle_{};  // streets are wanted there, too
     std::array<Known, PeoplePlaces::capacity> known_{};
     std::size_t known_size_{};

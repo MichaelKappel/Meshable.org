@@ -36,17 +36,20 @@ async function run(board,mode){
   // What a device in use has where: the update goes beside it.
   const former=['grow','stop-layout'].includes(mode), otherBoot=former||mode.endsWith('-boot'), flash=new Map([[0x10000,app]]);
   const PROGRAM=0x310000,ROW=0x610000;
-  class Transport {async disconnect(){calls.push('disconnect');}}
+  let signed=null;  // the checksum the loader sends after a read, to be taken before the next question
+  const read=data=>{assert.equal(signed,null);signed=crypto.createHash('md5').update(data).digest();return data;};
+  class Transport {async disconnect(){calls.push('disconnect');}async read(){const sum=signed;signed=null;return sum;}}
   class ESPLoader {
+    constructor({transport}){this.transport=transport;}
     async main(){this.chip={CHIP_NAME:mode==='chip'?'ESP32':'ESP32-S3',getPsramCap:async()=>board==='deck'?1:0};return this.chip.CHIP_NAME;}
     async getSecurityInfo(){return {flashCryptCnt:mode==='locked'?7:0,parsedFlags:{}};}
     async detectFlashSize(){return '16MB';}
     async eraseFlash(){calls.push('erase');}
     async readFlash(offset,size){
-      if(offset>=ROW){calls.push(wrote?'row':'which');return Uint8Array.from((flash.get(offset)||Buffer.alloc(size,0xff)).subarray(0,size));}
+      if(offset>=ROW){calls.push(wrote?'row':'which');return read(Uint8Array.from((flash.get(offset)||Buffer.alloc(size,0xff)).subarray(0,size)));}
       calls.push('read');
-      if(former&&offset===0x8000)return Uint8Array.from(before.subarray(0,size));
-      return mode==='layout'?new Uint8Array(size).fill(0xff):Uint8Array.from((offset===0x8000?images[1]:flash.get(offset)).subarray(0,size));}
+      if(former&&offset===0x8000)return read(Uint8Array.from(before.subarray(0,size)));
+      return read(mode==='layout'?new Uint8Array(size).fill(0xff):Uint8Array.from((offset===0x8000?images[1]:flash.get(offset)).subarray(0,size)));}
     async writeFlash(options){
       assert.equal(options.fileArray.length,1);const {address,data}=options.fileArray[0];
       calls.push('write');(wrote??=[]).push(address);
@@ -133,7 +136,7 @@ async function run(board,mode){
     assert.equal(calls.includes('asked'),mode==='cancel');
     if(mode==='locked')assert.match(el('review-note').textContent,/unusable for good/);
     // A refusal or Cancel leaves the loader: the device goes on as it was.
-    assert.equal(calls.includes('reset'),['cancel','locked'].includes(mode));
+    assert.equal(calls.includes('reset'),mode!=='chip');  // never registers of another chip
     return;
   }
   const facts=el('review-facts').innerText, said=el('experimental-status').textContent, log=el('flash-log').innerText;

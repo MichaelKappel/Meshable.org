@@ -8,6 +8,7 @@
 //
 // Anything else is passed over. Whoever holds the cable could also write other
 // firmware, so the line needs no proof of who sent it.
+#include "meshable/base/text.hpp"
 #include "clock.hpp"
 #include <cstddef>
 #include <cstring>
@@ -55,7 +56,7 @@ private:
         if (minus) ++p;
         const char* first = p;
         out = 0;
-        while (p != end && *p >= '0' && *p <= '9' && p - first < 10)
+        while (p != end && base::is_digit(*p) && p - first < 10)
             out = out * 10 + (*p++ - '0');
         if (minus) out = -out;
         return p != first;

@@ -3,62 +3,16 @@
 #include <cstdlib>
 #include <iostream>
 #include "check.hpp"
+#include "shell_doubles.hpp"
 using namespace dualmesh;
 using namespace meshable;
 using namespace pager_app;
-class Radio final : public IProtocol {
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override {
-        ++starts;
-        return true;
-    }
-    bool stop() noexcept override {
-        ++stops;
-        return !fail_stop;
-    }
-    std::uint32_t tx_epoch() const noexcept override { return 1; }
-    Error admit_tx(const Message&) noexcept override { return Error::none; }
-    Error submit(const Message& m) noexcept override {
-        ++submits;
-        last = m.id;
-        return Error::none;
-    }
-    ServiceState service(DecodedMessage& d) noexcept override {
-        ++services;
-        if (fault) return ServiceState::fault;
-        if (!rx) return ServiceState::idle;
-        rx = false;
-        (void)d.sender.assign("peer");
-        (void)d.text.assign("overlay RX");
-        return ServiceState::received;
-    }
-    unsigned starts{}, stops{}, submits{}, services{}, last{};
-    bool fail_stop{}, fault{}, rx{};
-
-private:
-    Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
-class Alert final : public MessageAlert {
-public:
-    bool request(Network) noexcept override {
-        ++requests;
-        return true;
-    }
-    void set_muted(bool v) noexcept override { muted = v; }
-    void service() noexcept override { ++services; }
-    unsigned requests{}, services{};
-    bool muted{};
-};
+using shell_doubles::Radio;
+using shell_doubles::Power;
+using shell_doubles::Alert;
 int main() {
-    Radio mt(Network::meshtastic), mc(Network::meshcore);
+    Radio mt(Network::meshtastic, "overlay RX"), mc(Network::meshcore, "overlay RX");
+    mt.admits = mc.admits = true;
     MessagingService m(mt, mc);
     Inbox in;
     Power p;

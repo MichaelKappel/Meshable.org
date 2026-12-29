@@ -19,6 +19,7 @@
 // Version 2 (v0.1.247) is version 1 plus TLV 7 and only written with it. An
 // older device refuses such a link; it would skip an unknown TLV and join a
 // network on which it then hears nothing.
+#include "meshable/base/bytes.hpp"
 #include "card.hpp"
 #include "../mesh/meshtastic.hpp"
 #include <string_view>
@@ -302,8 +303,7 @@ inline std::size_t ndef_first_uri(const std::uint8_t* msg, std::size_t n, char* 
             payload_len = msg[p++];
         } else {
             if (p + 4 > n) return 0;
-            payload_len = std::size_t{msg[p]} << 24 | std::size_t{msg[p + 1]} << 16 |
-                          std::size_t{msg[p + 2]} << 8 | msg[p + 3];
+            payload_len = base::big<std::uint32_t>(msg + p);
             p += 4;
         }
         std::size_t id_len = 0;
@@ -350,8 +350,7 @@ inline std::size_t type2_image(const std::uint8_t* ndef, std::size_t n, std::uin
         out[1] = static_cast<std::uint8_t>(n);
     } else {
         out[1] = 0xff;
-        out[2] = static_cast<std::uint8_t>(n >> 8);
-        out[3] = static_cast<std::uint8_t>(n);
+        base::put_big(out + 2, static_cast<std::uint16_t>(n));
     }
     std::memcpy(out + header, ndef, n);
     out[header + n] = 0xfe;
@@ -370,7 +369,7 @@ inline bool type2_ndef(const std::uint8_t* area, std::size_t n, const std::uint8
         std::size_t l = area[at++];
         if (l == 0xff) {
             if (at + 2 > n) return false;
-            l = std::size_t{area[at]} << 8 | area[at + 1];
+            l = base::big<std::uint16_t>(area + at);
             at += 2;
         }
         if (l > n - at) return false;

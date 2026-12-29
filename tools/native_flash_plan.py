@@ -8,6 +8,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"backend"))
+from app.domain import strict_json
 from app.domain.flash_validation import program_places, validate_image
 
 TARGET = 'lilygo-tlora-pager-lr1121'
@@ -21,15 +22,6 @@ FILES = {'bootloader/bootloader.bin': 'bootloader.bin',
 BLANK_RECORD = 'ota_data_initial.bin'
 
 
-def unique(pairs):
-    result = {}
-    for k, v in pairs:
-        if k in result:
-            raise ValueError('Duplicate JSON key: ' + k)
-        result[k] = v
-    return result
-
-
 def regular(base, rel, limit):
     p = base / rel
     if p.resolve() != p or not p.is_file() or not 0 < p.stat().st_size <= limit:
@@ -40,7 +32,7 @@ def regular(base, rel, limit):
 def inspect(build, config):
     build = Path(build).resolve()
     raw = regular(build, 'flasher_args.json', 65536).read_text()
-    obj = json.loads(raw, object_pairs_hook=unique)
+    obj = strict_json.loads(raw)
     settings = obj['flash_settings']
     if set(settings) != {'flash_mode','flash_size','flash_freq'}:
         raise ValueError('Unexpected flash settings fields')

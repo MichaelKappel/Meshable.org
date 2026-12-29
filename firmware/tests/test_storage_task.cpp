@@ -5,49 +5,24 @@
 #include "../native-idf/main/idf_storage_dispatch.hpp"
 #include "../../simulator/storage_executor.hpp"
 #include "app/runtime.hpp"
-#include <condition_variable>
-#include <mutex>
 #include <thread>
 #include <cstdlib>
 #include <iostream>
 #include <fstream>
 #include <iterator>
 #include "check.hpp"
+#include "gate.hpp"
+#include "temp_folder.hpp"
+#include "shell_doubles.hpp"
 using namespace dualmesh;
 using namespace meshable;
 using namespace pager_app;
 using namespace pager_storage;
+using shell_doubles::Radio;
+using shell_doubles::Power;
+using shell_doubles::Alert;
+using meshable_test::Gate;
 namespace fs = std::filesystem;
-class Gate {
-public:
-    void arm() {
-        std::lock_guard<std::mutex> lock(m_);
-        armed_ = true;
-        entered_ = released_ = false;
-    }
-    void visit() {
-        std::unique_lock<std::mutex> lock(m_);
-        if (!armed_) return;
-        armed_ = false;
-        entered_ = true;
-        cv_.notify_all();
-        cv_.wait(lock, [&] { return released_; });
-    }
-    void wait() {
-        std::unique_lock<std::mutex> lock(m_);
-        CHECK(cv_.wait_for(lock, std::chrono::seconds(5), [&] { return entered_; }));
-    }
-    void release() {
-        std::lock_guard<std::mutex> lock(m_);
-        released_ = true;
-        cv_.notify_all();
-    }
-
-private:
-    std::mutex m_;
-    std::condition_variable cv_;
-    bool armed_{}, entered_{}, released_{};
-};
 template <class Port, class Blob>
 class GatedSlots final : public Port {
 public:
@@ -68,54 +43,9 @@ public:
 private:
     Port& inner_;
 };
-class Radio final : public IProtocol {
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    Error submit(const Message&) noexcept override { return Error::none; }
-    ServiceState service(DecodedMessage& d) noexcept override {
-        ++ticks;
-        if (!rx) return ServiceState::idle;
-        rx = false;
-        d.sender.assign("peer");
-        d.text.assign("during blocked write");
-        return ServiceState::received;
-    }
-    bool rx{};
-    unsigned ticks{};
-
-private:
-    Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
-class Alert final : public MessageAlert {
-public:
-    bool request(Network) noexcept override {
-        ++requests;
-        return true;
-    }
-    void set_muted(bool) noexcept override {}
-    void service() noexcept override { ++services; }
-    unsigned requests{}, services{};
-};
 int main() {
-    char tmp[] = "/tmp/meshable-task-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", old = base / "old";
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("task");
+    const fs::path &base = temporary.base, root = base / "state", old = base / "old";
     CHECK(fs::create_directory(root));
     simulator::MountedDirectory owner(root);
     CHECK(owner.ready());
@@ -126,7 +56,8 @@ int main() {
     GatedSlots<WorkspaceSlots, WorkspaceRecord> ws(work_slots);
     SdSettings prefs(ps);
     SdWorkspace disk(ws);
-    Radio mt(Network::meshtastic), mc(Network::meshcore);
+    Radio mt(Network::meshtastic, "during blocked write"),
+        mc(Network::meshcore, "during blocked write");
     MessagingService messages(mt, mc);
     Inbox inbox;
     Power power;
@@ -206,7 +137,7 @@ int main() {
     CHECK(runtime.tick(1).receive_error == Error::none);
     for (unsigned i = 2; i <= 100; ++i)
         runtime.tick(i);
-    CHECK(!c.awake() && alert.requests == 1 && alert.services == 100 && mc.ticks == 100 &&
+    CHECK(!c.awake() && alert.requests == 1 && alert.services == 100 && mc.services == 100 &&
           w.history_size() == 1 && c.workspace_changes_pending());
     ws.write_gate.release();
     const auto first_return = executor.wait_and_collect();
@@ -466,7 +397,7 @@ int main() {
         CHECK(!reviewed_executor.returned());
     }
     CHECK(review_inbox.pending() == 1 && review_alert.services == 100 &&
-          review_alert.requests == 0 && review_mc.ticks == 100);
+          review_alert.requests == 0 && review_mc.services == 100);
     review_gate.read_gate.release();
     const auto task_return = reviewed_executor.wait_and_collect();
     CHECK(task_return && task_return->ticket == ui_ticket && task_return->executed);

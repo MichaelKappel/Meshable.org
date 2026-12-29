@@ -12,7 +12,6 @@ for writing tests, not a gate: no threshold fails.
 """
 
 import argparse
-import gzip
 import json
 import os
 import re

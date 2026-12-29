@@ -324,6 +324,17 @@ void run(N& n, std::uint64_t& now, int steps) {
         }
     }
 }
+// One step of both, which hear what the other one sent in it.
+template <class NodeA, class RadioA, class NodeB, class RadioB>
+void side_by_side(NodeA& a, RadioA& ra, NodeB& b, RadioB& rb, std::uint64_t& now) {
+    const auto sa = ra.sent.size(), sb = rb.sent.size();
+    run(a, now, 1);
+    run(b, now, 1);
+    for (auto k = sa; k < ra.sent.size(); ++k)
+        rb.deliver(ra.sent[k]);
+    for (auto k = sb; k < rb.sent.size(); ++k)
+        ra.deliver(rb.sent[k]);
+}
 
 void meshtastic_stack() {
     Rng r{0xd1b54a32d192ed03ull};
@@ -340,13 +351,7 @@ void meshtastic_stack() {
         if (step == 50) REQUIRE(a.send_text(meshtastic::broadcast, "to everyone", 101, 1));
         if (step == 120) REQUIRE(a.send_text(0x55667788, "just for you", 102, 2));
         if (step == 200) REQUIRE(b.send_text(0x11223344, "and back", 103, 3));
-        const auto sa = ra.sent.size(), sb = rb.sent.size();
-        run(a, now, 1);
-        run(b, now, 1);
-        for (auto k = sa; k < ra.sent.size(); ++k)
-            rb.deliver(ra.sent[k]);
-        for (auto k = sb; k < rb.sent.size(); ++k)
-            ra.deliver(rb.sent[k]);
+        side_by_side(a, ra, b, rb, now);
     }
     std::vector<Bytes> pool = ra.sent;
     pool.insert(pool.end(), rb.sent.begin(), rb.sent.end());
@@ -448,13 +453,7 @@ void meshcore_stack() {
             REQUIRE(b.send_text(a.config().public_key, "direct hello", 2));
         if (step == 350 && a.find(b.config().public_key))
             REQUIRE(a.send_text(b.config().public_key, "direct back", 3));
-        const auto sa = ra.sent.size(), sb = rb.sent.size();
-        run(a, now, 1);
-        run(b, now, 1);
-        for (auto k = sa; k < ra.sent.size(); ++k)
-            rb.deliver(ra.sent[k]);
-        for (auto k = sb; k < rb.sent.size(); ++k)
-            ra.deliver(rb.sent[k]);
+        side_by_side(a, ra, b, rb, now);
     }
     std::vector<Bytes> pool = ra.sent;
     pool.insert(pool.end(), rb.sent.begin(), rb.sent.end());

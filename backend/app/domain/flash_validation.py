@@ -1,23 +1,15 @@
 """Untrusted compile-candidate validation; never grants release approval."""
 import hashlib
-import json
 import re
 import struct
+
+from app.domain import strict_json
 
 LIMIT = 16 * 1024 * 1024
 NAMES = ('bootloader.bin', 'partition-table.bin', 'meshable_native_probe.bin')
 CLASSIFICATION = 'compile-only; not approved for flashing'
 # ESP-IDF's kinds of program partition, and the two sectors of its record.
 FACTORY, OTA_0, RECORD_BYTES = 0x00, 0x10, 0x2000
-
-
-def unique(pairs):
-    obj = {}
-    for k, v in pairs:
-        if k in obj:
-            raise ValueError('Duplicate JSON key')
-        obj[k] = v
-    return obj
 
 
 def validate_image(data):
@@ -124,7 +116,7 @@ def unpack_candidate(raw):
     length = int.from_bytes(raw[:4], 'big')
     if not 0 < length <= 65536 or len(raw)<4+length:
         raise ValueError('Invalid plan length')
-    plan = json.loads(raw[4:4+length].decode('utf-8'), object_pairs_hook=unique)
+    plan = strict_json.loads(raw[4:4+length].decode('utf-8'))
     parts = plan_parts(plan)
     cursor = 4+length
     files = {}

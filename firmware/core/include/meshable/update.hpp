@@ -10,6 +10,7 @@
 // Before this, an update overwrote the only program: a pulled cable or a version
 // that could not start left a device that needed the installer to be used again.
 // The chip side of this is native-idf/main/idf_update.hpp.
+#include "meshable/base/text.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -100,8 +101,7 @@ private:
     // Digits and dots up to the board's name; empty when it is no version.
     static void copy(const char* from, char (&to)[version_size]) noexcept {
         std::size_t n = 0;
-        while (from && n + 1 < version_size &&
-               ((from[n] >= '0' && from[n] <= '9') || (n && from[n] == '.'))) {
+        while (from && n + 1 < version_size && (base::is_digit(from[n]) || (n && from[n] == '.'))) {
             to[n] = from[n];
             ++n;
         }

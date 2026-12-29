@@ -1,6 +1,7 @@
 #pragma once
 // The maps on a card as things to pass on (v0.1.258), and the names they get
 // on the way. A name from outside never becomes a path as it is.
+#include "meshable/base/text.hpp"
 #include "archive.hpp"
 #include <array>
 #include <cstdio>
@@ -23,14 +24,8 @@ struct Shelf {
 inline constexpr std::size_t title_max = 40;
 using Title = std::array<char, title_max + 1>;
 
-inline char lower(char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-}
-inline bool same_words(const char* a, const char* b) noexcept {
-    for (; *a && lower(*a) == lower(*b); ++a, ++b) {
-    }
-    return !*a && !*b;
-}
+using base::lower;
+using base::same_words;
 inline bool ends_so(const char* name, const char* end) noexcept {
     const auto n = std::strlen(name), m = std::strlen(end);
     return n >= m && same_words(name + (n - m), end);
@@ -39,20 +34,16 @@ inline bool ends_so(const char* name, const char* end) noexcept {
 // A file name made harmless: letters, digits and a few signs, no way out of
 // its folder, not hidden, without its ending. `web`: %20 stands for a blank.
 inline Title harmless(const char* in, bool web = false) noexcept {
-    const auto digit = [](char c) noexcept {
-        c = lower(c);
-        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-    };
+    using base::hex_digit;
     char all[file_name_max * 3 + 1];
     std::size_t n = 0;
     for (; *in && n + 1 < sizeof all; ++in) {
         char c = *in;
-        if (web && c == '%' && digit(in[1]) >= 0 && digit(in[2]) >= 0) {
-            c = static_cast<char>(digit(in[1]) * 16 + digit(in[2]));
+        if (web && c == '%' && hex_digit(in[1]) >= 0 && hex_digit(in[2]) >= 0) {
+            c = static_cast<char>(hex_digit(in[1]) * 16 + hex_digit(in[2]));
             in += 2;
         }
-        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                           (c >= '0' && c <= '9') || (c && std::strchr("-_()+,", c));
+        const bool plain = base::is_word(c) || (c && std::strchr("-_()+,", c));
         if (!plain && c != ' ' && c != '.') c = '_';
         if (!n && (c == ' ' || c == '.')) continue;
         all[n++] = c;

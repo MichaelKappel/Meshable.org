@@ -13,8 +13,8 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 from app.deployment import FIXED, ROOT_LOADER_SHA256
-from hosted_update_preflight import (Blocked, digest, valid_source, parse_inventory,
-    parse_sums, inspect_archives, preflight)
+from hosted_update_preflight import (Blocked, digest, valid_source, inspect_archives,
+    preflight)
 from package import APACHE_RULE
 
 

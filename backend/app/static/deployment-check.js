@@ -4,11 +4,11 @@ const DeploymentCheck = (() => {
   const limit = 131072;
   const hex = /^[a-f0-9]{64}$/;
   const version = /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
-  const fixed = ['.htaccess','DEPLOY.md','START-HERE.md','passenger_wsgi.py','requirements.txt','review_candidate.py','run.py','setup_admin.py','setup_diagnostics.py','verify_deployment.py','source_bootstrap.py','run_attached_probe.py','run_hosted_native.py'];
-  const panelEntries = ['run_sdk_setup.py', 'run_sdk_recovery.py', 'run_firmware_build.py', 'run_verify_site.py'];
-  const inspectionEntries = ['run_inspection_recovery.py'];
-  const brandAssets = ['app/static/esptool-js-licenses.txt','app/static/meshable-logo.png','app/static/favicon-16.png','app/static/favicon-32.png','app/static/meshable-hero.webp',...['pager-welcome','pager-contacts','pager-chat','pager-pairing','pager-network','pager-passed-on','pager-unreadable','pager-code','pager-sound','pager-private','pager-invite','pager-device-tools','deck-contacts','deck-network','deck-chat','deck-sound','deck-join','deck-code','deck-private-chat','pager-way','deck-way','pager-channel','deck-channel-invitation','deck-kept','pager-delete','pager-time','pager-time-zone','deck-days','pager-check','pager-check-keys','deck-check-touch','pager-places','pager-sharing','deck-person','pager-map','deck-map','deck-places','pager-point','pager-map-giving','pager-maps','deck-map-coming','pager-map-continent','pager-map-missing','deck-streets','pager-streets','deck-streets-coming','pager-route','deck-route-back','pager-route-map','deck-route-astray','pager-map-asked','deck-map-for-them'].map(n=>'app/static/screen-'+n+'.png')];
-  const required = [...fixed.filter(name=>name!=='source_bootstrap.py'&&name!=='run_attached_probe.py'&&name!=='run_hosted_native.py'),'app/interfaces/http.py'];
+  const fixed = ['.htaccess','DEPLOY.md','START-HERE.md','passenger_wsgi.py','requirements.txt','review_candidate.py','run.py','setup_admin.py','setup_diagnostics.py','verify_deployment.py'];
+  // Entry points that came later: from which 0.1.N on a manifest must name them.
+  const later = [[160,'source_bootstrap.py'],[180,'run_attached_probe.py'],[182,'run_hosted_native.py'],[185,'run_sdk_setup.py'],[185,'run_sdk_recovery.py'],[185,'run_firmware_build.py'],[185,'run_verify_site.py'],[187,'run_inspection_recovery.py']];
+  const pictures = /^app\/static\/(?:esptool-js-licenses\.txt|(?:meshable-logo|favicon-16|favicon-32|screen-[a-z0-9-]+)\.png|meshable-hero\.webp)$/;
+  const required = [...fixed,'app/interfaces/http.py'];
   function object(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function keys(v, names) { return object(v) && Object.keys(v).sort().join('|') === names.slice().sort().join('|'); }
   function parse(text) {
@@ -22,16 +22,10 @@ const DeploymentCheck = (() => {
     if (!keys(expected,['schema','project_version','build_id','files']) || expected.schema !== 1 || !validVersion(expected.project_version) || !validHash(expected.build_id) || !object(expected.files)) throw new Error('Expected input must be a schema 1 DEPLOYMENT-ID.txt manifest.');
     const names = Object.keys(expected.files).sort();
     const [major,minor,patch] = expected.project_version.split('.').map(Number);
-    const requiresBootstrap = major > 0 || minor > 1 || (minor === 1 && patch >= 160);
-    const requiresAttached = major > 0 || minor > 1 || (minor === 1 && patch >= 180);
-    const requiresHosted = major > 0 || minor > 1 || (minor === 1 && patch >= 182);
-    const requiresPanel = major > 0 || minor > 1 || (minor === 1 && patch >= 185);
-    const requiresInspection = major > 0 || minor > 1 || (minor === 1 && patch >= 187);
-    if (requiresInspection && !inspectionEntries.every(name => Object.hasOwn(expected.files,name))) throw new Error('Expected manifest file inventory is incomplete for inspection recovery.');
-    if (requiresPanel && !panelEntries.every(name => Object.hasOwn(expected.files,name))) throw new Error('Expected manifest file inventory is incomplete for panel entries.');
-    if ((requiresHosted && !Object.hasOwn(expected.files,'run_hosted_native.py')) || (requiresAttached && !Object.hasOwn(expected.files,'run_attached_probe.py')) || names.length > 512 || !required.every(name => Object.hasOwn(expected.files,name)) || (requiresBootstrap && !Object.hasOwn(expected.files,'source_bootstrap.py'))) throw new Error('Expected manifest file inventory is incomplete or too large.');
+    const must = [...required, ...later.filter(([since]) => major > 0 || minor > 1 || (minor === 1 && patch >= since)).map(([,name]) => name)];
+    if (names.length > 512 || !must.every(name => Object.hasOwn(expected.files,name))) throw new Error('Expected manifest file inventory is incomplete or too large.');
     for (const name of names) {
-      const safe = name.length <= 240 && (fixed.includes(name) || panelEntries.includes(name) || inspectionEntries.includes(name) || brandAssets.includes(name) || /^app\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(py|html|css|js)$/.test(name));
+      const safe = name.length <= 240 && (fixed.includes(name) || later.some(([,entry]) => entry === name) || pictures.test(name) || /^app\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(py|html|css|js)$/.test(name));
       if (!safe || !validHash(expected.files[name])) throw new Error('Expected manifest contains an invalid path or hash.');
     }
     // ASCII path allowlist makes Python sort_keys compact serialization byte-identical.
@@ -72,31 +66,34 @@ const DeploymentCheck = (() => {
     if (!parts.every(validHash) || parts[0]===parts[1] || !validHash(manifest)) throw new Error('Both distinct archive digests and the combined manifest digest are required.');
     return {release,parts,manifest};
   }
+  function fits(file, limit) { return Boolean(file) && Number.isSafeInteger(file.size) && file.size>=1 && file.size<=limit; }
+  async function wholeFile(file, message) {
+    const bytes=await file.arrayBuffer();
+    if (bytes.byteLength!==file.size) throw new Error(message);
+    return bytes;
+  }
   async function checkArchivePair(checksums, files, manifest, digestBytes) {
     const expected=parseChecksums(checksums);
     if (expected.parts.length===1) {
       if (!Array.isArray(files) || files.length!==1 || manifest)
         throw new Error('Select one full ZIP and leave the split manifest empty.');
       const file=files[0];
-      if (!file || !Number.isSafeInteger(file.size) || file.size<1 || file.size>archiveLimit)
+      if (!fits(file,archiveLimit))
         throw new Error('Select a full ZIP no larger than 64 MiB.');
-      const bytes=await file.arrayBuffer();
-      if (bytes.byteLength!==file.size || await digestBytes(bytes)!==expected.parts[0])
-        throw new Error('Full archive digest mismatch. Do not extract or deploy.');
+      const mismatch='Full archive digest mismatch. Do not extract or deploy.';
+      if (await digestBytes(await wholeFile(file,mismatch))!==expected.parts[0]) throw new Error(mismatch);
       return {release:expected.release,parts:1,manifest:false};
     }
-    if (!Array.isArray(files) || files.length!==2 || files.some(f=>!f || !Number.isSafeInteger(f.size) || f.size<1 || f.size>archiveLimit)) throw new Error('Select exactly two ZIP files, each no larger than 64 MiB.');
-    if (!manifest || !Number.isSafeInteger(manifest.size) || manifest.size<1 || manifest.size>4*1024*1024) throw new Error('Select the combined file manifest (4 MiB maximum).');
+    if (!Array.isArray(files) || files.length!==2 || files.some(f=>!fits(f,archiveLimit))) throw new Error('Select exactly two ZIP files, each no larger than 64 MiB.');
+    if (!fits(manifest,4*1024*1024)) throw new Error('Select the combined file manifest (4 MiB maximum).');
     const match=[];
     for (const f of files) {
-      const bytes=await f.arrayBuffer();
-      if (bytes.byteLength!==f.size) throw new Error('Selected archive changed or could not be read.');
-      const part=expected.parts.indexOf(await digestBytes(bytes));
+      const part=expected.parts.indexOf(await digestBytes(await wholeFile(f,'Selected archive changed or could not be read.')));
       if (part<0 || match.includes(part)) throw new Error('Archive bytes do not match both distinct release parts. Do not extract or deploy.');
       match.push(part);
     }
-    const manifestBytes=await manifest.arrayBuffer();
-    if (manifestBytes.byteLength!==manifest.size || await digestBytes(manifestBytes)!==expected.manifest) throw new Error('Combined file manifest digest does not match. Do not deploy.');
+    const other='Combined file manifest digest does not match. Do not deploy.';
+    if (await digestBytes(await wholeFile(manifest,other))!==expected.manifest) throw new Error(other);
     return {release:expected.release,parts:2,manifest:true};
   }
   function mountPair(doc,digestBytes) {
@@ -111,9 +108,8 @@ const DeploymentCheck = (() => {
       invalidate();const ticket=revision;result.textContent='Computing local SHA-256 checksums…';
       const list=sums.files[0], selected=Array.from(archives.files), combined=manifest.files[0];
       try{
-        if(!list || !Number.isSafeInteger(list.size) || list.size<1 || list.size>checksumLimit)throw new Error('Select the trusted release SHA256SUMS file (16 KiB maximum).');
-        const checksumBytes=await list.arrayBuffer();
-        if(checksumBytes.byteLength!==list.size)throw new Error('Checksum list changed or could not be read.');
+        if(!fits(list,checksumLimit))throw new Error('Select the trusted release SHA256SUMS file (16 KiB maximum).');
+        const checksumBytes=await wholeFile(list,'Checksum list changed or could not be read.');
         const text=new TextDecoder('utf-8',{fatal:true}).decode(checksumBytes);
         const checksumDigest=await digestBytes(checksumBytes);
         if(ticket!==revision)return;

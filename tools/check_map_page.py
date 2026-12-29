@@ -18,18 +18,15 @@ import base64
 import gzip
 import json
 import math
-import os
 import re
-import runpy
-import shutil
 import struct
 import subprocess
 import sys
 import time
 import zlib
 from pathlib import Path
-from threading import Thread
-from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+from site_browser import application, visit
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = "https://tiles.openfreemap.org/"
@@ -39,11 +36,6 @@ const {town} = require(process.argv[1]);
 require('node:readline').createInterface({input: process.stdin}).on('line', l =>
   console.log(town(...JSON.parse(l)).toString('base64')));
 """
-
-
-class Quiet(WSGIRequestHandler):
-    def log_message(self, *_):
-        pass
 
 
 class Service:
@@ -405,28 +397,19 @@ def main(argv=None):
     parser.add_argument("--pictures", type=Path, help="directory for a picture of the page and the file")
     parser.add_argument("--fixture", action="store_true", help="also write firmware/tests/town_map.hpp")
     args = parser.parse_args(argv)
-    from playwright.sync_api import sync_playwright
-
     if args.pictures:
         args.pictures.mkdir(parents=True, exist_ok=True)
-    application = runpy.run_path(str(ROOT / "backend/passenger_wsgi.py"))["application"]
     service = Service()
-    with make_server("127.0.0.1", 0, application, handler_class=Quiet) as server, sync_playwright() as p:
-        Thread(target=server.serve_forever, daemon=True).start()
-        executable = os.environ.get("CHROMIUM_PATH") or shutil.which("chromium") or shutil.which("google-chrome")
-        browser = p.chromium.launch(**({"executable_path": executable} if executable else {}))
-        try:
+    try:
+        with visit(application()) as (browser, url):
             page = browser.new_page(viewport={"width": 1100, "height": 900})
             page.route(SERVICE + "**", service.answer)
-            found = check(page, service, f"http://127.0.0.1:{server.server_port}", args.pictures)
-            found += check_cards(browser.new_context(viewport={"width": 1100, "height": 900}),
-                                 f"http://127.0.0.1:{server.server_port}", args.pictures)
+            found = check(page, service, url, args.pictures)
+            found += check_cards(browser.new_context(viewport={"width": 1100, "height": 900}), url, args.pictures)
             if args.fixture:
                 write_fixture(page, service)
-        finally:
-            browser.close()
-            server.shutdown()
-            service.node.kill()
+    finally:
+        service.node.kill()
     for problem in found:
         print(f"/maps: {problem}")
     print("a map made in the browser: " + (f"{len(found)} problems" if found else "nothing wrong"))

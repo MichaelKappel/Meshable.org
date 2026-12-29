@@ -205,24 +205,12 @@ protected:
                      Wrapped& out) noexcept {
         char lines[bubble_rows][bubble_cols + 1]{};
         std::size_t nl = 0, widest = 0;
-        while (*t && nl < bubble_rows) {
-            while (*t == ' ')
-                ++t;
-            if (!*t) break;
-            const std::size_t len = std::strlen(t);
-            std::size_t take = len;
-            if (len > bubble_cols) {
-                take = bubble_cols;
-                while (take > 0 && t[take] != ' ')
-                    --take;
-                if (take == 0) take = bubble_cols;
-            }
-            std::memcpy(lines[nl], t, take);
-            lines[nl][take] = 0;
-            widest = take > widest ? take : widest;
-            ++nl;
-            t += take;
-        }
+        ui::wrap(t, bubble_cols, [&](const char* line) noexcept {
+            if (nl == bubble_rows) return false;
+            fit(lines[nl++], sizeof lines[0], "%s", line);
+            widest = std::max(widest, std::strlen(line));
+            return true;
+        });
         if (!nl) nl = 1;
         const bool mine = e.direction == Direction::outgoing;
         char mark[24];

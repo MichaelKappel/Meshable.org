@@ -2,6 +2,7 @@
 // What a web server says (v0.1.259), as it comes in, piece by piece: the few
 // lines of its head that matter, then the body, of a length that is known or in
 // chunks. Behind one answer the next may begin on the same connection.
+#include "meshable/base/text.hpp"
 #include "shelf.hpp"
 
 namespace meshable::map {
@@ -53,16 +54,13 @@ public:
 private:
     bool in_body() const noexcept { return left_ != 0; }
     static std::uint32_t number(const char* t) noexcept {
-        std::uint64_t v = 0;
-        for (; *t >= '0' && *t <= '9' && v < 0xffffffffu; ++t)
-            v = v * 10 + static_cast<unsigned>(*t - '0');
-        return static_cast<std::uint32_t>(std::min<std::uint64_t>(v, 0xffffffffu));
+        return static_cast<std::uint32_t>(std::min<std::uint64_t>(base::read_number(t), ~0u));
     }
     // The value of the line if it is this one, or null.
     const char* is(const char* name) const noexcept {
         const char* t = line_;
         for (; *name; ++name, ++t)
-            if (lower(*t) != *name) return nullptr;
+            if (base::lower(*t) != *name) return nullptr;
         if (*t++ != ':') return nullptr;
         while (*t == ' ' || *t == '\t')
             ++t;
@@ -71,7 +69,7 @@ private:
     static bool has(const char* text, const char* word) noexcept {
         for (; *text; ++text) {
             const char *a = text, *b = word;
-            while (*b && lower(*a) == *b)
+            while (*b && base::lower(*a) == *b)
                 ++a, ++b;
             if (!*b) return true;
         }
@@ -107,10 +105,7 @@ private:
                 std::uint32_t v = 0;
                 const char* t = line_;
                 for (;; ++t) {
-                    const char c = lower(*t);
-                    const int d = c >= '0' && c <= '9'   ? c - '0'
-                                  : c >= 'a' && c <= 'f' ? c - 'a' + 10
-                                                         : -1;
+                    const int d = base::hex_digit(*t);
                     if (d < 0 || v >> 27) break;
                     v = v << 4 | static_cast<unsigned>(d);
                 }

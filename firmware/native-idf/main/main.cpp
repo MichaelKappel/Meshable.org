@@ -7,86 +7,29 @@
 #error "T-Deck Plus requires ESP32-S3, octal PSRAM, 16MB and ESP-IDF 5.5.6"
 #endif
 #include "idf_tdeck_plus.hpp"
-#include "idf_bluetooth.hpp"
-#include "idf_contact_store.hpp"
-#include "idf_worker.hpp"
-#include "idf_boot.hpp"
-#include "idf_check.hpp"
-#include "idf_gps.hpp"
-#include "idf_outer.hpp"
+#include "idf_device.hpp"
 #include "idf_random.hpp"
-#include "idf_wifi.hpp"
-#include "meshable/map/mover.hpp"
+#include "idf_sx1262.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(42);
 extern "C" void app_main() {
     (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
     ESP_LOGI("meshable", "Offline runtime: %s", "MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
-    // Contacts: NVS-backed record, the NimBLE link and Meshtastic LoRa.
-    static meshable::native_bt::IdfContactStore contacts_store;
-    // v0.1.236: an SD card carries a whole identity; without one the base
-    // identity in NVS is used. The card service feeds this store.
-    static auto& identity_store =
-        meshable::native_memory::outer<meshable::contacts::IdentityStore>(contacts_store);
-    static meshable::native_bt::IdfBluetooth bluetooth;
-    static auto& contacts_app = meshable::native_memory::outer<meshable::contacts::App>(
-        bluetooth, identity_store, meshable::contacts::Model::tdeck_plus,
-        meshable::firmware_version, meshable::contacts::deck_keys);
-    contacts_app.set_first_run_setup(true);
-    if (!contacts_store.open())
-        ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
-    static meshable::deck::Session session(&contacts_app);
-    session.attach_identity(&identity_store);
-    static auto& maps = meshable::native_memory::outer<meshable::map::Viewer>();
-    session.attach_viewer(&maps);
-    contacts_app.attach_places(&maps);
-    // Maps for others and from them (v0.1.258): Wi-Fi is on only meanwhile.
-    static meshable::native_wifi::IdfWifi wifi;
-    static auto& passing = meshable::native_memory::outer<meshable::map::Passing>();
-    passing.mover.attach(&wifi, &passing.share, &passing.streets);
-    static meshable::map::MapLog map_log(
-        [](const char* line) { ESP_LOGI("meshable_maps", "%s", line); });
-    session.attach_maps(&passing, &map_log);
-    contacts_app.attach_passing(&passing, &contacts_store);
-    // The way its owner walks, and back again (v0.1.260): only here and on the card.
-    static auto& way = meshable::native_memory::outer<meshable::places::Way>();
-    static auto& ways = meshable::native_memory::outer<meshable::places::WayKeeper>();
-    ways.attach(&way);
-    session.attach_ways(&ways);
-    contacts_app.attach_ways(&ways);
-    static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
-    session.attach_settings(&device_settings);
-    static meshable::native_restart::Boot boot(contacts_app);
-    boot.begin();
-    // The time (v0.1.253): from the installer page over USB, or from the GPS
-    // receiver, whose words arrive on GPIO 44; the place too, while a page or a
-    // sharing needs it (v0.1.255).
-    static meshable::native_clock::IdfGps gps(44);
-    static meshable::native_clock::IdfTime device_time(contacts_app, contacts_store, nullptr, &gps);
-    device_time.begin();
-    // What works on this device, for the screen and the installer page (v0.1.254).
-    static meshable::native_check::IdfCheck device_check(contacts_app, "T-Deck Plus");
-    // Meshtastic LoRa on the SX1262 (experimental). The radio stays in reset
-    // until the user has chosen a region; no NFC reader on this device.
-    static meshable::native_radio::IdfSx1262 lora_radio(session,
-                                                        meshable::native_radio::tdeck_sx1262);
-    static auto& lora_node = meshable::native_memory::outer<meshable::mesh::Node>(lora_radio);
-    contacts_app.attach_lora(&lora_node);
-    // v0.1.232: MeshCore on the same radio; one network runs at a time.
-    static auto& core_node = meshable::native_memory::outer<meshable::mesh::CoreNode>(lora_radio);
-    contacts_app.attach_meshcore(&core_node);
-    // v0.1.235: X25519 and Ed25519 on the second core, off the UI loop.
-    static meshable::native_worker::IdfWorker crypto_worker;  // started after the identity line
-    contacts_app.attach_worker(crypto_worker);
-    lora_node.attach_worker(crypto_worker);
-    core_node.attach_worker(crypto_worker);
+    using namespace meshable;
+    static native_device::Contacts contacts(meshable::contacts::Model::tdeck_plus,
+                                            meshable::contacts::deck_keys);
+    contacts.open();
+    static deck::Session session(&contacts.app);
+    // LoRa on the SX1262 (experimental); no NFC reader and no clock chip.
+    static native_device::Device<native_radio::IdfSx1262> device(
+        contacts, session, {"T-Deck Plus", 44, nullptr, nullptr}, native_radio::tdeck_sx1262);
+    device.begin();
+    device.begin_time();
     if (session.start()) {
         ESP_LOGI("meshable", "Meshable display ready: %s", "T-Deck Plus");
-        (void)crypto_worker.start();  // jobs before this run inline
+        device.start_worker();
         while (session.step()) {
-            boot.step(session.visible());
-            device_time.step();
-            device_check.step(boot, device_time,
-                              [&](meshable::checks::Report& r) { session.facts(r); });
+            device.step(session.visible(),
+                        [&](checks::Report& r, const auto&) { session.facts(r); });
             vTaskDelay(pdMS_TO_TICKS(20) + 1);
         }
     }
@@ -116,17 +59,8 @@ extern "C" void app_main() {
 #include "idf_prepared_sd_platform.hpp"
 #include "idf_mounted_fat.hpp"
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
-#include "idf_bluetooth.hpp"
-#include "idf_boot.hpp"
-#include "idf_check.hpp"
-#include "idf_contact_store.hpp"
-#include "idf_gps.hpp"
-#include "idf_outer.hpp"
+#include "idf_device.hpp"
 #include "idf_random.hpp"
-#include "idf_time.hpp"
-#include "idf_wifi.hpp"
-#include "meshable/map/mover.hpp"
-#include "meshable/version.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(meshable::pager_board::display_bl, meshable::pager_board::keyboard_bl);
 #endif
 #ifdef MESHABLE_NATIVE_CRYPTO_PROBE
@@ -243,85 +177,38 @@ bool detached_interfaces() noexcept {
 extern "C" void app_main() {
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
     (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
+    using namespace meshable;
     using namespace meshable::native_pager;
     // Actual stock runtime, not a synthetic probe. Large graph remains static.
-    // Identity on the SD card when one is in (v0.1.236), else in internal NVS;
-    // Bluetooth bonds stay in NVS.
     // Bluetooth LE only when the user turns it on; LoRa after region setup; the
     // speaker only while a chime plays.
     // PMIC configured first.
     static StockPagerCommissioning stock;
-    static meshable::native_bt::IdfContactStore contacts_store;
-    // v0.1.236: an SD card carries a whole identity; without one the base
-    // identity in NVS is used. The card service feeds this store.
-    static auto& identity_store =
-        meshable::native_memory::outer<meshable::contacts::IdentityStore>(contacts_store);
-    static meshable::native_bt::IdfBluetooth bluetooth;
-    static auto& contacts_app = meshable::native_memory::outer<meshable::contacts::App>(
-        bluetooth, identity_store, meshable::contacts::Model::pager, meshable::firmware_version,
-        meshable::contacts::pager_keys);
-    static IdfPagerSession session(stock, &contacts_app);
-    session.board().attach_identity(&identity_store);
-    static auto& maps = meshable::native_memory::outer<meshable::map::Viewer>();
-    session.board().attach_viewer(&maps);
-    contacts_app.attach_places(&maps);
-    // Maps for others and from them (v0.1.258): Wi-Fi is on only meanwhile.
-    static meshable::native_wifi::IdfWifi wifi;
-    static auto& passing = meshable::native_memory::outer<meshable::map::Passing>();
-    passing.mover.attach(&wifi, &passing.share, &passing.streets);
-    static meshable::map::MapLog map_log(
-        [](const char* line) { ESP_LOGI("meshable_maps", "%s", line); });
-    session.board().attach_maps(&passing, &map_log);
-    contacts_app.attach_passing(&passing, &contacts_store);
-    // The way its owner walks, and back again (v0.1.260): only here and on the card.
-    static auto& way = meshable::native_memory::outer<meshable::places::Way>();
-    static auto& ways = meshable::native_memory::outer<meshable::places::WayKeeper>();
-    ways.attach(&way);
-    session.board().attach_ways(&ways);
-    contacts_app.attach_ways(&ways);
-    static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
-    session.board().attach_settings(&device_settings);
-    // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay
-    // unpowered until the contacts app needs them; LoRa transmits only once
-    // the user has chosen a region and only when sending a message, an
-    // acknowledgement or this device's node info.
-    // LR1121 or SX1262 edition, chosen by a chip check on the first LoRa start.
-    static meshable::native_radio::IdfPagerRadio lora_radio(session.board());
-    static auto& lora_node = meshable::native_memory::outer<meshable::mesh::Node>(lora_radio);
-    // v0.1.232: MeshCore, one network at a time
-    static auto& core_node = meshable::native_memory::outer<meshable::mesh::CoreNode>(lora_radio);
-    static meshable::native_nfc::IdfSt25r3916 nfc_reader(session.board());
-    contacts_app.attach_lora(&lora_node);
-    contacts_app.attach_meshcore(&core_node);
-    contacts_app.attach_nfc(&nfc_reader);
-    // v0.1.235: X25519 and Ed25519 on the second core, off the UI loop (the
-    // Pager's input checks stop it after a 100 ms gap in the loop).
-    static meshable::native_worker::IdfWorker crypto_worker;  // started after the identity line
-    contacts_app.attach_worker(crypto_worker);
-    lora_node.attach_worker(crypto_worker);
-    core_node.attach_worker(crypto_worker);
-    contacts_app.set_first_run_setup(true);
+    static native_device::Contacts contacts(meshable::contacts::Model::pager,
+                                            meshable::contacts::pager_keys);
+    static IdfPagerSession session(stock, &contacts.app);
+    static auto& board = session.board();
+    // The radio is an LR1121 or an SX1262, told apart by a chip check on the
+    // first LoRa start. It transmits only once the user has chosen a region and
+    // only for a message, an acknowledgement or this device's node info. The GPS
+    // receiver has power only while the time or the place is wanted.
+    static native_device::Device<native_radio::IdfPagerRadio> device(
+        contacts, board, {"T-LoRa Pager", pager_board::gnss_rx, &board, &board});
+    // Join tags: unpowered until the app needs the reader.
+    static native_nfc::IdfSt25r3916 nfc_reader(board);
+    contacts.app.attach_nfc(&nfc_reader);
     // v0.1.218: Meshable messaging is the front door. The device shell (power,
     // diagnostics, SD notes, energy saver) is one item away as "Device tools";
     // its Home row "B: Contacts and LoRa" comes back.
-    contacts_app.set_extra("Device tools");
-    contacts_app.show();
+    contacts.app.set_extra("Device tools");
+    contacts.app.show();
     // Identify this offline application in both the image and USB boot log.
     ESP_LOGI("meshable", "Pager offline runtime: %s",
              "MESHABLE_PAGER_RUNTIME_LR1121_EXPERIMENTAL_V1");
-    static meshable::native_restart::Boot boot(contacts_app);
-    boot.begin();
-    (void)crypto_worker.start();  // jobs before this run inline
-    if (!contacts_store.open())
-        ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
-    // What works on this device, for the screen and the installer page (v0.1.254).
-    static meshable::native_check::IdfCheck device_check(contacts_app, "T-LoRa Pager");
-    // The time (v0.1.253): kept by the clock chip, set by the installer page
-    // over USB, a device nearby or by hand. The GPS receiver, whose words arrive
-    // on GPIO 4, has power only while a page or a sharing needs the place (v0.1.255).
-    static meshable::native_clock::IdfGps gps(meshable::pager_board::gnss_rx, &session.board());
-    static meshable::native_clock::IdfTime device_time(contacts_app, contacts_store,
-                                                       &session.board(), &gps);
+    device.begin();
+    // Before the session: its input checks stop it after a 100 ms gap in the loop.
+    device.start_worker();
+    contacts.open();
     const auto report_fault = [](IdfPagerRuntime::Fault fault) {
         using F = IdfPagerRuntime::Fault;
         const char* reason = "board initialization or retirement";
@@ -358,17 +245,15 @@ extern "C" void app_main() {
     }
     ESP_LOGI("meshable", "Pager offline runtime: %s",
              "session started; waiting for power and input");
-    device_time.begin();  // the chip's bus is up now
+    device.begin_time();  // the chip's bus is up now
     bool announced = false;
     while (session.step() == IdfPagerSession::State::running) {
         if (!announced && session.visible()) {
             ESP_LOGI("meshable", "Meshable display ready: %s", "Pager");
             announced = true;
         }
-        boot.step(announced);
-        device_time.step();
-        device_check.step(boot, device_time, [&](meshable::checks::Report& r) {
-            session.facts(r, device_time.chip());
+        device.step(announced, [&](checks::Report& r, const native_clock::IdfTime& time) {
+            session.facts(r, time.chip());
         });
         vTaskDelay(1);
     }

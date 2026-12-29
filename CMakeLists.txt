@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.260 LANGUAGES CXX)
+project(Meshable VERSION 0.1.262 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -72,6 +72,7 @@ target_link_libraries(meshable_pager_simulator PRIVATE dualmesh_core Threads::Th
 function(meshable_add_test name target)
   cmake_parse_arguments(T "" "" "SOURCES;INCLUDES;LIBS;DEFINITIONS;WARNINGS" ${ARGN})
   add_executable(${target} ${T_SOURCES})
+  target_include_directories(${target} PRIVATE firmware/core/include)
   if(T_INCLUDES)
     target_include_directories(${target} PRIVATE ${T_INCLUDES})
   endif()
@@ -122,7 +123,7 @@ if(BUILD_TESTING)
     # Threads and sockets of this computer instead of the SDK's (v0.1.258).
     meshable_add_test(idf_wifi_threads test_idf_wifi
       SOURCES firmware/tests/test_idf_wifi.cpp
-      INCLUDES firmware/tests/wifi_stub firmware/core/include firmware/tests
+      INCLUDES firmware/tests/wifi_stub  firmware/tests
       LIBS Threads::Threads)
     set_tests_properties(idf_wifi_threads PROPERTIES TIMEOUT 120)
     add_executable(test_continent firmware/tests/test_continent.cpp)
@@ -154,7 +155,7 @@ if(BUILD_TESTING)
   # Contacts: card/message/storage codecs, radio settings, chat log, two
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
-  foreach(contacts_test test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
+  foreach(contacts_test test_base test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
                       test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_places test_meeting test_map test_streets test_street_loader test_share test_mover test_missing_maps test_way test_way_file test_way_home test_ask_for_map test_upgrade test_long_run)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
@@ -179,6 +180,7 @@ if(BUILD_TESTING)
   # Private networks, invitations and proven deliveries (v0.1.247).
   add_test(NAME invitation_contract COMMAND test_invitations)
   # Passing messages on, on a channel with airtime and collisions (v0.1.248).
+  add_test(NAME base_contract COMMAND test_base)
   add_test(NAME mesh_relay_contract COMMAND test_mesh_relay)
   add_test(NAME core_relay_contract COMMAND test_core_relay)
   add_test(NAME passing_on_devices COMMAND test_passing_on)
@@ -227,6 +229,14 @@ if(BUILD_TESTING)
     target_compile_options(meshable_ui_gallery PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow)
   endif()
   add_test(NAME ui_gallery_smoke COMMAND meshable_ui_gallery ${CMAKE_CURRENT_BINARY_DIR}/ui_gallery 1)
+  # The bad-input search is built with every change, not only when it runs.
+  if(NOT MSVC)
+    add_executable(meshable_bad_input tools/fuzz/engine.cpp tools/fuzz/targets.cpp)
+    target_include_directories(meshable_bad_input PRIVATE firmware/core/include firmware/tests)
+    target_compile_options(meshable_bad_input PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME bad_input_builds COMMAND meshable_bad_input)
+    set_tests_properties(bad_input_builds PROPERTIES PASS_REGULAR_EXPRESSION "meshcore-device")
+  endif()
   # The website's device screenshots must match what the renderer draws.
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
@@ -353,11 +363,11 @@ if(BUILD_TESTING AND UNIX)
   # v0.1.241: radio drivers against simulated chips.
   meshable_add_test(idf_sx1262_simulated_chip test_idf_sx1262
     SOURCES firmware/tests/test_idf_sx1262.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+    INCLUDES firmware/tests/idf_stub  firmware/boards/lilygo/tlora-pager-lr1121)
   # v0.1.241: random input through the whole contacts app on three devices.
   meshable_add_test(app_monkey test_app_monkey
     SOURCES firmware/tests/test_app_monkey.cpp
-    INCLUDES firmware/core/include firmware/tests
+    INCLUDES firmware/tests
     DEFINITIONS MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
   # v0.1.243: random input through every screen and review of the Pager shell.
   meshable_add_test(pager_monkey test_pager_monkey
@@ -367,45 +377,45 @@ if(BUILD_TESTING AND UNIX)
   # v0.1.241: deterministic mutation fuzzing of every decoder of untrusted bytes.
   meshable_add_test(decoder_fuzz test_decoder_fuzz
     SOURCES firmware/tests/test_decoder_fuzz.cpp
-    INCLUDES firmware/core/include firmware/tests)
+    INCLUDES firmware/tests)
   meshable_add_test(idf_lr1121_simulated_chip test_idf_lr1121
     SOURCES firmware/tests/test_idf_lr1121.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+    INCLUDES firmware/tests/idf_stub  firmware/boards/lilygo/tlora-pager-lr1121)
   # v0.1.242: the NFC reader against a simulated chip and tag.
   meshable_add_test(idf_st25r3916_simulated_chip test_idf_st25r3916
     SOURCES firmware/tests/test_idf_st25r3916.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+    INCLUDES firmware/tests/idf_stub  firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(bq25896_decode test_bq25896
     SOURCES firmware/tests/test_bq25896.cpp
     INCLUDES firmware/boards/lilygo/tlora-pager-lr1121 firmware/tests)
   # v0.1.243: the real NimBLE adapter against a NimBLE stand-in.
   meshable_add_test(idf_bluetooth_link test_idf_bluetooth
     SOURCES firmware/tests/test_idf_bluetooth.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include
+    INCLUDES firmware/tests/idf_stub
     LIBS Threads::Threads)
   meshable_add_test(idf_worker_threads test_idf_worker
     SOURCES firmware/tests/test_idf_worker.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include
+    INCLUDES firmware/tests/idf_stub
     LIBS Threads::Threads)
   meshable_add_test(idf_contact_store_nvs test_idf_contact_store
     SOURCES firmware/tests/test_idf_contact_store.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include
+    INCLUDES firmware/tests/idf_stub
       firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(idf_pager_radio_selector test_idf_pager_radio
     SOURCES firmware/tests/test_idf_pager_radio.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/boards/lilygo/tlora-pager-lr1121)
+    INCLUDES firmware/tests/idf_stub  firmware/boards/lilygo/tlora-pager-lr1121)
 
   meshable_add_test(idf_boot_log test_idf_boot
     SOURCES firmware/tests/test_idf_boot.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
+    INCLUDES firmware/tests/idf_stub  firmware/tests
       firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(idf_time_contract test_idf_time
     SOURCES firmware/tests/test_idf_time.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
+    INCLUDES firmware/tests/idf_stub  firmware/tests
       firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(startup_contract test_startup
     SOURCES firmware/tests/test_startup.cpp
-    INCLUDES firmware/tests/idf_stub firmware/core/include firmware/tests
+    INCLUDES firmware/tests/idf_stub  firmware/tests
       firmware/boards/lilygo/tlora-pager-lr1121)
   meshable_add_test(portable_profile_stub_contract test_portable_profile
     SOURCES firmware/tests/test_portable_profile.cpp
@@ -413,10 +423,10 @@ if(BUILD_TESTING AND UNIX)
     LIBS dualmesh_core)
   meshable_add_test(identity_store_contract test_identity_store
     SOURCES firmware/tests/test_identity_store.cpp
-    INCLUDES firmware/core/include firmware/tests)
+    INCLUDES firmware/tests)
   meshable_add_test(codec_limits test_codec_limits
     SOURCES firmware/tests/test_codec_limits.cpp
-    INCLUDES firmware/core/include firmware/tests)
+    INCLUDES firmware/tests)
   # v0.1.243: SD card identities on real files, with failures and power cuts.
   if(UNIX)
     meshable_add_test(identity_files_faults test_identity_files
@@ -468,7 +478,7 @@ if(BUILD_TESTING AND UNIX)
   # Device tools screens on the Pager legible tier, with reviewed goldens.
   meshable_add_test(pager_tools_pages test_pager_tools_pages
     SOURCES firmware/tests/test_pager_tools_pages.cpp
-    INCLUDES firmware/core/include firmware/tests firmware/boards/lilygo/tlora-pager-lr1121
+    INCLUDES firmware/tests firmware/boards/lilygo/tlora-pager-lr1121
     LIBS dualmesh_core
     WARNINGS -Wshadow)
   meshable_add_test(idf_pager_i2c_bus_stub_contract test_idf_pager_i2c_bus

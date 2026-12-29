@@ -10,7 +10,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile, ZIP_STORED, BadZipFile
-from app.domain.flash_validation import LIMIT, NAMES, unpack_candidate, unique
+from app.domain import strict_json
+from app.domain.flash_validation import LIMIT, NAMES, unpack_candidate
 
 MAX_BUNDLE = LIMIT + 131072
 MAX_REVIEW = 8192
@@ -79,7 +80,7 @@ def key_bytes(path):
 def verify_review(raw, details, public_key):
     if not 0<len(raw)<=MAX_REVIEW:
         raise ValueError('Invalid review size')
-    envelope=json.loads(raw.decode('utf-8'),object_pairs_hook=unique)
+    envelope=strict_json.loads(raw.decode('utf-8'))
     if not isinstance(envelope,dict) or set(envelope)!={'payload','signature'} or canonical(envelope['payload'])!=canonical(payload(details)):
         raise ValueError('Review does not bind this exact bundle')
     sig=envelope['signature']

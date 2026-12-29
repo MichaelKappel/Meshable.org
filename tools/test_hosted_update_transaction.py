@@ -6,7 +6,6 @@ import stat
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
 
 import test_hosted_update_preflight as fixtures
 import hosted_update_transaction as txn

@@ -47,7 +47,7 @@ int main() {
         // Power-up and sub-GHz configuration.
         Rig r;
         CHECK(r.radio.configure(long_fast_us()));
-        CHECK(!r.radio.faulted() && !r.radio.wrong_chip() && r.radio.firmware() == 0x0103);
+        CHECK(!r.radio.faulted() && !r.radio.absent() && r.radio.firmware() == 0x0103);
         CHECK(r.board.powered && sdk_gpio_stub::levels[pins::radio_reset] == 1);
         CHECK(r.chip.sent({0x01, 0x17, 0x06, 0x00, 0x00, 163}));  // TCXO 3.0 V, 5 ms
         CHECK(r.chip.sent({0x01, 0x0F, 0x3F}));                   // calibrate all blocks
@@ -171,11 +171,11 @@ int main() {
         CHECK(!r.radio.channel_busy());
     }
     {
-        // Another chip type: not ours, reported as wrong_chip (the Pager then
+        // Another chip type: not ours, reported as absent (the Pager then
         // tries the SX1262 driver), configure fails.
         Rig r;
         r.chip.use_case = 0x01;
-        CHECK(!r.radio.configure(long_fast_us()) && r.radio.wrong_chip());
+        CHECK(!r.radio.configure(long_fast_us()) && r.radio.absent());
         CHECK(!r.board.powered && sdk_gpio_stub::levels[pins::radio_reset] == 0);
     }
     {
@@ -225,6 +225,7 @@ int main() {
         d.board.ready = false;
         CHECK(!d.radio.configure(long_fast_us()) && d.radio.faulted() && d.chip.log.empty());
     }
+    failures_on_the_air<Rig>(1u << 7);
     sdk_spi_stub::polling_hook = nullptr;
     return meshable_test::summary("idf_lr1121");
 }

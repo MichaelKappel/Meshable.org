@@ -1,4 +1,5 @@
 // NimBLE implementation of the contacts Bluetooth link. See idf_bluetooth.hpp.
+#include "meshable/base/bytes.hpp"
 #include "idf_bluetooth.hpp"
 
 #include <atomic>
@@ -725,7 +726,7 @@ int stream_happened(ble_l2cap_event* event, void*) {
             std::uint8_t head[stream_head]{};
             const bool whole =
                 size == stream_packet && os_mbuf_copydata(om, 0, stream_head, head) == 0;
-            const std::size_t n = head[0] | head[1] << 8;
+            const std::size_t n = base::little<std::uint16_t>(head);
             const bool good =
                 whole && n && n <= stream_load &&
                 os_mbuf_copydata(om, stream_head, static_cast<int>(n), stream.packet) == 0;

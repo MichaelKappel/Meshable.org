@@ -12,6 +12,7 @@
 //
 // What a visitor gets to see: the maps the owner gives, by number. Never a
 // path, never another file; the keys of an identity are on the same card.
+#include "meshable/base/text.hpp"
 #include "lanes.hpp"
 #include "share_page.hpp"
 #include "shelf.hpp"
@@ -272,14 +273,10 @@ private:
     }
     template <class Text>
     static bool number(Text*& t, std::uint32_t& out) noexcept {
-        std::uint64_t v = 0;
         const Text* from = t;
-        for (; *t >= '0' && *t <= '9'; ++t) {
-            v = v * 10 + static_cast<unsigned>(*t - '0');
-            if (v > 0xffffffffu) return false;
-        }
-        out = static_cast<std::uint32_t>(v);
-        return t != from;
+        const auto v = base::read_number(t);
+        if (v < base::too_large) out = static_cast<std::uint32_t>(v);
+        return t != from && v < base::too_large;
     }
     static bool starts(const char* text, const char* with) noexcept {
         return std::strncmp(text, with, std::strlen(with)) == 0;
@@ -446,7 +443,7 @@ private:
             if (part) {
                 ++r;
                 from = a;
-                if (*r >= '0' && *r <= '9' && number(r, b) && b >= a && b < to) to = b + 1;
+                if (base::is_digit(*r) && number(r, b) && b >= a && b < to) to = b + 1;
             }
         }
         if (from >= m.bytes) return say(t, "416 Range Not Satisfiable", "Not that much there.");

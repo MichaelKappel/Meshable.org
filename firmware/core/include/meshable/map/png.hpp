@@ -1,6 +1,7 @@
 #pragma once
 // A map tile out of a PNG file (v0.1.255): 256 x 256 pixels, eight bits or
 // fewer a channel, not interlaced, which is what every tile maker writes.
+#include "meshable/base/bytes.hpp"
 #include "../ui/theme.hpp"
 #include "view.hpp"
 #include "inflate.hpp"
@@ -32,10 +33,6 @@ public:
     }
 
 private:
-    static std::uint32_t be32(const std::uint8_t* p) noexcept {
-        return std::uint32_t{p[0]} << 24 | std::uint32_t{p[1]} << 16 | std::uint32_t{p[2]} << 8 |
-               p[3];
-    }
     // Reads the head and the palette and moves the packed parts to the start
     // of `file`; how many bytes they are, 0 for a picture we cannot show.
     std::size_t gather(std::uint8_t* file, std::size_t n) noexcept {
@@ -44,14 +41,15 @@ private:
         std::size_t packed = 0;
         bool head = false;
         for (std::size_t at = 8; at + 12 <= n;) {
-            const std::size_t size = be32(file + at);
+            const std::size_t size = base::big<std::uint32_t>(file + at);
             const std::uint8_t* kind = file + at + 4;
             std::uint8_t* data = file + at + 8;
             if (size > n - at - 12) return 0;
             const auto is = [kind](const char* k) noexcept { return std::memcmp(kind, k, 4) == 0; };
             if (is("IHDR")) {
-                if (size != 13 || be32(data) != tile_px || be32(data + 4) != tile_px || data[10] ||
-                    data[11] || data[12])
+                if (size != 13 || base::big<std::uint32_t>(data) != tile_px ||
+                    base::big<std::uint32_t>(data + 4) != tile_px || data[10] || data[11] ||
+                    data[12])
                     return 0;
                 bits_ = data[8];
                 kind_ = data[9];

@@ -10,6 +10,8 @@
 //
 // Two sides use it, as with Share: the main loop says what is wanted and reads
 // how far it is; the card's task does the work, a short round for each job.
+#include "meshable/base/bytes.hpp"
+#include "meshable/base/text.hpp"
 #include "answer.hpp"
 #include "lanes.hpp"
 #include "letters.hpp"
@@ -426,8 +428,7 @@ private:
                   n - from < sizeof way_;
         for (std::size_t i = from; ok && i < n; ++i) {
             const char c = lower(all[i]);
-            ok =
-                (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c && std::strchr("/._-{}", c));
+            ok = base::is_digit(c) || (c >= 'a' && c <= 'z') || (c && std::strchr("/._-{}", c));
         }
         if (ok) std::memcpy(way_, all + from, n - from + 1);
         ok = ok && std::strstr(way_, "{z}") && std::strstr(way_, "{x}") && std::strstr(way_, "{y}");
@@ -560,42 +561,18 @@ private:
         if (!put(files, head, sizeof head)) return false;
         for (std::size_t at = 0; at < n; at += block) {
             const auto part = std::min(n - at, block);
-            const auto low = static_cast<std::uint8_t>(part),
-                       high = static_cast<std::uint8_t>(part >> 8);
-            const std::uint8_t before[] = {static_cast<std::uint8_t>(at + part == n), low, high,
-                                           static_cast<std::uint8_t>(~low),
-                                           static_cast<std::uint8_t>(~high)};
+            std::uint8_t before[5] = {static_cast<std::uint8_t>(at + part == n)};
+            base::put_little(before + 1, static_cast<std::uint16_t>(part));
+            base::put_little(before + 3, static_cast<std::uint16_t>(~part));
             if (!put(files, before, sizeof before) || !put(files, data + at, part)) return false;
         }
-        std::uint32_t crc = 0xffffffffu;
-        for (std::size_t i = 0; i < n; ++i) {
-            crc ^= data[i];
-            for (int k = 0; k < 8; ++k)
-                crc = crc & 1 ? 0xedb88320u ^ crc >> 1 : crc >> 1;
-        }
         std::uint8_t tail[8];
-        le32(tail, ~crc);
-        le32(tail + 4, static_cast<std::uint32_t>(n));
+        base::put_little32(tail, base::crc32(data, n));
+        base::put_little32(tail + 4, static_cast<std::uint32_t>(n));
         return put(files, tail, sizeof tail);
-    }
-    static void le32(std::uint8_t* out, std::uint32_t v) noexcept {
-        for (int i = 0; i < 4; ++i)
-            out[i] = static_cast<std::uint8_t>(v >> (8 * i));
     }
 
     // ---- its name ------------------------------------------------------------------------
-    struct Finder {  // the first point of a place
-        std::int32_t x{}, y{};
-        bool there{};
-        void move(std::int32_t gx, std::int32_t gy) noexcept {
-            if (there) return;
-            x = gx;
-            y = gy;
-            there = true;
-        }
-        void line(std::int32_t, std::int32_t) noexcept {}
-        void close() noexcept {}
-    };
     // The nearest town, where a large one may be farther away than a small one.
     void look_for_town(const Tile& t, bool packed) noexcept {
         auto& w = *work_;
@@ -627,7 +604,7 @@ private:
             if (large <= 0 || !name.is_text || !name.text.more() ||
                 name.text.left() > StreetName::text_max)
                 continue;
-            Finder at;
+            FirstPoint at;
             walk(f.geometry, at);
             if (!at.there) continue;
             const double unit = side / layer.extent();
@@ -715,7 +692,7 @@ private:
                                          static_cast<std::uint32_t>(tiles),
                                          static_cast<std::uint32_t>(tiles)};
         for (std::size_t i = 0; i < 11; ++i)
-            le32(out + 8 + 8 * i, numbers[i]);
+            base::put_little32(out + 8 + 8 * i, numbers[i]);
         // In the order of the curve; the lists as they are, tiles with gzip.
         const std::uint8_t kinds[] = {
             1, 1, 2, 1, static_cast<std::uint8_t>(least), static_cast<std::uint8_t>(most)};
@@ -724,12 +701,12 @@ private:
         StreetArea{places_[area_]}.corners(low, high);
         std::size_t at = 102;
         for (const auto v : {low.lon, low.lat, high.lon, high.lat}) {
-            le32(out + at, static_cast<std::uint32_t>(v));
+            base::put_little32(out + at, static_cast<std::uint32_t>(v));
             at += 4;
         }
         out[118] = StreetArea::step;
-        le32(out + 119, static_cast<std::uint32_t>(low.lon / 2 + high.lon / 2));
-        le32(out + 123, static_cast<std::uint32_t>(low.lat / 2 + high.lat / 2));
+        base::put_little32(out + 119, static_cast<std::uint32_t>(low.lon / 2 + high.lon / 2));
+        base::put_little32(out + 123, static_cast<std::uint32_t>(low.lat / 2 + high.lat / 2));
         if (n > front_size || !files.patch(0, out, n)) return no_card(files);
         part_ = false;
         if (const auto why = settle(files, name, front_size + written_); why != Trouble::none) {

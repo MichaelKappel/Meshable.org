@@ -1,3 +1,4 @@
+#include "meshable/base/bytes.hpp"
 #include "sealed_workspace.hpp"
 #include <algorithm>
 namespace meshable::pager_storage::sealed_workspace {
@@ -5,20 +6,7 @@ namespace {
 constexpr std::array<std::uint8_t, 8> magic{{'M', 'S', 'W', 'S', 'E', 'A', 'L', 1}};
 constexpr std::size_t salt_pos = 32;
 constexpr char domain[] = "Meshable sealed workspace v1";
-template <class A>
-bool nonzero(const A& a) noexcept {
-    return std::any_of(a.begin(), a.end(), [](auto b) { return b != 0; });
-}
-void put32(std::uint8_t* p, std::uint32_t n) noexcept {
-    for (unsigned i = 0; i < 4; ++i)
-        p[i] = static_cast<std::uint8_t>(n >> (8 * i));
-}
-std::uint32_t get32(const std::uint8_t* p) noexcept {
-    std::uint32_t n = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        n |= std::uint32_t(p[i]) << (8 * i);
-    return n;
-}
+using base::nonzero;
 bool valid_plain(unsigned slot, const WorkspaceRecord& plain) noexcept {
     return slot < 2 && validate_record(plain) && ((workspace_word(plain, 8) - 1u) & 1u) == slot;
 }
@@ -60,7 +48,7 @@ bool Cipher::seal(unsigned slot, const WorkspaceRecord& plain, SealedRecord& out
     ScratchWipe clear{provider_, r.data(), r.size()};
     std::copy(magic.begin(), magic.end(), r.begin());
     r[8] = static_cast<std::uint8_t>(slot);
-    put32(r.data() + 12, workspace_word(plain, 8));
+    base::put_little32(r.data() + 12, workspace_word(plain, 8));
     std::copy(id_.begin(), id_.end(), r.begin() + 16);
     if (!provider_.random(r.data() + salt_pos, 44)) return false;
     Key key{};
@@ -72,7 +60,7 @@ bool Cipher::seal(unsigned slot, const WorkspaceRecord& plain, SealedRecord& out
 }
 bool Cipher::open(unsigned slot, const SealedRecord& r, WorkspaceRecord& out) const noexcept {
     if (!ready() || slot > 1 || !std::equal(magic.begin(), magic.end(), r.begin()) ||
-        r[8] != slot || r[9] || r[10] || r[11] || !get32(r.data() + 12) ||
+        r[8] != slot || r[9] || r[10] || r[11] || !base::little32(r.data() + 12) ||
         !std::equal(id_.begin(), id_.end(), r.begin() + 16))
         return false;
     Key key{};
@@ -80,7 +68,7 @@ bool Cipher::open(unsigned slot, const SealedRecord& r, WorkspaceRecord& out) co
     auto& plain = plain_;
     ScratchWipe clear{provider_, plain.data(), plain.size()};
     if (!derive_record(r, key) || !provider_.decrypt(key, r, plain) || !valid_plain(slot, plain) ||
-        workspace_word(plain, 8) != get32(r.data() + 12))
+        workspace_word(plain, 8) != base::little32(r.data() + 12))
         return false;
     if (!ready()) return false;
     out = plain;

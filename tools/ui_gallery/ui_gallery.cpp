@@ -214,6 +214,35 @@ void shot(const Dev& dev, const char* name) {
     }
 }
 
+// Time passes alike for all of them, in steps of `ms`: passing<200>(a, b)(seconds).
+template <int ms, class... D>
+auto passing(D&... devices) {
+    return [&](int seconds) {
+        for (int i = 0; i < seconds * 1000 / ms; ++i) (devices.tick(ms), ...);
+    };
+}
+// To the first page, from wherever it is.
+void home(Dev& x) {
+    for (int i = 0; i < 12; ++i) x.key(Key::back);
+    x.d.app.show();
+    x.tick();
+}
+// Makes somebody who was heard a contact.
+bool meet(Dev& x, const char* who) {
+    home(x);
+    const bool found = x.d.choose("My network") && x.d.choose("People nearby") && x.d.choose(who);
+    home(x);
+    return found;
+}
+clocks::Fix seen_at(double lat, double lon) {
+    clocks::Fix f{};
+    f.at = {static_cast<std::int32_t>(lat * 1e7), static_cast<std::int32_t>(lon * 1e7)};
+    f.about_m = 8;
+    f.height_m = 312;
+    f.satellites = 9;
+    return f;
+}
+
 void setup(Dev& x, const char* name, bool shots) {
     x.d.app.show();
     x.tick();
@@ -307,9 +336,7 @@ void tour(Model model, KeyLabels keys) {
     }
     a.type("See you soon");
     shot(a, "11-chat");
-    for (int i = 0; i < 12; ++i) a.key(Key::back);
-    a.d.app.show();
-    a.tick();
+    home(a);
     if (a.d.choose("My network")) {
         a.tick();
         shot(a, "12-network");
@@ -366,17 +393,7 @@ void private_tour(Model model, KeyLabels keys) {
     sim::Air air;
     LoraAir lair;
     Dev a(air, lair, 0x50, model, keys), b(air, lair, 0x60, model, keys);
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 5; ++i) {
-            a.tick(200);
-            b.tick(200);
-        }
-    };
-    const auto home = [](Dev& x) {
-        for (int i = 0; i < 8 && x.d.app.view() != App::View::list; ++i) x.key(Key::back);
-        x.d.app.show();
-        x.tick();
-    };
+    const auto run = passing<200>(a, b);
     setup(a, "Sam", false);
     setup(b, "Alex", false);
     pair_both(a, b, false);
@@ -471,18 +488,13 @@ void check_tour(Model model, KeyLabels keys) {
     sim::Air air;
     LoraAir lair;
     Dev a(air, lair, 0x94, model, keys), b(air, lair, 0x95, model, keys);
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 20; ++i)
-            for (Dev* x : {&a, &b}) x->tick(50);
-    };
+    const auto run = passing<50>(a, b);
     setup(a, "Sam", false);
     setup(b, "Alex", false);
     pair_both(a, b, false);
     if (model == Model::pager) a.d.app.set_battery(87, false);
     run(60);
-    for (int i = 0; i < 8; ++i) a.key(Key::back);
-    a.d.app.show();
-    a.tick();
+    home(a);
     if (!a.d.choose("Check this device") || !a.d.choose("Start the check")) return;
     shot(a, "55-check-sound");
     a.key(Key::select);
@@ -540,10 +552,7 @@ void way_tour(Model model, KeyLabels keys) {
     Dev a(air, lair, 0x81, model, keys), b(air, lair, 0x82, model, keys), c(air, lair, 0x83, model, keys),
         d(air, lair, 0x84, model, keys);
     lair.links = {{0, 1, 6}, {1, 0, 7}, {1, 2, -9}, {2, 1, -10}, {2, 3, -15}, {3, 2, -13}};
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 20; ++i)
-            for (Dev* x : {&a, &b, &c, &d}) x->tick(50);
-    };
+    const auto run = passing<50>(a, b, c, d);
     setup(a, "Sam", false);
     setup(b, "Hilltop", false);
     setup(c, "Mia", false);
@@ -571,24 +580,13 @@ void places_tour(Model model, KeyLabels keys) {
     sim::Air air;
     LoraAir lair;
     Dev a(air, lair, 0x91, model, keys), b(air, lair, 0x92, model, keys), c(air, lair, 0x93, model, keys);
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 5; ++i)
-            for (Dev* x : {&a, &b, &c}) x->tick(200);
-    };
+    const auto run = passing<200>(a, b, c);
     setup(a, "Sam", false);
     setup(b, "Alex", false);
     setup(c, "Mia", false);
-    const auto at = [](double lat, double lon) {
-        clocks::Fix f{};
-        f.at = {static_cast<std::int32_t>(lat * 1e7), static_cast<std::int32_t>(lon * 1e7)};
-        f.about_m = 8;
-        f.height_m = 312;
-        f.satellites = 9;
-        return f;
-    };
-    a.sky = at(44.4329, -89.1179);
-    b.sky = at(44.4255, -89.1355);
-    c.sky = at(44.4415, -89.1036);
+    a.sky = seen_at(44.4329, -89.1179);
+    b.sky = seen_at(44.4255, -89.1355);
+    c.sky = seen_at(44.4415, -89.1036);
     run(60);
     const auto share = [&](Dev& from, const char* how) {
         from.d.app.show();
@@ -600,10 +598,7 @@ void places_tour(Model model, KeyLabels keys) {
     a.d.app.show();
     a.tick();
     for (const char* who : {"Mia", "Alex"}) {
-        if (!a.d.choose("My network") || !a.d.choose("People nearby") || !a.d.choose(who)) return;
-        for (int i = 0; i < 4; ++i) a.key(Key::back);
-        a.d.app.show();
-        a.tick();
+        if (!meet(a, who)) return;
     }
     if (!share(b, "Exactly") || !share(c, "The area")) return;
     run(20);
@@ -645,20 +640,16 @@ void places_tour(Model model, KeyLabels keys) {
     // v0.1.256: Alex says where to meet, Sam keeps where the car is and hides his home.
     places::Meeting mill{};
     mill.call("Old mill");
-    mill.at = at(44.4290, -89.1290).at;
+    mill.at = seen_at(44.4290, -89.1290).at;
     auto& alex = b.d.app.place_host();
     for (std::size_t i = 0; i < alex.place_people(); ++i)
         if (std::string(alex.place_person(i).name) == "Sam") (void)alex.tell(alex.place_person(i).id, mill);
     run(15);
-    for (int i = 0; i < 6; ++i) a.key(Key::back);
-    a.d.app.show();
-    a.tick();
+    home(a);
     if (!a.d.choose("Alex") || !a.d.choose("Message")) return;
     a.tick();
     shot(a, "72-meeting-message");
-    for (int i = 0; i < 6; ++i) a.key(Key::back);
-    a.d.app.show();
-    a.tick();
+    home(a);
     if (!a.d.choose("Places and map") || !a.d.choose("Where am I?")) return;
     run(2);
     if (!a.d.choose("Keep this place")) return;
@@ -671,7 +662,7 @@ void places_tour(Model model, KeyLabels keys) {
     shot(a, "75-point-tell");
     a.key(Key::back);
     a.key(Key::back);
-    a.sky = at(44.4308, -89.1212);
+    a.sky = seen_at(44.4308, -89.1212);
     run(8);
     shot(a, "76-places-points");
     if (!a.d.choose("Old mill")) return;
@@ -737,22 +728,9 @@ void maps_tour(Model model, KeyLabels keys) {
     b.card.files.clear();
     setup(a, "Sam", false);
     setup(b, "Alex", false);
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 5; ++i)
-            for (MapDev* x : {&a, &b}) x->tick(200);
-    };
-    const auto home = [](Dev& x) {
-        for (int i = 0; i < 12; ++i) x.key(Key::back);
-        x.d.app.show();
-        x.tick();
-    };
+    const auto run = passing<200>(a, b);
     run(60);
-    for (MapDev* x : {&a, &b}) {
-        home(*x);
-        if (!x->d.choose("My network") || !x->d.choose("People nearby") || !x->d.choose(x == &a ? "Alex" : "Sam"))
-            return;
-        home(*x);
-    }
+    if (!meet(a, "Alex") || !meet(b, "Sam")) return;
     if (!a.d.choose("Places") || !a.d.choose("Maps on the card")) return;
     run(1);
     shot(a, "80-maps");
@@ -843,19 +821,9 @@ void streets_tour(Model model, KeyLabels keys) {
     a.card.files.clear();
     setup(a, "Sam", false);
     setup(b, "Alex", false);
-    const auto at = [](double lat, double lon) {
-        clocks::Fix f{};
-        f.at = {static_cast<std::int32_t>(lat * 1e7), static_cast<std::int32_t>(lon * 1e7)};
-        f.about_m = 8;
-        f.satellites = 9;
-        return f;
-    };
-    a.sky = at(44.4329, -89.1179);
-    b.sky = at(44.1210, -89.1500);
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 5; ++i)
-            for (Dev* x : {static_cast<Dev*>(&a), &b}) x->tick(200);
-    };
+    a.sky = seen_at(44.4329, -89.1179);
+    b.sky = seen_at(44.1210, -89.1500);
+    const auto run = passing<200>(a, b);
     run(60);
     a.d.app.show();
     a.tick();
@@ -866,9 +834,7 @@ void streets_tour(Model model, KeyLabels keys) {
         !b.d.choose("Share my place with them") || !b.d.choose("Exactly") || !b.d.choose("Once"))
         return;
     run(20);
-    for (int i = 0; i < 8; ++i) a.key(Key::back);
-    a.d.app.show();
-    a.tick();
+    home(a);
     if (!a.d.choose("Places and map")) return;
     run(5);
     shot(a, "97-places-missing");
@@ -919,22 +885,9 @@ void asking_tour(Model model, KeyLabels keys) {
     a.card.files["MESHABLE/MAPS/North America.pmtiles"].resize(18400000);
     setup(a, "Sam", false);
     setup(b, "Alex", false);
-    const auto run = [&](int seconds) {
-        for (int i = 0; i < seconds * 5; ++i)
-            for (MapDev* x : {&a, &b}) x->tick(200);
-    };
-    const auto home = [](Dev& x) {
-        for (int i = 0; i < 12; ++i) x.key(Key::back);
-        x.d.app.show();
-        x.tick();
-    };
+    const auto run = passing<200>(a, b);
     run(60);
-    for (MapDev* x : {&a, &b}) {
-        home(*x);
-        if (!x->d.choose("My network") || !x->d.choose("People nearby") || !x->d.choose(x == &a ? "Alex" : "Sam"))
-            return;
-        home(*x);
-    }
+    if (!meet(a, "Alex") || !meet(b, "Sam")) return;
     if (!b.d.choose("Places")) return;
     run(2);
     if (!b.d.choose("Load missing maps") || !b.d.choose("Ask a contact")) return;
@@ -1107,9 +1060,7 @@ void meshcore_tour(Model model, KeyLabels keys) {
         a.tick();
         shot(a, "20-meshcore-channels");
     }
-    for (int i = 0; i < 12; ++i) a.key(Key::back);
-    a.d.app.show();
-    a.tick();
+    home(a);
     shot(a, "21-meshcore-home-channels");
     // v0.1.250: a private channel, made, shown as a code, and shared with Alex.
     const auto home = [](CoreDev& x) {

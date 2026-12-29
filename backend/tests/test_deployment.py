@@ -1,6 +1,5 @@
 """Package/served identity checks and intentional stale deployment failures."""
 from contextlib import contextmanager, redirect_stdout
-from hashlib import sha256
 import io
 import json
 from pathlib import Path
@@ -11,7 +10,7 @@ import unittest
 from wsgiref.simple_server import make_server, WSGIRequestHandler
 import source_test_bootstrap  # production entry, once per test interpreter
 from app import create_app
-from app.deployment import MANIFEST, manifest, public_identity, verify, payload_files, inspect_identity
+from app.deployment import MANIFEST, public_identity, verify, payload_files, inspect_identity
 from app.interfaces.http import PAGE_ROUTES, SOURCE_VERSION, Topics, MANUAL_CHAPTERS
 from app.tour_captures import CAPTURES
 from verify_deployment import check_live

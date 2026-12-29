@@ -4,6 +4,7 @@
 //
 // A class of its own beside App, which owns one, hands it the keys while its
 // view is open and draws it.
+#include "meshable/base/text.hpp"
 #include "keys.hpp"
 #include "look.hpp"
 #include "../clock/words.hpp"
@@ -100,7 +101,7 @@ private:
         } else if (key == Key::erase) {
             note_ = nullptr;
             if (used_) --used_;
-        } else if (key == Key::character && c >= '0' && c <= '9' && used_ < digits) {
+        } else if (key == Key::character && base::is_digit(c) && used_ < digits) {
             note_ = nullptr;
             typed_[used_++] = c;
         } else if (key == Key::select) {

@@ -2,16 +2,13 @@
 No SDK execution, build, signature, device access or release authority.
 """
 import hashlib
-import json
 import struct
-from pathlib import Path
 
-from build_native_idf import digest
 from native_flash_plan import regular, inspect
 from verify_native_receipt import compare_receipts, verify_receipt, V186_RECEIPTS
 from inspect_native_artifacts import verify_inspection
 
-from app.application.hosted_native_status import V188_IDENTITY, V188_RESULT as EXPECTED, owner_v188_result
+from app.application.hosted_native_status import V188_RESULT as EXPECTED, owner_v188_result
 OPERATIONS = ('setkey','crypt_and_tag','auth_decrypt')
 NAMES = tuple(prefix+op for prefix in ('mbedtls_gcm_','esp_aes_gcm_') for op in OPERATIONS)+('mbedtls_hkdf',)
 FLAGS = ('CONFIG_MBEDTLS_AES_C','CONFIG_MBEDTLS_GCM_C','CONFIG_MBEDTLS_HKDF_C','CONFIG_MBEDTLS_HARDWARE_GCM','CONFIG_MBEDTLS_HARDWARE_AES')

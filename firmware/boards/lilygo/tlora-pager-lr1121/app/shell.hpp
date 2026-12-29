@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/text.hpp"
 #include <DualMeshCore.h>
 #include "workspace.hpp"
 #include "receive_health.hpp"
@@ -1346,19 +1347,6 @@ private:
         change_navigation();
     }
     std::uint64_t navigation_revision_{};
-    static unsigned char fold(unsigned char c) noexcept {
-        return c >= 'A' && c <= 'Z' ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
-    }
-    static bool contains(std::string_view value, std::string_view query) noexcept {
-        if (query.size() > value.size()) return false;
-        for (std::size_t i = 0; i <= value.size() - query.size(); ++i) {
-            std::size_t j = 0;
-            while (j < query.size() && fold(value[i + j]) == fold(query[j]))
-                ++j;
-            if (j == query.size()) return true;
-        }
-        return false;
-    }
     void reset_inbox_view() noexcept {
         history_from_inbox_ = false;
         history_contact_.reset();
@@ -1373,8 +1361,8 @@ private:
     bool contact_matches(const Contact& c) const noexcept {
         if (!network_matches(contact_network_, c.network)) return false;
         const auto q = contact_query();
-        return contains(c.label.view(), q) || contains(c.peer.view(), q) ||
-               contains(c.network == dualmesh::Network::meshcore ? "MeshCore" : "Meshtastic", q);
+        return base::holds(c.label.view(), q) || base::holds(c.peer.view(), q) ||
+               base::holds(c.network == dualmesh::Network::meshcore ? "MeshCore" : "Meshtastic", q);
     }
     bool history_matches(const HistoryEntry& e) const noexcept {
         if (!history_scope_network_ && !network_matches(history_network_, e.network)) return false;
@@ -1383,9 +1371,9 @@ private:
              history_origin(e.kind) != history_scope_origin_))
             return false;
         const auto q = history_query();
-        return contains(e.peer.view(), q) || contains(e.body.view(), q) ||
-               contains(contact_label(e.network, e.peer.view(), history_origin(e.kind)), q) ||
-               contains(e.network == dualmesh::Network::meshcore ? "MeshCore" : "Meshtastic", q);
+        return base::holds(e.peer.view(), q) || base::holds(e.body.view(), q) ||
+               base::holds(contact_label(e.network, e.peer.view(), history_origin(e.kind)), q) ||
+               base::holds(e.network == dualmesh::Network::meshcore ? "MeshCore" : "Meshtastic", q);
     }
     void select_first_history() noexcept {
         history_selection_ = history_capacity;
@@ -1405,10 +1393,10 @@ private:
              msg.origin != scope_origin_))
             return false;
         const auto query = inbox_query();
-        return contains(msg.sender.view(), query) || contains(msg.text.view(), query) ||
-               contains(contact_label(msg.network, msg.sender.view(), msg.origin), query) ||
-               contains(msg.network == dualmesh::Network::meshcore ? "MeshCore" : "Meshtastic",
-                        query);
+        return base::holds(msg.sender.view(), query) || base::holds(msg.text.view(), query) ||
+               base::holds(contact_label(msg.network, msg.sender.view(), msg.origin), query) ||
+               base::holds(msg.network == dualmesh::Network::meshcore ? "MeshCore" : "Meshtastic",
+                           query);
     }
     void select_match_at(std::size_t position) noexcept {
         inbox_selection_ = 0;

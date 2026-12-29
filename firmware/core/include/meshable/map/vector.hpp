@@ -269,5 +269,18 @@ inline void walk(ByteRun g, Pen& pen) noexcept {
         }
     }
 }
+// The first point of a feature: a pen for walk() that draws nothing.
+struct FirstPoint {
+    std::int32_t x{}, y{};
+    bool there{};
+    void move(std::int32_t gx, std::int32_t gy) noexcept {
+        if (there) return;
+        x = gx;
+        y = gy;
+        there = true;
+    }
+    void line(std::int32_t, std::int32_t) noexcept {}
+    void close() noexcept {}
+};
 
 }  // namespace meshable::map

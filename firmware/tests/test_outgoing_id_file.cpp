@@ -7,6 +7,7 @@
 #include <iterator>
 #include <sys/resource.h>
 #include "check.hpp"
+#include "temp_folder.hpp"
 using namespace meshable::simulator;
 using namespace meshable::simulator::pki;
 using namespace dualmesh;
@@ -45,17 +46,10 @@ int main() {
     const auto accept_sink = [](const FixtureScheduler::Attempt&) noexcept {
         return FixtureScheduler::SinkResult::accepted;
     };
-    char tmp[] = "/tmp/meshable-outid-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", other = base / "other", fault = base / "fault",
-                              full = base / "full", bad = base / "bad", max = base / "max";
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("outid");
+    const fs::path &base = temporary.base, root = base / "state", other = base / "other",
+                   fault = base / "fault", full = base / "full", bad = base / "bad",
+                   max = base / "max";
     for (const auto& p : {root, fault, full, bad, max})
         CHECK(fs::create_directory(p));
     const auto leaf = MountedDirectory::sequence_leaf, rxleaf = MountedDirectory::replay_leaf;

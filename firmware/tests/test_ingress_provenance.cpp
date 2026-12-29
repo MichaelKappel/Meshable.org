@@ -4,52 +4,14 @@
 #include <iostream>
 #include <cstdlib>
 #include "check.hpp"
+#include "shell_doubles.hpp"
 using namespace dualmesh;
 using namespace meshable;
 using namespace pager_app;
 using namespace pager_storage;
-class Radio final : public IProtocol {
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override {
-        ++stops;
-        return true;
-    }
-    Error submit(const Message&) noexcept override {
-        ++submits;
-        return Error::none;
-    }
-    ServiceState service(DecodedMessage& out) noexcept override {
-        if (!rx) return ServiceState::idle;
-        out = *rx;
-        rx.reset();
-        return ServiceState::received;
-    }
-    void tx_uncertain() noexcept override { ++faults; }
-    std::optional<DecodedMessage> rx{};
-    unsigned stops{}, submits{}, faults{};
-
-private:
-    Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
-class Alert final : public MessageAlert {
-public:
-    bool request(Network) noexcept override {
-        ++requests;
-        return true;
-    }
-    void set_muted(bool) noexcept override {}
-    void service() noexcept override {}
-    unsigned requests{};
-};
+using shell_doubles::Radio;
+using shell_doubles::Power;
+using shell_doubles::Alert;
 class Slots final : public WorkspaceSlots {
 public:
     SlotState read(unsigned i, WorkspaceRecord& out) noexcept override {
@@ -116,7 +78,7 @@ int main() {
         DecodedMessage d{};
         if (!d.sender.assign(label) || !d.text.assign("typed public fixture")) return false;
         d.origin = origin;
-        radio.rx = d;
+        radio.message = d;
         return true;
     };
     CHECK(messages.activate(N::meshcore) == Error::none &&

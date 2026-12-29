@@ -343,17 +343,7 @@ void on_a_channel() {
     CHECK(last(b)->text.view().find("Meeting point Trap: 44.43210") != std::string_view::npos);
     CHECK(points_of(b, told) == 0);
     home(a);
-    Channel own{};
-    own.name.assign("Family");
-    own.key_size = 16;
-    own.key.fill(7);
-    for (auto* p : {&a, &b}) {
-        Saved s = p->app->state();
-        s.channel = own;
-        p->store.bytes.assign(saved_max, 0);
-        p->store.bytes.resize(encode(s, p->store.bytes.data(), p->store.bytes.size()));
-        p->boot();
-    }
+    own_network(a, b);
     t.go(20000);
     CHECK(a.app->place_host().tell(a.app->place_host().place_person(0).id, point("Lake")));
     t.go(9000);
@@ -491,11 +481,7 @@ void pages_alone() {
     t.pages.open();
     t.look();
     const auto l = t.lines();
-    const auto row = [&](const char* text) {
-        for (std::size_t i = 0; i < l.size(); ++i)
-            if (l[i].find(text) != std::string::npos) return i;
-        return l.size();
-    };
+    const auto row = [&](const char* text) { return line_with(l, text); };
     CHECK(row("Car park") < row("Hut") && row("Hut") < row("Lake") && row("Lake") < l.size());
     t.choose(0);
     for (const char* n : {"Map  Car park", "Map  Hut", "Map  Lake", "Map  Car park"}) {

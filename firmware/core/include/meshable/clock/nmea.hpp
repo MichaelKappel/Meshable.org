@@ -7,6 +7,7 @@
 //   $GPGSV,<lines>,<line>,<in view>,...*5C
 //
 // "A" says that the receiver has a fix; before that the time in it is a guess.
+#include "meshable/base/text.hpp"
 #include "../place/geo.hpp"
 #include "clock.hpp"
 #include <cstddef>
@@ -62,20 +63,14 @@ public:
     }
 
 private:
-    static constexpr int hex(char c) noexcept {
-        return c >= '0' && c <= '9'   ? c - '0'
-               : c >= 'A' && c <= 'F' ? c - 'A' + 10
-               : c >= 'a' && c <= 'f' ? c - 'a' + 10
-                                      : -1;
-    }
     static constexpr bool two(const char* p, unsigned& out) noexcept {
-        if (p[0] < '0' || p[0] > '9' || p[1] < '0' || p[1] > '9') return false;
+        if (!base::is_digit(p[0]) || !base::is_digit(p[1])) return false;
         out = static_cast<unsigned>((p[0] - '0') * 10 + (p[1] - '0'));
         return true;
     }
     std::optional<std::uint32_t> finish() noexcept {
         if (used_ < 4 || line_[used_ - 3] != '*') return {};
-        const int high = hex(line_[used_ - 2]), low = hex(line_[used_ - 1]);
+        const int high = base::hex_digit(line_[used_ - 2]), low = base::hex_digit(line_[used_ - 1]);
         const std::size_t end = used_ - 3;
         unsigned sum = 0;
         for (std::size_t i = 0; i < end; ++i)

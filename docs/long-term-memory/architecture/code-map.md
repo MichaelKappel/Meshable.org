@@ -4,10 +4,10 @@
 
 | Part | Files |
 | --- | --- |
-| Start | `firmware/native-idf/main/main.cpp` picks Pager or T-Deck Plus; `idf_boot.hpp`, `idf_restart.hpp` and core `restart.hpp`, `contacts/startup.hpp` for the order and the start reason |
+| Start | `firmware/native-idf/main/main.cpp` picks Pager or T-Deck Plus; `idf_device.hpp` connects what both have (v0.1.262); `idf_boot.hpp`, `idf_restart.hpp` and core `restart.hpp`, `contacts/startup.hpp` for the order and the start reason |
 | Pager | `idf_pager_runtime.hpp` (loop), `idf_pager_board.hpp` (pins, rails), `idf_panel.hpp`, `idf_keyboard.hpp`, `idf_key_light.hpp`, `idf_power.hpp` and `idf_stock_pager.hpp` (charging) |
 | T-Deck Plus | `idf_tdeck_plus.hpp` (screen, keyboard, trackball, GT911 touch, keyboard light) |
-| The user's app | core `contacts/app.hpp` with `look.hpp`, `way.hpp`, `book.hpp`, `chat.hpp`, `card.hpp`, `join.hpp`, `nfc.hpp`, `radio_settings.hpp`, `touch.hpp`; drawn by core `ui/` |
+| The user's app | core `contacts/app.hpp` with `look.hpp`, `way.hpp`, `book.hpp`, `chat.hpp`, `card.hpp`, `join.hpp`, `nfc.hpp`, `radio_settings.hpp`, `touch.hpp`; pages that are a list (`place_pages.hpp`, `shelf_pages.hpp`, `way_page.hpp`) on `choosing.hpp`; drawn by core `ui/` |
 | Passing messages on, showing the way | `mesh/node.hpp`, `mesh/history.hpp`, `mesh/route.hpp`, `mesh/meshcore_node.hpp`, `contacts/app.hpp` (`may_relay`) ([contract](passing-messages-on.md#implemented-contract)) |
 | Private networks and channels, invitations, random numbers | `contacts/app.hpp` (invitations), `contacts/join.hpp`, `contacts/core_channels.hpp`, `mesh/drbg.hpp`, `idf_random.hpp` ([contract](private-networks-and-delivery.md#implemented-contract)) |
 | Sound and vibration | core `sound/` (`chime.hpp`, `player.hpp`, `es8311.hpp`, `vibration.hpp`), `app/device_sounds.hpp` for both devices, `idf_speaker.hpp`; Pager keys: `input/key_events.hpp` ([contract](sounds-and-typing.md#implemented-contract)) |
@@ -17,8 +17,9 @@
 | Maps for others, Wi-Fi | core `map/share.hpp`, `mover.hpp`, `copy.hpp`, `contacts/shelf_pages.hpp`, `idf_wifi.hpp`, `idf_bluetooth.cpp`, website `continents.py`, `card-maps.js` ([contract](passing-maps-on.md#implemented-contract)) |
 | Places, sharing, maps | core `place/`, `map/`, `ui/picture.hpp`, `contacts/places.hpp`, `place_pages.hpp`, `map_page.hpp`, `idf_portable.hpp`, website `map-tiles.js`, `map-maker.js` ([contract](places-and-maps.md#implemented-contract)) |
 | The time, message times | core `clock/`, `contacts/time_pages.hpp`, `contacts/chat.hpp` (`stamp`), `idf_time.hpp`, `idf_gps.hpp` ([contract](clock-and-message-times.md#implemented-contract)) |
-| Networks | core `mesh/node.hpp` with `meshtastic.hpp`; `mesh/meshcore_node.hpp` with `meshcore.hpp`; `airtime.hpp`; crypto in `aes`, `ccm`, `sha256`, `x25519`, `ed25519`; slow work through `worker.hpp` and `idf_worker.hpp` |
-| Radios, NFC, Bluetooth | `idf_lr1121.hpp`, `idf_sx1262.hpp`, chosen by `idf_pager_radio.hpp`; `idf_st25r3916.hpp`; `idf_bluetooth.cpp` |
+| Networks | core `mesh/node.hpp` with `meshtastic.hpp`; `mesh/meshcore_node.hpp` with `meshcore.hpp`; both on `sender.hpp` (starting the radio, the queue, one packet at a time on the air) and `lora_radio.hpp`; `airtime.hpp`; crypto in `aes`, `ccm`, `sha2` (SHA-256 and SHA-512), `x25519`, `ed25519`; slow work through `worker.hpp` and `idf_worker.hpp` |
+| Shared by everything | core `base/`: `bytes.hpp` (numbers in bytes, CRC-32), `text.hpp` (characters, digits, clipped text), `queue.hpp` |
+| Radios, NFC, Bluetooth | `idf_lora_chip.hpp` for both LoRa chips; `idf_lr1121.hpp`, `idf_sx1262.hpp`, chosen by `idf_pager_radio.hpp`; `idf_st25r3916.hpp`; `idf_bluetooth.cpp` |
 | Storage | `idf_contact_store.hpp` (NVS), core `contacts/identity_store.hpp` and `idf_portable.hpp` (SD identities), `idf_device_settings.hpp` with `app/settings_keeper.hpp` |
 | Pager Device tools | `firmware/boards/lilygo/tlora-pager-lr1121/app/`: `shell.hpp`, `controller.hpp`, `frame.hpp`, `shell_page.hpp`; older `dualmesh` namespace |
 
@@ -39,4 +40,4 @@ Board/driver ownership remains outside core; protocol-specific validation, crypt
 
 0.1.18 owner SD-first preference and persistence acceptance: [storage specification](sd-first-state.md#product-directive). Host preference journal only; history, profiles, keys and physical card remain pending.
 
-MeshCore (v0.1.232): [Ed25519 and SHA-512](../../../firmware/core/include/meshable/mesh/ed25519.hpp), [wire format](../../../firmware/core/include/meshable/mesh/meshcore.hpp) and [companion node](../../../firmware/core/include/meshable/mesh/meshcore_node.hpp) on the shared `LoRaRadio`; the app runs it or the Meshtastic node, never both ([design](meshcore.md#files), [tests](../../../firmware/tests/test_meshcore.cpp)).
+MeshCore (v0.1.232): [Ed25519](../../../firmware/core/include/meshable/mesh/ed25519.hpp), [SHA-512](../../../firmware/core/include/meshable/mesh/sha2.hpp), [wire format](../../../firmware/core/include/meshable/mesh/meshcore.hpp) and [companion node](../../../firmware/core/include/meshable/mesh/meshcore_node.hpp) on the shared `LoRaRadio`; the app runs it or the Meshtastic node, never both ([design](meshcore.md#files), [tests](../../../firmware/tests/test_meshcore.cpp)).

@@ -5,6 +5,7 @@
 #include <csignal>
 #include <sys/resource.h>
 #include "check.hpp"
+#include "temp_folder.hpp"
 using namespace meshable;
 using namespace meshable::simulator;
 using namespace meshable::simulator::vault;
@@ -35,16 +36,8 @@ int main() {
         CHECK(!vault::open(bad, fixture_phrase, got) && got.generation == 7 &&
               got.profile == d.profile);
     }
-    char tmp[] = "/tmp/meshable-vault-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", moved = base / "moved";
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("vault");
+    const fs::path &base = temporary.base, root = base / "state", moved = base / "moved";
     CHECK(fs::create_directory(root));
     const auto a = root / MountedDirectory::vault_leaves[0],
                b = root / MountedDirectory::vault_leaves[1];

@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta
 import hashlib
+import importlib.util
 from pathlib import Path
 import re
 from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
@@ -17,9 +18,19 @@ SOURCE_SUFFIXES = {'.md', '.uai', '.human', '.cpp', '.hpp', '.py', '.txt', '.css
 WEB_FIXED = {'.htaccess', 'START-HERE.md', 'DEPLOY.md', 'passenger_wsgi.py', 'requirements.txt', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'review_candidate.py', 'verify_deployment.py', 'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'DEPLOYMENT-ID.txt'}
 WEB_SUFFIXES = {'.py', '.css', '.html', '.js'}
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
-SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation', 'deck-kept', 'pager-delete', 'pager-time', 'pager-time-zone', 'deck-days', 'pager-check', 'pager-check-keys', 'deck-check-touch', 'pager-places', 'pager-sharing', 'deck-person', 'pager-map', 'deck-map', 'deck-places', 'pager-point', 'pager-map-giving', 'pager-maps', 'deck-map-coming', 'pager-map-continent', 'pager-map-missing', 'deck-streets', 'pager-streets', 'deck-streets-coming', 'pager-route', 'deck-route-back', 'pager-route-map', 'deck-route-astray', 'pager-map-asked', 'deck-map-for-them'))
-BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
-                          'app/static/meshable-hero.webp', *SCREEN_ASSETS))
+
+
+def website_rules():
+    """backend/app/deployment.py, loaded without the web application."""
+    spec = importlib.util.spec_from_file_location('meshable_deployment', ROOT/'backend/app/deployment.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BRAND_ASSETS = website_rules().BRAND_ASSETS
+
+
 # The big picture of each continent, by the website's own table: name, size, digest.
 # They are not in the website's own manifest, which is checked on many requests.
 def continent_files():
@@ -264,11 +275,7 @@ def write_github_update(path, version):
 
 
 def verify_website_identity(version):
-    # Load the canonical backend verifier without importing the WSGI app.
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('meshable_deployment', ROOT/'backend/app/deployment.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = website_rules()
     expected = module.verify(ROOT/'backend', version)
     names = {name for _, name in web_files()}
     if names != set(expected['files']) | {module.MANIFEST}:

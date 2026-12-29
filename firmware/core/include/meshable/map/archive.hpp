@@ -3,6 +3,7 @@
 // (protomaps/PMTiles, spec/v3). 127 bytes of head, a directory of tiles, more
 // directories behind it for large maps, then the pictures. A tile costs a few
 // short reads instead of a walk through thousands of small files.
+#include "meshable/base/bytes.hpp"
 #include "files.hpp"
 #include "inflate.hpp"
 #include "../place/geo.hpp"
@@ -67,7 +68,7 @@ public:
         about_.least = h[100];
         about_.most = h[101];
         const auto at = [&h](std::size_t i) noexcept {
-            return static_cast<std::int32_t>(le32(h + i));
+            return static_cast<std::int32_t>(base::little32(h + i));
         };
         about_.low = {at(106), at(102)};
         about_.high = {at(114), at(110)};
@@ -135,14 +136,10 @@ private:
         bool bad_{};
     };
 
-    static std::uint32_t le32(const std::uint8_t* p) noexcept {
-        return p[0] | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 |
-               std::uint32_t{p[3]} << 24;
-    }
     // Offsets have eight bytes; a file on a FAT card has less than four.
     std::uint32_t offset(const std::uint8_t* p) noexcept {
-        if (le32(p + 4)) bad_ = true;
-        return le32(p);
+        if (base::little32(p + 4)) bad_ = true;
+        return base::little32(p);
     }
     bool load(Files& f, Directory& d, const Tile& from) noexcept {
         if (d.bytes && d.at == from.at) return true;
@@ -153,7 +150,7 @@ private:
         if (!packed || !f.read(from.at, packed.get(), from.size)) return false;
         if (gzip_) {
             if (from.size < 18) return false;
-            const std::size_t whole = le32(packed.get() + from.size - 4);
+            const std::size_t whole = base::little32(packed.get() + from.size - 4);
             if (!whole || whole > directory_max) return false;
             d.bytes.reset(new (std::nothrow) std::uint8_t[whole]);
             if (!d.bytes || Inflate::gzip(packed.get(), from.size, d.bytes.get(), whole) != whole) {

@@ -17,9 +17,10 @@
 // first two bytes of HMAC-SHA256 keyed with all 32 secret bytes over the
 // ciphertext, goes in front. Peer secrets come from ed25519::key_exchange;
 // channel secrets are the 16-byte channel key followed by 16 zero bytes.
+#include "meshable/base/bytes.hpp"
 #include "meshable/mesh/aes.hpp"
 #include "meshable/mesh/ed25519.hpp"
-#include "meshable/mesh/sha256.hpp"
+#include "meshable/mesh/sha2.hpp"
 #include "meshable/mesh/meshtastic.hpp"
 #include <algorithm>
 #include <array>
@@ -92,8 +93,8 @@ inline bool parse(const std::uint8_t* in, std::size_t n, Packet& p) noexcept {
     p.header = in[i++];
     if (p.has_transport()) {
         if (n < i + 4) return false;
-        p.transport[0] = static_cast<std::uint16_t>(in[i] | in[i + 1] << 8);
-        p.transport[1] = static_cast<std::uint16_t>(in[i + 2] | in[i + 3] << 8);
+        p.transport[0] = base::little<std::uint16_t>(in + i);
+        p.transport[1] = base::little<std::uint16_t>(in + i + 2);
         i += 4;
     }
     if (i >= n) return false;
@@ -272,7 +273,7 @@ inline std::size_t text_body(std::uint8_t* out, std::uint32_t timestamp, std::ui
                              std::uint32_t& expected_ack) noexcept {
     if (text.empty() || text.size() > max_text || (attempt > 3 && text.size() > max_text - 2))
         return 0;
-    meshtastic::put32(out, timestamp);  // little-endian
+    base::put_little32(out, timestamp);  // little-endian
     out[4] = static_cast<std::uint8_t>(attempt & 3);
     std::memcpy(out + 5, text.data(), text.size());
     std::size_t n = 5 + text.size();
@@ -280,7 +281,7 @@ inline std::size_t text_body(std::uint8_t* out, std::uint32_t timestamp, std::ui
     h.update(out, n);
     h.update(sender.data(), sender.size());
     const auto d = h.finish();
-    expected_ack = meshtastic::get32(d.data());
+    expected_ack = base::little32(d.data());
     if (attempt > 3) {
         out[n++] = 0;
         out[n++] = attempt;
@@ -294,14 +295,14 @@ inline std::uint32_t ack_for(const std::uint8_t* body, std::size_t text_len,
     Sha256 h;
     h.update(body, 5 + text_len);
     h.update(sender.data(), sender.size());
-    return meshtastic::get32(h.finish().data());
+    return base::little32(h.finish().data());
 }
 
 // Channel text body (sendGroupMessage): timestamp, type 0, "name: text",
 // cut to 160 bytes after the name.
 inline std::size_t channel_body(std::uint8_t* out, std::uint32_t timestamp, std::string_view name,
                                 std::string_view text) noexcept {
-    meshtastic::put32(out, timestamp);
+    base::put_little32(out, timestamp);
     out[4] = txt_plain;
     std::size_t n = 5;
     const std::size_t prefix = name.size() + 2;
@@ -444,7 +445,7 @@ inline std::size_t advert_signed_part(std::uint8_t* msg, const ed25519::PublicKe
                                       std::uint32_t timestamp, const std::uint8_t* app,
                                       std::size_t a) noexcept {
     std::memcpy(msg, pub.data(), 32);
-    meshtastic::put32(msg + 32, timestamp);
+    base::put_little32(msg + 32, timestamp);
     std::memcpy(msg + 36, app, a);
     return 36 + a;
 }
@@ -486,7 +487,7 @@ inline bool read_advert(const Packet& p, Advert& out) noexcept {
     if (!genuine_advert(p)) return false;
     out = Advert{};
     std::memcpy(out.key.data(), p.payload.data(), 32);
-    out.timestamp = meshtastic::get32(p.payload.data() + 32);
+    out.timestamp = base::little32(p.payload.data() + 32);
     const std::uint8_t* app = p.payload.data() + 100;
     const std::size_t an = std::min(p.payload_len - 100, max_advert_data);
     const std::uint8_t flags = app[0];
@@ -495,8 +496,8 @@ inline bool read_advert(const Packet& p, Advert& out) noexcept {
     if (flags & advert_location) {
         if (i + 8 > an) return false;
         out.has_location = true;
-        out.lat_e6 = static_cast<std::int32_t>(meshtastic::get32(app + i));
-        out.lon_e6 = static_cast<std::int32_t>(meshtastic::get32(app + i + 4));
+        out.lat_e6 = static_cast<std::int32_t>(base::little32(app + i));
+        out.lon_e6 = static_cast<std::int32_t>(base::little32(app + i + 4));
         i += 8;
     }
     if (flags & advert_feature1) i += 2;

@@ -2,10 +2,11 @@
 from datetime import datetime, timezone
 import fcntl
 import hashlib
-import json
 import os
 import re
 import stat
+
+from app.domain import private_files, strict_json
 
 SETUP_STAGES=('started','sdk-acquisition','sdk-pin','sdk-install')
 BUILD_STAGES=('started','source-inventory','sdk-pin','preflight','first','second',
@@ -36,23 +37,10 @@ def safe_dir(path, *, private=True):
 
 
 def read_record(path, *, expected_hash=None):
-    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-    with os.fdopen(fd,'rb') as f:
-        info=os.fstat(f.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid()
-                or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1 or info.st_size>1024*1024):
-            raise ValueError('Unsafe hosted record')
-        raw=f.read(1024*1024+1)
-    if len(raw)>1024*1024: raise ValueError('Oversized hosted record')
+    raw=private_files.read(path,1024*1024)
     if expected_hash is not None and hashlib.sha256(raw).hexdigest()!=expected_hash:
         raise ValueError('Saved record digest changed')
-    def unique(pairs):
-        result={}
-        for key,value in pairs:
-            if key in result: raise ValueError('Duplicate record field')
-            result[key]=value
-        return result
-    row=json.loads(raw,object_pairs_hook=unique)
+    row=strict_json.loads(raw)
     identity=row.get('identity') if isinstance(row,dict) else None
     if (not isinstance(identity,list) or len(identity)!=2
             or not all(isinstance(x,str) and HEX.fullmatch(x) for x in identity)):
@@ -434,13 +422,8 @@ def build_recovery_source(base):
     for stage in BUILD_STAGES[5:]:
         if os.path.lexists(records/('build-stage-'+stage+'.json')):
             raise ValueError('Unexpected later stage')
-    fd=os.open(failed/'first.log',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-    with os.fdopen(fd,'rb') as f:
-        info=os.fstat(f.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1 or info.st_size>65536:
-            raise ValueError('Unsafe prior failure log')
-        if hashlib.sha256(f.read(65537)).hexdigest()!=V185_FAILURE_LOG_SHA256:
-            raise ValueError('Prior failure log differs from owner evidence')
+    if hashlib.sha256(private_files.read(failed/'first.log',65536)).hexdigest()!=V185_FAILURE_LOG_SHA256:
+        raise ValueError('Prior failure log differs from owner evidence')
     return receipt
 
 

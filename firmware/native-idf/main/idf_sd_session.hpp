@@ -1,5 +1,6 @@
 #pragma once
 #include "driver/sdspi_host.h"
+#include "idf_card_id.hpp"
 #include "idf_raw_sd.hpp"
 #include "bus/pager_pins.hpp"
 #include <array>
@@ -9,13 +10,7 @@ struct RawIdentity {
     std::uint64_t generation{};
     std::array<std::uint8_t, 16> cid{};
     bool usable() const noexcept {
-        if (!generation || !(cid.back() & 1u)) return false;
-        bool nonzero = false, not_ff = false;
-        for (auto b : cid) {
-            nonzero |= b != 0;
-            not_ff |= b != 0xff;
-        }
-        return nonzero && not_ff;
+        return generation && (cid.back() & 1u) && pager_storage::card_number(cid);
     }
     bool same(const RawIdentity& other) const noexcept {
         return usable() && other.usable() && generation == other.generation && cid == other.cid;
@@ -106,7 +101,7 @@ public:
             card_.is_mmc || card_.csd.capacity <= 0 || card_.csd.sector_size != 512)
             return fail();
         stage_ = Stage::identity;
-        if (!read_identity(identity_) || !matches_init(identity_.cid)) return fail();
+        if (!read_identity(identity_) || !same_card(card_.cid, identity_.cid)) return fail();
         stage_ = Stage::held;
         state_ = State::held;
         return true;
@@ -180,19 +175,6 @@ private:
             gate_->complete(grant, result == ESP_OK && command.error == ESP_OK, monotonic_us());
         if (!complete || command.response[0] != 0 || !safe() || !fresh.usable()) return false;
         out = fresh;
-        return true;
-    }
-    // Compare the raw CID against the SDK-decoded CID from card_init. Use
-    // field comparisons, not struct padding or the decoded union's raw alias.
-    bool matches_init(const std::array<std::uint8_t, 16>& c) const noexcept {
-        const auto serial = (std::uint32_t(c[9]) << 24) | (std::uint32_t(c[10]) << 16) |
-                            (std::uint32_t(c[11]) << 8) | c[12];
-        if (card_.cid.mfg_id != c[0] || card_.cid.oem_id != (int(c[1]) << 8 | c[2]) ||
-            card_.cid.revision != c[8] || static_cast<std::uint32_t>(card_.cid.serial) != serial ||
-            card_.cid.date != (int(c[13] & 0xf) << 8 | c[14]))
-            return false;
-        for (unsigned i = 0; i < 5; ++i)
-            if (static_cast<std::uint8_t>(card_.cid.name[i]) != c[i + 3]) return false;
         return true;
     }
     bool safe() noexcept {

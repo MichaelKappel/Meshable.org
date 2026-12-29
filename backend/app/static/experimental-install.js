@@ -142,7 +142,13 @@
         throw Error('Build changed. Reload before installing.');
       phase='device check';
       ui.stage(1,'Looking at the device');
-      const found=await check.inspect(loader,{board,version,parts,files,keep}), erase=found.erase;
+      // It only reads, so one unclear answer is a reason to ask again (v0.1.261).
+      const look=()=>check.inspect(loader,{board,version,parts,files,keep});
+      const found=await look().catch(async e=>{
+        ui.line('USB','No clear answer about '+(e.during||'the device')+': '+String(e.message||'').slice(0,120)+' Asking once more…','warn');
+        await new Promise(r=>setTimeout(r,500));
+        return look();
+      }), erase=found.erase;
       if(!await review(found)||!ready()||attempt!==generation){
         // Out of the loader, back to what the device had.
         await restart(loader,port).catch(()=>{});
@@ -175,7 +181,7 @@
       const name=s=>s.part===null?'Switch to the new version':labels[s.part];
       const matches=async s=>{
         if(s.part!==null)return (await loader.flashMd5sum(s.address,parts[s.part].bytes)).toLowerCase()===parts[s.part].md5;
-        const row=await loader.readFlash(s.address,32);
+        const row=await check.read(loader,s.address,32);
         return row.length===32&&row.every((v,i)=>v===s.data[i]);
       };
       const readBack=async s=>{if(!await matches(s))throw Error('Readback mismatch for '+name(s));};
@@ -223,13 +229,13 @@
         ui.stage(-1,'Installed and verified · check the device screen',0);
       }
     } catch(e) {
-      // Out of the loader, if USB still answers: the old version runs again.
-      if(!verified&&old&&loader)await Promise.race([restart(loader,port).catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);
+      // Out of the loader, if USB still answers: what was there runs again.
+      if(!verified&&!refused&&(old||!erased)&&loader?.chip?.CHIP_NAME==='ESP32-S3')await Promise.race([restart(loader,port).catch(()=>{}),new Promise(r=>setTimeout(r,3000))]);
       const message=verified?'Installed and verified. Check the device screen.':
         old?'Stopped during '+phase+'. The device still has '+old+' and your contacts and settings: if its screen stays dark, tap RST once. To update, connect it and install again.':
         erased?'Stopped during '+phase+'. The device cannot start until the installation is complete: check USB and install again.'+
           (before!==null?' Contacts and settings are still there: leave "Keep contacts and settings" ticked.':''):
-        (refused||(e.name==='NotFoundError'?'USB selection cancelled.':'The '+phase+' stopped. Release BOOT and press RST if the screen stays dark.'))+' Nothing was changed.';
+        (refused||(e.name==='NotFoundError'?'USB selection cancelled.':'The '+phase+' stopped'+(e.during?' at the question about '+e.during:'')+'. Release BOOT and press RST if the screen stays dark.'))+' Nothing was changed.';
       ui.line(verified?'USB':'STOP',message+' '+String(e.message||'').slice(0,200),verified?'warn':'error');
       ui.stage(-1,message,0);
       status.textContent=message;

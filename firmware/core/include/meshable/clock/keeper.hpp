@@ -4,6 +4,7 @@
 // into the chip and the device's settings. The board gives the wires, this
 // has the policy, so that a simulated board can test it. It also listens to
 // the receiver for whoever wants to know the place (v0.1.255, place/finder.hpp).
+#include "meshable/base/bytes.hpp"
 #include "../place/finder.hpp"
 #include "nmea.hpp"
 #include "pcf85063.hpp"
@@ -75,21 +76,17 @@ protected:
 inline constexpr std::size_t look_size = 8;
 using LookRecord = std::array<std::uint8_t, look_size>;
 inline LookRecord encode(const Look& l) noexcept {
-    const auto minutes = static_cast<std::uint16_t>(l.zone.minutes);
-    return {'M',
-            'T',
-            'Z',
-            1,
-            static_cast<std::uint8_t>(minutes & 255u),
-            static_cast<std::uint8_t>(minutes >> 8),
-            static_cast<std::uint8_t>(l.zone.summer),
-            static_cast<std::uint8_t>((l.zone_known ? 1 : 0) | (l.zone_picked ? 2 : 0) |
-                                      (l.hours24 ? 4 : 0) | static_cast<int>(l.units) << 3)};
+    LookRecord r{'M', 'T', 'Z', 1};
+    base::put_little(r.data() + 4, static_cast<std::int16_t>(l.zone.minutes));
+    r[6] = static_cast<std::uint8_t>(l.zone.summer);
+    r[7] = static_cast<std::uint8_t>((l.zone_known ? 1 : 0) | (l.zone_picked ? 2 : 0) |
+                                     (l.hours24 ? 4 : 0) | static_cast<int>(l.units) << 3);
+    return r;
 }
 inline std::optional<Look> decode(const LookRecord& r) noexcept {
     if (r[0] != 'M' || r[1] != 'T' || r[2] != 'Z' || r[3] != 1 || r[7] > 7 + 16) return {};
     Look l{};
-    l.zone.minutes = static_cast<std::int16_t>(static_cast<std::uint16_t>(r[4] | r[5] << 8));
+    l.zone.minutes = base::little<std::int16_t>(r.data() + 4);
     l.zone.summer = static_cast<Summer>(r[6]);
     l.zone_known = r[7] & 1;
     l.zone_picked = r[7] & 2;

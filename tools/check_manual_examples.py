@@ -29,26 +29,27 @@ def block(chapter, index):
 
 def check(executable):
     with tempfile.TemporaryDirectory(prefix='meshable-manual-') as workspace:
-        label_dir = Path(workspace)/"label"
-        label_dir.mkdir(mode=0o700)
-        history_dir = Path(workspace)/"sender-history"
-        history_dir.mkdir(mode=0o700)
-        contact_dir = Path(workspace)/"contact-conversation"
-        contact_dir.mkdir(mode=0o700)
-        draft_dir = Path(workspace)/"conversation-draft"
-        draft_dir.mkdir(mode=0o700)
-        shelf_dir = Path(workspace)/"archive-page"
-        shelf_dir.mkdir(mode=0o700)
-        loss_dir = Path(workspace)/"storage-loss"
-        loss_dir.mkdir(mode=0o700)
-        reload_dir = Path(workspace)/"workspace-reload"
-        reload_dir.mkdir(mode=0o700)
-        settings_dir = Path(workspace)/"settings-review"
-        settings_dir.mkdir(mode=0o700)
-        selective_dir = Path(workspace)/"selective-history"
-        selective_dir.mkdir(mode=0o700)
-        executor_dir = Path(workspace)/"task-return"
-        executor_dir.mkdir(mode=0o700)
+        def simulate(args, commands):
+            return subprocess.run([str(executable), *args], input=commands+'\nquit\n', text=True,
+                                  capture_output=True, check=True, timeout=15)
+
+        def saved(directory, pattern):
+            return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in directory.glob(pattern)}
+
+        def folder(name):
+            path = Path(workspace)/name
+            path.mkdir(mode=0o700)
+            return path
+        label_dir = folder("label")
+        history_dir = folder("sender-history")
+        contact_dir = folder("contact-conversation")
+        draft_dir = folder("conversation-draft")
+        shelf_dir = folder("archive-page")
+        loss_dir = folder("storage-loss")
+        reload_dir = folder("workspace-reload")
+        settings_dir = folder("settings-review")
+        selective_dir = folder("selective-history")
+        executor_dir = folder("task-return")
         scenarios = (
             ('contextual reply', block('messaging', -1), (), ('Locked recipient', 'Queued #1 (not delivered)', 'Sender history | retained, not delivery proof', 'Queue/discard returns to source view', 'On my way')),
             ('network triage', block('messaging', -2), (), ('View network: Meshtastic', 'View network: MeshCore', 'Meshtastic | Find:', 'MeshCore | Find:', '1/1 | Meshtastic | RX', 'Contacts | network-qualified')),
@@ -76,33 +77,32 @@ def check(executable):
             ('sender label', block('storage', 2), ('--state-dir', str(label_dir)), ('Inbox 1/2 | Local: Trail', 'Local label (unverified): Trail', 'Workspace saved and read back', 'History 2 | Contacts 1')),
         )
         for name, commands, args, expected in scenarios:
-            result = subprocess.run([str(executable), *args], input=commands+'\nquit\n', text=True,
-                                    capture_output=True, check=True, timeout=15)
+            result = simulate(args, commands)
             if 'Rejected or not due' in result.stdout or any(item not in result.stdout for item in expected):
                 raise RuntimeError(f'Manual scenario {name} failed:\n{result.stdout}\n{result.stderr}')
             if name == 'contextual reply' and (result.stdout.count('Queued #') != 1 or 'SIMULATED adapter accepted' in result.stdout):
                 raise RuntimeError('Contextual workflow must queue exactly once without adapter submission')
             if name == 'task return':
-                restarted = subprocess.run([str(executable), *args], input='history\nworkspace-status\nquit\n', text=True, capture_output=True, check=True, timeout=15)
+                restarted = simulate(args, 'history\nworkspace-status')
                 if (result.stdout.count('Storage executor launched') != 2 or result.stdout.count('Storage executor joined') != 2 or
                         'Archived RX MeshCore peer: baseline' not in restarted.stdout or 'Archived RX MeshCore peer: while-saving' not in restarted.stdout or
                         'History 2 | Contacts 0' not in restarted.stdout or 'Queued #' in result.stdout+restarted.stdout or 'Rejected or not due' in restarted.stdout):
                     raise RuntimeError('Persistent task workflow or restart failed: '+restarted.stdout)
             if name == 'selective history':
-                restarted = subprocess.run([str(executable), *args], input='history\nworkspace-status\nquit\n', text=True, capture_output=True, check=True, timeout=15)
+                restarted = simulate(args, 'history\nworkspace-status')
                 if ('Keep this' not in restarted.stdout or 'Remove this' in restarted.stdout or 'History 1 | Contacts 0' not in restarted.stdout or
                         'Queued #' in result.stdout+restarted.stdout or 'SIMULATED adapter accepted' in result.stdout+restarted.stdout or 'Rejected or not due' in restarted.stdout):
                     raise RuntimeError('Selective history restart/no-replay contract failed: '+restarted.stdout)
             if name == 'settings reload review':
-                before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in settings_dir.glob('meshable-prefs-*.bin')}
-                reviewed = subprocess.run([str(executable), *args], input='settings\nselect\nreload\nframe\nnext\nselect\nframe\nquit\n', text=True, capture_output=True, check=True, timeout=15)
-                after = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in settings_dir.glob('meshable-prefs-*.bin')}
+                before = saved(settings_dir, 'meshable-prefs-*.bin')
+                reviewed = simulate(args, 'settings\nselect\nreload\nframe\nnext\nselect\nframe')
+                after = saved(settings_dir, 'meshable-prefs-*.bin')
                 if not before or before != after or 'Rejected or not due' in reviewed.stdout or 'Brightness: 100%' not in reviewed.stdout or 'Keep RAM (safe)' not in reviewed.stdout:
                     raise RuntimeError('Settings read-only review contract failed: '+reviewed.stdout)
             if name == 'workspace reload':
-                before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in reload_dir.glob('meshable-workspace-*.bin')}
-                restarted = subprocess.run([str(executable), *args], input='workspace\nworkspace-reload\ncontacts\nquit\n', text=True, capture_output=True, check=True, timeout=15)
-                after = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in reload_dir.glob('meshable-workspace-*.bin')}
+                before = saved(reload_dir, 'meshable-workspace-*.bin')
+                restarted = simulate(args, 'workspace\nworkspace-reload\ncontacts')
+                after = saved(reload_dir, 'meshable-workspace-*.bin')
                 if not before or before != after or 'Workspace reloaded; no disk write' not in restarted.stdout or 'Contact MeshCore public Demo' not in restarted.stdout or 'Rejected or not due' in restarted.stdout or 'Queued #' in result.stdout+restarted.stdout:
                     raise RuntimeError('Reload read-only/restart contract failed: '+restarted.stdout)
             if name == 'queued public fixture':
@@ -122,21 +122,21 @@ def check(executable):
             if name in ('sender history', 'contact conversation', 'conversation draft') and ('Queued #' in result.stdout or 'SIMULATED adapter accepted' in result.stdout):
                 raise RuntimeError('History visit unexpectedly queued or submitted a message')
             if name == 'conversation draft':
-                restarted = subprocess.run([str(executable), *args], input='contacts-view\nconfirm\nnext\nselect\nresume\nnext\nselect\nframe\nquit\n', text=True, capture_output=True, check=True, timeout=15)
+                restarted = simulate(args, 'contacts-view\nconfirm\nnext\nselect\nresume\nnext\nselect\nframe')
                 if 'Rejected or not due' in restarted.stdout or 'Compose | MeshCore' not in restarted.stdout or 'Finish later' not in restarted.stdout or 'Queued #' in restarted.stdout or 'SIMULATED adapter accepted' in restarted.stdout:
                     raise RuntimeError('Persisted conversation draft or no-replay contract failed: ' + restarted.stdout)
             if name == 'archive page':
-                restarted = subprocess.run([str(executable), *args], input='archive-find mt 1 BETA\nworkspace-status\nquit\n', text=True, capture_output=True, check=True, timeout=15)
+                restarted = simulate(args, 'archive-find mt 1 BETA\nworkspace-status')
                 if 'Rejected or not due' in restarted.stdout or 'Segments 1/8 | Entries 2 | Matches 1 | Page 1' not in restarted.stdout or 'History 0 | Contacts 0' not in restarted.stdout or 'Queued #' in result.stdout+restarted.stdout or 'SIMULATED adapter accepted' in result.stdout+restarted.stdout:
                     raise RuntimeError('Archive restart or no-replay contract failed: '+restarted.stdout)
             if name == 'storage loss':
-                restarted = subprocess.run([str(executable), *args], input='workspace-status\nquit\n', text=True, capture_output=True, check=True, timeout=15)
+                restarted = simulate(args, 'workspace-status')
                 if 'History 1 | Contacts 0' not in restarted.stdout or 'Queued #' in result.stdout+restarted.stdout or result.stdout.count('Workspace saved and read back') != 1:
                     raise RuntimeError('Media-loss restart or no automatic write contract failed: '+restarted.stdout)
             if name == 'sender label':
                 if 'Queued #' in result.stdout or 'SIMULATED adapter accepted' in result.stdout:
                     raise RuntimeError('Label workflow unexpectedly queued or submitted a message')
-                restarted = subprocess.run([str(executable), *args], input='contacts\nhistory-view\ntype T\ntype r\nframe\nquit\n', text=True, capture_output=True, check=True, timeout=15)
+                restarted = simulate(args, 'contacts\nhistory-view\ntype T\ntype r\nframe')
                 if 'Rejected or not due' in restarted.stdout or any(item not in restarted.stdout for item in ('Contact MeshCore same Trail', 'Local label (unverified): Trail', '1/1 | MeshCore')) or 'Queued #' in restarted.stdout:
                     raise RuntimeError('Persisted label/history lookup or no-replay contract failed: ' + restarted.stdout)
             print(f'{name}: published commands and expected observations passed')

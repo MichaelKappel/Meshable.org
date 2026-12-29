@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include "idf_sealed_crypto.hpp"
 #include "storage/checkpoint_record.hpp"
 #include <algorithm>
@@ -27,9 +28,7 @@ inline bool valid_record_scope(const VaultId& id, const std::uint8_t* info,
         !std::equal(id.begin(), id.end(), info + prefix + 16))
         return false;
     const auto* h = info + prefix;
-    std::uint32_t generation = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        generation |= std::uint32_t(h[12 + i]) << (8 * i);
+    const auto generation = base::little32(h + 12);
     return generation && h[8] == ((generation - 1u) & 1u) && !h[9] && !h[10] && !h[11];
 }
 class ScopedVaultKey final : public VaultKeyOwner {

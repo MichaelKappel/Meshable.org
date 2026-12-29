@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from build_native_idf import ROOT, MAP, SDK_COMMIT
+from build_native_idf import MAP, SDK_COMMIT
 from test_native_repeat import synthetic, write
 from public_native_summary import summarize, main
 

@@ -1,9 +1,8 @@
 """Synthetic ELF and exact historical completion tests; no hosted artifacts."""
-import json
 import struct
 import unittest
-from unittest.mock import patch
-from review_native_linkage import elf_functions, config_flags, classify, NAMES, EXPECTED, V188_IDENTITY
+from review_native_linkage import elf_functions, config_flags, classify, NAMES, EXPECTED
+from app.application.hosted_native_status import V188_IDENTITY
 from app.application.hosted_native_status import owner_v188_result
 
 

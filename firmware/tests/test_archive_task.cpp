@@ -4,47 +4,22 @@
 #include "storage_executor.hpp"
 #include "app/runtime.hpp"
 #include "app/frame.hpp"
-#include <condition_variable>
-#include <mutex>
 #include <thread>
 #include <cstdlib>
 #include <iostream>
 #include "check.hpp"
+#include "gate.hpp"
+#include "temp_folder.hpp"
+#include "shell_doubles.hpp"
 using namespace meshable;
 using namespace pager_app;
 using namespace pager_storage;
 using namespace dualmesh;
+using shell_doubles::Radio;
+using shell_doubles::Power;
+using shell_doubles::Alert;
+using meshable_test::Gate;
 namespace fs = std::filesystem;
-class Gate {
-public:
-    void arm() {
-        std::lock_guard<std::mutex> lock(m_);
-        armed_ = true;
-        entered_ = released_ = false;
-    }
-    void visit() {
-        std::unique_lock<std::mutex> lock(m_);
-        if (!armed_) return;
-        armed_ = false;
-        entered_ = true;
-        cv_.notify_all();
-        cv_.wait(lock, [&] { return released_; });
-    }
-    void wait() {
-        std::unique_lock<std::mutex> lock(m_);
-        CHECK(cv_.wait_for(lock, std::chrono::seconds(5), [&] { return entered_; }));
-    }
-    void release() {
-        std::lock_guard<std::mutex> lock(m_);
-        released_ = true;
-        cv_.notify_all();
-    }
-
-private:
-    std::mutex m_;
-    std::condition_variable cv_;
-    bool armed_{}, entered_{}, released_{};
-};
 class GatedArchive final : public ArchiveCapturePort {
 public:
     explicit GatedArchive(ArchiveCapturePort& shelf) : shelf_(shelf) {}
@@ -69,57 +44,9 @@ public:
 private:
     ArchiveCapturePort& shelf_;
 };
-class Radio final : public IProtocol {
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    Error submit(const Message&) noexcept override {
-        ++submits;
-        return Error::none;
-    }
-    ServiceState service(DecodedMessage& d) noexcept override {
-        ++ticks;
-        if (!rx) return ServiceState::idle;
-        rx = false;
-        d.sender.assign("peer");
-        d.text.assign("during archive capture");
-        return ServiceState::received;
-    }
-    bool rx{};
-    unsigned ticks{}, submits{};
-
-private:
-    Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
-class Alert final : public MessageAlert {
-public:
-    bool request(Network) noexcept override {
-        ++requests;
-        return true;
-    }
-    void set_muted(bool) noexcept override {}
-    void service() noexcept override { ++services; }
-    unsigned requests{}, services{};
-};
 static int seal_contract() {
-    char tmp[] = "/tmp/meshable-seal-task-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", old = base / "old";
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("seal-task");
+    const fs::path &base = temporary.base, root = base / "state", old = base / "old";
     CHECK(fs::create_directory(root));
     simulator::MountedDirectory owner(root);
     CHECK(owner.ready());
@@ -127,7 +54,8 @@ static int seal_contract() {
     simulator::archive::Shelf shelf(owner, access);
     GatedArchive port(shelf);
     ArchiveBrowser browser;
-    Radio mt(Network::meshtastic), mc(Network::meshcore);
+    Radio mt(Network::meshtastic, "during archive capture"),
+        mc(Network::meshcore, "during archive capture");
     MessagingService messages(mt, mc);
     Inbox inbox;
     Power power;
@@ -192,7 +120,7 @@ static int seal_contract() {
     CHECK(runtime.tick(1).receive_error == Error::none);
     for (unsigned i = 2; i <= 100; ++i)
         runtime.tick(i);
-    CHECK(!c.awake() && live.history_size() == 4 && alert.requests == 1 && mc.ticks == 100);
+    CHECK(!c.awake() && live.history_size() == 4 && alert.requests == 1 && mc.services == 100);
     port.before.release();
     port.after.wait();
     CHECK(!worker.publish(c));
@@ -241,16 +169,8 @@ static int seal_contract() {
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--seal") return seal_contract();
     CHECK(argc == 1);
-    char tmp[] = "/tmp/meshable-archive-task-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", old = base / "old";
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("archive-task");
+    const fs::path &base = temporary.base, root = base / "state", old = base / "old";
     CHECK(fs::create_directory(root));
     simulator::MountedDirectory owner(root);
     CHECK(owner.ready());
@@ -269,7 +189,8 @@ int main(int argc, char** argv) {
                                         std::to_string(i) + ":" + std::to_string(j)));
         CHECK(shelf.seal(source) == simulator::archive::Status::ok);
     }
-    Radio mt(Network::meshtastic), mc(Network::meshcore);
+    Radio mt(Network::meshtastic, "during archive capture"),
+        mc(Network::meshcore, "during archive capture");
     MessagingService messages(mt, mc);
     Inbox inbox;
     Power power;
@@ -315,7 +236,7 @@ int main(int argc, char** argv) {
     CHECK(runtime.tick(1).receive_error == Error::none);
     for (unsigned i = 2; i <= 100; ++i)
         runtime.tick(i);
-    CHECK(!c.awake() && alert.requests == 1 && alert.services == 100 && mc.ticks == 100 &&
+    CHECK(!c.awake() && alert.requests == 1 && alert.services == 100 && mc.services == 100 &&
           live.history_size() == 1);
     port.before.release();
     port.after.wait();

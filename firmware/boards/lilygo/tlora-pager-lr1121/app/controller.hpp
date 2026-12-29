@@ -863,6 +863,15 @@ public:
     }
 
 private:
+    // In a review, whose first row leaves everything as it is: what the key came
+    // to, or nothing when the owner chose to go on.
+    std::optional<bool> declined(Action action) noexcept {
+        if (action != Action::select && action != Action::confirm) return false;
+        if (overlay_focus_ != 0) return std::nullopt;
+        if (action != Action::select) return false;
+        cancel_overlay();
+        return true;
+    }
     void cancel_overlay() noexcept {
         if (network_review_) network_result_ = NetworkActionResult::cancelled;
         history_capture_review_.reset();
@@ -967,14 +976,7 @@ private:
                                 : shell_.begin_contact_edit(*index));
         }
         if (overlay_ == Overlay::conversation_draft_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const auto review = conversation_draft_review_;
             cancel_overlay();
             const bool ok = review && shell_.reopen_conversation_draft(*review);
@@ -982,14 +984,7 @@ private:
             return ok;
         }
         if (overlay_ == Overlay::draft_discard_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const auto review = draft_discard_review_;
             cancel_overlay();
             const bool ok = review && shell_.discard_reviewed_draft(*review);
@@ -1000,14 +995,7 @@ private:
             return ok;
         }
         if (overlay_ == Overlay::outbox_edit_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const auto review = outbox_edit_review_;
             cancel_overlay();
             const bool ok = review && shell_.return_outbox_to_draft(*review);
@@ -1015,27 +1003,13 @@ private:
             return ok;
         }
         if (overlay_ == Overlay::inbox_cleanup_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const auto review = inbox_cleanup_review_;
             cancel_overlay();
             return review && shell_.cleanup_inbox(*review);
         }
         if (overlay_ == Overlay::inbox_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             if (!inbox_review_current()) {
                 cancel_overlay();
                 return false;
@@ -1050,53 +1024,25 @@ private:
                                  : capture && shell_.capture_contact(review);
         }
         if (overlay_ == Overlay::history_capture_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const auto review = history_capture_review_;
             cancel_overlay();
             return review && shell_.capture_history(*review);
         }
         if (overlay_ == Overlay::archive_seal_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const bool current = archive_review_current();
             cancel_overlay();
             return current && request_archive_seal();
         }
         if (overlay_ == Overlay::settings_reload_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const bool current = settings_reload_review_current();
             cancel_overlay();
             return current && start_settings_reload();
         }
         if (overlay_ == Overlay::queue_resume_review) {
-            if (action != Action::select && action != Action::confirm) return false;
-            if (overlay_focus_ == 0) {
-                if (action == Action::select) {
-                    cancel_overlay();
-                    return true;
-                }
-                return false;
-            }
+            if (const auto kept = declined(action)) return *kept;
             const auto review = queue_resume_review_;
             cancel_overlay();
             return review && shell_.resume_outbox(*review);

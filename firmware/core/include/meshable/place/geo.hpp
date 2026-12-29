@@ -3,6 +3,7 @@
 // is, how to make a point coarse on purpose, and the words for all that.
 // Coordinates are kept as the networks send them, in ten-millionths of a
 // degree, and only computed with as doubles: a float is a metre off.
+#include "meshable/base/text.hpp"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -126,32 +127,37 @@ inline void point_words(Point p, char* out, std::size_t size) noexcept {
     part(p.lon, lon, sizeof lon);
     (void)std::snprintf(out, size, "%s, %s", lat, lon);
 }
+// Reads "-89.4012345" at `t` as ten-millionths of a degree. How many places it
+// had behind the point, at most seven; -1: no number, or more than `limit`.
+inline int read_degrees(const char*& t, std::int32_t limit, std::int32_t& out) noexcept {
+    const bool minus = *t == '-';
+    if (minus) ++t;
+    std::int64_t v = 0;
+    int before = 0, after = 0;
+    for (; base::is_digit(*t) && before < 4; ++t, ++before)
+        v = v * 10 + (*t - '0');
+    if (!before || before > 3) return -1;
+    if (*t == '.')
+        for (++t; base::is_digit(*t); ++t)
+            if (after < 7) {
+                v = v * 10 + (*t - '0');
+                ++after;
+            }
+    for (int i = after; i < 7; ++i)
+        v *= 10;
+    if (v > limit) return -1;
+    out = static_cast<std::int32_t>(minus ? -v : v);
+    return after;
+}
 // Reads such a pair back, wherever it starts in `text`. False: none there.
 inline bool read_point(const char* text, Point& out) noexcept {
     const auto number = [](const char*& t, std::int32_t limit, std::int32_t& v) noexcept {
-        const bool minus = *t == '-';
-        if (minus) ++t;
-        std::int64_t n = 0;
-        unsigned digits = 0, after = 0;
-        for (; *t >= '0' && *t <= '9' && digits < 4; ++t, ++digits)
-            n = n * 10 + (*t - '0');
-        if (!digits || digits > 3 || *t != '.') return false;
-        for (++t; *t >= '0' && *t <= '9'; ++t)
-            if (after < 7) {
-                n = n * 10 + (*t - '0');
-                ++after;
-            }
-        if (after < 3) return false;  // "1.2, 3.4" is not a place
-        for (; after < 7; ++after)
-            n *= 10;
-        if (n > limit) return false;
-        v = static_cast<std::int32_t>(minus ? -n : n);
-        return true;
+        return read_degrees(t, limit, v) >= 3;  // "1.2, 3.4" is not a place
     };
     for (const char* t = text; t && *t; ++t) {
-        const bool starts = (*t == '-' || (*t >= '0' && *t <= '9')) &&
-                            (t == text || t[-1] == ' ' || t[-1] == '\n' || t[-1] == ':' ||
-                             t[-1] == '(' || t[-1] == '=');
+        const bool starts =
+            (*t == '-' || base::is_digit(*t)) && (t == text || t[-1] == ' ' || t[-1] == '\n' ||
+                                                  t[-1] == ':' || t[-1] == '(' || t[-1] == '=');
         if (!starts) continue;
         const char* at = t;
         Point p{};

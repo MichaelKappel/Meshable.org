@@ -9,6 +9,7 @@
 //  - removal, swaps and a second card, with the real task on its own thread.
 // The conversations beside it (v0.1.252) go through the same, and whatever
 // happens to their files, the identity stays what it was.
+#include "meshable/base/bytes.hpp"
 #include "check.hpp"
 #include "map_vectors.hpp"
 #include <algorithm>
@@ -524,8 +525,8 @@ void conversation_files_gone_wrong() {
     };
     auto later = [](Bytes v) {
         v[4] = 3;
-        meshable::contacts::card_file::put32(v.data() + v.size() - 4,
-                                             meshable::contacts::crc32(v.data(), v.size() - 4));
+        meshable::base::put_little32(v.data() + v.size() - 4,
+                                     meshable::contacts::crc32(v.data(), v.size() - 4));
         return v;
     };
     // The newer copy damaged: the older one. Both: a new start, and it works.

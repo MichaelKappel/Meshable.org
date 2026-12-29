@@ -1,6 +1,7 @@
 // Conversations on an SD card (v0.1.252): the file byte by byte, what a
 // restart, a swapped card and a deletion leave of them, and which message goes
 // when the log is full.
+#include "meshable/base/bytes.hpp"
 #include "check.hpp"
 #include "contacts_sim.hpp"
 #include "kept_card.hpp"
@@ -192,11 +193,12 @@ void largest() {
     CHECK(card_file::read(chat_file::kind, file.data(), file.size()).state ==
           card_file::Check::damaged);
     const auto sum = crc32(file.data(), file.size() - 4);
-    card_file::put32(file.data() + file.size() - 4, sum);
+    meshable::base::put_little32(file.data() + file.size() - 4, sum);
     CHECK(card_file::read(chat_file::kind, file.data(), file.size()).state ==
           card_file::Check::newer);
     file[4] = 0;
-    card_file::put32(file.data() + file.size() - 4, crc32(file.data(), file.size() - 4));
+    meshable::base::put_little32(file.data() + file.size() - 4,
+                                 crc32(file.data(), file.size() - 4));
     CHECK(card_file::read(chat_file::kind, file.data(), file.size()).state ==
           card_file::Check::newer);
 }

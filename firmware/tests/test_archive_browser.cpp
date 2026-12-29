@@ -3,34 +3,12 @@
 #include <iostream>
 #include <string>
 #include "check.hpp"
+#include "shell_doubles.hpp"
 using namespace meshable;
 using namespace pager_app;
 using namespace dualmesh;
-class Radio final : public IProtocol {
-public:
-    explicit Radio(Network n) : n_(n) {}
-    Network network() const noexcept override { return n_; }
-    bool start() noexcept override {
-        ++starts;
-        return true;
-    }
-    bool stop() noexcept override { return true; }
-    Error submit(const Message&) noexcept override {
-        ++submits;
-        return Error::none;
-    }
-    ServiceState service(DecodedMessage&) noexcept override { return ServiceState::idle; }
-    unsigned starts{}, submits{};
-
-private:
-    Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
-};
+using shell_doubles::Radio;
+using shell_doubles::Power;
 static Workspace segment(unsigned s) {
     Workspace w;
     for (unsigned i = 0; i < history_capacity; ++i) {

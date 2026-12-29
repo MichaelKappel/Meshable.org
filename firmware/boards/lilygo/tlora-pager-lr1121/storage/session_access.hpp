@@ -9,15 +9,7 @@ struct MountedIdentity {
     std::uint64_t generation{};
     std::array<std::uint8_t, 16> cid{};
     bool mounted{};
-    bool usable() const noexcept {
-        if (!generation || !mounted) return false;
-        bool nonzero = false, not_ff = false;
-        for (auto b : cid) {
-            nonzero |= b != 0;
-            not_ff |= b != 0xff;
-        }
-        return nonzero && not_ff;
-    }
+    bool usable() const noexcept { return generation && mounted && card_number(cid); }
     bool same(const MountedIdentity& other) const noexcept {
         return usable() && other.usable() && generation == other.generation && cid == other.cid;
     }

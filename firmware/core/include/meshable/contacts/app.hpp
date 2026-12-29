@@ -7,6 +7,8 @@
 // a Store (persistent record), key events and a 40-column screen of 4 to
 // 15 rows (set_rows). Views are described once as ui::Page and laid out per
 // device. One owner task calls service(), input() and draw(); nothing blocks.
+#include "meshable/base/bytes.hpp"
+#include "meshable/base/text.hpp"
 #include "chat.hpp"
 #include "check_pages.hpp"
 #include "place_pages.hpp"
@@ -341,9 +343,7 @@ public:
     std::uint32_t node_number() const noexcept { return node_from(saved_.id); }
     static std::uint32_t node_from(const DeviceId& id) noexcept {
         for (std::size_t at = 0; at + 4 <= id.size(); at += 4) {
-            const std::uint32_t n = std::uint32_t{id[at]} | std::uint32_t{id[at + 1]} << 8 |
-                                    std::uint32_t{id[at + 2]} << 16 |
-                                    std::uint32_t{id[at + 3]} << 24;
+            const auto n = base::little32(id.data() + at);
             if (mesh::valid_node(n)) return n;
         }
         return 0;
@@ -532,7 +532,7 @@ public:
 
     void input(Key key, char c, std::uint64_t now) noexcept {
         now_ = now;
-        const char lower = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+        const char lower = base::lower(c);
         const auto view = view_;
         const auto stage = stage_;
         if ((key == Key::up || key == Key::down) && text_view()) {
@@ -862,7 +862,7 @@ private:
             start_setup();
     }
     void unreadable_input(Key key) noexcept {
-        if (key == Key::up || key == Key::down) return move(key_cursor_, 2, key == Key::down);
+        if (moved(key, key_cursor_, 2)) return;
         if (key == Key::select && key_cursor_ == 1) {
             start_over_ = true;  // from the main loop: this object is built anew
         } else if (key == Key::select || key == Key::back) {
@@ -1599,6 +1599,12 @@ private:
         if (sound_ != Sound::absent && i-- == 0) return Item::sound;
         return i == 0 && vibration_ != Toggle::absent ? Item::vibration : Item::light;
     }
+    // True for the keys that go through a list; `cursor` has moved then.
+    bool moved(Key key, std::size_t& cursor, std::size_t count) noexcept {
+        if (key != Key::up && key != Key::down) return false;
+        move(cursor, count, key == Key::down);
+        return true;
+    }
     void move(std::size_t& cursor, std::size_t count, bool down) noexcept {
         if (!count) return;
         // What stands below the last choice is read by going on past it
@@ -1613,10 +1619,7 @@ private:
 
     void list_input(Key key, char c) noexcept {
         if (cursor_ >= items()) cursor_ = items() - 1;
-        if (key == Key::up || key == Key::down) {
-            move(cursor_, items(), key == Key::down);
-            return;
-        }
+        if (moved(key, cursor_, items())) return;
         if (key == Key::back) {
             hide();
             return;
@@ -1712,10 +1715,8 @@ private:
             return;
         }
         if (stage_ == Stage::searching && found_size_ > 1) {
-            if (key == Key::up || key == Key::down)
-                move(cursor_pair_, found_size_, key == Key::down);
-            else if (key == Key::select)
-                connect(found_[cursor_pair_].address);
+            if (moved(key, cursor_pair_, found_size_)) return;
+            if (key == Key::select) connect(found_[cursor_pair_].address);
         }
     }
 
@@ -1785,10 +1786,7 @@ private:
         std::array<Action, actions_max> list{};
         const auto n = actions(*c, list);
         if (action_ >= n) action_ = n - 1;
-        if (key == Key::up || key == Key::down) {
-            move(action_, n, key == Key::down);
-            return;
-        }
+        if (moved(key, action_, n)) return;
         if (key == Key::back) {
             view_ = View::list;
             return;
@@ -1843,7 +1841,7 @@ private:
         key_cursor_ = 0;  // "Keep them" first: they cannot be brought back
     }
     void clear_input(Key key) noexcept {
-        if (key == Key::up || key == Key::down) return move(key_cursor_, 2, key == Key::down);
+        if (moved(key, key_cursor_, 2)) return;
         if (key != Key::select && key != Key::back) return;
         const auto back = clear_all_ ? View::settings : View::contact;
         view_ = back;
@@ -1887,10 +1885,8 @@ private:
         chat_.stamp(utc, now_);
     }
     void time_input(Key key, char c) noexcept {
-        if (key == Key::up || key == Key::down)
-            move(time_pages_.cursor(), time_pages_.rows(), key == Key::down);
-        else if (!clock_ || !time_pages_.input(key, c, *clock_, now_))
-            view_ = View::list;
+        if (moved(key, time_pages_.cursor(), time_pages_.rows())) return;
+        if (!clock_ || !time_pages_.input(key, c, *clock_, now_)) view_ = View::list;
     }
     // ---- places (v0.1.255) -----------------------------------------------------------
     // Everyone on a private network comes first, then the contacts.
@@ -2107,12 +2103,17 @@ private:
         invited_at_ = now_;
         return true;
     }
+    // The contact who sent this, not longer ago than `ms` and since the start.
+    const Contact* just_wrote(const Entry& e, std::uint64_t ms) const noexcept {
+        return e.direction == Direction::incoming && !e.earlier && now_ - e.created <= ms
+                   ? saved_.book.find(e.peer)
+                   : nullptr;
+    }
     // Whether a message gives us a map, now. Only from contacts, and as long as
     // their device waits.
     bool gives_map(const Entry& e, Invited& o) const noexcept {
-        const auto* c = saved_.book.find(e.peer);
-        if (!c || e.direction != Direction::incoming || e.earlier || now_ - e.created > invite_ms ||
-            e.created < taken_until_ || !map::read_invite(e.text.chars.data(), o.what))
+        const auto* c = just_wrote(e, invite_ms);
+        if (!c || e.created < taken_until_ || !map::read_invite(e.text.chars.data(), o.what))
             return false;
         if (o.what.bluetooth ? !(power_ == Power::on && c->paired() && link_->has_lanes())
                              : !places_.passing || !places_.passing->mover.has_wifi())
@@ -2144,10 +2145,8 @@ private:
         return text.assign(line) && chat_.queue(who, text, 0, now_);
     }
     bool wants_map(const Entry& e, Asking& o) const noexcept {
-        const auto* c = saved_.book.find(e.peer);
-        if (!c || !places_.passing || e.direction != Direction::incoming || e.earlier ||
-            now_ - e.created > asking_ms || !map::read_request(e.text.chars.data(), o.what))
-            return false;
+        const auto* c = just_wrote(e, asking_ms);
+        if (!c || !places_.passing || !map::read_request(e.text.chars.data(), o.what)) return false;
         o.who = e.peer;
         o.name = c->card.name.chars.data();
         return true;
@@ -2287,8 +2286,8 @@ private:
             return;
         unsigned about = 0;
         if (const char* t = std::strstr(words, "(about "))
-            for (t += 7; *t >= '0' && *t <= '9' && about < 100000; ++t)
-                about = about * 10 + static_cast<unsigned>(*t - '0');
+            about =
+                static_cast<unsigned>(std::min<std::uint64_t>(base::read_number(t += 7), 999999));
         places_.people.put(who, at, about, 0, now_, true);
     }
     // What LoRa brought. Only contacts' places are kept; everyone else's on the
@@ -2424,10 +2423,9 @@ private:
             return;
         }
         const auto peers = check_peers();
-        if ((key == Key::up || key == Key::down) && !check_pages_.rolling())
-            move(check_pages_.cursor(), check_pages_.rows(peers), key == Key::down);
-        else if (!check_pages_.input(key, c, *checks_, peers, now_))
-            view_ = View::list;
+        if (!check_pages_.rolling() && moved(key, check_pages_.cursor(), check_pages_.rows(peers)))
+            return;
+        if (!check_pages_.input(key, c, *checks_, peers, now_)) view_ = View::list;
     }
     void service_check() noexcept {
         using Wish = CheckPages::Wish;
@@ -2726,27 +2724,37 @@ private:
         return lora_ && saved_.settings.meshtastic.set() && private_channel() &&
                (c.paired() || private_to(c));
     }
-    // The newest invitation from this contact to a network we are not on.
-    std::optional<Join> invited_by(const DeviceId& id) const noexcept {
-        if (!lora_ || is_channel(id)) return std::nullopt;
+    // The newest thing this contact wrote that `read` understands.
+    template <class Read>
+    auto newest_from(const DeviceId& id,
+                     Read read) const noexcept -> decltype(read(MessageText{})) {
         for (std::size_t i = chat_.size(); i-- > 0;) {
             const auto* e = chat_.at(i);
             if (e->peer != id || e->direction != Direction::incoming) continue;
-            const auto j = invitation(e->text);
-            if (j) return joined(*j) ? std::nullopt : j;
+            if (auto found = read(e->text)) return found;
         }
         return std::nullopt;
+    }
+    // The open chat ends with something of theirs that `read` understands.
+    template <class Read>
+    bool ends_with(Read read) const noexcept {
+        for (std::size_t i = chat_.size(); i-- > 0;) {
+            const auto* e = chat_.at(i);
+            if (e->peer == selected_) return e->direction == Direction::incoming && read(e->text);
+        }
+        return false;
+    }
+    // The newest invitation from this contact to a network we are not on.
+    std::optional<Join> invited_by(const DeviceId& id) const noexcept {
+        if (!lora_ || is_channel(id)) return std::nullopt;
+        const auto j = newest_from(id, invitation);
+        return j && !joined(*j) ? j : std::nullopt;
     }
     // The newest channel this contact invited us to, while we are not in it.
     std::optional<PrivateChannel> channel_from(const DeviceId& id) const noexcept {
         if (!core_ || is_channel(id)) return std::nullopt;
-        for (std::size_t i = chat_.size(); i-- > 0;) {
-            const auto* e = chat_.at(i);
-            if (e->peer != id || e->direction != Direction::incoming) continue;
-            const auto c = channel_invitation(e->text);
-            if (c) return in_channel(*c) ? std::nullopt : c;
-        }
-        return std::nullopt;
+        const auto c = newest_from(id, channel_invitation);
+        return c && !in_channel(*c) ? c : std::nullopt;
     }
     bool joined(const Join& j) const noexcept {
         return !use_meshcore() && j.meshtastic == saved_.settings.meshtastic &&
@@ -2767,7 +2775,7 @@ private:
     void invite_input(Key key, char c) noexcept {
         const auto rows = invite_rows();
         if (key_cursor_ >= rows) key_cursor_ = rows - 1;
-        if (key == Key::up || key == Key::down) return move(key_cursor_, rows, key == Key::down);
+        if (moved(key, key_cursor_, rows)) return;
         const bool yes = (key == Key::select && key_cursor_ + 1 < rows) ||
                          (key == Key::character && c == 'y' && rows == 2);
         const bool no = (key == Key::select && key_cursor_ + 1 == rows) || key == Key::back ||
@@ -2960,22 +2968,10 @@ private:
     }
     // The open chat ends with an invitation nobody has answered yet.
     std::optional<Join> invitation_waiting() const noexcept {
-        for (std::size_t i = chat_.size(); i-- > 0;) {
-            const auto* e = chat_.at(i);
-            if (e->peer != selected_) continue;
-            if (e->direction != Direction::incoming || !invitation(e->text)) break;
-            return invited_by(selected_);
-        }
-        return std::nullopt;
+        return ends_with(invitation) ? invited_by(selected_) : std::nullopt;
     }
     std::optional<PrivateChannel> channel_waiting() const noexcept {
-        for (std::size_t i = chat_.size(); i-- > 0;) {
-            const auto* e = chat_.at(i);
-            if (e->peer != selected_) continue;
-            if (e->direction != Direction::incoming || !channel_invitation(e->text)) break;
-            return channel_from(selected_);
-        }
-        return std::nullopt;
+        return ends_with(channel_invitation) ? channel_from(selected_) : std::nullopt;
     }
     // The text cursor: ^ for one capital, ^^ until CAPS is pressed again.
     const char* caret() const noexcept {
@@ -2997,9 +2993,8 @@ private:
     std::size_t setting_rows() const noexcept { return radio_rows() + (chat_.size() ? 1 : 0); }
     void settings_input(Key key) noexcept {
         if (setting_ >= setting_rows()) setting_ = setting_rows() - 1;
-        if (key == Key::up || key == Key::down) {
-            move(setting_, setting_rows(), key == Key::down);
-        } else if (key == Key::back) {
+        if (moved(key, setting_, setting_rows())) return;
+        if (key == Key::back) {
             view_ = network_item() ? View::network : View::list;
         } else if (key == Key::select) {
             if (setting_ == radio_rows()) return ask_clear(true);
@@ -3058,10 +3053,7 @@ private:
         return meshcore::presets.size() + 1;  // keep current custom value
     }
     void pick_input(Key key) noexcept {
-        if (key == Key::up || key == Key::down) {
-            move(pick_, choices(), key == Key::down);
-            return;
-        }
+        if (moved(key, pick_, choices())) return;
         if (key == Key::back) {
             view_ = View::settings;
             return;
@@ -3960,7 +3952,7 @@ private:
                 const std::uint8_t* e = buf + 2 + i * size;
                 mesh::x25519::Key k{};
                 std::memcpy(k.data(), e + 4, k.size());
-                lora_->restore_key(mesh::meshtastic::get32(e), k);
+                lora_->restore_key(base::little32(e), k);
             }
         peers_epoch_ = lora_->key_epoch();
     }
@@ -3972,7 +3964,7 @@ private:
         buf[0] = 1;
         buf[1] = static_cast<std::uint8_t>(count);
         for (std::size_t i = 0; i < count; ++i) {
-            mesh::meshtastic::put32(buf + 2 + i * size, keys[i].node);
+            base::put_little32(buf + 2 + i * size, keys[i].node);
             std::memcpy(buf + 6 + i * size, keys[i].key.data(), 32);
         }
         save_blob(records::mesh_peers, buf, 2 + count * size);
@@ -4298,7 +4290,7 @@ private:
                 Frame f{};
                 f.sender = saved_.settings;
                 f.text = e.text;
-                f.id = std::uint64_t{meshtastic_get32(e.from.data())} << 32 |
+                f.id = std::uint64_t{base::little32(e.from.data())} << 32 |
                        core_number(e.timestamp, f.text);
                 chat_.reachable(id, now_);
                 if (chat_.receive(id, f, now_) == Chat::Arrival::added) {
@@ -4315,9 +4307,6 @@ private:
         const auto words =
             crc32(reinterpret_cast<const std::uint8_t*>(text.chars.data()), text.size());
         return words ^ time * 0x9e3779b1u;
-    }
-    static std::uint32_t meshtastic_get32(const std::uint8_t* p) noexcept {
-        return mesh::meshtastic::get32(p);
     }
 
     // ---- MeshCore channels (hashtag v0.1.234, private v0.1.250) -------------------------
@@ -4473,7 +4462,7 @@ private:
             if (key == Key::back || key == Key::select) channel_stage_ = ChannelStage::menu;
             return;
         }
-        if (key == Key::up || key == Key::down) return move(channel_cursor_, 2, key == Key::down);
+        if (moved(key, channel_cursor_, 2)) return;
         if (key == Key::back) {
             if (channel_stage_ == ChannelStage::leave)
                 channel_stage_ = ChannelStage::menu;
@@ -4585,8 +4574,7 @@ private:
         return true;
     }
     static bool channel_char(char ch) noexcept {
-        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-               ch == '-' || ch == '_' || ch == '.';
+        return base::is_word(ch) || ch == '-' || ch == '_' || ch == '.';
     }
     void join_channel() noexcept {
         if (channel_draft_.empty()) {
@@ -4789,10 +4777,7 @@ private:
         std::array<Nearby, nearby_max> list{};
         const auto n = nearby(list);
         // Row 0 is "Announce me now"; people follow.
-        if (key == Key::up || key == Key::down) {
-            move(nearby_cursor_, n + 1, key == Key::down);
-            return;
-        }
+        if (moved(key, nearby_cursor_, n + 1)) return;
         if (key == Key::back) {
             view_ = View::network;
             return;
@@ -4947,7 +4932,7 @@ private:
         if (!store_->load_blob(records::mesh_names, b, n) || n < 2 || b[0] != 1) return;
         std::size_t at = 2;
         for (unsigned i = 0; i < b[1] && at + 5 <= n; ++i) {
-            const auto node = mesh::meshtastic::get32(b + at);
+            const auto node = base::little32(b + at);
             const std::size_t len = b[at + 4];
             at += 5;
             if (!len || len > name_max || at + len > n || !printable(b + at, len)) return;
@@ -4969,7 +4954,7 @@ private:
         b[1] = 0;
         for (const auto& h : heard_) {
             if (!h.node || h.name.empty()) continue;
-            mesh::meshtastic::put32(b + n, h.node);
+            base::put_little32(b + n, h.node);
             b[n + 4] = static_cast<std::uint8_t>(h.name.size());
             std::memcpy(b + n + 5, h.name.chars.data(), h.name.size());
             n += 5 + h.name.size();
@@ -5282,9 +5267,7 @@ private:
         char name[mesh::meshtastic::channel_name_max + 1]{};
         std::size_t k = 0;
         for (const char ch : std::string_view(saved_.name.chars.data()))
-            if (k < mesh::meshtastic::channel_name_max &&
-                ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')))
-                name[k++] = ch;
+            if (k < mesh::meshtastic::channel_name_max && base::is_word(ch)) name[k++] = ch;
         c.name.assign(k ? name : "Meshable");
         change_channel(c);
         // Without a slot of its own the name would move the network to another
@@ -5306,10 +5289,9 @@ private:
     void tag_input(Key key, char c) noexcept {
         switch (tag_stage_) {
             case TagStage::offer:
-                if (key == Key::up || key == Key::down) {
-                    move(key_cursor_, 2, key == Key::down);
-                } else if ((key == Key::select && key_cursor_ == 0) ||
-                           (key == Key::character && c == 'y')) {
+                if (moved(key, key_cursor_, 2)) return;
+                if ((key == Key::select && key_cursor_ == 0) ||
+                    (key == Key::character && c == 'y')) {
                     apply_join(offer_);
                 } else if (key == Key::select || key == Key::back ||
                            (key == Key::character && c == 'n')) {
@@ -5320,9 +5302,8 @@ private:
                 }
                 return;
             case TagStage::key_choice:
-                if (key == Key::up || key == Key::down) {
-                    move(key_cursor_, 2, key == Key::down);
-                } else if (key == Key::character && (c == 'y' || c == 'n')) {
+                if (moved(key, key_cursor_, 2)) return;
+                if (key == Key::character && (c == 'y' || c == 'n')) {
                     include_key_ = c == 'y';
                     share();
                 } else if (key == Key::select) {
@@ -5334,10 +5315,9 @@ private:
                 }
                 return;
             case TagStage::private_confirm:
-                if (key == Key::up || key == Key::down) {
-                    move(key_cursor_, 3, key == Key::down);
-                } else if ((key == Key::select && key_cursor_ < 2) ||
-                           (key == Key::character && c == 'y')) {
+                if (moved(key, key_cursor_, 3)) return;
+                if ((key == Key::select && key_cursor_ < 2) ||
+                    (key == Key::character && c == 'y')) {
                     tag_stage_ = TagStage::idle;
                     view_ = View::network;  // stays there if no key could be made
                     make_private_network(key_cursor_ == 1);
@@ -5348,10 +5328,9 @@ private:
                 }
                 return;
             case TagStage::leave_confirm:
-                if (key == Key::up || key == Key::down) {
-                    move(key_cursor_, 2, key == Key::down);
-                } else if ((key == Key::select && key_cursor_ == 1) ||
-                           (key == Key::character && c == 'y')) {
+                if (moved(key, key_cursor_, 2)) return;
+                if ((key == Key::select && key_cursor_ == 1) ||
+                    (key == Key::character && c == 'y')) {
                     tag_stage_ = TagStage::idle;
                     view_ = View::network;
                     network_cursor_ = 0;
@@ -5442,10 +5421,7 @@ private:
         std::array<NetItem, net_max> list{};
         const auto n = net_items(list);
         if (network_cursor_ >= n) network_cursor_ = n - 1;
-        if (key == Key::up || key == Key::down) {
-            move(network_cursor_, n, key == Key::down);
-            return;
-        }
+        if (moved(key, network_cursor_, n)) return;
         if (key == Key::back) {
             view_ = View::list;
             return;
@@ -5554,9 +5530,8 @@ private:
                 }
                 return;
             case 2:
-                if (key == Key::up || key == Key::down) {
-                    move(region_cursor_, meshtastic::regions.size() + 1, key == Key::down);
-                } else if (key == Key::select) {
+                if (moved(key, region_cursor_, meshtastic::regions.size() + 1)) return;
+                if (key == Key::select) {
                     auto next = saved_.settings;
                     if (region_cursor_ == 0) {
                         next.meshtastic = MeshtasticSettings{};
@@ -5574,9 +5549,8 @@ private:
                 return;
             default: {
                 const std::size_t n = nfc_ ? 3 : 2;
-                if (key == Key::up || key == Key::down) {
-                    move(setup_cursor_, n, key == Key::down);
-                } else if (key == Key::back) {
+                if (moved(key, setup_cursor_, n)) return;
+                if (key == Key::back) {
                     setup_step_ = 2;
                 } else if (key == Key::select) {
                     finish_setup();

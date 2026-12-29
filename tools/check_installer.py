@@ -15,27 +15,19 @@ import argparse
 import datetime
 import gzip
 import hashlib
-import os
 import random
 import re
-import shutil
 import struct
-import sys
 import time
 import zlib
 from pathlib import Path
-from threading import Thread
-from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+from site_browser import backend_on_path, visit
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ('bootloader.bin', 'partition-table.bin', 'meshable_native_probe.bin')
 OFFSETS = (0, 0x8000, 0x10000)
 FLASH = 16 * 1024 * 1024
-
-
-class Quiet(WSGIRequestHandler):
-    def log_message(self, *args):
-        pass
 
 
 def body(rng, size):
@@ -724,7 +716,7 @@ def boot_log(reason):
 
 
 def run(playwright, images=None, deck_images=None, old=None, former=None, keep=None):
-    sys.path.insert(0, str(ROOT / 'backend'))
+    backend_on_path()
     from unittest.mock import patch
     import app
     from app.interfaces import http
@@ -733,19 +725,12 @@ def run(playwright, images=None, deck_images=None, old=None, former=None, keep=N
     if old:
         sets['old'] = old
     offers = {deck: offer(sets['deck' if deck else 'pager'], version, deck) for deck in (False, True)}
-    executable = os.environ.get('CHROMIUM_PATH') or shutil.which('chromium') or shutil.which('google-chrome')
     count = 0
     with patch.object(http.Portal, 'experimental_release', lambda self, deck=False: offers[deck]):
-        with make_server('127.0.0.1', 0, app.create_app(), handler_class=Quiet) as server:
-            Thread(target=server.serve_forever, daemon=True).start()
-            browser = playwright.chromium.launch(**({'executable_path': executable} if executable else {}))
-            try:
-                for name in scenarios(browser, f'http://127.0.0.1:{server.server_port}', sets, version, keep, former):
-                    print('installer: ' + name, flush=True)
-                    count += 1
-            finally:
-                browser.close()
-                server.shutdown()
+        with visit(app.create_app(), playwright) as (browser, url):
+            for name in scenarios(browser, url, sets, version, keep, former):
+                print('installer: ' + name, flush=True)
+                count += 1
     return count
 
 

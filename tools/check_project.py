@@ -35,6 +35,7 @@ codec_limits
 messaging_contract
 ui_foundation
 ui_gallery_smoke
+bad_input_builds
 ui_screens_published
 pager_tools_pages
 pager_chords
@@ -151,6 +152,12 @@ def binary(build, name):
     raise ValueError('Missing native executable: ' + name)
 
 
+def refused(executable, *fixture):
+    result = subprocess.run([executable, *fixture], capture_output=True, text=True, timeout=5)
+    if result.returncode != 1 or result.stdout or 'Rejected:' not in result.stderr:
+        raise ValueError('Fixture rejection mismatch: ' + ' '.join(fixture))
+
+
 def check_wire_inspector(executable):
     for network, fixture, expected in (
         ('mc', '0945aabbccddeeff0011223344', 'Path bytes 10'),
@@ -160,23 +167,17 @@ def check_wire_inspector(executable):
         if expected not in result.stdout or 'payload unverified; no TX authority' not in result.stdout:
             raise ValueError('Wire fixture inspector mismatch')
     for network, fixture in (('mc', 'ff'), ('mt', '00'), ('unknown', '0100aa'), ('mc', '0g')):
-        result = subprocess.run([executable, network, fixture], capture_output=True, text=True, timeout=5)
-        if result.returncode != 1 or 'Rejected:' not in result.stderr or result.stdout:
-            raise ValueError('Wire fixture rejection mismatch')
+        refused(executable, network, fixture)
     result = run([executable, 'mt-data', '0801120548656c6c6f3d04030201488001'], capture_output=True, text=True)
     if 'Text bytes 5 | Canonical Data bytes 17 | Reply ID 16909060 | Plaintext text budget 226' not in result.stdout or 'unauthenticated; no TX authority' not in result.stdout or 'Hello' in result.stdout:
         raise ValueError('Plaintext fixture inspector mismatch')
     for fixture in ('08011200', '08011201ff', '08011201411801', '08011201410801', '0801120141488000'):
-        result = subprocess.run([executable, 'mt-data', fixture], capture_output=True, text=True, timeout=5)
-        if result.returncode != 1 or result.stdout or 'Rejected:' not in result.stderr:
-            raise ValueError('Plaintext fixture rejection mismatch')
+        refused(executable, 'mt-data', fixture)
     result = run([executable, 'mt-routing', '0805120218003504030201'], capture_output=True, text=True)
     if 'Request ID 16909060 | Reported reason 0' not in result.stdout or 'not a delivery receipt' not in result.stdout:
         raise ValueError('Routing fixture inspector mismatch')
     for fixture in ('080512003504030201', '08051202180a3504030201', '0805120218003500000000', '080512021800', '0801120141'):
-        result = subprocess.run([executable, 'mt-routing', fixture], capture_output=True, text=True, timeout=5)
-        if result.returncode != 1 or result.stdout or 'Rejected:' not in result.stderr:
-            raise ValueError('Routing fixture rejection mismatch')
+        refused(executable, 'mt-routing', fixture)
     print('Offline wire, text and routing fixture inspector passed; no RF or message publication.')
 
 

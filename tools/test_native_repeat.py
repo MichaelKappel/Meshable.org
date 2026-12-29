@@ -1,11 +1,8 @@
 """Synthetic receipt-format tests; NEVER evidence of native compilation."""
-import contextlib
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys

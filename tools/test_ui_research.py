@@ -3,9 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from ui_research import BASE, RAW, ORIGINALS, ROUTES, MANIFEST, SECTIONS, FIGURES, OWNER_HEADING
-from ui_research import verify_ui_research, reviewed_ui_image_collision
-from research_originals import reviewed_image_false_positive
-from package import SECRET_PATTERN
+from ui_research import verify_ui_research
 from verify_handoff import heading_slugs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,19 +71,6 @@ class UiResearchTests(unittest.TestCase):
             manifest.write_text(body.replace('| U03-TEAR | [architecture]', '| U03-TEAR | [style]'), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'route table mismatch'):
                 verify_ui_research(root, heading_slugs)
-
-    def test_collision_exception_is_exact_digest_bound(self):
-        hits = 0
-        for _, name, *_ in ORIGINALS:
-            rel = RAW / name
-            body = (ROOT / rel).read_bytes()
-            for match in SECRET_PATTERN.finditer(body):
-                hits += 1
-                self.assertTrue(reviewed_ui_image_collision(rel, body, match))
-                self.assertTrue(reviewed_image_false_positive(rel, body, match))
-                self.assertFalse(reviewed_ui_image_collision(rel, body + b'changed', match))
-                self.assertFalse(reviewed_ui_image_collision(Path('docs') / name, body, match))
-        self.assertEqual(hits, 1)
 
 
 if __name__ == '__main__':

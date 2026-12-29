@@ -34,9 +34,7 @@ public:
             identified(Kind::lr1121);
             return true;
         }
-        if (!lr_.wrong_chip())
-            return false;   // an LR1121 that failed, or no answer: LR1121 fault stands
-        lr_.clear_fault();  // not an LR1121: nothing to report from that driver
+        if (!lr_.absent()) return false;  // an LR1121 that failed, or no answer: its fault stands
         if (sx_.configure(p)) {
             identified(Kind::sx1262);
             return true;

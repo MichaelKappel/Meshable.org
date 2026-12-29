@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.260 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.262 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -18,7 +18,7 @@ supersedes: prior body in 0.1.5 archive
 
 stable_id: dualmesh.code-map
 path: docs/long-term-memory/architecture/code-map.md
-sha256: fc286c26c6d266c7ff3c3416ab6102203ceee0273fb6185f36eb5b36dd95224e
+sha256: 42f53ece75bb4bb257464e47527188d0e8e6540926359b783f315d87373c32ab
 label: [Actual component map](../docs/long-term-memory/architecture/code-map.md#actual-components)
 routing_summary: Route and core implementation lookup
 authority: inspected source and local tests
@@ -54,7 +54,7 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: 0da3d6a777ccec2519a04729c24ff432a299d10ab2dda149e1ff6a2f54dc0642
+sha256: a715f40b7989c8013dc64b11cb0008b3fab5bac91f5297a559ca0da8b3c71fc7
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
@@ -2492,7 +2492,7 @@ authority: implemented source and SDK-double tests; physical evidence pending
 
 stable_id: dualmesh.web-installer
 path: docs/long-term-memory/architecture/web-installer.md
-sha256: 1b9c97172e04e08110a97e5fe315e3a05ff0b42d79a15b68c7e1677e7ccdc5d1
+sha256: 022b52abaa0e83e492195c4c8ecf92c45850f102ed1b8a8f546ce809f4bde785
 label: [Web installer checks](../docs/long-term-memory/architecture/web-installer.md#implemented-contract)
 routing_summary: What the installer looks at before it writes, how it tells the boards apart, how saved data is proven unchanged, saved data the firmware cannot read, the two places for the program and how an update falls back, what report A09 asks and was not adopted
 authority: report A09 checked against esptool-js, ESP-IDF and the owner's install logs
@@ -2508,7 +2508,7 @@ authority: owner request of 2026-12-24; rules from the upstream sources
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
@@ -2520,7 +2520,7 @@ authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing
@@ -2544,7 +2544,7 @@ authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a browser only; not tried on a device
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 
 stable_id: dualmesh.passing-maps-on
 path: docs/long-term-memory/architecture/passing-maps-on.md
@@ -2555,7 +2555,7 @@ authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a browser only; not tried on a device
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 
 stable_id: dualmesh.streets-on-the-device
 path: docs/long-term-memory/architecture/streets-on-the-device.md
@@ -2566,7 +2566,7 @@ authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and an emulated chip only; the real map service was never asked by the program, no device has run it
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 
 stable_id: dualmesh.way-back
 path: docs/long-term-memory/architecture/way-back.md
@@ -2577,7 +2577,7 @@ authority: owner request of 2026-12-28; agent design
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; a simulated walker, no device has run it
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 
 stable_id: dualmesh.places-reports-intake
 path: docs/long-term-memory/research/places-reports-intake.md
@@ -2588,7 +2588,7 @@ authority: owner-supplied reports 2026-12-27
 review_evidence: [primary-source checks](../docs/long-term-memory/research/places-reports-intake.md#primary-source-checks)
 truth_boundary: report claims are evidence, not authority; inline figures not reviewed; battery, range and airtime figures not checked
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 
 stable_id: dualmesh.device-check
 path: docs/long-term-memory/architecture/device-check.md
@@ -2611,7 +2611,7 @@ authority: agent design; vendor and upstream sources for wiring, registers and p
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a simulated installer only; clock chip, GPS and USB input not tried on a device
 review_status: pending human review
-source_identity: v0.1.260 workspace
+source_identity: v0.1.262 workspace
 supersedes: messages without a time
 
 stable_id: dualmesh.bluetooth-contacts
@@ -2627,7 +2627,7 @@ source_identity: meshable-os 0.1.213 local continuation
 
 stable_id: dualmesh.meshtastic-lora-and-join
 path: docs/long-term-memory/architecture/meshtastic-lora-and-join.md
-sha256: 885d9119d65582322f1972b2064caf8c907fb61117e1a7e7300c689918950c18
+sha256: e4d5965137a2e45a82f93090ed10500d5e9a7f4d140b1b7ca2e5b299319ac863
 label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract)
 routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), v222 PKI direct messages (X25519, SHA-256, AES-256-CCM), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
@@ -2671,7 +2671,7 @@ source_identity: meshable-os 0.1.216 local continuation
 
 stable_id: dualmesh.code-quality-review
 path: docs/long-term-memory/reports/code-quality-review.md
-sha256: 3e0ff96ba0bc070adaafe333af0bbdb1126e4373d4b7a1a36f8830b537f39e35
+sha256: 7f43943912feb4df3d3ac46ef6a04f45bbe909d51a7a1a6d84ba71dc723bd7da
 label: [Code quality review and Pager power round](../docs/long-term-memory/reports/code-quality-review.md#3-findings)
 routing_summary: v211 deep dive findings (fail-stop, power, tests, build, readability), charging and gauge changes, ordered next steps
 authority: owner-requested review; inspected source, host and target builds, test runs

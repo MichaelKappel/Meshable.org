@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include "sd_settings.hpp"
 #include <cstring>
 #include "../app/workspace.hpp"
@@ -25,23 +26,13 @@ public:
     virtual void forget_observation() noexcept {}
 };
 inline std::uint32_t workspace_word(const WorkspaceRecord& r, std::size_t p) noexcept {
-    std::uint32_t v = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        v |= std::uint32_t(r[p + i]) << (8 * i);
-    return v;
+    return base::little32(r.data() + p);
 }
 inline void workspace_put_word(WorkspaceRecord& r, std::size_t p, std::uint32_t v) noexcept {
-    for (unsigned i = 0; i < 4; ++i)
-        r[p + i] = static_cast<std::uint8_t>(v >> (8 * i));
+    base::put_little32(r.data() + p, v);
 }
 inline std::uint32_t workspace_crc(const WorkspaceRecord& r) noexcept {
-    std::uint32_t c = 0xffffffffu;
-    for (std::size_t i = 0; i < r.size() - 4; ++i) {
-        c ^= r[i];
-        for (unsigned b = 0; b < 8; ++b)
-            c = (c >> 1) ^ ((c & 1u) ? 0xedb88320u : 0u);
-    }
-    return ~c;
+    return base::crc32(r.data(), r.size() - 4);
 }
 // Field helpers operate only on the payload, never the trailing CRC. Use
 // subtraction after checking the cursor to avoid wraparound on invalid offsets.

@@ -6,21 +6,13 @@ from pathlib import Path
 import re
 import sys
 
+from native_flash_plan import strict_json
 from compile_probe import APP_LIMIT, CORE, FQBN, source_hashes
 
 MAX_RECEIPT_BYTES = 64 * 1024
 FIELDS = frozenset(('schema', 'kind', 'core_version', 'fqbn', 'source_sha256',
                     'application_bytes', 'application_sha256', 'physical_tested',
                     'release_approved'))
-
-
-def unique_object(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise ValueError('Duplicate JSON key')
-        obj[key] = value
-    return obj
 
 
 def valid_digest(value):
@@ -35,7 +27,7 @@ def read_receipt(path):
     if not data or len(data) > MAX_RECEIPT_BYTES:
         raise ValueError('Receipt empty or exceeds 64 KiB')
     try:
-        return json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
+        return strict_json.loads(data.decode('utf-8'))
     except (UnicodeError, json.JSONDecodeError, RecursionError):
         raise ValueError('Invalid receipt JSON') from None
 

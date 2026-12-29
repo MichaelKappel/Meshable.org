@@ -6,11 +6,11 @@ This module persists state, not authority or proof of process termination.
 from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
 import re
 import secrets
-import stat
 import time
+
+from app.domain import private_files, strict_json
 
 PIN = '880a203ae603d08a94d06aa01e0d6761958e5e9e'
 MAX_STATE = 4096
@@ -42,82 +42,23 @@ def validate(row):
     return row
 
 
-def _directory(fd, mode=None):
-    m = os.fstat(fd)
-    if (not stat.S_ISDIR(m.st_mode) or m.st_uid != os.geteuid()
-            or (stat.S_IMODE(m.st_mode) != mode if mode is not None else bool(m.st_mode & 0o022))):
-        raise ValueError('Unsafe job directory')
-    return m
-
-
-def _regular(fd):
-    m = os.fstat(fd)
-    if (not stat.S_ISREG(m.st_mode) or m.st_uid != os.geteuid()
-            or stat.S_IMODE(m.st_mode) != 0o600 or m.st_nlink != 1 or m.st_size > MAX_STATE):
-        raise ValueError('Unsafe job file')
-    return m
-
-
-@contextmanager
 def _open_store(root, *, create=False):
-    root = Path(root)
-    if not root.is_absolute() or root.resolve(strict=True) != root or os.name != 'posix':
-        raise ValueError('Unsafe root')
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fds = []
-    try:
-        r = os.open(root, flags); fds.append(r); _directory(r)
-        p = os.open('meshable-private', flags, dir_fd=r); fds.append(p); _directory(p, 0o700)
-        if create:
-            try:
-                os.mkdir('build-jobs', mode=0o700, dir_fd=p)
-                os.fsync(p)
-            except FileExistsError:
-                pass
-        d = os.open('build-jobs', flags, dir_fd=p); fds.append(d); _directory(d, 0o700)
-        yield d
-    finally:
-        for fd in reversed(fds):
-            os.close(fd)
+    return private_files.folder(root, 'build-jobs', create=create)
 
 
 def _read(fd):
     try:
-        raw = os.open('state.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        return validate(strict_json.loads(private_files.read('state.json', MAX_STATE, dir_fd=fd)))
     except FileNotFoundError:
         return None
-    with os.fdopen(raw, 'rb') as f:
-        _regular(f.fileno())
-        data = f.read(MAX_STATE + 1)
-    if len(data) > MAX_STATE:
-        raise ValueError('Job ledger too large')
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError('Duplicate field')
-            result[key] = value
-        return result
-    return validate(json.loads(data, object_pairs_hook=unique))
 
 
 def _write(fd, row):
     validate(row)
     data = (json.dumps(row, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
-    name = '.state-' + secrets.token_hex(16)
-    raw = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-    try:
-        with os.fdopen(raw, 'wb') as f:
-            f.write(data); f.flush(); os.fsync(f.fileno())
-        os.replace(name, 'state.json', src_dir_fd=fd, dst_dir_fd=fd)
-        os.fsync(fd)
-        if _read(fd) != row:
-            raise ValueError('Job readback mismatch')
-    finally:
-        try:
-            os.unlink(name, dir_fd=fd)
-        except FileNotFoundError:
-            pass
+    private_files.replace('state.json', data, dir_fd=fd, temporary=('.state-', ''))
+    if _read(fd) != row:
+        raise ValueError('Job readback mismatch')
     return row.copy()
 
 
@@ -187,7 +128,7 @@ class _Lease:
             a, b = os.fstat(self.fd), os.fstat(current)
             if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
                 raise ValueError('Job directory replaced')
-        a = _regular(self.lock)
+        a = private_files.check(os.fstat(self.lock), MAX_STATE)
         b = os.stat('worker.lock', dir_fd=self.fd, follow_symlinks=False)
         if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
             raise ValueError('Worker lease replaced')
@@ -258,7 +199,7 @@ def worker_lease(root):
         lock = os.open('worker.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
                        0o600, dir_fd=fd)
         try:
-            _regular(lock)
+            private_files.check(os.fstat(lock), MAX_STATE)
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             lease = _Lease(root, fd, lock)
             try:

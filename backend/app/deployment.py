@@ -8,7 +8,19 @@ FIXED = ('.htaccess', 'DEPLOY.md', 'START-HERE.md', 'passenger_wsgi.py', 'requir
          'source_bootstrap.py', 'run_attached_probe.py', 'run_hosted_native.py', 'run_sdk_setup.py', 'run_sdk_recovery.py', 'run_inspection_recovery.py', 'run_firmware_build.py', 'run_verify_site.py', 'review_candidate.py', 'run.py', 'setup_admin.py', 'setup_diagnostics.py', 'verify_deployment.py')
 SUFFIXES = frozenset(('.py', '.html', '.css', '.js'))
 # Device screenshots from the renderer (tools/ui_screens.py checks them against the firmware's drawing).
-SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in ('pager-welcome', 'pager-contacts', 'pager-chat', 'pager-pairing', 'pager-network', 'pager-passed-on', 'pager-unreadable', 'pager-code', 'pager-sound', 'pager-private', 'pager-invite', 'pager-device-tools', 'deck-contacts', 'deck-network', 'deck-chat', 'deck-sound', 'deck-join', 'deck-code', 'deck-private-chat', 'pager-way', 'deck-way', 'pager-channel', 'deck-channel-invitation', 'deck-kept', 'pager-delete', 'pager-time', 'pager-time-zone', 'deck-days', 'pager-check', 'pager-check-keys', 'deck-check-touch', 'pager-places', 'pager-sharing', 'deck-person', 'pager-map', 'deck-map', 'deck-places', 'pager-point', 'pager-map-giving', 'pager-maps', 'deck-map-coming', 'pager-map-continent', 'pager-map-missing', 'deck-streets', 'pager-streets', 'deck-streets-coming', 'pager-route', 'deck-route-back', 'pager-route-map', 'deck-route-astray', 'pager-map-asked', 'deck-map-for-them'))
+# The website's pictures of a device's screen, here and nowhere else: the package takes
+# this list, and tools/ui_screens.py says which screen each of them shows.
+SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in '''
+    pager-welcome pager-contacts pager-chat pager-pairing pager-network pager-passed-on
+    pager-unreadable pager-code pager-sound pager-private pager-invite pager-device-tools
+    deck-contacts deck-network deck-chat deck-sound deck-join deck-code deck-private-chat
+    pager-way deck-way pager-channel deck-channel-invitation deck-kept pager-delete
+    pager-time pager-time-zone deck-days pager-check pager-check-keys deck-check-touch
+    pager-places pager-sharing deck-person pager-map deck-map deck-places pager-point
+    pager-map-giving pager-maps deck-map-coming pager-map-continent pager-map-missing
+    deck-streets pager-streets deck-streets-coming pager-route deck-route-back
+    pager-route-map deck-route-astray pager-map-asked deck-map-for-them
+'''.split())
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
                           'app/static/meshable-hero.webp', *SCREEN_ASSETS))
 MANIFEST = 'DEPLOYMENT-ID.txt'
@@ -36,6 +48,8 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/application/experimental_release.py',
     'app/application/diagnostic_report.py',
     'app/deployment.py',
+    'app/domain/private_files.py',
+    'app/domain/strict_json.py',
     'app/domain/__init__.py',
     'app/domain/candidate_review.py',
     'app/domain/catalog.py',

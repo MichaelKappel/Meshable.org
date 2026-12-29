@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include "../app/preferences.hpp"
 #include <limits>
 namespace meshable::pager_storage {
@@ -31,23 +32,13 @@ public:
     virtual bool replace(unsigned slot, const Record& in) noexcept = 0;
 };
 inline std::uint32_t word(const Record& r, unsigned offset) noexcept {
-    std::uint32_t v = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        v |= std::uint32_t(r[offset + i]) << (8 * i);
-    return v;
+    return base::little32(r.data() + offset);
 }
 inline void put_word(Record& r, unsigned offset, std::uint32_t v) noexcept {
-    for (unsigned i = 0; i < 4; ++i)
-        r[offset + i] = static_cast<std::uint8_t>(v >> (8 * i));
+    base::put_little32(r.data() + offset, v);
 }
 inline std::uint32_t record_crc(const Record& r) noexcept {
-    std::uint32_t crc = 0xffffffffu;
-    for (unsigned i = 0; i < 20; ++i) {
-        crc ^= r[i];
-        for (unsigned b = 0; b < 8; ++b)
-            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
-    }
-    return ~crc;
+    return base::crc32(r.data(), 20);
 }
 inline Record encode(const SettingsBlob& b, std::uint32_t generation) noexcept {
     Record r{};

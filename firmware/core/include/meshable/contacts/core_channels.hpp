@@ -2,6 +2,7 @@
 // MeshCore channels with a key of their own (v0.1.250), and the links the
 // MeshCore apps share them with (docs/qr_codes.md, 0ec9083). A topic such as
 // "#hiking" needs neither: its key comes from its name.
+#include "meshable/base/text.hpp"
 #include "card.hpp"
 #include "records.hpp"
 #include "../mesh/meshcore.hpp"
@@ -44,8 +45,7 @@ public:
     // Letters, digits and - _ . ~ as they are; everything else as %XX.
     Text& encoded(std::string_view s) noexcept {
         for (const char c : s) {
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                c == '-' || c == '_' || c == '.' || c == '~') {
+            if (base::is_word(c) || c == '-' || c == '_' || c == '.' || c == '~') {
                 put(c);
             } else {
                 put('%');
@@ -78,20 +78,14 @@ private:
     char* out_;
     std::size_t cap_, at_{};
 };
-inline int digit(char c) noexcept {
-    return c >= '0' && c <= '9'   ? c - '0'
-           : c >= 'a' && c <= 'f' ? c - 'a' + 10
-           : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                  : -1;
-}
 // A form-encoded value ("+" is a space) as a name; empty when it is damaged.
 inline Name name(std::string_view v) noexcept {
     std::uint8_t b[64];  // UTF-8: more bytes than the name has places
     std::size_t n = 0;
     for (std::size_t i = 0; i < v.size() && n < sizeof b; ++i) {
         if (v[i] == '%') {
-            const int hi = i + 2 < v.size() ? digit(v[i + 1]) : -1,
-                      lo = hi >= 0 ? digit(v[i + 2]) : -1;
+            const int hi = i + 2 < v.size() ? base::hex_digit(v[i + 1]) : -1,
+                      lo = hi >= 0 ? base::hex_digit(v[i + 2]) : -1;
             if (lo < 0) return {};
             b[n++] = static_cast<std::uint8_t>(hi << 4 | lo);
             i += 2;
@@ -145,12 +139,9 @@ inline std::optional<PrivateChannel> parse_channel_link(std::string_view s) noex
             c.name = core_link::name(field.substr(5));
         } else if (field.substr(0, 7) == "secret=") {
             const auto v = field.substr(7);
-            if (v.size() != 2 * c.key.size()) return std::nullopt;
-            for (std::size_t i = 0; i < c.key.size(); ++i) {
-                const int hi = core_link::digit(v[2 * i]), lo = core_link::digit(v[2 * i + 1]);
-                if (hi < 0 || lo < 0) return std::nullopt;
-                c.key[i] = static_cast<std::uint8_t>(hi << 4 | lo);
-            }
+            if (v.size() != 2 * c.key.size() ||
+                !base::read_hex(v.data(), c.key.data(), c.key.size()))
+                return std::nullopt;
             secret = true;
         }
     }

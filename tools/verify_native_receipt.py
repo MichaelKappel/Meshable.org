@@ -7,16 +7,8 @@ import json
 from pathlib import Path
 import re
 import sys
-from build_native_idf import SDK_COMMIT, SDK_VERSION, POLICY, TOOL_NAMES, MAP, check_outputs, digest, inventory, check_stack_reports, stack_summary, validate_tool_evidence
-from native_flash_plan import regular, inspect, FILES
-
-
-def unique_object(pairs):
-    obj={}
-    for k,v in pairs:
-        if k in obj: raise ValueError('Duplicate JSON field: '+k)
-        obj[k]=v
-    return obj
+from build_native_idf import SDK_COMMIT, SDK_VERSION, POLICY, MAP, check_outputs, digest, inventory, check_stack_reports, stack_summary, validate_tool_evidence
+from native_flash_plan import regular, inspect, strict_json, FILES
 
 
 def hash_string(x):
@@ -32,7 +24,7 @@ V186_RECEIPTS = ('7c4841894410b304db0edcb25bc07ae33d09a97e234a9efd584a671169b27e
 def verify_receipt(directory, *, historical=False):
     base=Path(directory).resolve()
     receipt=regular(base,'native-receipt.json',2*1024*1024)
-    obj=json.loads(receipt.read_text(),object_pairs_hook=unique_object)
+    obj=strict_json.loads(receipt.read_text())
     keys={'schema','classification','sdk_version','sdk_commit','sdk_submodules','sdk_tools_sha256',
           'target','policy','tools','sources','artifacts','stack_usage','build_log_sha256'}
     if not isinstance(obj,dict) or set(obj)!=keys or type(obj['schema']) is not int or obj['schema']!=3:

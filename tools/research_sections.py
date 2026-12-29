@@ -3,6 +3,8 @@ import hashlib
 import re
 from pathlib import Path
 from urllib.parse import quote
+
+from kept_reports import verify_crosswalk, verify_routes
 from research_routes import ROW
 
 BASE = Path('docs/long-term-memory/research')
@@ -53,32 +55,9 @@ SECTION_ITEM = re.compile(r'^- Section \*\*(R\d\d-S\d+)\*\* ', re.M)
 def verify_focused_routes(root, expected, focused):
     if not REQUIRED_FOCUSED <= focused:
         raise ValueError('Previously focused engineering section demoted or missing')
-    found = set()
-    for p in (root/'.uai').glob('*.uai'):
-        text = p.read_text()
-        own = {ident: line for ident, (owner, line, _) in expected.items() if owner == p.stem}
-        if own:
-            if text.count(SECTION_HEADING+'\n') != 1:
-                raise ValueError('Engineering section route heading missing or duplicate: '+p.stem)
-            block = text.split(SECTION_HEADING+'\n',1)[1].split('\n## ',1)[0]
-            if any(line not in block.splitlines() for line in own.values()):
-                raise ValueError('Engineering section route missing or outside owning section: '+p.stem)
-        for line in text.splitlines():
-            match = SECTION_ITEM.match(line)
-            if match:
-                ident = match[1]
-                if ident in found or ident not in expected or expected[ident][:2] != (p.stem,line):
-                    raise ValueError('Engineering section route changed, duplicate or misplaced: '+ident)
-                found.add(ident)
-    if found != set(expected):
-        raise ValueError('Missing focused engineering section routes')
-    registry = (root/BASE/'distributed-research-map.md').read_text()
-    if registry.count(CROSSWALK_HEADING+'\n') != 1:
-        raise ValueError('Engineering crosswalk heading missing or duplicate')
-    block = registry.split(CROSSWALK_HEADING+'\n',1)[1].split('\n## ',1)[0]
-    actual = re.findall(r'^\| R\d\d-S\d+ \|.*$', registry, re.M)
-    if actual != [value[2] for value in expected.values()] or any(line not in block.splitlines() for line in actual):
-        raise ValueError('Engineering section crosswalk differs from focused ledger')
+    verify_routes(root, {ident: value[:2] for ident, value in expected.items()}, SECTION_ITEM, SECTION_HEADING, 'Engineering section route')
+    verify_crosswalk((root/BASE/'distributed-research-map.md').read_text(), CROSSWALK_HEADING, r'^\| R\d\d-S\d+ \|.*$',
+                     [value[2] for value in expected.values()], 'Engineering section')
 
 def verify_sections(root):
     root=Path(root)

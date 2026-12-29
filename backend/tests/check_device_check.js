@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
 const window={};
 vm.runInNewContext(fs.readFileSync(__dirname+'/../app/static/device-check.js','utf8'),{window});
-const {plan,inspect,choose,partitions,program,newer,name}=window.deviceCheck;
+const {plan,inspect,choose,partitions,program,newer,name,md5}=window.deviceCheck;
 const plain=value=>JSON.parse(JSON.stringify(value));
 const hex=text=>Buffer.from(text.replace(/\s/g,''),'hex');
 
@@ -102,14 +102,18 @@ assert.equal(name('deck'),'T-Deck Plus');
 // is the program in the first place, `second` the one in the other.
 const nothing=Buffer.alloc(288,0xff), READS=[['read',0x610000,32],['read',0x610000,32],['read',0x611000,32],['read',0x611000,32]];
 let looks=0;
+const hash=b=>require('node:crypto').createHash('md5').update(b).digest();
 async function look({board='pager',keep=true,crypt=0,flags={},restricted=false,size='16MB',memory=board==='deck'?1:0,digest='AA',table=current,
-    app=image(ours,'0.1.248-'+board),second=nothing,rows=[blank,blank],boot='AA',flicker=false}={}){
-  const calls=[];let asked=0;looks++;
+    app=image(ours,'0.1.248-'+board),second=nothing,rows=[blank,blank],boot='AA',flicker=false,spoil=false}={}){
+  const calls=[];let asked=0,last=null;looks++;
   const at=offset=>offset===0x8000?table:offset===0x610000?rows[0]:offset===0x611000?rows[1]:offset===0x310000?second:app;
   const loader={secureDownloadMode:restricted,async getSecurityInfo(){return {flashCryptCnt:crypt,parsedFlags:flags};},
     async detectFlashSize(){return size;},chip:{async getPsramCap(){return memory;}},
+    // The loader's checksum after each read; `spoil`: a byte changed on the way.
+    transport:{async read(ms){assert.ok(ms>0&&last);const sum=hash(last);last=null;return sum;}},
     async flashMd5sum(at,n){calls.push(['md5',at,n]);return at===0?boot:digest;},
-    async readFlash(offset,n){calls.push(['read',offset,n]);const b=Buffer.from(at(offset).subarray(0,n));if(flicker&&offset===0x611000&&asked++)b[5]^=4;return b;}};
+    async readFlash(offset,n){assert.equal(last,null,'the checksum of the read before was not taken');
+      calls.push(['read',offset,n]);const b=Buffer.from(at(offset).subarray(0,n));if(flicker&&offset===0x611000&&asked++)b[5]^=4;last=Buffer.from(b);if(spoil)b[7]^=1;return b;}};
   const found=await inspect(new Proxy(loader,{get(t,k){assert.ok(k in t,'asked for '+String(k));return t[k];}}),
     {board,version,parts:parts(),files:files(image(ours,version+'-'+board)),keep});
   const facts=Object.fromEntries(found.facts.map(f=>[f.name,f.value+'|'+f.style]));
@@ -135,6 +139,11 @@ async function look({board='pager',keep=true,crypt=0,flags={},restricted=false,s
     assert.deepEqual(r.steps,[[2,0x310000],[null,0x611000]]);assert.equal(r.old,'Meshable 0.1.248');
   }
   await assert.rejects(look({flicker:true}),/contradicting answers/);
+  await assert.rejects(look({spoil:true}),e=>/contradicting answers/.test(e.message)&&e.during==='which program starts');
+  // MD5 as Node computes it, around every edge of its blocks.
+  for(const n of [0,1,3,31,32,55,56,57,63,64,65,119,120,128,288,3072,4096]){
+    const b=require('node:crypto').randomBytes(n);assert.deepEqual(Buffer.from(md5(b)),hash(b),String(n));
+  }
   r=await look({board:'deck'});assert.equal(r.facts.Chip,'Right for the T-Deck Plus|ok');assert.equal(r.erase,false);
 
   for(const crypt of [1,2,4,7]){r=await look({crypt});assert.match(r.stop,/unusable for good/);assert.equal(r.facts['Chip lock'],'flash encryption|stop');assert.deepEqual(r.calls,[]);}

@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include "display/raster.hpp"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -311,8 +312,8 @@ class Session final : public native_radio::RadioBoard {
         const unsigned points = st & 0x0f;
         std::uint8_t p[8]{};
         if (points >= 1 && points <= 5 && gt911_read(touch::point1, p, sizeof p)) {
-            raw_x_ = static_cast<std::uint16_t>(p[1] | (p[2] << 8));
-            raw_y_ = static_cast<std::uint16_t>(p[3] | (p[4] << 8));
+            raw_x_ = base::little<std::uint16_t>(p + 1);
+            raw_y_ = base::little<std::uint16_t>(p + 3);
             t = touch::to_screen(raw_x_, raw_y_);
             touch_last_ = t;
             touch_seen_us_ = esp_timer_get_time();
@@ -422,10 +423,7 @@ class Session final : public native_radio::RadioBoard {
 public:
     explicit Session(contacts::App* app = nullptr) : app_(app) {}
     // v0.1.236: identities on the SD card; before start().
-    void attach_identity(contacts::IdentityStore* store) { storage_.attach_identity(store); }
-    void attach_viewer(map::Viewer* viewer) { storage_.attach_viewer(viewer); }
-    void attach_maps(map::Passing* pass, map::MapLog* log) { storage_.attach_maps(pass, log); }
-    void attach_ways(places::WayKeeper* ways) { storage_.attach_ways(ways); }
+    auto& card_service() { return storage_; }  // where identities, maps and ways are kept
     void attach_settings(pager_app::SettingsPort* port) { settings_port_ = port; }
     bool visible() const { return lit_; }
     // What only this board knows, for the device check (v0.1.254).

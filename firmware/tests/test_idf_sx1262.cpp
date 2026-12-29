@@ -271,6 +271,7 @@ int main() {
         CHECK(!r.radio.configure(long_fast_us()));
         CHECK(r.chip.log.empty());
     }
+    failures_on_the_air<Rig>(0x0040);
     sdk_spi_stub::polling_hook = nullptr;
     return meshable_test::summary("idf_sx1262");
 }

@@ -467,13 +467,13 @@ def validate_tool_evidence(tools):
 
 
 def read_preflight_tools(path, expected_sha256=None):
-    from native_flash_plan import regular, unique
+    from native_flash_plan import regular, strict_json
     path=Path(path).absolute()
     data=regular(path.parent,path.name,256*1024).read_bytes()
     actual=hashlib.sha256(data).hexdigest()
     if len(data)>256*1024 or (expected_sha256 is not None and actual!=expected_sha256):
         raise ValueError('Workshop preflight identity changed')
-    return validate_tool_evidence(json.loads(data,object_pairs_hook=unique)),actual
+    return validate_tool_evidence(strict_json.loads(data)),actual
 
 
 def private_evidence(out, *, hosted=False):

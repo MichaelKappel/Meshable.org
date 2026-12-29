@@ -117,7 +117,7 @@ struct Pages {
         data.shares.service(now);
         pages.service(data, people, now);
         page = {};
-        pages.draw(page, data, people, now, {});
+        pages.draw(page, data, people, now, contacts::pager_keys);
     }
     std::vector<std::string> lines() {
         look();
@@ -153,5 +153,28 @@ struct Pages {
         return data.shares.of(people.all[person].id);
     }
 };
+
+// Which of the lines has this text; their number when none has.
+inline std::size_t line_with(const std::vector<std::string>& lines, const char* text) {
+    std::size_t i = 0;
+    while (i < lines.size() && lines[i].find(text) == std::string::npos)
+        ++i;
+    return i;
+}
+// The same private network on all of them, as after joining it and a restart.
+template <class... Phones>
+void own_network(Phones&... phones) {
+    contacts::Channel own{};
+    own.name.assign("Family");
+    own.key_size = 16;
+    own.key.fill(7);
+    for (auto* p : {&phones...}) {
+        contacts::Saved s = p->app->state();
+        s.channel = own;
+        p->store.bytes.assign(contacts::saved_max, 0);
+        p->store.bytes.resize(contacts::encode(s, p->store.bytes.data(), p->store.bytes.size()));
+        p->boot();
+    }
+}
 
 }  // namespace sim

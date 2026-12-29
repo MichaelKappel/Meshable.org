@@ -3,20 +3,13 @@
 #include <fstream>
 #include <iostream>
 #include "check.hpp"
+#include "temp_folder.hpp"
 using namespace meshable::pager_storage;
 using meshable::simulator::MountedDirectory;
 namespace fs = std::filesystem;
 int main() {
-    char tmp[] = "/tmp/meshable-mounted-XXXXXX";
-    CHECK(::mkdtemp(tmp));
-    const fs::path base(tmp), root = base / "state", old = base / "old";
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{base};
+    const meshable_test::TempFolder temporary("mounted");
+    const fs::path &base = temporary.base, root = base / "state", old = base / "old";
     CHECK(fs::create_directory(root));
     {
         MountedDirectory owner(root);

@@ -1,7 +1,9 @@
 """Controlled local fixtures: no upstream acquisition or target compilation."""
+import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,12 +12,14 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'backend'))
 import hosted_native_build as controller
-from hosted_native_paths import hosted_base, hosted_work
+from hosted_native_paths import hosted_work
 from hosted_native_process import capture, append_log
-from app.application.hosted_native_status import status
+from app.application import hosted_native_status as view
+from app.application.hosted_native_status import BUILD_STAGES, status
 from build_native_idf import SDK_COMMIT
 
 IDENTITY=('a'*64,'b'*64)
+NEW=('d'*64,'e'*64)
 OBSERVATION={'sdk_submodules':'fixture','sdk_tools_sha256':'c'*64}
 
 
@@ -39,7 +43,10 @@ class ProcessTests(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform=='linux' and os.geteuid()!=0,'Unprivileged Linux fixture required')
-class HostedControllerTests(unittest.TestCase):
+class HostedCase(unittest.TestCase):
+    """A private place, a controller that touches nothing else, and a finished
+    setup. Test classes build on this one, not on each other: a test that is
+    inherited would only run again."""
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name).resolve();(self.root/'meshable-private').mkdir(mode=0o700)
@@ -63,6 +70,33 @@ class HostedControllerTests(unittest.TestCase):
             self.assertEqual(controller.run('setup',authorized=True,protection=lambda: True)['state'],'setup-complete')
         self.assertEqual(self.calls,['sdk-acquisition','sdk-install'])
 
+    def failed_install(self):
+        def failing(work,name,args,env,**kwargs):
+            self.stage(work,name,args,env,**kwargs)
+            if name=='sdk-install': raise subprocess.CalledProcessError(1,args)
+        with patch.object(controller,'stage',failing),patch.object(controller,'RECOVERY_IDENTITY',IDENTITY):
+            with self.assertRaises(subprocess.CalledProcessError):
+                controller.run('setup',authorized=True,protection=lambda:True)
+        self.calls.clear()
+
+
+def whole_build(work, identity, on_stage, during=lambda: None):
+    """What a finished workshop leaves behind, and what it says."""
+    for stage in BUILD_STAGES[1:]:
+        on_stage(stage)
+    during()
+
+    def data(name):
+        path=work/name;path.parent.mkdir(mode=0o700,exist_ok=True);path.write_bytes(name.encode())
+        return hashlib.sha256(name.encode()).hexdigest()
+    return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=identity[1],
+                candidate_sha256=data('candidate/meshable-candidate.zip'),
+                receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
+                inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
+                preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+
+
+class HostedControllerTests(HostedCase):
     def test_explicit_authority_and_denial_before_acquisition(self):
         with patch.object(controller,'stage') as stage:
             for op in ('setup','build','shell'):
@@ -88,19 +122,10 @@ class HostedControllerTests(unittest.TestCase):
         self.assertEqual(status(self.root,'c'*64)['build'],{'state':'source_mismatch'})
         with self.assertRaises(FileExistsError): controller.run('build',authorized=True,protection=lambda:True)
 
-    def failed_install(self):
-        def failing(work,name,args,env,**kwargs):
-            self.stage(work,name,args,env,**kwargs)
-            if name=='sdk-install': raise subprocess.CalledProcessError(1,args)
-        with patch.object(controller,'stage',failing),patch.object(controller,'RECOVERY_IDENTITY',IDENTITY):
-            with self.assertRaises(subprocess.CalledProcessError):
-                controller.run('setup',authorized=True,protection=lambda:True)
-        self.calls.clear()
-
     def test_recover_install_and_preserve_failure(self):
         self.failed_install()
         old=(self.base/'setup/failure.json').read_bytes()
-        current=('d'*64,'e'*64)
+        current=NEW
         source=patch.object(controller,'source_identity',return_value=current); source.start(); self.addCleanup(source.stop)
         with patch.object(controller,'stage',self.stage),patch.object(controller,'RECOVERY_IDENTITY',IDENTITY):
             self.assertEqual(controller.run('recover-setup',authorized=True,protection=lambda:True)['state'],'setup-complete')
@@ -175,16 +200,11 @@ class HostedControllerTests(unittest.TestCase):
         with patch.object(admin,'configured_dir',return_value=self.root/'meshable-private'),patch.object(owner_access,'authorized',return_value=False):
             env['REQUEST_METHOD']='GET';code,_,_,_=admin.handle(env,'',build_accepted=lambda:True,build_id=IDENTITY[0]);self.assertNotEqual(code,'200 OK')
 
-if __name__=='__main__': unittest.main()
-
-class RecoveryBuildTests(HostedControllerTests):
+class RecoveryBuildTests(HostedCase):
     def test_exact_failed_build_recovery(self):
-        import hashlib
-        from app.application import hosted_native_status as status_module
         self.setup_ok()
         setup=self.base/'setup'; records=self.base/'setup-recovery';records.mkdir(mode=0o700)
         # Model actual prior successful setup-recovery receipt and failed build.
-        import shutil
         shutil.copy2(setup/'result.json',records/'result.json')
         build=self.base/'build';build.mkdir(mode=0o700)
         controller.write_record(build/'failure.json',dict(identity=list(IDENTITY),state='failed',stage='first',exit_code=1))
@@ -192,49 +212,51 @@ class RecoveryBuildTests(HostedControllerTests):
             controller.write_record(records/('build-stage-'+stage+'.json'),dict(identity=list(IDENTITY),stage=stage))
         for record in [*records.glob('*.json'),build/'failure.json']: record.chmod(0o600)
         log=build/'first.log';log.write_bytes(b'fixture failure');log.chmod(0o600)
-        current=('d'*64,'e'*64)
+        current=NEW
         def workshop(work,**kw):
             self.assertEqual(work,self.base/'build-recovery');self.assertFalse(any(work.iterdir()))
             kw['on_stage']('first');return {'source_inventory_sha256':current[1]}
-        with patch.object(status_module,'V185_BUILD_IDENTITY',IDENTITY),patch.object(status_module,'V185_FAILURE_LOG_SHA256',hashlib.sha256(log.read_bytes()).hexdigest()),patch.object(controller,'source_identity',return_value=current),patch.object(controller,'workshop',workshop):
+        with patch.object(view,'V185_BUILD_IDENTITY',IDENTITY),patch.object(view,'V185_FAILURE_LOG_SHA256',hashlib.sha256(log.read_bytes()).hexdigest()),patch.object(controller,'source_identity',return_value=current),patch.object(controller,'workshop',workshop):
             self.assertEqual(controller.run('recover-build',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
             self.assertEqual(status(self.root,current[0])['build']['state'],'candidate-review-pending')
             with self.assertRaises(FileExistsError):controller.run('recover-build',authorized=True,protection=lambda:True)
             self.assertEqual(log.read_bytes(),b'fixture failure')
 
-class V190BuildTests(HostedControllerTests):
-    def test_new_slot_preserves_old_evidence_and_saved_result(self):
-        import hashlib
-        from app.application import hosted_native_status as view
+class LaterBuildTests(HostedCase):
+    def later_build(self, version, earlier):
+        """Builds v`version` beside everything that was there before it."""
+        name=f'build-v{version}'
         self.setup_ok()
-        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
-        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
-        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
-        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
+        folders={n:self.base/n for n in ('setup-recovery','inspection-recovery','build-recovery',*(f'build-v{v}' for v in earlier))}
+        kept={}
+        for folder_name,folder in folders.items():
+            folder.mkdir(mode=0o700)
+            if folder_name.startswith('build-'):
+                kept[folder/'sentinel']=folder_name.encode();(folder/'sentinel').write_bytes(folder_name.encode())
         row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
         old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
-        controller.write_record(prior/'result.json',row)
-        original=(prior/'result.json').read_bytes()
+        prior=folders['inspection-recovery'];controller.write_record(prior/'result.json',row)
+        kept[prior/'result.json']=(prior/'result.json').read_bytes()
+        def state(build_id=IDENTITY[0],active=False):
+            return view.revision_build_status(self.base,build_id,active=active,revision=f'v{version}')['state']
         def workshop(work,**kw):
-            self.assertEqual(work,self.base/'build-v190');self.assertFalse(any(work.iterdir()))
-            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
-            self.assertEqual(view.v190_build_status(self.base,IDENTITY[0],active=True)['state'],'active')
-            def data(name):
-                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
-            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
-                        candidate_sha256=data('candidate/meshable-candidate.zip'),
-                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
-                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
-                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
-        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.190','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
-            self.assertEqual(controller.run('build-v190',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
-            checked.assert_called_once_with(old_work,prior,row)
-            self.assertEqual(view.v190_build_status(self.base,IDENTITY[0],active=False)['state'],'candidate-review-pending')
-            self.assertEqual(view.v190_build_status(self.base,'e'*64,active=False)['state'],'source_mismatch')
-            with self.assertRaises(FileExistsError): controller.run('build-v190',authorized=True,protection=lambda:True)
-            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
-            (self.base/'build-v190/candidate/meshable-candidate.zip').write_bytes(b'tampered')
-            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.v190_build_status(self.base,IDENTITY[0],active=False)
+            self.assertEqual(work,self.base/name);self.assertFalse(any(work.iterdir()))
+            return whole_build(work,IDENTITY,kw['on_stage'],lambda: self.assertEqual(state(active=True),'active'))
+        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':f'0.1.{version}','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
+            self.assertEqual(controller.run(name,authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
+            checked.assert_called_once_with(folders['build-recovery'],prior,row)
+            self.assertEqual(state(),'candidate-review-pending')
+            self.assertEqual(state('e'*64),'source_mismatch')
+            with self.assertRaises(FileExistsError): controller.run(name,authorized=True,protection=lambda:True)
+            self.assertEqual({path:path.read_bytes() for path in kept},kept)
+            (self.base/name/'candidate/meshable-candidate.zip').write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'):state()
+
+    def test_a_later_build_has_its_own_slot_and_keeps_the_evidence(self):
+        for i,version in enumerate((190,191,192,193)):
+            with self.subTest(version=version):
+                if i: self.setUp()
+                self.later_build(version,range(190,version))
 
     def test_new_build_wrong_version_and_missing_historical_evidence(self):
         self.setup_ok();(self.base/'setup-recovery').mkdir(mode=0o700)
@@ -245,138 +267,14 @@ class V190BuildTests(HostedControllerTests):
                 with self.assertRaises(FileNotFoundError):controller.run('build-v190',authorized=True,protection=lambda:True)
             workshop.assert_not_called();self.assertFalse((self.base/'build-v190').exists())
 
-    def test_v191_slot_preserves_v190_and_original_evidence(self):
-        import hashlib
-        from app.application import hosted_native_status as view
-        self.setup_ok()
-        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
-        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
-        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
-        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
-        v190=self.base/'build-v190';v190.mkdir(mode=0o700);prior190=v190/'sentinel';prior190.write_bytes(b'v190 evidence')
-        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
-        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
-        controller.write_record(prior/'result.json',row)
-        original=(prior/'result.json').read_bytes()
-        def workshop(work,**kw):
-            self.assertEqual(work,self.base/'build-v191');self.assertFalse(any(work.iterdir()))
-            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
-            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=True,revision="v191")['state'],'active')
-            def data(name):
-                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
-            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
-                        candidate_sha256=data('candidate/meshable-candidate.zip'),
-                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
-                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
-                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
-        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.191','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
-            self.assertEqual(controller.run('build-v191',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
-            checked.assert_called_once_with(old_work,prior,row)
-            self.assertEqual(prior190.read_bytes(),b'v190 evidence')
-            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v191")['state'],'candidate-review-pending')
-            self.assertEqual(view.revision_build_status(self.base,'e'*64,active=False,revision='v191')['state'],'source_mismatch')
-            with self.assertRaises(FileExistsError): controller.run('build-v191',authorized=True,protection=lambda:True)
-            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
-            (self.base/'build-v191/candidate/meshable-candidate.zip').write_bytes(b'tampered')
-            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v191")
 
-
-    def test_v192_slot_preserves_v190_and_original_evidence(self):
-        import hashlib
-        from app.application import hosted_native_status as view
-        self.setup_ok()
-        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
-        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
-        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
-        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
-        v190=self.base/'build-v190';v190.mkdir(mode=0o700);prior190=v190/'sentinel';prior190.write_bytes(b'v190 evidence')
-        v191=self.base/'build-v191';v191.mkdir(mode=0o700);prior191=v191/'sentinel';prior191.write_bytes(b'v191 evidence')
-        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
-        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
-        controller.write_record(prior/'result.json',row)
-        original=(prior/'result.json').read_bytes()
-        def workshop(work,**kw):
-            self.assertEqual(work,self.base/'build-v192');self.assertFalse(any(work.iterdir()))
-            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
-            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=True,revision="v192")['state'],'active')
-            def data(name):
-                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
-            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
-                        candidate_sha256=data('candidate/meshable-candidate.zip'),
-                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
-                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
-                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
-        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.192','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
-            self.assertEqual(controller.run('build-v192',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
-            checked.assert_called_once_with(old_work,prior,row)
-            self.assertEqual(prior190.read_bytes(),b'v190 evidence')
-            self.assertEqual(prior191.read_bytes(),b'v191 evidence')
-            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v192")['state'],'candidate-review-pending')
-            self.assertEqual(view.revision_build_status(self.base,'e'*64,active=False,revision='v192')['state'],'source_mismatch')
-            with self.assertRaises(FileExistsError): controller.run('build-v192',authorized=True,protection=lambda:True)
-            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
-            (self.base/'build-v192/candidate/meshable-candidate.zip').write_bytes(b'tampered')
-            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v192")
-
-    def test_v193_slot_preserves_v190_and_original_evidence(self):
-        import hashlib
-        from app.application import hosted_native_status as view
-        self.setup_ok()
-        records=self.base/'setup-recovery';records.mkdir(mode=0o700)
-        prior=self.base/'inspection-recovery';prior.mkdir(mode=0o700)
-        old_work=self.base/'build-recovery';old_work.mkdir(mode=0o700)
-        old=old_work/'sentinel';old.write_bytes(b'old firmware preserved')
-        v190=self.base/'build-v190';v190.mkdir(mode=0o700);prior190=v190/'sentinel';prior190.write_bytes(b'v190 evidence')
-        v191=self.base/'build-v191';v191.mkdir(mode=0o700);prior191=v191/'sentinel';prior191.write_bytes(b'v191 evidence')
-        row=dict(view.V188_RESULT,identity=list(view.V188_IDENTITY),state='candidate-review-pending',build_authorized=False,flashing_enabled=False)
-        old_umask=os.umask(0o077);self.addCleanup(os.umask,old_umask)
-        controller.write_record(prior/'result.json',row)
-        original=(prior/'result.json').read_bytes()
-        v192=self.base/'build-v192';v192.mkdir(mode=0o700);prior192=v192/'sentinel';prior192.write_bytes(b'v192 evidence')
-        def workshop(work,**kw):
-            self.assertEqual(work,self.base/'build-v193');self.assertFalse(any(work.iterdir()))
-            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
-            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=True,revision="v193")['state'],'active')
-            def data(name):
-                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
-            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=IDENTITY[1],
-                        candidate_sha256=data('candidate/meshable-candidate.zip'),
-                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
-                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
-                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
-        with patch.object(controller,'build_recovery_source',return_value={'observation':OBSERVATION}),patch.object(view,'checked_candidate_result') as checked,patch('app.deployment.read_expected',return_value={'project_version':'0.1.193','build_id':IDENTITY[0]}),patch.object(controller,'workshop',workshop):
-            self.assertEqual(controller.run('build-v193',authorized=True,protection=lambda:True)['state'],'candidate-review-pending')
-            checked.assert_called_once_with(old_work,prior,row)
-            self.assertEqual(prior190.read_bytes(),b'v190 evidence')
-            self.assertEqual(prior192.read_bytes(),b'v192 evidence')
-            self.assertEqual(prior191.read_bytes(),b'v191 evidence')
-            self.assertEqual(view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v193")['state'],'candidate-review-pending')
-            self.assertEqual(view.revision_build_status(self.base,'e'*64,active=False,revision='v193')['state'],'source_mismatch')
-            with self.assertRaises(FileExistsError): controller.run('build-v193',authorized=True,protection=lambda:True)
-            self.assertEqual((prior/'result.json').read_bytes(),original);self.assertEqual(old.read_bytes(),b'old firmware preserved')
-            (self.base/'build-v193/candidate/meshable-candidate.zip').write_bytes(b'tampered')
-            with self.assertRaisesRegex(ValueError,'digest mismatch'):view.revision_build_status(self.base,IDENTITY[0],active=False,revision="v193")
-
-
-
-class CleanHostTests(HostedControllerTests):
+class CleanHostTests(HostedCase):
     """v0.1.225: a host set up from scratch builds with only its own SDK setup."""
-    NEW=('d'*64,'e'*64)
-
     def workshop(self, slot_name, identity):
-        import hashlib
-        from app.application import hosted_native_status as view
         def run(work,**kw):
             self.assertEqual(work,self.base/slot_name);self.assertFalse(any(work.iterdir()))
             self.assertEqual(kw['sdk'],self.base/'setup/esp-idf')
-            for stage in view.BUILD_STAGES[1:]: kw['on_stage'](stage)
-            def data(name):
-                p=work/name;p.parent.mkdir(mode=0o700,exist_ok=True);p.write_bytes(name.encode());return hashlib.sha256(name.encode()).hexdigest()
-            return dict(status='complete',sdk_commit=SDK_COMMIT,source_inventory_sha256=identity[1],
-                        candidate_sha256=data('candidate/meshable-candidate.zip'),
-                        receipt_sha256=[data(n+'/native-receipt.json') for n in ('first','second')],
-                        inspection_sha256=[data(n+'/offline-inspection.json') for n in ('first','second')],
-                        preflight_tools_sha256=data('preflight/preflight-tools.json'),summary_sha256=data('summary.json'))
+            return whole_build(work,identity,kw['on_stage'])
         return run
 
     def build(self, operation, version, identity):
@@ -387,22 +285,20 @@ class CleanHostTests(HostedControllerTests):
             return controller.run(operation,authorized=True,protection=lambda:True)
 
     def test_setup_then_versioned_builds_with_no_history(self):
-        from app.application import hosted_native_status as view
         self.assertEqual(view.builder_setup_state(self.root),'builder_setup_required')
         self.setup_ok()
         self.assertIsNone(view.builder_setup_state(self.root))
         self.assertTrue(view.clean_host(self.base))
         # A later deployed version builds on the same setup.
-        self.assertEqual(self.build('build-v225','0.1.225',self.NEW)['state'],'candidate-review-pending')
-        self.assertEqual(view.revision_build_status(self.base,self.NEW[0],active=False,revision='v225')['state'],'candidate-review-pending')
+        self.assertEqual(self.build('build-v225','0.1.225',NEW)['state'],'candidate-review-pending')
+        self.assertEqual(view.revision_build_status(self.base,NEW[0],active=False,revision='v225')['state'],'candidate-review-pending')
         self.assertTrue((self.base/'setup/v225-stage-final-consistency.json').exists())
-        self.assertEqual(self.build('build-deck-v225','0.1.225',self.NEW)['state'],'candidate-review-pending')
-        self.assertEqual(view.revision_build_status(self.base,self.NEW[0],active=False,revision='deck-v225')['state'],'candidate-review-pending')
-        with self.assertRaises(FileExistsError): self.build('build-v225','0.1.225',self.NEW)
+        self.assertEqual(self.build('build-deck-v225','0.1.225',NEW)['state'],'candidate-review-pending')
+        self.assertEqual(view.revision_build_status(self.base,NEW[0],active=False,revision='deck-v225')['state'],'candidate-review-pending')
+        with self.assertRaises(FileExistsError): self.build('build-v225','0.1.225',NEW)
         self.assertTrue(view.clean_host(self.base))
 
     def test_clean_host_refusals(self):
-        from app.application import hosted_native_status as view
         with patch('app.deployment.read_expected',return_value={'project_version':'0.1.225','build_id':IDENTITY[0]}),patch.object(controller,'workshop') as workshop:
             with self.assertRaises(FileNotFoundError):   # no setup yet
                 controller.run('build-v225',authorized=True,protection=lambda:True)
@@ -429,7 +325,6 @@ class CleanHostTests(HostedControllerTests):
             self.assertEqual(view.builder_setup_state(self.root),None)  # stage gap is reported elsewhere
 
     def test_history_slot_keeps_original_rules(self):
-        from app.application import hosted_native_status as view
         self.setup_ok();(self.base/'setup-recovery').mkdir(mode=0o700)
         self.assertFalse(view.clean_host(self.base))
         with self.assertRaises((ValueError,FileNotFoundError)):
@@ -438,7 +333,6 @@ class CleanHostTests(HostedControllerTests):
         self.assertIsNone(view.builder_setup_state(self.root))
 
     def test_setup_states_and_owner_console(self):
-        from app.application import hosted_native_status as view
         self.base.mkdir(mode=0o700)
         self.assertEqual(view.builder_setup_state(self.root),'builder_setup_required')
         (self.base/'setup').mkdir(mode=0o700)
@@ -454,40 +348,39 @@ class CleanHostTests(HostedControllerTests):
         self.assertEqual(view.builder_setup_state(self.root),'builder_setup_failed')
         (self.base/'setup/failure.json').unlink();(self.base/'setup').rmdir()
         self.setup_ok()
-        expected={'project_version':'0.1.225','build_id':self.NEW[0]}
+        expected={'project_version':'0.1.225','build_id':NEW[0]}
         with patch('app.deployment.read_expected',return_value=expected):
-            report=view.console_report(self.root,self.NEW[0])
+            report=view.console_report(self.root,NEW[0])
             self.assertEqual((report['next_entry'],report['current_build']['state'],report['operation_lock']),
                              ('run_firmware_build.py','not_started','free_at_observation'))
             self.assertEqual(report['setup'],{'state':'setup-complete'})
-            self.assertEqual(view.console_report(self.root,self.NEW[0],deck=True)['next_entry'],'run_firmware_build.py')
-        self.build('build-v225','0.1.225',self.NEW)
+            self.assertEqual(view.console_report(self.root,NEW[0],deck=True)['next_entry'],'run_firmware_build.py')
+        self.build('build-v225','0.1.225',NEW)
         with patch('app.deployment.read_expected',return_value=expected),\
              patch('app.application.experimental_release.current',return_value=None):
-            report=view.console_report(self.root,self.NEW[0])
+            report=view.console_report(self.root,NEW[0])
             self.assertIsNone(report['next_entry'])
             self.assertEqual(report['current_build']['state'],'candidate-review-pending')
             self.assertFalse(report['experimental_available'])
 
     def test_public_status_reports_setup_reason(self):
         from app.interfaces import admin
-        expected={'project_version':'0.1.225','build_id':self.NEW[0]}
+        expected={'project_version':'0.1.225','build_id':NEW[0]}
         with patch.object(admin,'candidate_root',lambda: self.root),patch('app.deployment.read_expected',return_value=expected):
-            row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            row=admin.public_firmware_status(build_id=NEW[0],offer=lambda: None)
             self.assertEqual((row['state'],row['reason'],row['version']),('not_ready','builder_setup_required','0.1.225'))
             self.setup_ok()
-            row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            row=admin.public_firmware_status(build_id=NEW[0],offer=lambda: None)
             self.assertEqual((row['state'],row['reason']),('not_started',None))
-            self.build('build-v225','0.1.225',self.NEW)
-            row=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            self.build('build-v225','0.1.225',NEW)
+            row=admin.public_firmware_status(build_id=NEW[0],offer=lambda: None)
             self.assertEqual((row['state'],row['reason']),('built_not_installable','runtime_not_eligible'))
-            self.assertEqual(admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: object())['state'],'available')
+            self.assertEqual(admin.public_firmware_status(build_id=NEW[0],offer=lambda: object())['state'],'available')
 
 
-class FailureDiagnosisTests(CleanHostTests):
+class FailureDiagnosisTests(HostedCase):
     """v0.1.228: a failed stage names its cause from its own private logs."""
     def failing(self, build_log, stage_log=b'Native compile failed or blocked: Command returned 1\n'):
-        import subprocess
         def run(work,**kw):
             for name in ('source-inventory','sdk-pin','preflight','first'): kw['on_stage'](name)
             (work/'first').mkdir(mode=0o700)
@@ -497,9 +390,8 @@ class FailureDiagnosisTests(CleanHostTests):
         return run
 
     def fail(self, build_log, version='0.1.228', identity=None):
-        identity=identity or self.NEW
+        identity=identity or NEW
         self.setup_ok()
-        import subprocess
         with patch.object(controller,'source_identity',lambda: identity),\
              patch('app.deployment.read_expected',return_value={'project_version':version,'build_id':identity[0]}),\
              patch.object(controller,'workshop',self.failing(build_log)):
@@ -507,7 +399,6 @@ class FailureDiagnosisTests(CleanHostTests):
                 controller.run('build-v'+version[-3:],authorized=True,protection=lambda:True)
 
     def test_killed_compiler_is_named_everywhere(self):
-        from app.application import hosted_native_status as view
         from app.interfaces import admin
         log=(b'COMMAND ["cmake","--build"]\n[611/1104] Building CXX object main.cpp.obj\n'
              b'xtensa-esp32s3-elf-g++: fatal error: Killed signal terminated program cc1plus\n'
@@ -515,7 +406,7 @@ class FailureDiagnosisTests(CleanHostTests):
              b'\x1b[31mFAILED: \x1b[0m /home/zuwnkmjtmp/meshable.org/meshable-private/x.obj\n'
              b'BLOCKED OR FAILED: Command returned non-zero exit status 1.\n')
         self.fail(log)
-        row=view.revision_build_status(self.base,self.NEW[0],active=False,revision='v228')
+        row=view.revision_build_status(self.base,NEW[0],active=False,revision='v228')
         self.assertEqual((row['state'],row['stage'],row['reason_code']),('failed','first','compiler_killed'))
         self.assertIn('memory limit',row['reason_hint'])
         tail='\n'.join(row['log_tail'])
@@ -523,14 +414,13 @@ class FailureDiagnosisTests(CleanHostTests):
         self.assertNotIn('zuwnkmjtmp',tail);self.assertNotIn('\x1b',tail)
         self.assertIn('~/meshable.org/meshable-private/x.obj',tail)
         self.assertIn('Native compile failed or blocked',' '.join(row['stage_output_tail']))
-        expected={'project_version':'0.1.228','build_id':self.NEW[0]}
+        expected={'project_version':'0.1.228','build_id':NEW[0]}
         with patch.object(admin,'candidate_root',lambda: self.root),patch('app.deployment.read_expected',return_value=expected):
-            public=admin.public_firmware_status(build_id=self.NEW[0],offer=lambda: None)
+            public=admin.public_firmware_status(build_id=NEW[0],offer=lambda: None)
         self.assertEqual((public['state'],public['stage'],public['reason']),('failed','first','compiler_killed'))
         self.assertNotIn('log_tail',public)
 
     def test_each_hosting_failure_class(self):
-        from app.application import hosted_native_status as view
         cases=((b'cc1plus: out of memory allocating 65536 bytes\n','out_of_memory'),
                (b"ld: final link failed: No space left on device\n",'disk_full'),
                (b'BlockingIOError: [Errno 11] Resource temporarily unavailable\n','process_limit'),
@@ -545,12 +435,14 @@ class FailureDiagnosisTests(CleanHostTests):
         self.assertIsNone(view.stage_diagnosis(self.root,'final-consistency'))
 
     def test_unknown_failure_stays_unclassified_and_bounded(self):
-        from app.application import hosted_native_status as view
         self.fail(b'x'*200000+b'\n'+b'\n'.join(b'line %d'%i for i in range(100))+b'\n')
-        row=view.revision_build_status(self.base,self.NEW[0],active=False,revision='v228')
+        row=view.revision_build_status(self.base,NEW[0],active=False,revision='v228')
         self.assertEqual(row['reason_code'],'unclassified')
         self.assertEqual(len(row['log_tail']),40);self.assertEqual(row['log_tail'][-1],'line 99')
         self.assertTrue(all(len(line)<=300 for line in row['log_tail']))
         link=self.base/'build-v228'/'first'/'build.log';link.unlink();link.symlink_to('/etc/passwd')
-        row=view.revision_build_status(self.base,self.NEW[0],active=False,revision='v228')
+        row=view.revision_build_status(self.base,NEW[0],active=False,revision='v228')
         self.assertNotIn('root:',' '.join(row.get('log_tail',[])))
+
+
+if __name__=='__main__': unittest.main()

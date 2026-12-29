@@ -1,4 +1,5 @@
 #pragma once
+#include "meshable/base/bytes.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -31,13 +32,7 @@ struct PreferencesState {
 };
 using SettingsBlob = std::array<std::uint8_t, 16>;
 inline std::uint32_t settings_crc(const SettingsBlob& blob) noexcept {
-    std::uint32_t crc = 0xffffffffu;
-    for (std::size_t i = 0; i < 12; ++i) {
-        crc ^= blob[i];
-        for (unsigned b = 0; b < 8; ++b)
-            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
-    }
-    return ~crc;
+    return base::crc32(blob.data(), 12);
 }
 // Bit 3 (v0.1.246) is set only while vibration is off, so that settings nobody
 // changed stay readable for older versions.
@@ -60,9 +55,7 @@ inline SettingsBlob encode_settings(const PreferencesState& state) noexcept {
         0,
         0,
         0};
-    auto crc = settings_crc(blob);
-    for (unsigned i = 0; i < 4; ++i)
-        blob[12 + i] = static_cast<std::uint8_t>(crc >> (8 * i));
+    base::put_little32(blob.data() + 12, settings_crc(blob));
     return blob;
 }
 inline bool decode_settings(const SettingsBlob& blob, PreferencesState& output) noexcept {
@@ -70,10 +63,7 @@ inline bool decode_settings(const SettingsBlob& blob, PreferencesState& output) 
         return false;
     for (unsigned i = 7; i < 12; ++i)
         if (blob[i]) return false;
-    std::uint32_t crc = 0;
-    for (unsigned i = 0; i < 4; ++i)
-        crc |= static_cast<std::uint32_t>(blob[12 + i]) << (8 * i);
-    if (crc != settings_crc(blob)) return false;
+    if (base::little32(blob.data() + 12) != settings_crc(blob)) return false;
     PreferencesState state{blob[4],           blob[5],           bool(blob[6] & 1),
                            bool(blob[6] & 2), bool(blob[6] & 4), !(blob[6] & 8)};
     if (!state.valid()) return false;

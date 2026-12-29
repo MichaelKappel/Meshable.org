@@ -2,6 +2,7 @@
 #include "controller.hpp"
 #include "../power/charge_policy.hpp"
 #include <array>
+#include <initializer_list>
 #include <cstdio>
 #include <utility>
 namespace meshable::pager_app {
@@ -196,6 +197,17 @@ struct FrameInputs {
     NetworkActionResult network_result;
     const char* result;
 };
+
+// The rows of a review from line `first` on: what leaves everything as it is
+// comes first and is marked until the owner moves on.
+inline void put_choices(FrameInputs& in, unsigned first,
+                        std::initializer_list<const char*> rows) noexcept {
+    unsigned i = 0;
+    for (const char* text : rows) {
+        in.frame.put(first + i, text, in.controls.overlay_focus() == i);
+        ++i;
+    }
+}
 // Screen: home
 inline bool render_home(FrameInputs& in) noexcept {
     auto& frame = in.frame;
@@ -1170,8 +1182,7 @@ inline bool render_settings_reload_review(FrameInputs& in) noexcept {
                   p.saver ? "ON" : "OFF", p.keyboard_light ? "ON" : "OFF");
     frame.put(5, line);
     frame.put(6, "Saved values may change alert and power intent");
-    frame.put(9, "Keep RAM (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Reload saved preferences", controls.overlay_focus() == 1);
+    put_choices(in, 9, {"Keep RAM (safe)", "Reload saved preferences"});
     frame.put(12, "Read only; navigation or sleep cancels");
     return true;
 }
@@ -1192,8 +1203,7 @@ inline bool render_queue_resume_review(FrameInputs& in) noexcept {
     frame.put(5, line);
     frame.put(6, "Active queue may submit on the next tick");
     frame.put(7, "Other queue may submit when its network is active");
-    frame.put(9, "Keep held (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Resume both queues", controls.overlay_focus() == 1);
+    put_choices(in, 9, {"Keep held (safe)", "Resume both queues"});
     frame.put(12, "No resend of retired IDs; no delivery promise");
     return true;
 }
@@ -1209,9 +1219,7 @@ inline bool render_contact_actions(FrameInputs& in) noexcept {
         frame.wrap(6, 2, c.peer.view());
     } else
         frame.put(3, "Contact changed; cancel and reopen");
-    frame.put(9, "Cancel (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Open retained conversation", controls.overlay_focus() == 1);
-    frame.put(11, "Rename local label", controls.overlay_focus() == 2);
+    put_choices(in, 9, {"Cancel (safe)", "Open retained conversation", "Rename local label"});
     frame.put(12, "No network action or disk write");
     return true;
 }
@@ -1228,8 +1236,7 @@ inline bool render_conversation_draft_review(FrameInputs& in) noexcept {
         frame.wrap(6, 3, d->body.view());
     } else
         frame.put(3, "Saved draft changed; cancel and reopen");
-    frame.put(9, "Cancel (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Open saved draft", controls.overlay_focus() == 1);
+    put_choices(in, 9, {"Cancel (safe)", "Open saved draft"});
     frame.put(11, "Editor only; no send or disk write");
     return true;
 }
@@ -1245,8 +1252,7 @@ inline bool render_draft_discard_review(FrameInputs& in) noexcept {
         frame.wrap(6, 3, shell.text());
     } else
         frame.put(3, "Draft changed; cancel and review again");
-    frame.put(9, "Keep draft (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Discard RAM draft", controls.overlay_focus() == 1);
+    put_choices(in, 9, {"Keep draft (safe)", "Discard RAM draft"});
     frame.put(11, "Saved copy and queued messages unaffected");
     return true;
 }
@@ -1266,8 +1272,7 @@ inline bool render_outbox_edit_review(FrameInputs& in) noexcept {
         frame.wrap(6, 3, msg.text.view());
     } else
         frame.put(3, "Queue changed; cancel and reopen");
-    frame.put(9, "Keep queued (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Move to RAM draft", controls.overlay_focus() == 1);
+    put_choices(in, 9, {"Keep queued (safe)", "Move to RAM draft"});
     frame.put(11, "TX may proceed until applied; cannot retract");
     frame.put(12, "Review again before queueing a new ID");
     return true;
@@ -1297,8 +1302,7 @@ inline bool render_inbox_cleanup_review(FrameInputs& in) noexcept {
     } else
         frame.put(6, shell.view_network() ? "Only selected network in current query"
                                           : "All networks in current query");
-    frame.put(9, "Keep all (safe)", controls.overlay_focus() == 0);
-    frame.put(10, "Remove reviewed read matches", controls.overlay_focus() == 1);
+    put_choices(in, 9, {"Keep all (safe)", "Remove reviewed read matches"});
     frame.put(11, "No network receipt or automatic archive erase");
     frame.put(12, "Back cancels | Select applies reviewed choice");
     return true;
@@ -1381,8 +1385,7 @@ inline bool render_archive_seal_review(FrameInputs& in) noexcept {
                                                    : "Stale review; cancel and review again");
     frame.put(5, "Eight fixed slots; no eviction or overwrite");
     frame.put(6, "After dispatch, cancellation cannot undo writes");
-    frame.put(8, "Cancel (safe)", controls.overlay_focus() == 0);
-    frame.put(9, "Seal captured history", controls.overlay_focus() == 1);
+    put_choices(in, 8, {"Cancel (safe)", "Seal captured history"});
     frame.put(10, "Wheel: choice | Select: apply/cancel | Back: cancel");
     return true;
 }
@@ -1403,8 +1406,7 @@ inline bool render_network_review(FrameInputs& in) noexcept {
     frame.put(6, status.tx_held ? "TX HOLD remains; queue will not submit"
                                 : "Target queue may submit on subsequent ticks");
     frame.put(7, "No automatic bridging or delivery promise");
-    frame.put(8, "Cancel (safe)", controls.overlay_focus() == 0);
-    frame.put(9, "Apply network action", controls.overlay_focus() == 1);
+    put_choices(in, 8, {"Cancel (safe)", "Apply network action"});
     frame.put(10, "Wheel: choice | Select: apply/cancel | Back: cancel");
     return true;
 }

@@ -81,7 +81,7 @@ def checked_inputs(base):
     from build_native_idf import digest, read_preflight_tools
     from hosted_native_paths import checked_directory
     from native_flash_plan import regular
-    from verify_native_receipt import compare_receipts, verify_receipt, unique_object
+    from verify_native_receipt import compare_receipts, verify_receipt, strict_json
     setup = build_recovery_source(base)
     work = checked_directory(base/'build-recovery')
     failure = read_record(work/'failure.json')
@@ -101,12 +101,12 @@ def checked_inputs(base):
     for name in ('public-summary','private-candidate','final-consistency'):
         if os.path.lexists(records/('retry-stage-'+name+'.json')):
             raise ValueError('Unexpected later build stage')
-    before = json.loads(regular(work,'source-inventory.json',1024*1024).read_text(),object_pairs_hook=unique_object)
+    before = strict_json.loads(regular(work,'source-inventory.json',1024*1024).read_text())
     if hashlib.sha256(json.dumps(before,sort_keys=True,separators=(',',':')).encode()).hexdigest()!=IDENTITY[1]:
         raise ValueError('Original source inventory differs from v186')
     left,right = (checked_directory(work/name) for name in ('first','second'))
     comparison = compare_receipts(left,right,historical=True)
-    saved = json.loads(regular(work,'repeat-comparison.json',65536).read_text(),object_pairs_hook=unique_object)
+    saved = strict_json.loads(regular(work,'repeat-comparison.json',65536).read_text())
     if comparison != saved or comparison['receipt_sha256'] != RECEIPTS:
         raise ValueError('Original receipt comparison changed')
     preflight,preflight_hash = read_preflight_tools(checked_directory(work/'preflight')/'preflight-tools.json')

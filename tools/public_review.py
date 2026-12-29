@@ -23,7 +23,7 @@ TOOLS = frozenset(('build_native_idf.py', 'verify_native_receipt.py', 'native_fl
                    'check_mbedcrypto_host_primitives.py', 'check_sealed_workspace_oracle.py',
                    'inspect_checkpoint.py', 'check_checkpoint_oracle.py',
                    'verify_compile_receipt.py', 'backup_state.py', 'check_project.py',
-                   'check_manual_examples.py', 'check_tour.py', 'check_browser.py', 'coverage_report.py',
+                   'check_manual_examples.py', 'check_tour.py', 'check_browser.py', 'site_browser.py', 'coverage_report.py',
                    'check_public_source.py', 'review_public_overlay.py'))
 CODE = frozenset(('.cpp', '.hpp', '.h', '.ino', '.py', '.js', '.html', '.css', '.cmake'))
 BUILD_FILES = frozenset(('CMakeLists.txt', 'sdkconfig.defaults', 'sdkconfig.deck', 'partitions.txt'))

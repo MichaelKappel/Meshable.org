@@ -9,7 +9,7 @@
 //
 // Without a seed fill() refuses; it never makes numbers up. Not for use from
 // more than one task.
-#include "sha256.hpp"
+#include "sha2.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>

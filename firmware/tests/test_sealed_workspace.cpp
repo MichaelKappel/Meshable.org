@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include "check.hpp"
+#include "shell_doubles.hpp"
 #ifdef MESHABLE_TEST_MBEDTLS
 #include "idf_record_entropy.hpp"
 #include "idf_vault_custody.hpp"
@@ -30,6 +31,8 @@ using namespace meshable;
 using namespace pager_storage;
 using namespace pager_app;
 using namespace simulator::sealed_workspace;
+using shell_doubles::Radio;
+using shell_doubles::Power;
 using simulator::MountedDirectory;
 namespace fs = std::filesystem;
 using DiskSlots = VfsJournalSlots<SealedSlots, SealedRecord, JournalKind::sealed_workspace>;
@@ -126,28 +129,6 @@ public:
         if (!lie) value = next;
         return !uncertain;
     }
-};
-class Radio final : public dualmesh::IProtocol {
-public:
-    explicit Radio(dualmesh::Network n) : n_(n) {}
-    dualmesh::Network network() const noexcept override { return n_; }
-    bool start() noexcept override { return true; }
-    bool stop() noexcept override { return true; }
-    dualmesh::Error submit(const dualmesh::Message&) noexcept override {
-        return dualmesh::Error::none;
-    }
-    dualmesh::ServiceState service(dualmesh::DecodedMessage&) noexcept override {
-        return dualmesh::ServiceState::idle;
-    }
-
-private:
-    dualmesh::Network n_;
-};
-class Power final : public pager_power::RegisterIo, public pager_gauge::WordReader {
-public:
-    bool read(std::uint8_t, std::uint8_t&) noexcept override { return false; }
-    bool write(std::uint8_t, std::uint8_t) noexcept override { return false; }
-    bool read(std::uint8_t, std::uint8_t&, std::uint8_t&) noexcept override { return false; }
 };
 // Public synthetic cross-API oracle only; no user-supplied keys or paths.
 template <class Bytes>

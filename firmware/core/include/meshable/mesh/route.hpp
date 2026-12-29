@@ -4,6 +4,7 @@
 // number and how well it heard the one before it; the one asked sends the
 // list back, and the way back is written down the same way. Rules from stock
 // 2.8.4 (566e23b, modules/TraceRouteModule.cpp); facts only, no code copied.
+#include "meshable/base/bytes.hpp"
 #include "meshtastic.hpp"
 #include <algorithm>
 #include <array>
@@ -54,7 +55,7 @@ inline std::size_t encode_route(const Route& r, std::uint8_t* out, std::size_t c
         std::uint8_t b[10 * way_max];
         if (y.nodes) {
             for (std::size_t i = 0; i < y.nodes; ++i)
-                put32(b + 4 * i, y.node[i]);
+                base::put_little32(b + 4 * i, y.node[i]);
             w.field_bytes(field, b, std::size_t{4} * y.nodes);
         }
         if (y.signals) {

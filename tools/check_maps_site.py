@@ -12,15 +12,9 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+from wsgiref.simple_server import WSGIServer, make_server
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'backend'))
-
-
-class Quiet(WSGIRequestHandler):
-    def log_message(self, *args):
-        pass
+from site_browser import Quiet, backend_on_path
 
 
 class Many(socketserver.ThreadingMixIn, WSGIServer):
@@ -34,6 +28,7 @@ def main(argv=None):
     parser.add_argument('--all', action='store_true', help='every continent, not only the smallest one')
     args = parser.parse_args(argv)
     args.fetch, args.view = args.fetch.resolve(), args.view.resolve()
+    backend_on_path()
     from app import create_app
     from app.application import continents
     portal, breaks = create_app(), {'left': 3}
