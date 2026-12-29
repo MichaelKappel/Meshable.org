@@ -36,15 +36,23 @@ extern "C" void app_main() {
         ESP_LOGI("meshable", "Device storage unavailable: %s", "contacts will not be kept");
     static meshable::deck::Session session(&contacts_app);
     session.attach_identity(&identity_store);
-    static meshable::map::Viewer maps;  // from the card (v0.1.255)
+    static auto& maps = meshable::native_memory::outer<meshable::map::Viewer>();
     session.attach_viewer(&maps);
     contacts_app.attach_places(&maps);
     // Maps for others and from them (v0.1.258): Wi-Fi is on only meanwhile.
     static meshable::native_wifi::IdfWifi wifi;
     static auto& passing = meshable::native_memory::outer<meshable::map::Passing>();
-    passing.mover.attach(&wifi, &passing.share);
-    session.attach_maps(&passing.share, &passing.copy);
+    passing.mover.attach(&wifi, &passing.share, &passing.streets);
+    static meshable::map::MapLog map_log(
+        [](const char* line) { ESP_LOGI("meshable_maps", "%s", line); });
+    session.attach_maps(&passing, &map_log);
     contacts_app.attach_passing(&passing, &contacts_store);
+    // The way its owner walks, and back again (v0.1.260): only here and on the card.
+    static auto& way = meshable::native_memory::outer<meshable::places::Way>();
+    static auto& ways = meshable::native_memory::outer<meshable::places::WayKeeper>();
+    ways.attach(&way);
+    session.attach_ways(&ways);
+    contacts_app.attach_ways(&ways);
     static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
     session.attach_settings(&device_settings);
     static meshable::native_restart::Boot boot(contacts_app);
@@ -254,15 +262,23 @@ extern "C" void app_main() {
         meshable::contacts::pager_keys);
     static IdfPagerSession session(stock, &contacts_app);
     session.board().attach_identity(&identity_store);
-    static meshable::map::Viewer maps;  // from the card (v0.1.255)
+    static auto& maps = meshable::native_memory::outer<meshable::map::Viewer>();
     session.board().attach_viewer(&maps);
     contacts_app.attach_places(&maps);
     // Maps for others and from them (v0.1.258): Wi-Fi is on only meanwhile.
     static meshable::native_wifi::IdfWifi wifi;
     static auto& passing = meshable::native_memory::outer<meshable::map::Passing>();
-    passing.mover.attach(&wifi, &passing.share);
-    session.board().attach_maps(&passing.share, &passing.copy);
+    passing.mover.attach(&wifi, &passing.share, &passing.streets);
+    static meshable::map::MapLog map_log(
+        [](const char* line) { ESP_LOGI("meshable_maps", "%s", line); });
+    session.board().attach_maps(&passing, &map_log);
     contacts_app.attach_passing(&passing, &contacts_store);
+    // The way its owner walks, and back again (v0.1.260): only here and on the card.
+    static auto& way = meshable::native_memory::outer<meshable::places::Way>();
+    static auto& ways = meshable::native_memory::outer<meshable::places::WayKeeper>();
+    ways.attach(&way);
+    session.board().attach_ways(&ways);
+    contacts_app.attach_ways(&ways);
     static meshable::native_bt::IdfDeviceSettings device_settings(contacts_store);
     session.board().attach_settings(&device_settings);
     // LoRa (Meshtastic, experimental) and NFC join tags. Both radios stay

@@ -424,7 +424,8 @@ public:
     // v0.1.236: identities on the SD card; before start().
     void attach_identity(contacts::IdentityStore* store) { storage_.attach_identity(store); }
     void attach_viewer(map::Viewer* viewer) { storage_.attach_viewer(viewer); }
-    void attach_maps(map::Share* share, map::Copy* copy) { storage_.attach_maps(share, copy); }
+    void attach_maps(map::Passing* pass, map::MapLog* log) { storage_.attach_maps(pass, log); }
+    void attach_ways(places::WayKeeper* ways) { storage_.attach_ways(ways); }
     void attach_settings(pager_app::SettingsPort* port) { settings_port_ = port; }
     bool visible() const { return lit_; }
     // What only this board knows, for the device check (v0.1.254).

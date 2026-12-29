@@ -3,6 +3,9 @@
 #undef NDEBUG
 #endif
 #include "../native-idf/main/idf_portable.hpp"
+extern "C" std::int64_t esp_timer_get_time() {
+    return 0;
+}
 #include <cassert>
 #include <iostream>
 #include <string>

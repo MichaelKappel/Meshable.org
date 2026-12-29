@@ -6,13 +6,17 @@
 #include "contacts_sim.hpp"
 #include "map_card.hpp"
 #include "map_vectors.hpp"
+#include "street_service.hpp"
 #include "meshable/clock/keeper.hpp"
 #include "meshable/contacts/chat_file.hpp"
 #include "meshable/contacts/core_channels.hpp"
 #include "meshable/contacts/identity_store.hpp"
+#include "meshable/map/street_loader.hpp"
 #include "meshable/map/viewer.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
+#include "meshable/place/way_file.hpp"
 #include "saved_before.hpp"
+#include "walker.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -897,6 +901,208 @@ std::vector<Bytes> map_seeds() {
     add(1, m::tile_2bit, sizeof m::tile_2bit);
     return v;
 }
+
+// ---- the way somebody walked (v0.1.260) -------------------------------------------------
+// A GPX file by whoever wrote it: read, followed there and back, and written anew by a
+// device that goes on with it. A second device reads the same way again.
+struct RouteDevice {
+    std::unique_ptr<places::Way> way = std::make_unique<places::Way>();
+    std::unique_ptr<places::WayKeeper> keeper = std::make_unique<places::WayKeeper>();
+    std::uint64_t now{1000};
+    RouteDevice() {
+        keeper->attach(way.get());
+        keeper->card_in();
+    }
+    void jobs(sim::MapCard& card) {
+        unsigned idle = 0, all = 0;
+        for (; idle < 500 && all < 2000; ++all) {
+            now += 100;
+            if (!keeper->take(now)) {
+                ++idle;
+                continue;
+            }
+            idle = 0;
+            keeper->work(card);
+            keeper->done();
+            HOLDS(card.closed());
+        }
+        HOLDS(idle == 500);
+    }
+};
+void routes(const std::uint8_t* d, std::size_t n) {
+    if (!n) return;
+    sim::MapCard card;
+    card.files[d[0] & 1 ? "MESHABLE/ROUTES/A walk.gpx" : places::way_now] = Bytes(d + 1, d + n);
+    RouteDevice a;
+    a.jobs(card);
+    if (d[0] & 1) {
+        a.keeper->open("A walk");
+        a.jobs(card);
+        HOLDS(!a.keeper->opening());
+    }
+    auto& way = *a.way;
+    HOLDS(way.size() <= places::Way::capacity);
+    for (std::size_t i = 0; i < way.size(); ++i)
+        HOLDS(way[i].at.valid());
+    if (way.size() < 2) return;
+    for (const bool forth : {false, true}) {
+        way.follow(forth);
+        for (std::size_t i = 0; i < way.size(); i += 1 + way.size() / 16) {
+            clocks::Fix f{};
+            f.at = way[i].at;
+            f.about_m = 5;
+            f.satellites = 9;
+            (void)way.take(f, a.now += 1000, 0);
+            const auto& g = way.guide();
+            HOLDS(!g.known || (g.left <= way.length() + 1 && g.to < 360 && g.on <= way.size()));
+        }
+    }
+    way.go_on(77, a.now);
+    a.jobs(card);
+    RouteDevice b;
+    b.jobs(card);
+    HOLDS(b.way->size() == way.size() && b.way->state() == way.state());
+    for (std::size_t i = 0; i < way.size(); ++i)
+        HOLDS((*b.way)[i].at == way[i].at && (*b.way)[i].gap == way[i].gap);
+}
+std::vector<Bytes> route_seeds() {
+    const auto seed = [](std::uint8_t kind, const std::string& text) {
+        Bytes b{kind};
+        b.insert(b.end(), text.begin(), text.end());
+        return b;
+    };
+    // As this firmware writes it, and as others do.
+    sim::MapCard card;
+    RouteDevice a;
+    sim::Walker who;
+    who.way = {{0, 0}, {300, 0}, {300, 400}, {800, 400}};
+    a.way->start(5, a.now);
+    for (int i = 0; i < 700; ++i)
+        (void)a.way->take(who.step(), a.now += 1000, 1798491600u + static_cast<unsigned>(i));
+    a.jobs(card);
+    const auto& own = card.files[places::way_now];
+    const std::string text(own.begin(), own.end());
+    return {seed(0, text), seed(1, text),
+            seed(1, "<?xml version='1.0'?>\n<gpx version=\"1.1\"><metadata><name>Hike</name></metadata>"
+                    "<trk><name>Lake &amp; hill</name><trkseg>"
+                    "<trkpt lon='-89.4' lat='43.07'><ele>260</ele><time>2026-05-01T09:00:00Z</time></trkpt>"
+                    "<trkpt lat=\"43.0710\" lon=\"-89.4010\"/></trkseg><trkseg>"
+                    "<trkpt lat=\"43.0720\" lon=\"-89.4015\"></trkpt></trkseg></trk></gpx>"),
+            seed(1, "<gpx><rte><rtept lat=\"-33.1\" lon=\"179.9999\"/><rtept lat=\"-33.2\" "
+                    "lon=\"-179.9999\"/></rte></gpx>")};
+}
+
+// ---- streets (v0.1.259) ----------------------------------------------------------------
+// Street data from a card or from the internet, unpacked: whatever it holds, the
+// painter stays on its sheet, and the names fit on the picture.
+void streets(const std::uint8_t* d, std::size_t n) {
+    if (n < 2) return;
+    constexpr std::size_t sheet = map::sheet_px * map::sheet_px, edge = 512;
+    static std::vector<std::uint32_t> work(map::StreetPainter::room / 4 + 1);
+    static std::vector<ui::Pixel> pixels(sheet + 2 * edge);
+    static std::array<map::StreetName, map::StreetPainter::names_max> names;
+    std::fill(pixels.begin(), pixels.end(), ui::Pixel{0x5aa5});
+    const unsigned from = 8 + d[0] % 7, steps = 1 + d[1] % map::StreetPainter::steps_more;
+    const auto x = static_cast<std::uint32_t>(d[0] >> 4), y = static_cast<std::uint32_t>(d[1] >> 4);
+    const auto& look = d[1] & 8 ? map::dark_streets : map::light_streets;
+    auto* room = reinterpret_cast<std::uint8_t*>(work.data());
+    std::size_t size = 99;
+    const Bytes raw(d + 2, d + n);  // of its own, so that reading beyond it is seen
+    map::StreetPainter{room}.tile(raw.data(), raw.size(), from, from + steps, x, y, look,
+                                  map::street_size(d[1] & 4 ? 480 : 320), pixels.data() + edge,
+                                  names.data(), size);
+    HOLDS(size <= names.size());
+    for (std::size_t i = 0; i < edge; ++i)
+        HOLDS(pixels[i] == 0x5aa5 && pixels[edge + sheet + i] == 0x5aa5);
+    map::Brush brush(room);
+    static map::Names all;
+    all.begin(pixels.data() + edge, 256, 256, 1);
+    all.add(names.data(), size, 0, 0);
+    all.credit("(c) somebody", brush, look);
+    all.draw(brush, look);
+    for (std::size_t i = 0; i < edge; ++i)
+        HOLDS(pixels[i] == 0x5aa5 && pixels[edge + sheet + i] == 0x5aa5);
+}
+std::vector<Bytes> street_seeds() {
+    std::vector<Bytes> v;
+    const auto add = [&](std::uint8_t z, std::uint8_t how, const Bytes& raw) {
+        Bytes b{z, how};
+        b.insert(b.end(), raw.begin(), raw.end());
+        v.push_back(b);
+    };
+    for (const unsigned z : {9u, 12u, 14u}) {
+        const auto at = map::view_of(town::middle, z);
+        const auto raw = town::tile(z, static_cast<std::uint32_t>(at.x >> 8),
+                                    static_cast<std::uint32_t>(at.y >> 8), town::full_world());
+        for (const std::uint8_t how : {0, 9, 22})
+            add(static_cast<std::uint8_t>(z - 8), how, raw);
+    }
+    return v;
+}
+// What a server says instead of where the tiles are, or instead of a tile: the
+// loading ends, and the card has a whole map or none.
+void web_answers(const std::uint8_t* d, std::size_t n) {
+    if (!n) return;
+    sim::StreetService service;
+    service.air.room = 1u << 20;
+    service.tile = [](unsigned, std::uint32_t, std::uint32_t) { return Bytes{}; };
+    const std::string said(reinterpret_cast<const char*>(d + 1), n - 1);
+    const map::StreetArea area{town::middle};
+    if (d[0] & 1)
+        service.facts = said;
+    else
+        for (unsigned z = d[0] & 2 ? 14 : 10; z <= map::StreetArea::most; ++z)
+            for (auto y = area.range(z).top; y <= area.range(z).bottom; ++y)
+                for (auto x = area.range(z).left; x <= area.range(z).right; ++x)
+                    service.instead[{z, x, y}] = said;
+    sim::Getter lanes{service.air};
+    sim::MapCard card;
+    map::StreetLoader loader;
+    loader.card_in();
+    loader.load(lanes, &town::middle, 1, "search");
+    using P = map::StreetLoader::Phase;
+    const auto over = [&] {
+        return loader.report().phase == P::done || loader.report().phase == P::failed;
+    };
+    std::uint64_t now = 5000;
+    for (unsigned i = 0; i < 40000 && !over(); ++i) {
+        now += 500;
+        service.step();
+        if (loader.take(now)) {
+            loader.work(card);
+            loader.done();
+        }
+        HOLDS(card.closed());
+    }
+    HOLDS(over() && !card.has_part());
+    HOLDS(card.files.size() == (loader.report().phase == P::done ? 1u : 0u));
+    for (const auto& [path, bytes] : card.files) {
+        map::Archive a;
+        HOLDS(card.open(path.c_str()) && a.begin(card));
+        HOLDS(a.about().kind == map::Archive::Kind::streets && !bytes.empty());
+        card.close();
+    }
+}
+std::vector<Bytes> answer_seeds() {
+    std::vector<Bytes> v;
+    const auto add = [&](std::uint8_t kind, const std::string& text) {
+        Bytes b{kind};
+        b.insert(b.end(), text.begin(), text.end());
+        v.push_back(b);
+    };
+    add(1, sim::StreetService{}.facts);
+    const auto at = map::view_of(town::middle, 14);
+    const auto packed = town::gzip(town::tile(14, static_cast<std::uint32_t>(at.x >> 8),
+                                              static_cast<std::uint32_t>(at.y >> 8),
+                                              town::full_world()));
+    const std::string data(packed.begin(), packed.end());
+    add(2, "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(data.size()) + "\r\n\r\n" + data);
+    add(2, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;a=b\r\n\x1a\3abc\r\n0\r\n\r\n");
+    add(2, "HTTP/1.0 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    add(0, "HTTP/1.1 503 Later\r\nRetry-After: 3\r\nContent-Length: 1\r\n\r\nx");
+    add(0, "HTTP/1.1 204 No Content\r\n\r\n");
+    return v;
+}
 }  // namespace
 
 const std::vector<fuzz::Target>& fuzz::targets() {
@@ -907,6 +1113,9 @@ const std::vector<fuzz::Target>& fuzz::targets() {
         {"clock", clock_input, clock_seeds, 300},
         {"places", places_input, places_seeds, 400},
         {"map-files", map_files, map_seeds, 9000},
+        {"streets", streets, street_seeds, 9000},
+        {"web-answers", web_answers, answer_seeds, 6000},
+        {"routes", routes, route_seeds, 9000},
         {"identity-card", identity_card, identity_seeds, identity_file::payload_max + 8},
         {"channel-keys", channel_keys, channel_key_seeds, 200},
         {"links", links, link_seeds, 400},

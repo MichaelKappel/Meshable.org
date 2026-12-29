@@ -2,11 +2,10 @@
 // A map tile out of a PNG file (v0.1.255): 256 x 256 pixels, eight bits or
 // fewer a channel, not interlaced, which is what every tile maker writes.
 #include "../ui/theme.hpp"
+#include "view.hpp"
 #include "inflate.hpp"
 
 namespace meshable::map {
-
-inline constexpr std::size_t tile_px = 256;
 
 // Room for the unpacked picture: a line has a byte of its own, then up to four
 // bytes a pixel.

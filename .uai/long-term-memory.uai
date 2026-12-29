@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.258 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.260 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -18,7 +18,7 @@ supersedes: prior body in 0.1.5 archive
 
 stable_id: dualmesh.code-map
 path: docs/long-term-memory/architecture/code-map.md
-sha256: 246f79bb376c2d9ab0a50cec1368c322358d014afb79f6d7642a6a429c6d4ce8
+sha256: fc286c26c6d266c7ff3c3416ab6102203ceee0273fb6185f36eb5b36dd95224e
 label: [Actual component map](../docs/long-term-memory/architecture/code-map.md#actual-components)
 routing_summary: Route and core implementation lookup
 authority: inspected source and local tests
@@ -54,7 +54,7 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: cc04290b486d13b8c6c3e830031fd7ffdee70ccdbb456b8d9732244825a41ea7
+sha256: 0da3d6a777ccec2519a04729c24ff432a299d10ab2dda149e1ff6a2f54dc0642
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
@@ -2508,7 +2508,7 @@ authority: owner request of 2026-12-24; rules from the upstream sources
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.258 workspace
+source_identity: v0.1.260 workspace
 supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
@@ -2520,7 +2520,7 @@ authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.258 workspace
+source_identity: v0.1.260 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing
@@ -2537,25 +2537,47 @@ supersedes: one-tone PCM generator of the I/O integration checkpoint
 
 stable_id: dualmesh.places-and-maps
 path: docs/long-term-memory/architecture/places-and-maps.md
-sha256: 358e3442c6a48f9fe3e4d0a6d55b3f16f641f7964975f70af1ce19672956a72d
+sha256: 7ab12d5840b27aaa2f214332602929eda4b6940e5db528c791e7954a7dad3853
 label: [Places, sharing and maps](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract)
 routing_summary: The own place from GPS and when the receiver runs, who is told and how exactly, sealed positions on Meshtastic, places as messages on MeshCore, maps from the card (PMTiles, loose tiles), the website's map maker, numbers and limits
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a browser only; not tried on a device
 review_status: pending human review
-source_identity: v0.1.258 workspace
+source_identity: v0.1.260 workspace
 
 stable_id: dualmesh.passing-maps-on
 path: docs/long-term-memory/architecture/passing-maps-on.md
-sha256: eacf8d0352b6f00bcc83f408ad42de34d01a97cb757124e739ce4daa419993b1
+sha256: bb181e5851c5940290dab2ea1f270f3e20484ef42ccb38a4589dc845f6ee7f55
 label: [Passing maps on](../docs/long-term-memory/architecture/passing-maps-on.md#implemented-contract)
 routing_summary: Maps from device to device over their own Wi-Fi or a Bluetooth channel, to phones and computers, from card to card, and continents from the website; invitations, guest cards, the outer memory, how the continents are drawn
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a browser only; not tried on a device
 review_status: pending human review
-source_identity: v0.1.258 workspace
+source_identity: v0.1.260 workspace
+
+stable_id: dualmesh.streets-on-the-device
+path: docs/long-term-memory/architecture/streets-on-the-device.md
+sha256: cd908a57cdee60c5e5e9b9ade6c1a8c3c0c74626a7a822e3bf73de4f93be5331
+label: [Streets on the device](../docs/long-term-memory/architecture/streets-on-the-device.md#implemented-contract)
+routing_summary: Which maps are missing and how one press loads them, the map service's terms and habits, the reader of vector tiles, the painter, letters and names, one file for each town, numbers from real data, how to make such data for a look
+authority: agent design under the owner's direction of 2026-12-27
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: host, target builds and an emulated chip only; the real map service was never asked by the program, no device has run it
+review_status: pending human review
+source_identity: v0.1.260 workspace
+
+stable_id: dualmesh.way-back
+path: docs/long-term-memory/architecture/way-back.md
+sha256: 2cca5436cca8edd48eedef62b17403efb73adccd124ba6b8f38643daa3302cd7
+label: [The way back](../docs/long-term-memory/architecture/way-back.md#implemented-contract)
+routing_summary: Tracking the owner's route and leading them back along it: what is remembered, the GPX file on the card, restarts, other people's cards, when somebody is beside the way, no short cuts, privacy
+authority: owner request of 2026-12-28; agent design
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: host and target builds only; a simulated walker, no device has run it
+review_status: pending human review
+source_identity: v0.1.260 workspace
 
 stable_id: dualmesh.places-reports-intake
 path: docs/long-term-memory/research/places-reports-intake.md
@@ -2566,7 +2588,7 @@ authority: owner-supplied reports 2026-12-27
 review_evidence: [primary-source checks](../docs/long-term-memory/research/places-reports-intake.md#primary-source-checks)
 truth_boundary: report claims are evidence, not authority; inline figures not reviewed; battery, range and airtime figures not checked
 review_status: pending human review
-source_identity: v0.1.258 workspace
+source_identity: v0.1.260 workspace
 
 stable_id: dualmesh.device-check
 path: docs/long-term-memory/architecture/device-check.md
@@ -2589,7 +2611,7 @@ authority: agent design; vendor and upstream sources for wiring, registers and p
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a simulated installer only; clock chip, GPS and USB input not tried on a device
 review_status: pending human review
-source_identity: v0.1.258 workspace
+source_identity: v0.1.260 workspace
 supersedes: messages without a time
 
 stable_id: dualmesh.bluetooth-contacts

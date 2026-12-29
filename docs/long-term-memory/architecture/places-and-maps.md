@@ -1,4 +1,4 @@
-# Places, sharing and maps (v0.1.255, v0.1.256)
+# Places, sharing and maps (since v0.1.255)
 
 Where the device is, where people are, who is told, and the map under it. Evidence: host tests, simulated radios and cards. No device has run it.
 
@@ -43,7 +43,7 @@ Where the device is, where people are, who is told, and the map under it. Eviden
 
 - Sent again after 100 m, at most once a minute (two for a group), and every 15 minutes while still. Four sharings at a time.
 - A picture is 320 x 176 on the T-Deck Plus and 480 x 162 on the Pager. The viewer keeps 16 tiles of 128 KB in the outer memory while a map is open, and gives everything back when it is left.
-- Where no map has a tile it is taken from up to four steps coarser. Two steps beyond the finest tiles can be looked at.
+- Where no map has a tile it is taken from up to four steps coarser. Two steps beyond the finest tiles can be looked at; street data is drawn sharp up to step 18.
 - Stack: 2,096 bytes on the card's task (limit 3,500, `tools/stack_depth.py`).
 - Program memory: about 56 KB on the Pager, 14 of them the serial driver. Meeting points and the home zone take 10 KB more. Since v0.1.256 the partition has [3 MB](web-installer.md#more-room-for-the-program-v01256).
 - The website draws device zoom steps 7 to 15 or 16. A tile of the service (512 pixels) is four of ours. A square of 25 km is about 330 tiles from the service.
@@ -54,6 +54,6 @@ Where the device is, where people are, who is told, and the map under it. Eviden
 
 ## Not done
 
-How maps get onto a card is on a page of its own since v0.1.258: [passing maps on](passing-maps-on.md#implemented-contract). Not done: tracks, meeting points for a private MeshCore channel, a signal when somebody reaches one, sending the place in MeshCore adverts, a compass (the devices have none), more than four sharings. Sources: [three reports](../research/places-reports-intake.md#finding-dispositions).
+How maps get onto a card is on a page of its own since v0.1.258: [passing maps on](passing-maps-on.md#implemented-contract); how the device loads and draws streets itself since v0.1.259: [streets on the device](streets-on-the-device.md#implemented-contract). The way somebody walks, and back along it, since v0.1.260: [the way back](way-back.md#implemented-contract). Not done: meeting points for a private MeshCore channel, a signal when somebody reaches one, sending the place in MeshCore adverts, a compass (the devices have none), more than four sharings. Sources: [three reports](../research/places-reports-intake.md#finding-dispositions).
 
 Ledger entry: [Durable ledger](../../../.uai/long-term-memory.uai) (`dualmesh.places-and-maps`).

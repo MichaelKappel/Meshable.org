@@ -51,12 +51,13 @@ CAPABILITIES = (
                'the installer page to copy. Tested on simulated devices that hear, shake, blink, type and tap. Not tried on a device yet.',
                'Go through it once on each device and copy the report.', '/docs/device#check',
                'Go through the check and send the report, also when everything works.'),
-    Capability('places', 'Places, meeting points and maps', 'host-tested',
-               'You choose who sees your place, how exactly and how long; named points and a hidden home are there from v0.1.256. '
-               'Maps come from a memory card. From v0.1.258 devices give each other maps over Wi-Fi or Bluetooth and load a continent from this website. '
-               'Tested with simulated receivers, radios, cards and networks. Not tried on a device yet.',
-               'Under the open sky, open Places and map: does it find you within two minutes?', '/docs/device#places',
-               'Tell us whether the receiver answers, and how a map of your area looks.'),
+    Capability('places', 'Places, the way back, meeting points and maps', 'host-tested',
+               'You choose who sees your place, how exactly and how long; your home can stay hidden. Maps are on a memory card: '
+               'devices give them to each other (from v0.1.258), or load your continent and the streets around you with one press '
+               '(from v0.1.259). From v0.1.260 a device remembers the way you walk and leads you back along it. '
+               'Tested with simulated receivers, radios, cards and networks, and with real street data. Not tried on a device yet.',
+               'Under the open sky, open Places and map: does it find you within two minutes? Then Load missing maps: do the streets come? Then Track my route on a short walk, and Take me back.',
+               '/docs/device#places', 'Tell us whether the receiver answers, how long the maps took, how your streets look, and whether you were led back.'),
     Capability('radio', 'Meshtastic and MeshCore over LoRa', 'unvalidated',
                'The LR1121 and SX1262 radios speak Meshtastic or MeshCore, one network at a time. Every byte is compared with the '
                'official Meshtastic classes and with MeshCore\'s own code, and whole simulated devices write to each other. It is '

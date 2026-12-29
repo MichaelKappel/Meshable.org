@@ -1,6 +1,6 @@
 # Passing maps on
 
-Status: current for v0.1.258 (2026-12-27). Everything here was tested on a computer: with simulated devices, with real threads and sockets, against the shipped website code, and as builds for both devices. No device has run it.
+Status: current for v0.1.259 (2026-12-28). Everything here was tested on a computer: with simulated devices, with real threads and sockets, against the shipped website code, and as builds for both devices. No device has run it.
 
 The owner, 2026-12-27: "Devices should be able to share maps overlocal wifi, in fact that should be the preferred method over a web call. It should also be easy to copy maps onto or between SD cards" (19:12); "Bluetooth, local Wifi, or SD card copy should be a quick way to share maps" (19:13); "By default we should download 50 mb of high level tiles for the the continent first. So everyone at lease has a top level. Then the closer areas should download in high detail automaticly for areas near where you and your contacts are" (19:24); "can Mashable.org host some level of tiles directly ... THe default for each contenent?" (19:26); "when user selects their continent we give them a certain amount of tiles automatically so they get some basic major roads and landmarks" (21:03).
 
@@ -22,7 +22,7 @@ Places and map has the page **Maps on the card** (`contacts/shelf_pages.hpp`): t
 
 **The words between devices** are the simplest part of HTTP (`map/share.hpp`), so that a browser and our website speak them, too: `/list` answers `MESHABLE-MAPS 1` and a line `INDEX BYTES NAME` for each map; `Range: bytes=from-` goes on where a line broke. A visitor sees numbers and harmless names, never a path; the keys of an identity are on the same card.
 
-**A map that comes** is written to `MESHABLE/MAPS/COMING.PRT` and gets its name, the next free one, only when it is whole and a PMTiles file with PNG pictures. What a pulled card leaves is taken away at the next start. Nothing on a card is ever written over.
+**A map that comes** is written to `MESHABLE/MAPS/COMING.PRT` and gets its name, the next free one, only when it is whole and a PMTiles file with PNG pictures or, since v0.1.259, street data. What a pulled card leaves is taken away at the next start. Nothing on a card is ever written over.
 
 **Wi-Fi goes off** at the end, when stopped, on a low battery, and ten minutes after the last sign of a visitor.
 
@@ -77,7 +77,7 @@ Found on the way: an upload and a download at the same time counted in the same 
 
 ## Not done
 
-- **Streets around you and your contacts by themselves.** Next. A device has to draw vector tiles (as `static/map-tiles.js` does) and to keep to OpenFreeMap's terms (read 2026-12-27): downloads for offline use at most 3,000 tiles and 50 MB each, at most four requests at once, each started by the user. So the device may notice what is missing and offer it; one press loads it. Wholly automatic loading needs their word (info@openfreemap.org). Streets from a device nearby have no such limit.
+- Streets around the user and the contacts were the next step and came with v0.1.259: [streets on the device](streets-on-the-device.md#implemented-contract).
 - Wi-Fi and Bluetooth at the same time; a map that spreads through a group by itself; choosing several maps at once on the device.
 - Speeds are guesses until a device has measured them (Wi-Fi 400 KB/s, Bluetooth 40 KB/s are used for "about N min").
 

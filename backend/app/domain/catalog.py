@@ -41,9 +41,10 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                'contacts list has the time zone, 12 or 24 hours, and setting it by hand (from '
                                'v0.1.253).',
                        'Places and map': 'In the contacts list (from v0.1.255): where you are, where your people are, '
-                                         'sharing your place, and maps from a memory card. On the map the wheel '
-                                         'changes the scale, W, A, S, D move, and N keeps the spot in the middle '
-                                         '(from v0.1.256).',
+                                         'sharing your place, and maps, loaded with one press (from v0.1.259). On '
+                                         'the map the wheel changes the scale, W, A, S, D move, N keeps the spot '
+                                         'in the middle, L loads the streets there, and B changes between bright '
+                                         'and dark. T is for the route you track and the way back (from v0.1.260).',
                        'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
                                             'does not, and a two-minute walk through sound, vibration, light, '
                                             'wheel, keys, NFC and LoRa.',
@@ -95,8 +96,10 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                               'sky. Time in the contacts list has '
                               'the time zone, 12 or 24 hours, and setting it by hand (from v0.1.253).',
                       'Places and map': 'In the contacts list (from v0.1.255): where you are, where your people are, '
-                                        'sharing your place, and maps from a memory card. The trackball or a finger '
-                                        'moves the map; N keeps the spot in the middle (from v0.1.256).',
+                                        'sharing your place, and maps, loaded with one press (from v0.1.259). The '
+                                        'trackball or a finger moves the map; N keeps the spot in the middle, L '
+                                        'loads the streets there, and B changes between bright and dark. T is for '
+                                        'the route you track and the way back (from v0.1.260).',
                       'Check this device': 'In the contacts list, below Time (from v0.1.254): what works and what '
                                            'does not, and a two-minute walk through sound, light, trackball, keys, '
                                            'touch and LoRa.',

@@ -26,7 +26,7 @@ CACHE_TOOLS = {'cc':'CMAKE_C_COMPILER', 'cxx':'CMAKE_CXX_COMPILER',
 TOOL_NAMES = frozenset((*CACHE_TOOLS, 'python', 'idf'))
 MAP = 'meshable_native_probe.map'
 STACK_COMPONENT = 'esp-idf/main/CMakeFiles/__idf_main.dir'
-STACK_UNITS = frozenset(('main.cpp', 'messaging.cpp', 'inbox.cpp', 'wire_frame.cpp', 'sealed_workspace.cpp', 'idf_sealed_probe.cpp', 'idf_bluetooth.cpp'))
+STACK_UNITS = frozenset(('main.cpp', 'messaging.cpp', 'inbox.cpp', 'wire_frame.cpp', 'sealed_workspace.cpp', 'idf_sealed_probe.cpp', 'idf_bluetooth.cpp', 'idf_maps.cpp'))
 STACK_LIMIT = 4 * 1024 * 1024
 STACK_MODES = ('static', 'dynamic,bounded', 'dynamic')
 

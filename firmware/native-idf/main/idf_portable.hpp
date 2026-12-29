@@ -1,15 +1,16 @@
 #pragma once
 #include "../../core/include/meshable/portable_profile.hpp"
 #include "../../core/include/meshable/contacts/identity_store.hpp"
-#include "../../core/include/meshable/map/copy.hpp"
-#include "../../core/include/meshable/map/share.hpp"
-#include "../../core/include/meshable/map/viewer.hpp"
+#include "../../core/include/meshable/map/map_log.hpp"
+#include "../../core/include/meshable/place/way_file.hpp"
+#include "idf_maps.hpp"
 #include "driver/sdspi_host.h"
 #include "sdmmc_cmd.h"
 #include "driver/gpio.h"
 #include "esp_vfs_fat.h"
 #include "esp_random.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <atomic>
@@ -266,6 +267,14 @@ public:
     bool append(const void* data, std::size_t n) noexcept override {
         return part_ >= 0 && ::write(part_, data, n) == static_cast<ssize_t>(n);
     }
+    bool patch(std::uint32_t at, const void* data, std::size_t n) noexcept override {
+        struct stat about {};
+        return part_ >= 0 && ::fstat(part_, &about) == 0 &&
+               std::uint64_t{at} + n <= static_cast<std::uint64_t>(about.st_size) &&
+               ::lseek(part_, static_cast<off_t>(at), SEEK_SET) == static_cast<off_t>(at) &&
+               ::write(part_, data, n) == static_cast<ssize_t>(n) &&
+               ::lseek(part_, 0, SEEK_END) == about.st_size;
+    }
     bool end_part() noexcept override {
         if (part_ < 0) return false;
         const bool ok = ::fsync(part_) == 0;
@@ -289,6 +298,37 @@ public:
         close();
         return same() && ::unlink(card_path(path).data()) == 0;
     }
+    // v0.1.260: a small file that grows, the way somebody walks.
+    bool make(const char* path, const void* data, std::size_t n) noexcept override {
+        if (!same()) return false;
+        auto folder = card_path(path);
+        for (char* c = folder.data() + std::strlen("/card/"); *c; ++c) {
+            if (*c != '/') continue;
+            *c = 0;
+            if (::mkdir(folder.data(), 0777) != 0 && errno != EEXIST) return false;
+            *c = '/';
+        }
+        return put_down(::open(card_path(path).data(), O_WRONLY | O_CREAT | O_TRUNC, 0600), data,
+                        n);
+    }
+    bool put(const char* path, std::uint32_t at, const void* data,
+             std::size_t n) noexcept override {
+        if (!same()) return false;
+        const int fd = ::open(card_path(path).data(), O_WRONLY);
+        struct stat about {};
+        if (fd >= 0 && (::fstat(fd, &about) != 0 || static_cast<off_t>(at) > about.st_size ||
+                        ::lseek(fd, static_cast<off_t>(at), SEEK_SET) != static_cast<off_t>(at))) {
+            (void)::close(fd);
+            return false;
+        }
+        return put_down(fd, data, n);
+    }
+    bool rename(const char* from, const char* to) noexcept override {
+        struct stat about {};
+        const auto new_name = card_path(to);
+        return same() && ::stat(new_name.data(), &about) != 0 &&
+               ::rename(card_path(from).data(), new_name.data()) == 0;
+    }
     bool room(std::uint64_t& bytes) noexcept override {
         std::uint64_t all = 0;
         return esp_vfs_fat_info("/card", &all, &bytes) == ESP_OK;
@@ -306,6 +346,12 @@ private:
         std::array<char, map::path_max + 8> out{};
         (void)std::snprintf(out.data(), out.size(), "/card/%s", path);
         return out;
+    }
+    // All of it, on the card and not only in the driver's memory.
+    static bool put_down(int fd, const void* data, std::size_t n) noexcept {
+        if (fd < 0) return false;
+        const bool ok = ::write(fd, data, n) == static_cast<ssize_t>(n) && ::fsync(fd) == 0;
+        return ::close(fd) == 0 && ok;
     }
     void close_part() noexcept {
         if (part_ >= 0) (void)::close(part_);
@@ -349,8 +395,12 @@ class CardService {
         map_done,
         share_work,
         share_done,
+        street_work,
+        street_done,
         copy_work,
         copy_done,
+        way_work,
+        way_done,
         guest,       // another card is in while a map is copied to it
         look_again,  // our own is back: is it still as it was?
         returned,
@@ -369,9 +419,14 @@ class CardService {
     // job_ (the worker fills it on insertion and writes it on id_write).
     using CardRead = contacts::IdentityStore::CardRead;
     contacts::IdentityStore* identity_{};
-    map::Viewer* viewer_{};  // v0.1.255: draws maps from the card, one tile a job
-    map::Share* share_{};    // v0.1.258: passes them on
-    map::Copy* copy_{};      // and copies one to another card
+    map::Viewer* viewer_{};         // v0.1.255: draws maps from the card, one tile a job
+    map::Share* share_{};           // v0.1.258: passes them on
+    map::Copy* copy_{};             // and copies one to another card
+    map::StreetLoader* streets_{};  // v0.1.259: fetches the streets around places
+    map::Passing* pass_{};
+    places::WayKeeper* ways_{};  // v0.1.260: writes down where its owner walks
+    map::MapLog* log_{};
+    std::uint32_t drew_ms_{};  // the task's until its job is done, like the viewer
     // The other card is in, or none, while a map is copied: nothing but that
     // map is read or written, and the identity stays the one it was.
     bool away_{}, guest_in_{};
@@ -459,10 +514,14 @@ class CardService {
     void maps_in() {
         if (viewer_) viewer_->card_in();
         if (share_) share_->card_in();
+        if (streets_) streets_->card_in();
+        if (ways_) ways_->card_in();
     }
     void maps_out() {
         if (viewer_) viewer_->card_out();
         if (share_) share_->card_out();
+        if (streets_) streets_->card_out();
+        if (ways_) ways_->card_out();
     }
     void identity_in() {
         maps_in();
@@ -538,10 +597,15 @@ public:
     // v0.1.236: the app's identity store; attach before start().
     void attach_identity(contacts::IdentityStore* store) { identity_ = store; }
     void attach_viewer(map::Viewer* viewer) { viewer_ = viewer; }
-    void attach_maps(map::Share* share, map::Copy* copy) {
-        share_ = share;
-        copy_ = copy;
+    // The work for maps, and the log of it, which only the main loop writes.
+    void attach_maps(map::Passing* pass, map::MapLog* log = nullptr) {
+        pass_ = pass;
+        share_ = &pass->share;
+        copy_ = &pass->copy;
+        streets_ = &pass->streets;
+        log_ = log;
     }
+    void attach_ways(places::WayKeeper* ways) { ways_ = ways; }
     bool start(int cs) {
         if (started_ || unavailable_) return false;
         cs_ = cs;
@@ -607,14 +671,22 @@ public:
                                                                chats_buf_.data(), chats_len_);
             done = ok ? Job::chats_saved : (files_.same() ? Job::chats_error : detach());
         } else if (j == Job::map_draw) {
-            if constexpr (std::is_base_of_v<map::Files, Disk>) viewer_->work(files_);
+            const auto from = esp_timer_get_time();
+            if constexpr (std::is_base_of_v<map::Files, Disk>) native_maps::work(*viewer_, files_);
+            drew_ms_ = static_cast<std::uint32_t>((esp_timer_get_time() - from) / 1000);
             done = Job::map_done;
         } else if (j == Job::share_work) {
-            if constexpr (std::is_base_of_v<map::Files, Disk>) share_->work(files_);
+            if constexpr (std::is_base_of_v<map::Files, Disk>) native_maps::work(*share_, files_);
             done = Job::share_done;
+        } else if (j == Job::street_work) {
+            if constexpr (std::is_base_of_v<map::Files, Disk>) native_maps::work(*streets_, files_);
+            done = Job::street_done;
         } else if (j == Job::copy_work) {
-            if constexpr (std::is_base_of_v<map::Files, Disk>) copy_->work(files_);
+            if constexpr (std::is_base_of_v<map::Files, Disk>) native_maps::work(*copy_, files_);
             done = Job::copy_done;
+        } else if (j == Job::way_work) {
+            if constexpr (std::is_base_of_v<map::Files, Disk>) ways_->work(files_);
+            done = Job::way_done;
         } else if (j == Job::look_again) {
             read_all();
             done = Job::returned;
@@ -632,6 +704,7 @@ public:
         if (!started_) return false;
         const auto state = job_.load();
         bool redraw = book.expire(now);
+        if (log_ && viewer_) log_->step(pass_->mover, *viewer_, now);
         switch (state) {
             case Job::stop:
                 identity_out();
@@ -745,14 +818,21 @@ public:
                 break;
             case Job::map_done:
                 viewer_->done();
+                if (log_) log_->drew(drew_ms_);
                 redraw = true;
                 break;
             case Job::share_done:
                 share_->done();
                 break;
+            case Job::street_done:
+                streets_->done();
+                break;
             case Job::copy_done:
                 copy_->done();
                 redraw = true;
+                break;
+            case Job::way_done:
+                ways_->done();
                 break;
             case Job::checked:
                 if (removing_ && copying()) {
@@ -819,7 +899,7 @@ public:
             // No open file and no pending operation. Only read CID until
             // removal so the same card cannot immediately reopen itself.
             book.removed();
-            if (viewer_) viewer_->card_out();
+            maps_out();
             rows = {};
             redraw = true;
             // No disk I/O left. Clear the worker copies without unmounting.
@@ -828,12 +908,16 @@ public:
         } else if (now - checked_ >= (present_ ? 400u : 2000u)) {
             checked_ = now;
             next = present_ ? Job::check : Job::mount;
+        } else if (present_ && ways_ && ways_->take(now)) {
+            next = Job::way_work;  // before pictures: it is to be there after a flat battery
         } else if (present_ && viewer_ && viewer_->take()) {
             next = Job::map_draw;  // when nothing has to be saved
         } else if (present_ && copy_ && copy_->take()) {
             next = Job::copy_work;
         } else if (present_ && share_ && share_->take(now)) {
-            next = Job::share_work;
+            next = Job::share_work;  // before the next: it clears up what was left
+        } else if (present_ && streets_ && streets_->take(now)) {
+            next = Job::street_work;
         }
         if (next != state) job_.store(next);
         return redraw;

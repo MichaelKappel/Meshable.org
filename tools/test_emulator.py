@@ -184,6 +184,26 @@ class EmulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the source"):
             emulator.build(self.base, emulator.ROOT / "x", self.base / "log")
 
+    def test_an_emulator_that_crashes_itself(self):
+        image, tries = self.base / "flash.bin", []
+        crashed = "the emulator ended with -11: new 2"
+
+        def attempt(*answers):
+            def once():
+                self.assertEqual(image.read_bytes(), b"FLASH")  # as before the last try
+                image.write_bytes(b"used")
+                tries.append(1)
+                return answers[len(tries) - 1]
+            return once
+        for answers, wanted, count in (
+                ([(False, crashed), (True, "")], (True, ""), 2),
+                ([(False, crashed)] * 3, (False, crashed), 3),
+                ([(False, "no result in 60 s")], (False, "no result in 60 s"), 1),
+                ([(False, "the emulator ended with 1")], (False, "the emulator ended with 1"), 1)):
+            tries.clear()
+            self.assertEqual(emulator.steady(image, b"FLASH", attempt(*answers), lambda line: None), wanted)
+            self.assertEqual(len(tries), count)
+
     def test_finding_qemu(self):
         folder = self.base / "tools/qemu-xtensa/v2/qemu/bin"
         folder.mkdir(parents=True)

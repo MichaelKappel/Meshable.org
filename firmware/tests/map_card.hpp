@@ -82,6 +82,13 @@ public:
         f.insert(f.end(), b, b + n);
         return true;
     }
+    bool patch(std::uint32_t at, const void* data, std::size_t n) noexcept override {
+        if (!writing_ || ++writes > write_after) return false;
+        auto& f = files[meshable::map::part_file];
+        if (at > f.size() || n > f.size() - at) return false;
+        std::memcpy(f.data() + at, data, n);
+        return true;
+    }
     bool end_part() noexcept override {
         const bool ok = writing_;
         writing_ = false;
@@ -98,6 +105,32 @@ public:
         files.erase(meshable::map::part_file);
     }
     bool remove(const char* path) noexcept override { return files.erase(path) != 0; }
+    // ---- small files that grow (v0.1.260) ----
+    // The power fails in the middle of the write with this number: so many of
+    // its bytes are there, and nothing after works.
+    std::size_t torn_at{static_cast<std::size_t>(-1)};
+    bool make(const char* path, const void* data, std::size_t n) noexcept override {
+        if (read_only || ++writes > write_after) return false;
+        files[path].clear();
+        return put(path, 0, data, n);
+    }
+    bool put(const char* path, std::uint32_t at, const void* data,
+             std::size_t n) noexcept override {
+        const auto f = files.find(path);
+        if (read_only || ++writes > write_after || f == files.end() || at > f->second.size())
+            return false;
+        const bool torn = writes == write_after && torn_at < n;
+        if (torn) n = torn_at;
+        if (f->second.size() < at + n) f->second.resize(at + n);
+        if (n) std::memcpy(f->second.data() + at, data, n);
+        return !torn;
+    }
+    bool rename(const char* from, const char* to) noexcept override {
+        if (read_only || !files.count(from) || files.count(to)) return false;
+        files[to] = files[from];
+        files.erase(from);
+        return true;
+    }
     bool room(std::uint64_t& bytes) noexcept override {
         bytes = free;
         return knows_room;

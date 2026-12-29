@@ -36,6 +36,8 @@ public:
                 return {300, 150, 300, 150, 300};
             case Chime::paired:
                 return {90};
+            case Chime::astray:
+                return {400, 120, 120, 120, 120};
             case Chime::channel:
                 break;
         }

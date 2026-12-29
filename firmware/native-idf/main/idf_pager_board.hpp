@@ -206,9 +206,10 @@ public:
         storage_.attach_identity(store);
     }
     void attach_viewer(map::Viewer* viewer) noexcept { storage_.attach_viewer(viewer); }
-    void attach_maps(map::Share* share, map::Copy* copy) noexcept {
-        storage_.attach_maps(share, copy);
+    void attach_maps(map::Passing* pass, map::MapLog* log) noexcept {
+        storage_.attach_maps(pass, log);
     }
+    void attach_ways(places::WayKeeper* ways) noexcept { storage_.attach_ways(ways); }
     bool has_encoder() const noexcept override { return true; }
     bool encoder_forward() const noexcept override { return authority_.encoder_forward(); }
     std::optional<EncoderSample> encoder_sample() noexcept override {

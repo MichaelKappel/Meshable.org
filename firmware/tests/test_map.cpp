@@ -280,7 +280,7 @@ void archives() {
         CHECK(there == 400 && wrong == 0);
     }
     // Not such a map, or one we cannot read: another version, packed another
-    // way, vector tiles, larger than a card can hold.
+    // way, pictures of another kind, larger than a card can hold.
     const auto broken = [&](std::size_t i, std::uint8_t value) {
         auto x = bytes(v::archive_few);
         x[i] = value;
@@ -290,8 +290,9 @@ void archives() {
     };
     CHECK(broken(0, 'X') && broken(7, 2) && broken(97, 3) && broken(12, 1) && broken(16, 0));
     CHECK(broken(100, 9) && broken(101, 40));
-    CHECK(!broken(99, 1) && a.about().kind == Archive::Kind::other);
+    CHECK(!broken(99, 3) && a.about().kind == Archive::Kind::other);
     CHECK(!broken(98, 2) && a.about().kind == Archive::Kind::other);
+    CHECK(!broken(99, 1) && a.about().kind == Archive::Kind::streets);
     card.files["x"] = Bytes(50, 1);
     CHECK(card.open("x") && !a.begin(card));
     std::mt19937 rng(7);
@@ -476,9 +477,9 @@ void viewer() {
     card.broken = false;
     // Only maps of another kind.
     sim::MapCard other;
-    auto vector = bytes(v::archive_few);
-    vector[99] = 1;
-    other.files["maps/x.pmtiles"] = vector;
+    auto jpeg = bytes(v::archive_few);
+    jpeg[99] = 3;
+    other.files["maps/x.pmtiles"] = jpeg;
     w.card_in();
     (void)draw(w, other);
     CHECK(w.maps() == Viewer::Maps::unusable);
@@ -502,7 +503,7 @@ void odd_cards() {
     w.show(view_of(chicago, 9));
     {
         sim::MapCard many;
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 30; ++i)
             many.put("MESHABLE/MAPS/" + std::to_string(i) + ".pmtiles", v::archive_split);
         many.put("maps/z/3/1/2.png", v::tile_2bit);
         w.card_in();

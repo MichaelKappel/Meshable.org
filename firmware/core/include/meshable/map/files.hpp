@@ -35,6 +35,14 @@ public:
         (void)n;
         return false;
     }
+    // Writes over what the part has at `at`, all of it there already (v0.1.259):
+    // a list of contents in front, once it is known.
+    virtual bool patch(std::uint32_t at, const void* data, std::size_t n) noexcept {
+        (void)at;
+        (void)data;
+        (void)n;
+        return false;
+    }
     virtual bool end_part() noexcept { return false; }  // written down, closed
     // The part gets its name. False: there is such a file, or no card.
     virtual bool name_part(const char* path) noexcept {
@@ -44,6 +52,30 @@ public:
     virtual void drop_part() noexcept {}
     virtual bool remove(const char* path) noexcept {
         (void)path;
+        return false;
+    }
+
+    // ---- small files that grow (v0.1.260): the way somebody walks. Each call
+    // opens, writes, makes sure of it and closes, beside the part of a map.
+    // A new file with this in it, with its folder; an old one of the name is gone.
+    virtual bool make(const char* path, const void* data, std::size_t n) noexcept {
+        (void)path;
+        (void)data;
+        (void)n;
+        return false;
+    }
+    // Over what is there from `at` on, and beyond its end.
+    virtual bool put(const char* path, std::uint32_t at, const void* data, std::size_t n) noexcept {
+        (void)path;
+        (void)at;
+        (void)data;
+        (void)n;
+        return false;
+    }
+    // False: there is a file with the new name, or none with the old one.
+    virtual bool rename(const char* from, const char* to) noexcept {
+        (void)from;
+        (void)to;
         return false;
     }
     // Free bytes on the card; false: it does not say. May take seconds.

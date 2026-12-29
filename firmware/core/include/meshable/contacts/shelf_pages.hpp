@@ -1,23 +1,43 @@
 #pragma once
 // The pages about the maps on the card (v0.1.258): which there are, giving one
 // to somebody, getting one from a device nearby or from the website, copying
-// one to another card, and removing one.
+// one to another card, and removing one. Since v0.1.259 also what is missing: the
+// continent, and the streets around the owner, the contacts and their points,
+// all of it loaded with one press. Since v0.1.260 a contact can be asked for it.
 //
 // What goes on is map::Mover's and map::Copy's (map/mover.hpp, map/copy.hpp)
 // and does not end when these pages are left.
 #include "../map/mover.hpp"
 #include "../map/viewer.hpp"
 #include "../ui/qr.hpp"
+#include "../version.hpp"
 #include "keys.hpp"
 #include "look.hpp"
 
 namespace meshable::contacts {
+
+// How this app is called when it asks a map service: its terms want to know.
+inline constexpr auto maps_agent_text = [] {
+    std::array<char, 64> out{};
+    std::size_t n = 0;
+    for (const char* part : {"Meshable/", version_text, " (+https://meshable.org)"})
+        for (; *part && n + 1 < out.size(); ++part)
+            out[n++] = *part;
+    return out;
+}();
+inline constexpr const char* maps_agent = maps_agent_text.data();
 
 // The Wi-Fi network that leads to the website. Kept in the device, never on a
 // card: a lost card must not tell how to get into somebody's network.
 struct HomeWifi {
     char name[map::Net::name_max + 1]{}, key[map::Net::key_max + 1]{};
     bool set() const noexcept { return *name; }
+};
+
+// A place without streets on the card, and whose it is, as in "Streets around ...".
+struct StreetWish {
+    std::array<char, 30> whose{};
+    places::Point at{};
 };
 
 class ShelfHost {
@@ -33,6 +53,12 @@ public:
         DeviceId who{};
         const char* name{};
     };
+    // Somebody who asks for one (v0.1.260).
+    struct Asking {
+        map::Request what{};
+        DeviceId who{};
+        const char* name{};
+    };
     virtual std::size_t readers() const noexcept = 0;
     virtual Reader reader(std::size_t i) const noexcept = 0;
     // Gives a map to a contact: tells them how to get it, then opens the way.
@@ -42,6 +68,11 @@ public:
     // Maps others offer now; how many.
     virtual std::size_t invites(Invited* out, std::size_t room) const noexcept = 0;
     virtual bool accept(const Invited& what) noexcept = 0;
+    // Asks a contact for maps, with a message; and who asks us, the last one first.
+    virtual bool ask(const DeviceId& who, const map::Request& what) noexcept = 0;
+    virtual std::size_t askings(Asking* out, std::size_t room) const noexcept = 0;
+    // Where they are, if they have told us anyway.
+    virtual bool their_place(const DeviceId& who, places::Point& out) const noexcept = 0;
     virtual const HomeWifi& home() const noexcept = 0;
     virtual void keep_home(const HomeWifi& wifi) noexcept = 0;
     // The continent the owner is on, as the website calls it, or "".
@@ -62,15 +93,55 @@ public:
         giving,
         code,      // for a phone's camera
         source,    // get one from
+        missing,   // what is not there yet
         networks,  // near
         key,       // of one of them
         coming,
-        copy
+        copy,
+        ask,    // whom to ask for a map
+        theirs  // our maps, for somebody who asks: `who_`
     };
 
     void open() noexcept {
         to(Page::list);
         asked_ = false;
+    }
+    // What is missing, found out by the places' pages.
+    static constexpr std::size_t wishes_max = map::StreetLoader::places_max;
+    void wishes(const StreetWish* all, std::size_t n) noexcept {
+        wishes_size_ = std::min(n, wishes_.size());
+        std::copy_n(all, wishes_size_, wishes_.begin());
+    }
+    bool missing(const map::Viewer* viewer, const map::Passing* pass,
+                 const ShelfHost& host) const noexcept {
+        if (!viewer || !viewer->knows() || !pass || !pass->mover.has_streets()) return false;
+        see(viewer, host);
+        return wishes_size_ || lacks_continent(host);
+    }
+    void open_missing() noexcept {
+        to(Page::missing);
+        asked_ = false;
+    }
+    // Somebody gives us one, or asks us for one: the answer to their message.
+    void get(const ShelfHost::Invited& what, map::Passing& pass, ShelfHost& host,
+             std::uint64_t now) noexcept {
+        to(Page::list);
+        if (taken(pass, host, now)) return;
+        if (!host.accept(what)) return say("It could not be started now. Try again.", now);
+        to(Page::coming);
+    }
+    void give_to(const ShelfHost::Asking& who) noexcept {
+        to(Page::theirs);
+        wish_ = who.what;
+        who_ = who.who;
+        name_ = {};
+        fit(name_.data(), name_.size(), "%s", who.name);
+    }
+    // Something in here waits for its owner.
+    bool waits(const ShelfHost& host) const noexcept {
+        ShelfHost::Invited one[1];
+        ShelfHost::Asking other[1];
+        return host.invites(one, 1) || host.askings(other, 1);
     }
     bool typing() const noexcept { return page_ == Page::key; }
     Page page() const noexcept { return page_; }
@@ -142,6 +213,7 @@ private:
         moving,  // what is going on: back to its page
         copying,
         invited,  // index
+        asking,   // index
         map,      // index
         get,
         page,  // to and from a phone or a computer
@@ -149,18 +221,24 @@ private:
         copy,
         remove,
         anyone,
-        reader,  // index
+        reader,   // index
+        ask,      // one of them for a map
+        fitting,  // one of our maps for them: index
         wifi,
         bluetooth,
         code,
         stop,
         near,
         site,
-        other,  // Wi-Fi than the one that is kept
+        missing,  // to that page
+        load,     // all of it
+        other,    // Wi-Fi than the one that is kept
         forget,
         network,  // index
         again,
-        offer,  // index
+        offer,     // index
+        retry,     // what failed over the owner's own Wi-Fi
+        password,  // of that Wi-Fi, once more
         done
     };
     struct Row {
@@ -168,7 +246,7 @@ private:
         std::size_t index{};
     };
     using Rows = std::array<Row, 40>;
-    static constexpr std::size_t invites_max = 3;
+    static constexpr std::size_t invites_max = 3, askings_max = 3;
     static constexpr std::uint64_t note_ms = 6000;
     using Stage = map::Mover::Stage;
     using Goal = map::Mover::Goal;
@@ -186,11 +264,37 @@ private:
     }
     // What the rows of a page are about, as it is at this moment.
     void see(const map::Viewer* viewer, const ShelfHost& host) const noexcept {
+        known_ = viewer && viewer->knows();
         if (viewer)
             viewer->shelf(shelf_);
         else
             shelf_ = {};
         invites_size_ = host.invites(invites_.data(), invites_.size());
+        askings_size_ = host.askings(askings_.data(), askings_.size());
+        if (page_ == Page::theirs) sort_for_them(host);
+    }
+    // What they asked for first: their continent, then what shows where they are.
+    void sort_for_them(const ShelfHost& host) const noexcept {
+        places::Point at{};
+        const bool known = host.their_place(who_, at);
+        const auto* theirs = *wish_.continent.data() ? map::find(shelf_, wish_.continent) : nullptr;
+        fits_ = 0;
+        std::size_t n = 0;
+        for (unsigned step = 0; step < 3; ++step) {
+            for (std::size_t i = 0; i < shelf_.size; ++i) {
+                const auto& item = shelf_.at[i];
+                const auto& a = item.about;
+                const bool there = known && a.most > 9 && at.lat >= a.low.lat &&
+                                   at.lat <= a.high.lat && at.lon >= a.low.lon &&
+                                   at.lon <= a.high.lon;
+                if ((&item == theirs ? 0u : there ? 1u : 2u) == step)
+                    order_[n++] = static_cast<std::uint8_t>(i);
+            }
+            if (step == 1) fits_ = n;
+        }
+    }
+    bool lacks_continent(const ShelfHost& host) const noexcept {
+        return *host.continent() && !map::find(shelf_, map::harmless(host.continent()));
     }
     bool back(map::Passing& pass) noexcept {
         switch (page_) {
@@ -198,18 +302,23 @@ private:
                 return false;
             case Page::map:
             case Page::source:
+            case Page::missing:
             case Page::copy:
+            case Page::theirs:
                 to(Page::list);
+                return true;
+            case Page::ask:
+                to(all_ ? Page::missing : Page::source);
                 return true;
             case Page::whom:
                 to(Page::map);
                 return true;
             case Page::how:
-                to(Page::whom);
+                to(for_them_ ? Page::theirs : Page::whom);
                 return true;
             case Page::networks:
                 pass.mover.stop();
-                to(Page::source);
+                to(all_ ? Page::missing : Page::source);
                 return true;
             case Page::giving:
             case Page::coming:
@@ -237,6 +346,10 @@ private:
                 if (pass.copy.step() != Step::idle) add(Do::copying);
                 for (std::size_t i = 0; i < invites_size_; ++i)
                     add(Do::invited, i);
+                for (std::size_t i = 0; i < askings_size_; ++i)
+                    add(Do::asking, i);
+                if (m.has_streets() && known_ && (wishes_size_ || lacks_continent(host)))
+                    add(Do::missing);
                 for (std::size_t i = 0; i < shelf_.size; ++i)
                     add(Do::map, i);
                 add(Do::get);
@@ -264,11 +377,28 @@ private:
                 for (std::size_t i = 0; i < invites_size_; ++i)
                     add(Do::invited, i);
                 add(Do::near);
+                if (host.readers()) add(Do::ask);
                 add(Do::site);
                 if (host.home().set()) {
                     add(Do::other);
                     add(Do::forget);
                 }
+                break;
+            case Page::missing:
+                if (wishes_size_ || lacks_continent(host)) {
+                    add(Do::load);
+                    if (host.readers()) add(Do::ask);
+                }
+                add(Do::near);
+                if (host.home().set() && (wishes_size_ || lacks_continent(host))) add(Do::other);
+                break;
+            case Page::ask:
+                for (std::size_t i = 0; i < host.readers(); ++i)
+                    add(Do::reader, i);
+                break;
+            case Page::theirs:
+                for (std::size_t i = 0; i < shelf_.size; ++i)
+                    add(Do::fitting, i);
                 break;
             case Page::networks:
                 for (std::size_t i = 0; i < near_size_; ++i)
@@ -279,6 +409,10 @@ private:
                 if (m.stage() == Stage::choosing)
                     for (std::size_t i = 0; i < m.offers_size(); ++i)
                         add(Do::offer, i);
+                if (m.stage() == Stage::failed && over_home(m) && host.home().set()) {
+                    if (m.why() == map::Mover::Why::key) add(Do::password);
+                    add(Do::retry);
+                }
                 add(m.busy() ? Do::stop : Do::done);
                 break;
             case Page::copy:
@@ -290,6 +424,10 @@ private:
                 break;
         }
         return n;
+    }
+    // Over the owner's own Wi-Fi, not from a device nearby.
+    static bool over_home(const map::Mover& m) noexcept {
+        return m.goal() == Goal::site || m.goal() == Goal::missing;
     }
     // Something else is going on already, or the battery is too low.
     bool taken(const map::Passing& pass, const ShelfHost& host, std::uint64_t now) noexcept {
@@ -314,6 +452,18 @@ private:
                 if (!host.accept(invites_[row.index]))
                     return say("It could not be started now. Try again.", now);
                 return to(Page::coming);
+            case Do::asking:
+                return give_to(askings_[row.index]);
+            case Do::ask:
+                all_ = page_ == Page::missing;
+                return to(Page::ask);
+            case Do::fitting:
+                at_ = shelf_.at[order_[row.index]];
+                for_them_ = true;
+                for (std::size_t i = 0; i < host.readers(); ++i)
+                    if (const auto r = host.reader(i); r.id == who_ && r.bluetooth && m.has_wifi())
+                        return to(Page::how);
+                return give(!m.has_wifi(), pass, host, now);
             case Do::map:
                 at_ = shelf_.at[row.index];
                 return to(Page::map);
@@ -340,9 +490,9 @@ private:
                 return say("Removed.", now);
             case Do::anyone: {
                 if (taken(pass, host, now)) return;
-                map::Shelf one{};
-                one.at[one.size++] = at_;
-                if (!host.offer_openly(one, false)) return say(no_wifi, now);
+                shelf_.at[0] = at_;  // it is read again before the next use
+                shelf_.size = 1;
+                if (!host.offer_openly(shelf_, false)) return say(no_wifi, now);
                 who_ = {};
                 return to(Page::giving);
             }
@@ -351,6 +501,8 @@ private:
                 who_ = r.id;
                 name_ = {};
                 fit(name_.data(), name_.size(), "%s", r.name);
+                if (page_ == Page::ask) return ask(host, now);
+                for_them_ = false;
                 if (r.bluetooth && m.has_wifi()) return to(Page::how);
                 return give(!m.has_wifi(), pass, host, now);
             }
@@ -371,19 +523,18 @@ private:
                 else
                     m.stop();
                 return to(Page::list);
+            case Do::missing:
+                return to(Page::missing);
             case Do::near:
             case Do::other:
-                if (taken(pass, host, now)) return;
-                if (!m.has_wifi()) return say(no_wifi, now);
-                site_ = row.what == Do::other;
-                near_size_ = 0;
-                m.look();
-                return to(Page::networks);
             case Do::site:
+            case Do::load:
                 if (taken(pass, host, now)) return;
                 if (!m.has_wifi()) return say(no_wifi, now);
-                site_ = true;
-                if (host.home().set()) return from_site(host.home(), pass, host);
+                site_ = row.what != Do::near;
+                all_ = page_ == Page::missing;
+                if ((row.what == Do::site || row.what == Do::load) && host.home().set())
+                    return from_site(host.home(), pass, host);
                 near_size_ = 0;
                 m.look();
                 return to(Page::networks);
@@ -404,8 +555,27 @@ private:
             case Do::offer:
                 m.choose(row.index);
                 return to(Page::coming);
+            case Do::retry:
+                if (taken(pass, host, now)) return;
+                all_ = m.goal() == Goal::missing;
+                return from_site(host.home(), pass, host);
+            case Do::password:
+                site_ = true;
+                all_ = m.goal() == Goal::missing;
+                net_ = {};
+                fit(net_.name, sizeof net_.name, "%s", host.home().name);
+                return to(Page::key);
         }
     }
+    void ask(ShelfHost& host, std::uint64_t now) noexcept {
+        map::Request r{};
+        if (lacks_continent(host)) r.continent = map::harmless(host.continent());
+        r.streets = wishes_size_ != 0;
+        if (!host.ask(who_, r)) return say(not_told, now);
+        to(Page::list);
+        say("They are asked. When they give you a map, you find it here and in your chat.", now);
+    }
+    static constexpr const char* not_told = "They cannot be told now. Turn LoRa or Bluetooth on.";
     void give(bool bluetooth, map::Passing& pass, ShelfHost& host, std::uint64_t now) noexcept {
         if (taken(pass, host, now)) return;
         if (!host.offer(who_, at_, bluetooth))
@@ -426,8 +596,16 @@ private:
     // The owner's own continent comes by itself unless it is on the card.
     void from_site(const HomeWifi& wifi, map::Passing& pass, const ShelfHost& host) noexcept {
         const auto own = map::harmless(host.continent());
-        const bool wanted = *host.continent() && !map::find(shelf_, own);
-        pass.mover.get(wifi.name, wifi.key, true, wanted ? &own : nullptr);
+        const bool wanted = lacks_continent(host);
+        if (all_) {
+            std::array<places::Point, wishes_max> at{};
+            for (std::size_t i = 0; i < wishes_size_; ++i)
+                at[i] = wishes_[i].at;
+            pass.mover.get_missing(wifi.name, wifi.key, wanted ? &own : nullptr, at.data(),
+                                   wishes_size_, called);
+        } else {
+            pass.mover.get(wifi.name, wifi.key, true, wanted ? &own : nullptr);
+        }
         to(Page::coming);
     }
 
@@ -435,7 +613,7 @@ private:
     bool key_input(Key key, char c, map::Passing& pass, ShelfHost& host) noexcept {
         const auto n = std::strlen(net_.key);
         if (key == Key::back) {
-            to(Page::networks);
+            to(near_size_ ? Page::networks : all_ ? Page::missing : Page::source);
         } else if (key == Key::erase) {
             if (n) net_.key[n - 1] = 0;
         } else if (key == Key::character) {
@@ -445,6 +623,8 @@ private:
         }
         return true;
     }
+    // For the map service, which wants to know who asks.
+    static constexpr const char* called = maps_agent;
     void draw_key(ui::Page& p, const KeyLabels& keys) const noexcept {
         char text[80];
         title(p, ui::ic::key, net_.name);
@@ -490,21 +670,25 @@ private:
 
     // ---- drawing --------------------------------------------------------------------
     static constexpr const char* no_wifi = "Wi-Fi is not there on this device.";
-    static const char* why_words(map::Mover::Why why) noexcept {
+    // Why it did not work. "web": it was over the owner's own Wi-Fi, so no other
+    // device is out of reach.
+    static const char* why_words(map::Mover::Why why, bool web) noexcept {
         using W = map::Mover::Why;
         switch (why) {
             case W::memory:
                 return "There is not enough memory now. Restart the device and try again.";
             case W::not_there:
-                return "The network was not found. Bring the devices close together.";
+                return web ? "Your Wi-Fi was not found. Go closer to its router."
+                           : "The network was not found. Bring the devices close together.";
             case W::key:
-                return "The key was not accepted.";
+                return web ? "The password was not accepted." : "The key was not accepted.";
             case W::address:
                 return "Joined, but the network does not talk to this device.";
             case W::lost:
                 return "The connection was lost.";
             case W::refused:
-                return "The other side did not give it.";
+                return web ? "The service did not give it. Try again later."
+                           : "The other device did not give it.";
             case W::nothing:
                 return "There is no map to get.";
             case W::room:
@@ -611,6 +795,22 @@ private:
             case Page::source:
                 title(p, ui::ic::map, "Get a map from");
                 break;
+            case Page::missing:
+                title(p, ui::ic::map, "Missing maps");
+                break;
+            case Page::ask:
+                title(p, ui::ic::send, "Ask for a map");
+                break;
+            case Page::theirs:
+                fit(text, sizeof text, "A map for %s", name_.data());
+                title(p, ui::ic::send, text);
+                if (!wish_.any())
+                    ui::addf(p, Role::text, "Missing there: %s%s%s", wish_.continent.data(),
+                             *wish_.continent.data() && wish_.streets ? ", " : "",
+                             wish_.streets ? "streets" : "");
+                if (!shelf_.size)
+                    p.add(Role::text, known_ ? "There is no map on your card." : "Looking...");
+                break;
             case Page::networks:
                 title(p, ui::ic::globe, site_ ? "Your Wi-Fi" : "The other device");
                 if (m.looking())
@@ -664,7 +864,7 @@ private:
                 ui::addf(p, Role::strong, "%c Done", ui::ic::check);
                 break;
             case Stage::failed:
-                ui::para(p, Role::warn, why_words(m.why()), 38);
+                ui::para(p, Role::warn, why_words(m.why(), false), 38);
                 break;
             default:
                 break;
@@ -692,12 +892,23 @@ private:
                 p.add(Role::strong, m.taken().name.data());
                 progress(p, m);
                 break;
+            case Stage::streets:
+                draw_streets(p, m.streets());
+                break;
             case Stage::done:
+                if (m.goal() == Goal::missing) {
+                    came_words(p, m);
+                    break;
+                }
                 ui::addf(p, Role::strong, "%c %s", ui::ic::check, r.name.data());
                 p.add(Role::text, "It is on the card.");
                 break;
             case Stage::failed:
-                ui::para(p, Role::warn, why_words(m.why()), 38);
+                if (m.goal() == Goal::missing) came_words(p, m);
+                ui::para(p, Role::warn, why_words(m.why(), over_home(m)), 38);
+                // For whoever helps: 403 is a refusal, 503 a service that is busy.
+                if (over_home(m) && (m.why() == map::Mover::Why::refused || m.answered() >= 400))
+                    ui::addf(p, Role::muted, "Its last answer: %u", m.answered());
                 break;
             default:
                 p.add(Role::text, "It has ended.");
@@ -705,6 +916,32 @@ private:
         }
         (void)host;
         p.gap();
+    }
+    void draw_streets(ui::Page& p, const map::StreetLoader::Report& s) const noexcept {
+        char size[16];
+        p.add(Role::strong, "Streets");
+        bar(p, s.at, s.of);
+        map::size_words(s.bytes, size, sizeof size);
+        ui::addf(p, Role::text, "%u of %u pieces, %s", s.at, s.of, size);
+        if (s.maps) ui::addf(p, Role::text, "%c %s", ui::ic::check, s.name.data());
+    }
+    // What is on the card now, of all that was missing.
+    void came_words(ui::Page& p, const map::Mover& m) const noexcept {
+        const auto& s = m.streets();
+        if (m.continent_came())
+            ui::addf(p, Role::strong, "%c %s", ui::ic::check, m.taken().name.data());
+        if (s.maps > 1)
+            ui::addf(p, Role::strong, "%c %s and %u more", ui::ic::check, s.name.data(),
+                     s.maps - 1);
+        else if (s.maps)
+            ui::addf(p, Role::strong, "%c %s", ui::ic::check, s.name.data());
+        if (m.stage() != Stage::done) return;
+        p.add(Role::text,
+              s.maps + m.continent_came() > 1 ? "They are on the card." : "It is on the card.");
+        // The free map service gives so much for one press of a key, and no more.
+        if (s.more)
+            ui::para(p, Role::text, "That was as much as comes at once. Load again for the rest.",
+                     38);
     }
     void draw_copy(ui::Page& p, const map::Copy& c) const noexcept {
         const auto name = map::title_of(c.what().path);
@@ -777,11 +1014,19 @@ private:
                 fit(right, sizeof right, "from %.8s", i.name);
                 return menu(p, focus, ui::amber, ui::ic::map, text, right);
             }
+            case Do::asking:
+                fit(text, sizeof text, "%.20s asks for a map", askings_[r.index].name);
+                return menu(p, focus, ui::amber, ui::ic::people, text);
+            case Do::ask:
+                return menu(p, focus, ui::amber, ui::ic::send, "Ask a contact");
+            case Do::fitting:
             case Do::map: {
-                const auto& item = shelf_.at[r.index];
+                const bool fitting = r.what == Do::fitting;
+                const auto& item = shelf_.at[fitting ? order_[r.index] : r.index];
                 map::size_words(item.bytes, right, sizeof right);
                 fit(text, sizeof text, "%.24s", map::title_of(item.path).data());
-                return menu(p, focus, ui::sky, ui::ic::map, text, right);
+                return menu(p, focus, fitting && r.index < fits_ ? ui::amber : ui::sky, ui::ic::map,
+                            text, right);
             }
             case Do::get:
                 return menu(p, focus, ui::mint, ui::ic::plus, "Get a map");
@@ -816,13 +1061,24 @@ private:
             case Do::done:
                 return menu(p, focus, ui::mint, ui::ic::check, "Done");
             case Do::near:
-                return menu(p, focus, ui::mint, ui::ic::people, "A device nearby");
+                return menu(p, focus, ui::mint, ui::ic::people,
+                            page_ == Page::missing ? "From a device nearby" : "A device nearby");
+            case Do::missing:
+                fit(right, sizeof right, "%u",
+                    static_cast<unsigned>(wishes_size_ + (lacks_continent(host) ? 1 : 0)));
+                return menu(p, focus, ui::amber, ui::ic::plus, "Missing maps", right);
+            case Do::load:
+                if (host.home().set()) fit(right, sizeof right, "%.12s", host.home().name);
+                return menu(p, focus, ui::amber, ui::ic::plus, "Load them now",
+                            host.home().set() ? right : nullptr);
             case Do::site:
                 if (host.home().set()) fit(right, sizeof right, "%.12s", host.home().name);
                 return menu(p, focus, ui::sky, ui::ic::globe, "meshable.org",
                             host.home().set() ? right : nullptr);
             case Do::other:
-                return menu(p, focus, ui::violet, ui::ic::globe, "meshable.org over other Wi-Fi");
+                return menu(
+                    p, focus, ui::violet, ui::ic::globe,
+                    page_ == Page::missing ? "Over other Wi-Fi" : "meshable.org over other Wi-Fi");
             case Do::forget:
                 fit(text, sizeof text, "Forget the Wi-Fi %.16s", host.home().name);
                 return menu(p, focus, ui::coral, ui::ic::cross, text);
@@ -845,6 +1101,10 @@ private:
                 const bool have = map::find(shelf_, o.name) != nullptr;
                 return menu(p, focus, ui::sky, have ? ui::ic::check : ui::ic::map, text, right);
             }
+            case Do::retry:
+                return menu(p, focus, ui::amber, ui::ic::ring, "Try again");
+            case Do::password:
+                return menu(p, focus, ui::sky, ui::ic::key, "Type the password again");
         }
         return ui::Page::none;
     }
@@ -880,6 +1140,15 @@ private:
                          "and \"Give it to someone\".",
                          38);
                 break;
+            case Page::missing:
+                draw_missing(p, host);
+                break;
+            case Page::ask:
+                ui::para(p, Role::muted,
+                         "They get a message that says what you are missing, not where you are. "
+                         "Then stay near them: a map comes over Wi-Fi or Bluetooth.",
+                         38);
+                break;
             case Page::networks:
                 if (!m.looking() && !near_size_ && !site_)
                     ui::para(p, Role::muted,
@@ -892,7 +1161,7 @@ private:
                     ui::para(p, Role::muted,
                              "Countries, towns, rivers and main roads. Made with Natural Earth.",
                              38);
-                else if (m.stage() == Stage::getting)
+                else if (m.stage() == Stage::getting || m.stage() == Stage::streets)
                     ui::para(p, Role::muted, "You can leave this page; it goes on.", 38);
                 break;
             default:
@@ -900,6 +1169,23 @@ private:
         }
     }
 
+    void draw_missing(ui::Page& p, const ShelfHost& host) const noexcept {
+        const bool continent = lacks_continent(host);
+        if (!continent && !wishes_size_) {
+            p.add(Role::text, "Nothing is missing.");
+            return;
+        }
+        if (continent) ui::addf(p, Role::text, "%c %s", ui::ic::map, host.continent());
+        for (std::size_t i = 0; i < wishes_size_; ++i)
+            ui::addf(p, Role::text, "%c Streets around %s", ui::ic::pin, wishes_[i].whose.data());
+        p.gap();
+        ui::para(p, Role::muted,
+                 wishes_size_ ? "About 12 miles or 20 km around each place, over your Wi-Fi. "
+                                "OpenFreeMap, which gives the streets, sees which areas you ask "
+                                "for."
+                              : "The big picture, over your Wi-Fi.",
+                 38);
+    }
     void found(const map::Mover& m) noexcept {
         std::array<map::Net::Found, map::Net::found_max> all{};
         const auto n = m.networks(all.data(), all.size());
@@ -919,15 +1205,24 @@ private:
     map::Item at_{};
     DeviceId who_{};
     std::array<char, name_max + 1> name_{};
-    bool site_{};
+    bool site_{}, all_{};
+    std::array<StreetWish, wishes_max> wishes_{};
+    std::size_t wishes_size_{};
     HomeWifi net_{};
     std::array<map::Net::Found, map::Net::found_max> near_{};
     std::size_t near_size_{};
     ui::qr::Code code_{};
     bool second_{}, code_ok_{};
     mutable map::Shelf shelf_{};
+    mutable bool known_{};  // what is on the card
     mutable std::array<ShelfHost::Invited, invites_max> invites_{};
     mutable std::size_t invites_size_{};
+    // Asking for maps, and being asked (v0.1.260).
+    mutable std::array<ShelfHost::Asking, askings_max> askings_{};
+    mutable std::size_t askings_size_{}, fits_{};
+    mutable std::array<std::uint8_t, map::Shelf::capacity> order_{};  // our maps, for them
+    map::Request wish_{};
+    bool for_them_{};
 };
 
 }  // namespace meshable::contacts

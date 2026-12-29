@@ -2,6 +2,9 @@
 // Where this device is (v0.1.255). The receiver runs only while somebody needs
 // the place: a page about places is open, or a place is being shared. Nothing
 // is written down; what is known is forgotten half an hour after the last look.
+// Only the area stays known until the device is switched off (v0.1.259), a
+// square of about 7 km: streets are loaded at home, where the receiver hears
+// nothing.
 #include "../clock/nmea.hpp"
 
 namespace meshable::places {
@@ -38,6 +41,19 @@ public:
         fix_ = fix;
         when_ = now;
         failed_ = State::off;
+        area_ = area_of(fix.at);
+    }
+    // The middle of the area the device was in last; not valid() before the first.
+    Point area() const noexcept { return area_; }
+    // On a grid of about 7 km, which is what nobody can tell more from.
+    static Point area_of(Point p) noexcept {
+        constexpr std::int32_t step = 625000;  // a sixteenth of a degree
+        const auto middle = [](std::int32_t v) noexcept {
+            const std::int32_t n = v >= 0 ? v / step : -((-v - 1) / step) - 1;
+            return n * step + step / 2;
+        };
+        const Point out{middle(p.lat), middle(p.lon)};
+        return p.valid() && out.valid() ? out : Point{};
     }
     void sky(unsigned in_view) noexcept { in_view_ = in_view; }
     void no_receiver(bool absent) noexcept { failed_ = absent ? State::absent : State::silent; }
@@ -52,6 +68,7 @@ public:
         return fix_.at.valid() && now - when_ <= age ? &fix_ : nullptr;
     }
     std::uint64_t age(std::uint64_t now) const noexcept { return now - when_; }
+    std::uint64_t when() const noexcept { return when_; }
     std::uint64_t looking_for(std::uint64_t now) const noexcept { return now - since_; }
     unsigned in_view() const noexcept { return in_view_; }
 
@@ -61,6 +78,7 @@ public:
 
 private:
     clocks::Fix fix_{};
+    Point area_{};
     std::uint64_t when_{}, until_{}, since_{};
     unsigned in_view_{};
     State failed_{State::off};

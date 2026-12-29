@@ -36,8 +36,6 @@ namespace meshable::native_wifi {
 
 class IdfWifi final : public map::Net {
 public:
-    static constexpr const char* host_name = "meshable.org";
-
     IdfWifi() noexcept : near_(*this), site_(*this) {}
     IdfWifi(const IdfWifi&) = delete;
     IdfWifi& operator=(const IdfWifi&) = delete;
@@ -66,7 +64,10 @@ public:
         return n;
     }
     map::Lanes& nearby() noexcept override { return near_; }
-    map::Lanes& site() noexcept override { return site_; }
+    map::Lanes& site(const char* host) noexcept override {
+        site_.host = host;
+        return site_;
+    }
 
 private:
     enum class Op : std::uint8_t { off, host, join, look };
@@ -537,10 +538,12 @@ private:
     class Site final : public map::Lanes {
     public:
         explicit Site(IdfWifi& w) noexcept : w_(w) {}
+        std::atomic<const char*> host{""};
 
         // The Wi-Fi task.
         bool wanted() const noexcept { return stage_ == Stage::wanted; }
         void connect() noexcept {
+            const char* const host_name = host;
             esp_tls_cfg_t cfg{};
             cfg.crt_bundle_attach = esp_crt_bundle_attach;
             cfg.timeout_ms = 10000;

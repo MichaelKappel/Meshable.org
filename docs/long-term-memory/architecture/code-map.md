@@ -12,6 +12,8 @@
 | Private networks and channels, invitations, random numbers | `contacts/app.hpp` (invitations), `contacts/join.hpp`, `contacts/core_channels.hpp`, `mesh/drbg.hpp`, `idf_random.hpp` ([contract](private-networks-and-delivery.md#implemented-contract)) |
 | Sound and vibration | core `sound/` (`chime.hpp`, `player.hpp`, `es8311.hpp`, `vibration.hpp`), `app/device_sounds.hpp` for both devices, `idf_speaker.hpp`; Pager keys: `input/key_events.hpp` ([contract](sounds-and-typing.md#implemented-contract)) |
 | The device check | core `check/`, `contacts/check_pages.hpp`, `contacts/check_service.hpp`, `idf_check.hpp`, `device-health.js` ([contract](device-check.md#implemented-contract)) |
+| Tracking a route and the way back | core `place/way.hpp`, `place/way_file.hpp`, `contacts/way_page.hpp`, `idf_portable.hpp` ([contract](way-back.md#implemented-contract)) |
+| Streets drawn and loaded by the device | core `map/vector.hpp`, `brush.hpp`, `letters.hpp`, `streets.hpp`, `street_loader.hpp`, `answer.hpp`, `idf_maps.cpp` ([contract](streets-on-the-device.md#implemented-contract)) |
 | Maps for others, Wi-Fi | core `map/share.hpp`, `mover.hpp`, `copy.hpp`, `contacts/shelf_pages.hpp`, `idf_wifi.hpp`, `idf_bluetooth.cpp`, website `continents.py`, `card-maps.js` ([contract](passing-maps-on.md#implemented-contract)) |
 | Places, sharing, maps | core `place/`, `map/`, `ui/picture.hpp`, `contacts/places.hpp`, `place_pages.hpp`, `map_page.hpp`, `idf_portable.hpp`, website `map-tiles.js`, `map-maker.js` ([contract](places-and-maps.md#implemented-contract)) |
 | The time, message times | core `clock/`, `contacts/time_pages.hpp`, `contacts/chat.hpp` (`stamp`), `idf_time.hpp`, `idf_gps.hpp` ([contract](clock-and-message-times.md#implemented-contract)) |

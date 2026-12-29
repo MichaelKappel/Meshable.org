@@ -10,6 +10,7 @@
     pairing: {soft: 0, notes: [[1319, 90], [0, 50], [1319, 90], [0, 50], [1319, 200]]},
     paired: {soft: 0, notes: [[1047, 80], [1319, 80], [1568, 240]]},
     channel: {soft: 1, notes: [[880, 180]]},
+    astray: {soft: 0, notes: [[1568, 140], [1245, 140], [932, 320]]},
     timer: {soft: 0, notes: [[1760, 110], [0, 70], [1760, 110], [0, 250], [1760, 110], [0, 70], [1760, 160]]},
   };
   const gain = percent => GAINS[percent >= 100 ? 5 : Math.trunc((Math.max(0, percent) + 19) / 20)];

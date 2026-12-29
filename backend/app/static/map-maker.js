@@ -35,7 +35,9 @@
       } catch (e) {
         if (signal && signal.aborted) throw e;
       }
-      if (attempt === 3) throw new Error('The map service did not answer. Try again in a few minutes.');
+      // Some ad blockers take the map service for a tracker: then there is no answer at all.
+      if (attempt === 3) throw new Error(answer ? 'The map service did not answer. Try again in a few minutes.'
+        : 'The map service could not be reached. If you use an ad blocker, allow tiles.openfreemap.org on this page.');
       const asked = answer && Number(answer.headers.get('Retry-After'));
       await wait(asked > 0 && asked <= 30 ? asked * 1000 : 1000 * 2 ** attempt);
     }

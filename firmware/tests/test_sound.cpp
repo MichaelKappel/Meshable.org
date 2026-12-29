@@ -13,8 +13,9 @@
 #include <vector>
 using namespace meshable::sound;
 
-constexpr Chime all_chimes[] = {Chime::pairing, Chime::message, Chime::timer, Chime::paired,
-                                Chime::channel};
+constexpr Chime all_chimes[] = {Chime::pairing, Chime::message, Chime::timer,
+                                Chime::paired,  Chime::channel, Chime::astray};
+static_assert(std::size(all_chimes) == chime_count);
 
 static std::vector<std::int16_t> render(Chime c, unsigned percent, std::size_t step = 64) {
     Bell bell;
@@ -92,7 +93,8 @@ static void test_volume_steps_can_be_heard() {
         {Chime::paired, 60, 6400, 0x37c777c8u},   {Chime::channel, 60, 2880, 0x48a466a0u},
         {Chime::pairing, 100, 7680, 0x66771019u}, {Chime::message, 100, 5760, 0x293582beu},
         {Chime::timer, 100, 14080, 0x14813060u},  {Chime::paired, 100, 6400, 0xd8974928u},
-        {Chime::channel, 100, 2880, 0xc48768f8u},
+        {Chime::channel, 100, 2880, 0xc48768f8u}, {Chime::astray, 20, 9600, 0x2b8c9197u},
+        {Chime::astray, 60, 9600, 0x9c01ea72u},   {Chime::astray, 100, 9600, 0x37bb9275u},
     };
     for (const auto& w : website) {
         const auto v = render(w.chime, w.volume);

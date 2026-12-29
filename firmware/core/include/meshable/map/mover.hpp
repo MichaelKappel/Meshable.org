@@ -2,12 +2,16 @@
 // Maps on their way (v0.1.258): from this device to another one, to a phone or
 // a computer, or here from a device nearby or from the website.
 //
+// Since v0.1.259 also everything that is missing around somebody in one go: the
+// big picture of the continent, then the streets around their places.
+//
 // The pages (contacts/shelf_pages.hpp) say what is wanted and show how far it
 // is; this goes on while other pages are open, and switches Wi-Fi off again:
 // at the end, after a break nobody mends, and when nobody comes.
 #include "copy.hpp"
 #include "net.hpp"
 #include "share.hpp"
+#include "street_loader.hpp"
 
 namespace meshable::map {
 
@@ -89,6 +93,46 @@ inline bool read_invite(const char* line, Invite& out) noexcept {
     return true;
 }
 
+// Asking for one (v0.1.260), in a line everybody can read. It says what is
+// missing and never where somebody is.
+//     Can you give me a map? Missing: Europe, streets
+struct Request {
+    static constexpr const char *words = "Can you give me a map?",
+                                *missing = " Missing: ", *streets_word = "streets";
+    static constexpr std::size_t line_max = 22 + 10 + title_max + 2 + 7 + 1;
+    Title continent{};  // "" when it is there
+    bool streets{};
+    bool any() const noexcept { return !*continent.data() && !streets; }
+};
+inline void write_request(const Request& r, char* out, std::size_t room) noexcept {
+    const bool c = *r.continent.data() != 0;
+    (void)std::snprintf(out, room, "%s%s%s%s%s", Request::words, r.any() ? "" : Request::missing,
+                        r.continent.data(), c && r.streets ? ", " : "",
+                        r.streets ? Request::streets_word : "");
+}
+inline bool read_request(const char* line, Request& out) noexcept {
+    const auto n = std::strlen(Request::words), m = std::strlen(Request::missing);
+    if (std::strncmp(line, Request::words, n) != 0) return false;
+    line += n;
+    Request r{};
+    if (*line) {
+        if (std::strncmp(line, Request::missing, m) != 0) return false;
+        line += m;
+        char name[title_max + 1]{};
+        const auto all = std::strlen(line), end = std::strlen(Request::streets_word);
+        r.streets = all >= end && std::strcmp(line + all - end, Request::streets_word) == 0 &&
+                    (all == end ||
+                     (all > end + 2 && line[all - end - 2] == ',' && line[all - end - 1] == ' '));
+        const auto left = !r.streets ? all : all == end ? 0 : all - end - 2;
+        const bool letter = lower(*line) >= 'a' && lower(*line) <= 'z';
+        if (left > title_max || !letter) return false;
+        std::memcpy(name, line, left);
+        if (left) r.continent = harmless(name);
+    }
+    out = r;
+    return true;
+}
+
 class Mover {
 public:
     enum class Goal : std::uint8_t {
@@ -96,7 +140,8 @@ public:
         give,       // to a device nearby
         give_page,  // to a phone or a computer, which may also bring some
         near,       // from a device nearby
-        site        // from the website
+        site,       // from the website
+        missing     // what is not there yet: a continent, streets around places
     };
     enum class Stage : std::uint8_t {
         idle,
@@ -107,6 +152,7 @@ public:
         asking,    // what is there?
         choosing,  // offers()
         getting,
+        streets,  // from the map service
         done,
         failed
     };
@@ -131,12 +177,14 @@ public:
     static constexpr const char* own_name = "Meshable ";
 
     // `net` may be null: a device without Wi-Fi of its own.
-    void attach(Net* net, Share* share) noexcept {
+    void attach(Net* net, Share* share, StreetLoader* streets = nullptr) noexcept {
         net_ = net;
         share_ = share;
+        streets_ = streets;
     }
     bool ready() const noexcept { return share_ != nullptr; }
     bool has_wifi() const noexcept { return ready() && net_; }
+    bool has_streets() const noexcept { return has_wifi() && streets_; }
 
     // ---- what is wanted -----------------------------------------------------------
     // `dice`: eight bytes nobody can guess.
@@ -181,6 +229,22 @@ public:
         want_ = want ? *want : Title{};
         stage_ = Stage::waiting;
     }
+    // Everything that is missing, over a network that leads to the internet:
+    // `continent` or null, then the streets around these places. One press of the
+    // owner starts it, as the map service asks. `agent`: how this app is called.
+    void get_missing(const char* network, const char* key, const Title* continent,
+                     const places::Point* places, std::size_t n, const char* agent) noexcept {
+        stop();
+        goal_ = Goal::missing;
+        copy(name_, network);
+        copy(key_, key);
+        want_ = continent ? *continent : Title{};
+        places_size_ = 0;
+        for (std::size_t i = 0; i < n && places_size_ < places_.size(); ++i)
+            places_[places_size_++] = places[i];
+        agent_ = agent;
+        stage_ = Stage::waiting;
+    }
     // One of offers().
     void choose(std::size_t i) noexcept {
         if (stage_ != Stage::choosing || i >= share_->offers_size()) return;
@@ -202,6 +266,7 @@ public:
     void stop() noexcept {
         if (!ready()) return;
         if (share_->active()) share_->stop();
+        if (streets_ && streets_->active()) streets_->stop();
         if (net_) net_->off();
         direct_ = nullptr;
         *name_ = *key_ = 0;
@@ -211,6 +276,8 @@ public:
         why_ = Why::none;
         looking_ = look_next_ = false;
         quiet_ = 0;
+        last_streets_ = {};
+        came_ = false;
     }
 
     // ---- what there is to show --------------------------------------------------------
@@ -223,6 +290,16 @@ public:
     const Share::Offer& taken() const noexcept { return taken_; }
     const Share::Report& report() const noexcept {
         return stage_ == Stage::done || stage_ == Stage::failed ? last_ : share_->report();
+    }
+    // The streets, and whether the continent before them is on the card now.
+    const StreetLoader::Report& streets() const noexcept {
+        return stage_ == Stage::streets ? streets_->report() : last_streets_;
+    }
+    bool continent_came() const noexcept { return came_; }
+    // The number a server said last, such as 403; 0: none, or nobody answered.
+    unsigned answered() const noexcept {
+        const auto& s = streets();
+        return s.phase != StreetLoader::Phase::idle ? s.answer : report().answer;
     }
     const Shelf& giving() const noexcept { return maps_; }
     unsigned guests() const noexcept { return net_ ? net_->guests() : 0; }
@@ -276,7 +353,7 @@ public:
                     (void)net_->host(name_, key_);
                 } else {
                     stage_ = Stage::joining;
-                    (void)net_->join(name_, key_, goal_ == Goal::site);
+                    (void)net_->join(name_, key_, goal_ == Goal::site || goal_ == Goal::missing);
                 }
                 return;
             case Stage::starting:
@@ -293,6 +370,7 @@ public:
             case Stage::joining:
                 if (net == Net::State::busy) return;
                 if (net != Net::State::joined) return fail(of(net_->fault()));
+                if (goal_ == Goal::missing && !*want_.data()) return begin_streets();
                 share_->ask(source());
                 stage_ = Stage::asking;
                 return;
@@ -308,8 +386,19 @@ public:
             case Stage::getting:
                 if (!direct_ && net == Net::State::failed) return fail(of(net_->fault()));
                 if (r.phase == Share::Phase::failed) return fail(of(r.trouble));
-                if (r.phase == Share::Phase::done) finish();
+                if (r.phase != Share::Phase::done) return;
+                came_ = true;
+                if (goal_ == Goal::missing && places_size_) return begin_streets();
+                finish();
                 return;
+            case Stage::streets: {
+                using Phase = StreetLoader::Phase;
+                const auto& s = streets_->report();
+                if (net == Net::State::failed) return fail(of(net_->fault()));
+                if (s.phase == Phase::failed) return fail(of(s.trouble));
+                if (s.phase == Phase::done) finish();
+                return;
+            }
             default:
                 return;
         }
@@ -322,20 +411,33 @@ private:
         (void)std::snprintf(out, N, "%s", in ? in : "");
     }
     Share::Source source() const noexcept {
-        if (goal_ == Goal::site) return {&net_->site(), site_host, site_path};
+        if (goal_ == Goal::site || goal_ == Goal::missing)
+            return {&net_->site(site_host), site_host, site_path};
         return {direct_ ? direct_ : &net_->nearby()};
     }
     void asked() noexcept {
-        if (!share_->offers_size()) return fail(Why::nothing);
+        if (!share_->offers_size() && goal_ != Goal::missing) return fail(Why::nothing);
         stage_ = Stage::choosing;
-        if (!*want_.data()) return;
-        for (std::size_t i = 0; i < share_->offers_size(); ++i)
-            if (same_words(share_->offers()[i].name.data(), want_.data())) return choose(i);
+        if (*want_.data())
+            for (std::size_t i = 0; i < share_->offers_size(); ++i)
+                if (same_words(share_->offers()[i].name.data(), want_.data())) return choose(i);
+        // Without the continent the streets are still worth having.
+        if (goal_ == Goal::missing) begin_streets();
+    }
+    void begin_streets() noexcept {
+        if (!streets_ || !places_size_) return fail(Why::nothing);
+        share_->stop();
+        streets_->load(net_->site(StreetLoader::host), places_.data(), places_size_, agent_);
+        stage_ = Stage::streets;
     }
     // The network goes; what was reached stays to be read.
     void end(Stage how) noexcept {
         last_ = share_->report();
         if (share_->active()) share_->stop();
+        if (streets_) {
+            last_streets_ = streets_->report();
+            if (streets_->active()) streets_->stop();
+        }
         if (net_) net_->off();
         stage_ = how;
     }
@@ -377,7 +479,8 @@ private:
         }
     }
     bool moved(const Share::Report& r) noexcept {
-        const auto now_at = std::uint64_t{r.at} + (std::uint64_t{r.given + r.came} << 32) +
+        const auto bytes = stage_ == Stage::streets ? streets_->report().bytes : r.at;
+        const auto now_at = std::uint64_t{bytes} + (std::uint64_t{r.given + r.came} << 32) +
                             (std::uint64_t{guests()} << 48);
         const bool did = now_at != at_ || stage_ != stage_seen_;
         at_ = now_at;
@@ -402,6 +505,7 @@ private:
 
     Net* net_{};
     Share* share_{};
+    StreetLoader* streets_{};
     Lanes* direct_{};
     Goal goal_{};
     Stage stage_{}, stage_seen_{};
@@ -411,6 +515,11 @@ private:
     Shelf maps_{};
     Share::Offer taken_{};
     Share::Report last_{};
+    StreetLoader::Report last_streets_{};
+    std::array<places::Point, StreetLoader::places_max> places_{};
+    std::size_t places_size_{};
+    const char* agent_ = "Meshable";
+    bool came_{};
     bool looking_{}, look_next_{}, looked_{};
     std::uint64_t quiet_{}, at_{}, speed_from_{};
     std::uint32_t speed_at_{}, speed_{};
@@ -421,6 +530,7 @@ private:
 struct Passing {
     Share share{};
     Copy copy{};
+    StreetLoader streets{};
     Mover mover{};
 };
 

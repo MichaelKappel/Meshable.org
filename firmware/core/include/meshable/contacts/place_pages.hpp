@@ -8,6 +8,7 @@
 #include "keys.hpp"
 #include "map_page.hpp"
 #include "shelf_pages.hpp"
+#include "way_page.hpp"
 
 namespace meshable::contacts {
 
@@ -59,10 +60,11 @@ struct PlaceData {
     Shares shares{};
     MyPlaces mine{};
     map::Viewer* viewer{};
-    map::Passing* passing{};  // null: this device passes no maps on
-    bool miles{};             // the United States: miles and feet
-    bool receiver{};          // the board has a GPS receiver
-    DeviceId asked_by{};      // somebody wants to know where we are
+    map::Passing* passing{};    // null: this device passes no maps on
+    places::WayKeeper* ways{};  // null: nor does it remember where one walks
+    bool miles{};               // the United States: miles and feet
+    bool receiver{};            // the board has a GPS receiver
+    DeviceId asked_by{};        // somebody wants to know where we are
     std::uint64_t asked_at{};
     bool asked(std::uint64_t now) const noexcept {
         return asked_at && now - asked_at < 10ull * 60 * 1000;
@@ -82,7 +84,8 @@ public:
         map,
         point,  // a meeting point: `at_`
         name,   // of a new one
-        shelf   // the maps on the card: shelf_pages.hpp
+        shelf,  // the maps on the card: shelf_pages.hpp
+        way     // where the owner walks: way_page.hpp
     };
 
     // From the list, or from one person's page (`who`).
@@ -94,6 +97,18 @@ public:
         note_ = nullptr;
         known_size_ = spots_size_ = 0;
         look_next_ = 0;
+    }
+    // The answer to a message about maps: get theirs, or give them one (v0.1.260).
+    void get_map(const PlaceHost::Invited& what, PlaceData& d, PlaceHost& host,
+                 std::uint64_t now) noexcept {
+        open();
+        to(Page::shelf);
+        shelf_.get(what, *d.passing, host, now);
+    }
+    void give_map(const PlaceHost::Asking& who) noexcept {
+        open();
+        to(Page::shelf);
+        shelf_.give_to(who);
     }
     // Letters are part of a name now, not commands.
     bool typing() const noexcept {
@@ -116,6 +131,13 @@ public:
     // Every loop while the pages are open.
     void service(PlaceData& d, const PlaceHost& host, std::uint64_t now) noexcept {
         if (page_ == Page::shelf && d.passing) shelf_.service(d.viewer, *d.passing, now);
+        if (page_ == Page::way && d.ways) way_.service(*d.ways, now);
+        // Which maps there are is known before a page says that some are missing.
+        if (page_ == Page::menu && d.viewer && d.passing && !d.viewer->knows() &&
+            now >= card_next_) {
+            d.viewer->look();
+            card_next_ = now + 3000;
+        }
         d.finder.need(now);
         map_.service(d.finder.here(now));
         if (now >= look_next_) look_around(d, host, now);
@@ -126,11 +148,18 @@ public:
     bool input(Key key, char c, PlaceData& d, PlaceHost& host, std::size_t screen_rows,
                std::uint64_t now) noexcept {
         look_around(d, host, now);
-        if (page_ == Page::map) return map_input(key, c, d, now);
+        if (page_ == Page::map) return map_input(key, c, d, host, now);
         if (page_ == Page::name) return name_input(key, c, d, host, now);
         if (page_ == Page::shelf) {
             if (!d.passing || !shelf_.input(key, c, d.viewer, *d.passing, host, now))
                 to(Page::menu);
+            return true;
+        }
+        if (page_ == Page::way) {
+            const auto after =
+                d.ways ? way_.input(key, *d.ways, host.dice(), now) : WayPage::After::leave;
+            if (after == WayPage::After::leave) to(Page::menu);
+            if (after == WayPage::After::map) show_way(d, screen_rows, now);
             return true;
         }
         Rows rows;
@@ -153,6 +182,8 @@ public:
         if (page_ == Page::name) return draw_name(p, keys);
         if (page_ == Page::shelf && d.passing)
             return shelf_.draw(p, d.viewer, *d.passing, host, keys);
+        if (page_ == Page::way && d.ways)
+            return way_.draw(p, *d.ways, d.finder, d.miles, now, keys);
         Rows rows;
         const auto n = list(rows, d, host);
         const auto cursor = cursor_ < n ? cursor_ : n ? n - 1 : 0;
@@ -171,7 +202,9 @@ public:
 private:
     enum class Do : std::uint8_t {
         map,
+        way,  // tracking the own route, or the page about it
         shelf,
+        missing,  // maps that are not on the card yet
         here,
         share,     // choose with whom
         sharing,   // one that runs: index
@@ -284,6 +317,35 @@ private:
             known_[at] = k;
         }
         look_for_points(d, host, here ? &here->at : nullptr);
+        look_for_streets(d);
+    }
+    // Around which places no map on the card shows streets: the owner's own, the
+    // contacts', the points. The nearest first; what one map will show is asked
+    // for once.
+    void look_for_streets(const PlaceData& d) noexcept {
+        constexpr double around = 1500;
+        std::array<StreetWish, ShelfPages::wishes_max> wishes{};
+        std::size_t n = 0;
+        const auto add = [&](const char* whose, places::Point at) noexcept {
+            if (n == wishes.size() || !at.valid() || d.viewer->streets_at(at, around)) return;
+            for (std::size_t i = 0; i < n; ++i)
+                if (map::StreetArea{wishes[i].at}.covers(at, around)) return;
+            fit(wishes[n].whose.data(), wishes[n].whose.size(), "%s", whose);
+            wishes[n++].at = at;
+        };
+        if (d.viewer && d.viewer->knows() && d.passing) {
+            if (map_middle_.valid()) add("the middle of the map", map_middle_);
+            add("you", d.finder.area());
+            add("your home", d.mine.home());
+            for (std::size_t i = 0; i < known_size_; ++i)
+                if (const auto* there = d.people.find(known_[i].who);
+                    there && there->about_m <= 5000)
+                    add(known_[i].name, there->at);
+            for (std::size_t i = 0; i < spots_size_; ++i)
+                add(*spots_[i].told.what.name ? spots_[i].told.what.name : "a meeting point",
+                    spots_[i].told.what.at);
+        }
+        shelf_.wishes(wishes.data(), n);
     }
     void look_for_points(const PlaceData& d, const PlaceHost& host,
                          const places::Point* here) noexcept {
@@ -333,8 +395,10 @@ private:
         switch (page_) {
             case Page::menu: {
                 add(Do::map);
+                if (d.ways) add(Do::way);
                 add(Do::share);
                 add(Do::here);
+                if (shelf_.missing(d.viewer, d.passing, host)) add(Do::missing);
                 if (d.passing) add(Do::shelf);
                 for (std::size_t i = 0; i < d.shares.size(); ++i)
                     add(Do::sharing, i);
@@ -365,6 +429,7 @@ private:
                 break;
             case Page::name:
             case Page::shelf:
+            case Page::way:
                 break;
             case Page::person: {
                 const auto who = person(host, who_);
@@ -411,10 +476,19 @@ private:
         switch (row.what) {
             case Do::map:
                 return open_map(d, screen_rows, now, {});
+            case Do::way:
+                return open_way(d, host, now);
             case Do::here:
                 return to(Page::here);
             case Do::shelf:
+                map_middle_ = {};
+                look_for_streets(d);
                 shelf_.open();
+                return to(Page::shelf);
+            case Do::missing:
+                map_middle_ = {};
+                look_for_streets(d);
+                shelf_.open_missing();
                 return to(Page::shelf);
             case Do::share:
                 asked_from_person_ = telling_ = false;
@@ -507,6 +581,29 @@ private:
                 to(from_person_ ? Page::person : Page::menu);
                 return say("Stopped. What they already got stays with them.", now);
         }
+    }
+    // One press begins; from then on it is a page.
+    void open_way(PlaceData& d, PlaceHost& host, std::uint64_t now) noexcept {
+        auto& way = *d.ways->way();
+        // An older one may still be on its way from the card.
+        if (way.state() == places::Way::State::none && !way.size() &&
+            d.ways->card() != places::WayKeeper::Card::reading)
+            way.start(host.dice(), now);
+        way_.open();
+        to(Page::way);
+    }
+    // The map with the owner in the middle, else with where the way ended.
+    void show_way(PlaceData& d, std::size_t screen_rows, std::uint64_t now) noexcept {
+        const auto& way = *d.ways->way();
+        const auto* here = d.finder.here(now);
+        chosen_ = {};
+        picked_ = {};
+        if (here)
+            open_map(d, screen_rows, now, here->at);
+        else if (way.size())
+            open_map(d, screen_rows, now, way.at(way.length()));
+        else
+            open_map(d, screen_rows, now, {});
     }
     void open_map(PlaceData& d, std::size_t screen_rows, std::uint64_t now,
                   std::optional<places::Point> at) noexcept {
@@ -616,7 +713,7 @@ private:
         page_ = map_from_;
         note_ = nullptr;
     }
-    bool map_input(Key key, char c, PlaceData& d, std::uint64_t now) noexcept {
+    bool map_input(Key key, char c, PlaceData& d, PlaceHost& host, std::uint64_t now) noexcept {
         if (key == Key::back || key == Key::erase || (key == Key::character && c == 'q')) {
             leave_map();
             return true;
@@ -655,6 +752,29 @@ private:
             case 'p':
                 next(d, now);
                 break;
+            case 'l':
+                load_here(d, now);
+                break;
+            case 't':  // tracking begins, and the map stays; else the page about it
+                if (!d.ways) break;
+                if (const bool begins = d.ways->way()->state() == places::Way::State::none;
+                    begins) {
+                    open_way(d, host, now);
+                    if (d.ways->way()->state() != places::Way::State::none) {
+                        page_ = Page::map;
+                        say("Your route is tracked from here.", now);
+                        break;
+                    }
+                    map_.close();
+                } else {
+                    leave_map();
+                    way_.open();
+                    to(Page::way);
+                }
+                break;
+            case 'b':
+                if (d.viewer) d.viewer->light(!d.viewer->light());
+                break;
             case 'n': {  // a point of our own in the middle
                 const auto at = map::point_of(map_.view());
                 leave_map();
@@ -665,6 +785,22 @@ private:
                 break;
         }
         return true;
+    }
+    // Whether there are no streets on the card for the middle of the map, though
+    // somebody looks closely enough to want some.
+    bool lacks_streets(const PlaceData& d) const noexcept {
+        return d.viewer && d.viewer->knows() && d.passing && d.passing->mover.has_streets() &&
+               map_.view().zoom >= 9 && !d.viewer->streets_at(map::point_of(map_.view()), 0);
+    }
+    void load_here(PlaceData& d, std::uint64_t now) noexcept {
+        if (!d.passing || !d.passing->mover.has_streets()) return;
+        const auto at = map::point_of(map_.view());
+        if (d.viewer && d.viewer->streets_at(at, 0)) return say("The streets are here.", now);
+        leave_map();
+        map_middle_ = at;
+        look_for_streets(d);
+        shelf_.open_missing();
+        to(Page::shelf);
     }
     // Which of the people and points, in this order, has its name written out.
     std::size_t marked() const noexcept {
@@ -758,6 +894,7 @@ private:
                 break;
             case Page::name:
             case Page::shelf:
+            case Page::way:
                 break;
             case Page::person: {
                 p.tone = ui::hue_of(name);
@@ -935,11 +1072,22 @@ private:
         switch (r.what) {
             case Do::map:
                 return menu(p, focus, ui::sky, ui::ic::map, "Map");
+            case Do::way: {
+                const auto& way = *d.ways->way();
+                if (way.state() == places::Way::State::none)
+                    return menu(p, focus, ui::violet, ui::ic::steps, "Track my route");
+                WayPage::length_words(way, d.miles, right, sizeof right);
+                return menu(p, focus, ui::violet, ui::ic::steps, "My route", right);
+            }
             case Do::here:
                 return menu(p, focus, ui::mint, ui::ic::pin, "Where am I?");
             case Do::shelf:
                 return menu(p, focus, ui::sky, ui::ic::note, "Maps on the card",
-                            d.passing->mover.busy() ? "at work" : nullptr);
+                            d.passing->mover.busy() ? "at work"
+                            : shelf_.waits(host)    ? "new"
+                                                    : nullptr);
+            case Do::missing:
+                return menu(p, focus, ui::amber, ui::ic::plus, "Load missing maps");
             case Do::share:
                 return menu(p, focus, ui::amber, ui::ic::send, "Share my place");
             case Do::sharing: {
@@ -1090,22 +1238,37 @@ private:
                         sizeof far);
             fit(text, sizeof text, "Map  %s %s", shown[chosen].name, far);
         }
+        const auto* way = d.ways ? d.ways->way() : nullptr;
+        char lead[48] = "";
+        bool warn = false;
+        const bool led = way && WayPage::lead_words(*way, d.miles, lead, sizeof lead, warn);
+        if (led && !way->guide().arrived && chosen >= all) {
+            char far[24];
+            WayPage::length_words(*way, d.miles, far, sizeof far);
+            fit(text, sizeof text, "Map  %s", far);
+        }
         title(p, ui::ic::map, text);
-        p.picture = &map_.picture(d.finder.here(now), shown.data(), all, chosen, d.miles);
+        p.picture =
+            &map_.picture(d.finder.here(now), shown.data(), all, chosen, d.miles, way, lead, warn);
         using Maps = map::Viewer::Maps;
         if (note_)
             p.add_footer(Role::warn, note_);
         else if (map_.maps() == Maps::unusable)
             p.add_footer(Role::muted, "The card's map has unsuited pictures.");
+        else if (map_.maps() == Maps::some && lacks_streets(d))
+            p.add_footer(Role::muted, "L: load the streets here");
         else if (map_.maps() == Maps::none || map_.maps() == Maps::no_card)
             p.add_footer(Role::muted, d.passing ? "No map yet: Places, Maps on the card"
                                                 : "No map card. See meshable.org/maps");
         // More keys than a line of the Pager has room for: they take turns.
-        const bool first = now / 4000 % 2 == 0;
-        hint(p, !keys.typing ? (first ? "I: in  O: out  M: me  Q: back"
-                                      : "P: next  N: keep this place  Q: back")
-                : first      ? "Wheel: zoom  WASD: move  ALT: back"
-                             : "M: me  P: next  N: keep  ALT: back");
+        const auto turn = now / 4000 % (way ? 4 : 3);
+        constexpr const char* deck[] = {"I: in  O: out  M: me  Q: back",
+                                        "P: next  N: keep this place  Q: back",
+                                        "B: bright or dark  Q: back", "T: track my route  Q: back"};
+        constexpr const char* pager[] = {
+            "Wheel: zoom  WASD: move  ALT: back", "M: me  P: next  N: keep  ALT: back",
+            "B: bright or dark  ALT: back", "T: track my route  ALT: back"};
+        hint(p, (keys.typing ? pager : deck)[turn]);
     }
 
     Page page_{}, map_from_{};
@@ -1119,12 +1282,14 @@ private:
     std::array<Spot, MyPlaces::capacity + others_max> spots_{};
     std::size_t spots_size_{};
     const char* note_{};
-    std::uint64_t note_until_{}, look_next_{};
+    std::uint64_t note_until_{}, look_next_{}, card_next_{};
+    places::Point map_middle_{};  // streets are wanted there, too
     std::array<Known, PeoplePlaces::capacity> known_{};
     std::size_t known_size_{};
     bool here_{};
     MapPage map_{};
     ShelfPages shelf_{};
+    WayPage way_{};
 };
 
 }  // namespace meshable::contacts

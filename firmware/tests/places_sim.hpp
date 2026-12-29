@@ -56,6 +56,9 @@ struct Crowd final : contacts::PlaceHost {
     bool offer_openly(const meshable::map::Shelf&, bool) noexcept override { return false; }
     std::size_t invites(Invited*, std::size_t) const noexcept override { return 0; }
     bool accept(const Invited&) noexcept override { return false; }
+    bool ask(const DeviceId&, const meshable::map::Request&) noexcept override { return false; }
+    std::size_t askings(Asking*, std::size_t) const noexcept override { return 0; }
+    bool their_place(const DeviceId&, places::Point&) const noexcept override { return false; }
     const contacts::HomeWifi& home() const noexcept override { return wifi; }
     void keep_home(const contacts::HomeWifi& w) noexcept override { wifi = w; }
     const char* continent() const noexcept override { return ""; }

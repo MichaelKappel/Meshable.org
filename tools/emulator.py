@@ -193,6 +193,18 @@ def run(qemu, image, seconds, out=print):
     return found or (False, why)
 
 
+def steady(image, data, attempt, out=print):
+    """Runs `attempt` from a fresh image. When the emulator itself crashes (a
+    signal, not the program in it), that says nothing about the firmware: it
+    starts from the beginning, twice at most."""
+    for left in (2, 1, 0):
+        image.write_bytes(data)
+        good, why = attempt()
+        if good or not left or "the emulator ended with -" not in why:
+            return good, why
+        out(f"  {why}. The emulator itself crashed; from the beginning.")
+
+
 def start_line(line):
     """"new 2: words" from what update_places prints; "" at its end; else None."""
     if line.strip() == "START ends":
@@ -292,14 +304,14 @@ def main(argv=None):
         return 1 if failed or not found else 0
     for name, scene, seconds in CHECKS:
         if name in chosen:
-            image.write_bytes(flash_image(args.build, scene))
             started = time.monotonic()
-            failed += report(name, started, *run(qemu, image, seconds))
+            failed += report(name, started, *steady(image, flash_image(args.build, scene),
+                                                    lambda: run(qemu, image, seconds)))
     for name, act, change, wanted in UPDATES:
         if name in chosen:
-            image.write_bytes(update_image(args.build, act, change))
             started = time.monotonic()
-            failed += report(name, started, *try_update(qemu, image, wanted, 120))
+            failed += report(name, started, *steady(image, update_image(args.build, act, change),
+                                                    lambda: try_update(qemu, image, wanted, 120)))
     print(f"Emulator: {len(chosen) - failed} of {len(chosen)} checks passed. "
           "No LoRa chip, Bluetooth or screen was involved.")
     return 1 if failed else 0

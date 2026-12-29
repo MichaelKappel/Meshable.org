@@ -109,6 +109,11 @@ int card_unlink(const char* p) {
 #define unlink(path) card_unlink(path)
 #include "../native-idf/main/idf_portable.hpp"
 #include "meshable/map/mover.hpp"
+#include "walker.hpp"
+extern "C" std::int64_t esp_timer_get_time() {
+    static std::atomic<std::int64_t> us{0};
+    return us += 700;
+}
 #undef open
 #undef mkdir
 #undef read
@@ -618,6 +623,8 @@ void swapped_during_a_save() {
     e.run(5000);
     CHECK(e.ids.dirty() && e.secret() == 4);
 }
+std::vector<std::string> log_lines;
+meshable::map::MapLog log([](const char* line) { log_lines.emplace_back(line); });
 // Maps on the card (v0.1.255), read by the same task between its other work.
 void maps_on_a_card() {
     namespace v = map_vectors;
@@ -638,18 +645,22 @@ void maps_on_a_card() {
     maps.show(view);
     Device d;
     d.service.attach_viewer(&maps);
+    static meshable::map::Passing pass;
+    d.service.attach_maps(&pass, &log);
     // Attached after the card was found, so it is told by the next one.
     CHECK(maps.maps() == Maps::no_card);
     maps.card_in();
     d.run(8000);
     REQUIRE(maps.maps() == Maps::some && maps.base());
     CHECK(maps.shown() == view && d.secret() == 1);
+    // How long that took is in the boot log.
+    CHECK(log_lines.size() == 1 && log_lines[0].rfind("Map: a picture in ", 0) == 0);
     // What is saved meanwhile is saved, and no map file is ever changed.
     const auto town = fs::path(card::root) / "MESHABLE/MAPS/town.pmtiles";
     const auto written = fs::last_write_time(town);
     for (int i = 0; i < 6; ++i) {
         maps.show({9, 125 * 256 + i * 300, 185 * 256});
-        CHECK(d.save(2 + i));
+        CHECK(d.save(static_cast<std::uint8_t>(2 + i)));
         d.run(1500);
         CHECK(d.load() == 2 + i || d.secret() == 2 + i);
     }
@@ -692,7 +703,7 @@ struct Copier {
     Device d;
     Copier() {
         d.service.attach_viewer(&maps);
-        d.service.attach_maps(&pass.share, &pass.copy);
+        d.service.attach_maps(&pass, &log);
         maps.card_in();
         pass.share.card_in();
         maps.look();
@@ -893,6 +904,151 @@ void copying_with_failures() {
         round([bytes] { card::power = bytes; });
     healthy();
 }
+// ---- the way its owner walks (v0.1.260) --------------------------------------------
+struct Hiker {
+    meshable::places::Way way;
+    meshable::places::WayKeeper keeper;
+    sim::Walker who;
+    std::uint32_t when{1798491600};
+    Hiker() {
+        keeper.attach(&way);
+        who.way = {{0, 0}, {300, 0}, {300, 400}, {800, 400}};
+    }
+    void walk(Device& d, int seconds) {
+        for (int i = 0; i < seconds; ++i) {
+            d.run(1000);
+            (void)way.take(who.step(), d.now, ++when);
+        }
+    }
+};
+std::string route(const std::string& name, const char* file = "NOW.gpx") {
+    std::ifstream in(base / name / "MESHABLE/ROUTES" / file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+bool is_whole(const std::string& gpx) {
+    return gpx.size() > 14 && gpx.compare(gpx.size() - 7, 7, "</gpx>\n") == 0;
+}
+void a_route_on_the_card() {
+    using State = meshable::places::Way::State;
+    const auto h = std::make_unique<Hiker>();
+    healthy();
+    insert("route", 60);
+    std::size_t steps = 0;
+    {
+        Device d;
+        d.service.attach_ways(&h->keeper);
+        CHECK(d.save(6));
+        h->keeper.card_in();  // attached after the card was found
+        h->way.start(1, d.now);
+        h->walk(d, 200);
+        CHECK(is_whole(route("route")));
+        // Out and in again while walking: nothing of the way is lost.
+        remove_card();
+        h->walk(d, 60);
+        CHECK(h->keeper.card() == meshable::places::WayKeeper::Card::none);
+        healthy();
+        insert("route", 60);
+        h->walk(d, 60);
+        d.run(25000);
+        CHECK(h->keeper.card() == meshable::places::WayKeeper::Card::kept);
+        steps = h->way.size();
+        CHECK(steps > 5 && h->way.state() == State::recording);
+        CHECK(is_whole(route("route")) && !fs::exists(base / "route/MESHABLE/ROUTES/NEXT.gpx"));
+    }
+    {  // Switched off and on: the same way, and it goes on.
+        const auto again = std::make_unique<Hiker>();
+        Device d;
+        CHECK(d.secret() == 6);
+        d.service.attach_ways(&again->keeper);
+        again->keeper.card_in();
+        d.run(5000);
+        CHECK(again->way.size() == steps && again->way.state() == State::recording);
+        CHECK(again->way.id() == h->way.id());
+        // Another one: the old one keeps its name.
+        again->way.start(2, d.now);
+        again->walk(d, 100);
+        d.run(25000);
+        unsigned kept = 0;
+        for (const auto& f : fs::directory_iterator(base / "route/MESHABLE/ROUTES"))
+            kept += is_whole(route("route", f.path().filename().c_str()));
+        CHECK(kept == 2 && d.secret() == 6 && !d.ids.dirty());
+        again->keeper.forget();
+        d.run(5000);
+        CHECK(route("route").empty());
+    }
+}
+// A map is copied to another card meanwhile: the way never gets onto that one,
+// and is on the own one, whole, once it is back.
+void a_route_and_another_card() {
+    using Step = Copier::Step;
+    const auto [own, other] = two_cards("routes", 62);
+    const auto before = everything(other);
+    const auto h = std::make_unique<Hiker>();
+    Copier c;
+    c.d.service.attach_ways(&h->keeper);
+    h->keeper.card_in();
+    h->way.start(1, c.d.now);
+    h->walk(c.d, 60);
+    c.begin();
+    REQUIRE(c.until(Step::to_other));
+    remove_card();
+    h->walk(c.d, 20);
+    healthy();
+    insert(other, 63);
+    h->walk(c.d, 20);
+    REQUIRE(c.until(Step::to_own));
+    h->walk(c.d, 10);
+    auto now = everything(other);
+    now.erase("MESHABLE/MAPS/Old town.pmtiles");
+    CHECK(now == before);
+    remove_card();
+    c.d.run(3000);
+    healthy();
+    insert(own, 62);
+    h->walk(c.d, 20);
+    c.d.run(25000);
+    CHECK(h->keeper.card() == meshable::places::WayKeeper::Card::kept);
+    CHECK(is_whole(route(own)) && c.d.secret() == 5);
+}
+// Each call fails once while a way is written: it is tried again, and in the end
+// all of it is there. What was there before is never lost.
+void a_route_with_failures() {
+    for (int at = 0; at < 90; ++at) {
+        healthy();
+        fs::remove_all(base / "routefail");
+        insert("routefail", 64);
+        {
+            const auto old = std::make_unique<Hiker>();
+            Device d;
+            d.service.attach_ways(&old->keeper);
+            old->keeper.card_in();
+            old->way.start(1, d.now);
+            old->walk(d, 40);
+            old->way.stop();
+            d.run(3000);
+        }
+        const auto was = route("routefail");
+        REQUIRE(is_whole(was));
+        const auto h = std::make_unique<Hiker>();
+        Device d;
+        d.service.attach_ways(&h->keeper);
+        h->keeper.card_in();
+        h->way.start(2, d.now);
+        card::calls = 0;
+        card::fail_at = at;
+        h->walk(d, 40);
+        d.run(3000);
+        card::fail_at = -1;
+        d.run(30000);
+        CHECK(h->keeper.card() == meshable::places::WayKeeper::Card::kept);
+        CHECK(is_whole(route("routefail")));
+        bool old_there = false;
+        for (const auto& f : fs::directory_iterator(base / "routefail/MESHABLE/ROUTES"))
+            old_there = old_there || route("routefail", f.path().filename().c_str()) == was;
+        CHECK(old_there);
+    }
+    healthy();
+}
 }  // namespace
 
 int main() {
@@ -915,6 +1071,9 @@ int main() {
     own_card_used_elsewhere();
     copying_given_up();
     copying_with_failures();
+    a_route_on_the_card();
+    a_route_and_another_card();
+    a_route_with_failures();
     life_of_a_card(true);
     fs::remove_all(base);
     return meshable_test::summary("identity_files");

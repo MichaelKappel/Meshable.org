@@ -22,6 +22,7 @@ struct Street {
     };
     std::vector<Router> routers;
     LaneAir* website{};  // whoever answers at the other end
+    LaneAir* streets{};  // and at the map service's
 };
 
 class SimNet final : public meshable::map::Net {
@@ -111,8 +112,11 @@ public:
         give_.emplace(air);
         return *give_;
     }
-    meshable::map::Lanes& site() noexcept override {
-        site_.emplace(router_ && online_ && street_->website ? *street_->website : nowhere_);
+    meshable::map::Lanes& site(const char* host) noexcept override {
+        auto* there = std::string(host) == "meshable.org"            ? street_->website
+                      : std::string(host) == "tiles.openfreemap.org" ? street_->streets
+                                                                     : nullptr;
+        site_.emplace(router_ && online_ && there ? *there : nowhere_);
         return *site_;
     }
 

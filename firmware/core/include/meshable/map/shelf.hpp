@@ -13,8 +13,9 @@ struct Item {
     std::uint32_t bytes{};
     Archive::About about{};
 };
+// About 3 KB since v0.1.259: never on the stack of a device's task.
 struct Shelf {
-    static constexpr std::size_t capacity = 8;
+    static constexpr std::size_t capacity = 24;
     std::array<Item, capacity> at{};
     std::size_t size{};
 };
@@ -103,7 +104,7 @@ inline Trouble settle(Files& f, const Title& name, std::uint32_t bytes) noexcept
     if (!f.end_part()) return Trouble::card_error;
     Archive a{};
     const bool open = f.open(part_file), whole = open && f.size() == bytes,
-               good = whole && a.begin(f) && a.about().kind == Archive::Kind::png;
+               good = whole && a.begin(f) && a.about().kind != Archive::Kind::other;
     f.close();
     if (!whole || !good) {
         f.drop_part();

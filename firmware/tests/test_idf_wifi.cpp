@@ -100,6 +100,11 @@ struct Device {
         viewer.shelf(s);
         return s;
     }
+    // The files, for the test to look at: the card has one user at a time.
+    auto& files() {
+        settle([this] { return job != 1; });
+        return card.files;
+    }
     void give(bool page) {
         wifi_world::device = id;
         std::uint8_t dice[12];
@@ -164,7 +169,7 @@ std::string ask(const std::string& request) {
 
 static void device_to_device() {
     Device a(1), b(2);
-    a.card.files[town_path] = town();
+    a.files()[town_path] = town();
     a.give(false);
     REQUIRE(run({&a, &b}, [&] { return a.pass.mover.stage() == Stage::open; }));
     {
@@ -189,7 +194,7 @@ static void device_to_device() {
     const auto want = map::harmless("Old town");
     b.pass.mover.get(name.c_str(), key.c_str(), false, &want);
     REQUIRE(run({&a, &b}, [&] { return !b.pass.mover.busy(); }));
-    CHECK(b.pass.mover.stage() == Stage::done && b.card.files[town_path] == town());
+    CHECK(b.pass.mover.stage() == Stage::done && b.files()[town_path] == town());
     REQUIRE(run({&a, &b}, [&] { return b.wifi.state() == Net::State::off; }));
     CHECK(run({&a, &b}, [&] { return a.pass.mover.report().given == 1 && !a.wifi.guests(); }));
     // The one who gives goes away in the middle of it, and comes back.
@@ -201,12 +206,12 @@ static void device_to_device() {
     a.pass.mover.stop();
     REQUIRE(run({&a, &b}, [&] { return !b.pass.mover.busy(); }));
     CHECK(b.pass.mover.stage() == Stage::failed || b.pass.mover.stage() == Stage::done);
-    CHECK(run({&a, &b}, [&] { return !b.card.writing(); }));
+    CHECK(run({&a, &b}, [&] { return b.job != 1 && !b.card.writing(); }));
 }
 
 static void a_browser() {
     Device a(1);
-    a.card.files[town_path] = town();
+    a.files()[town_path] = town();
     a.give(true);
     REQUIRE(run({&a}, [&] { return a.pass.mover.stage() == Stage::open; }));
     std::atomic<bool> over{false};
@@ -255,7 +260,7 @@ static void a_browser() {
     });
     CHECK(run({&a}, [&] { return over.load(); }, 60000));
     browser.join();
-    CHECK(a.card.files["MESHABLE/MAPS/Harbour.pmtiles"] == town() && a.card.files.size() == 2);
+    CHECK(a.files()["MESHABLE/MAPS/Harbour.pmtiles"] == town() && a.files().size() == 2);
     bool changed = false;
     CHECK(run({&a}, [&] { return changed = changed || a.pass.share.take_change(); }));
 }
@@ -303,7 +308,7 @@ static void the_website() {
         a.pass.mover.get("Home", "sesame99", true, &want);
         REQUIRE(run({&a}, [&] { return !a.pass.mover.busy(); }));
         CHECK(a.pass.mover.stage() == Stage::done && visits >= 3 &&
-              a.card.files["MESHABLE/MAPS/Europe.pmtiles"] == town());
+              a.files()["MESHABLE/MAPS/Europe.pmtiles"] == town());
         {
             std::lock_guard<std::recursive_mutex> lock(wifi_world::air);
             CHECK(radio(1).power == -1);  // a router may be far away
@@ -358,7 +363,7 @@ static void restless() {
     wifi_world::routers = {{"Home", "sesame99"}};
     {
         Device a(1), b(2);
-        a.card.files[town_path] = town();
+        a.files()[town_path] = town();
         const auto want = map::harmless("Old town");
         for (int i = 0; i < 60; ++i) {
             if (dice() % 2) a.give(dice() % 2);
@@ -379,11 +384,11 @@ static void restless() {
         }
         a.give(false);
         REQUIRE(run({&a, &b}, [&] { return a.pass.mover.stage() == Stage::open; }));
-        b.card.files.clear();
+        b.files().clear();
         wifi_world::device = 2;
         b.pass.mover.get(a.pass.mover.network(), a.pass.mover.key(), false, &want);
         REQUIRE(run({&a, &b}, [&] { return !b.pass.mover.busy(); }));
-        CHECK(b.pass.mover.stage() == Stage::done && b.card.files[town_path] == town());
+        CHECK(b.pass.mover.stage() == Stage::done && b.files()[town_path] == town());
     }
     wifi_world::routers.clear();
 }
@@ -406,7 +411,7 @@ static int from_site(std::uint16_t port, const char* name, const char* to) {
                     static_cast<unsigned>(a.pass.mover.why()),
                     static_cast<unsigned long>(a.pass.mover.report().at),
                     static_cast<unsigned long>(a.pass.mover.report().of));
-    const auto& got = a.card.files[path];
+    const auto& got = a.files()[path];
     std::FILE* f = std::fopen(to, "wb");
     if (!f) return 1;
     const bool all = std::fwrite(got.data(), 1, got.size(), f) == got.size();

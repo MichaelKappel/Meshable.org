@@ -113,7 +113,7 @@ class ManualTests(unittest.TestCase):
         body = chapter.split('<article class="panel prose">')[1].split('</article>')[0]
         for anchor in ('keys', 'typing', 'first-start', 'talk', 'sounds', 'light', 'networks', 'cards', 'trouble'):
             self.assertEqual(body.count(f'id="{anchor}"'), 1)
-        self.assertEqual(sorted(re.findall('data-chime="([a-z]+)"', body)), ['channel', 'message', 'paired', 'pairing', 'timer'])
+        self.assertEqual(sorted(re.findall('data-chime="([a-z]+)"', body)), ['astray', 'channel', 'message', 'paired', 'pairing', 'timer'])
         self.assertIn('src="/static/sounds.js', chapter)
         self.assertIn('has only been tested on a computer', chapter)
         # The key map matches the firmware's table, key by key.

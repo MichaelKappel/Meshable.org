@@ -38,6 +38,7 @@ public:
         std::uint32_t at{}, of{};  // bytes of the map on its way
         unsigned given{}, came{};  // maps that went out and came in
         std::uint64_t moved{};     // when the last byte went, or it began
+        unsigned answer{};         // the number of the last answer: 200 and 206 are good
     };
     // One of the maps the other device gives.
     struct Offer {
@@ -193,13 +194,14 @@ private:
         Item what{};  // as it was when it was asked for
         std::uint32_t pos{}, end{};
         char in[1024];
-        char out[1536];
+        char out[3584];
     };
     // From the outer memory of a device: it is large, and few bytes of it are
     // touched often.
     struct Work {
         std::array<Talk, Lanes::most> talks{};
         char answer[8 * 1024]{};  // what the other device says before a map
+        char text[3200]{};        // the list of maps, being written
         std::size_t answer_size{};
     };
 
@@ -402,7 +404,7 @@ private:
     }
     // For another device: number, bytes, name.
     void list(Talk& t) noexcept {
-        char text[1200];
+        auto& text = work_->text;
         std::size_t n = put(text, sizeof text, 0, "MESHABLE-MAPS 1\n");
         for (std::size_t i = 0; i < maps_.size; ++i) {
             char line[80];
@@ -414,7 +416,7 @@ private:
         say(t, "200 OK", text);
     }
     void json(Talk& t) noexcept {
-        char text[1200];
+        auto& text = work_->text;
         std::size_t n = put(text, sizeof text, 0, uploads_ ? "{\"add\":true" : "{\"add\":false");
         n = put(text, sizeof text, n, ",\"maps\":[");
         for (std::size_t i = 0; i < maps_.size; ++i) {
@@ -534,7 +536,7 @@ private:
             return say(t, "411 Length Required", "This is no map.");
         if (taker_ != none) return say(t, "503 Service Unavailable", "One map after the other.");
         if (maps_.size == Shelf::capacity)
-            return say(t, "507 Insufficient Storage", "Eight maps are on the card already.");
+            return say(t, "507 Insufficient Storage", "There are too many maps on the card.");
         std::uint64_t free = 0;
         if (files.room(free) && free < std::uint64_t{bytes} + spare)
             return say(t, "507 Insufficient Storage", "The card has no room for it.");
@@ -699,6 +701,7 @@ private:
         const char* s = w.answer + 9;
         std::uint32_t status = 0;
         if (!starts(w.answer, "HTTP/1.") || w.answer[8] != ' ' || !number(s, status)) status = 0;
+        state_.answer = static_cast<unsigned>(status);
         const char* length = field(w.answer, "content-length");
         std::uint32_t left = 0;
         const bool known = length && number(length, left);

@@ -43,6 +43,8 @@ public:
     }
 
     bool has_home() const noexcept { return home_.valid(); }
+    // About there; not valid() without one.
+    places::Point home() const noexcept { return home_; }
     // Something is stored that this firmware cannot read: it may be a zone.
     bool unsure() const noexcept { return unsure_; }
     void set_home(places::Point at, std::uint32_t dice) noexcept {

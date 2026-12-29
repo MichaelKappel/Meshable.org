@@ -5,6 +5,7 @@
 #include "theme.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 
 // A picture between the title and the hint of a screen (v0.1.255): a map, or
@@ -19,6 +20,7 @@ struct Mark {
         me,      // a ring
         person,  // a disc with initials
         point,   // a flag: a place with a name
+        onward,  // from the ring at x, y towards dx, dy: where to go
         middle   // a fine cross: what the keys zoom into
     };
     Kind kind{};
@@ -26,6 +28,25 @@ struct Mark {
     std::int16_t x{}, y{};  // from the picture's top left corner
     char text[12]{};        // initials or, for the chosen one, the name
     bool chosen{};
+    std::int8_t dx{}, dy{};  // onward: a direction, 100 long
+};
+// A line over the map (v0.1.260): the way somebody walked, in pieces that end at
+// these spots of the picture.
+struct Track {
+    enum Kind : std::uint8_t {
+        start,  // nothing leads here
+        ahead,  // the way, or what is left of it
+        done,   // walked already on the way back
+        unsure  // nothing was heard in between: dots
+    };
+    struct Dot {
+        std::int16_t x{}, y{};
+        Kind kind{};
+    };
+    static constexpr std::size_t max_dots = 640;
+    std::array<Dot, max_dots> dots{};
+    std::size_t size{};
+    std::uint32_t number{};  // changes with them
 };
 
 struct Picture {
@@ -37,9 +58,12 @@ struct Picture {
     std::uint32_t base_number{};        // changes with what is in `base`
     std::array<Mark, max_marks> marks{};
     std::size_t mark_count{};
+    const Track* track{};
     char scale[12]{};  // "500 m", and how wide that is
     std::uint16_t scale_px{};
     const char* credit{};  // who made the map
+    char lead[48]{};       // what to do now, on a plate at the top (v0.1.260)
+    bool warn{};           // and it matters
 
     void add(const Mark& m) noexcept {
         if (mark_count < max_marks) marks[mark_count++] = m;
@@ -51,11 +75,15 @@ struct Picture {
         for (const auto v : {base_x, base_y, world_x, world_y})
             mix_in(static_cast<std::uint32_t>(v));
         mix_in(base_number * 2 + (base != nullptr));
+        mix_in(track && track->size ? track->number * 2 + 1 : 0);
         mix_in(scale_px * 2u + (credit ? static_cast<unsigned char>(credit[0]) : 0u));
+        for (const char* c = lead; *c; ++c)
+            mix_in(static_cast<unsigned char>(*c) * 2u + warn);
         for (std::size_t i = 0; i < mark_count; ++i) {
             const auto& m = marks[i];
             mix_in(static_cast<std::uint32_t>(m.kind) << 9 | m.hue * 2u | m.chosen);
             mix_in(static_cast<std::uint16_t>(m.x) * 65536u + static_cast<std::uint16_t>(m.y));
+            mix_in(static_cast<std::uint8_t>(m.dx) * 256u + static_cast<std::uint8_t>(m.dy));
             for (const char c : m.text)
                 mix_in(static_cast<unsigned char>(c));
         }
@@ -97,6 +125,64 @@ struct Strips {
                               static_cast<std::size_t>(gy)))
                         dot(x + gx, y + gy, ink);
     }
+    // A thick line with round ends: in each scanline one piece.
+    void line(int x0, int y0, int x1, int y1, float r, Pixel c) noexcept {
+        const int reach = static_cast<int>(r) + 1;
+        if (!holds(std::min(y0, y1) - reach, std::max(y0, y1) + reach)) return;
+        const auto fx0 = static_cast<float>(x0), fy0 = static_cast<float>(y0),
+                   fx1 = static_cast<float>(x1), fy1 = static_cast<float>(y1);
+        const float dx = fx1 - fx0, dy = fy1 - fy0, l = std::sqrt(dx * dx + dy * dy);
+        const float nx = l > 0 ? -dy / l * r : 0, ny = l > 0 ? dx / l * r : 0;
+        const float cx[] = {fx0 + nx, fx1 + nx, fx1 - nx, fx0 - nx},
+                    cy[] = {fy0 + ny, fy1 + ny, fy1 - ny, fy0 - ny};
+        const int from = std::max(std::min(y0, y1) - reach, top),
+                  to = std::min(std::max(y0, y1) + reach, top + rows - 1);
+        for (int y = from; y <= to; ++y) {
+            const auto fy = static_cast<float>(y);
+            float left = 1e9f, right = -1e9f;
+            const auto cover = [&](float a, float b) noexcept {
+                left = std::min(left, a);
+                right = std::max(right, b);
+            };
+            for (const auto& end : {std::array<float, 2>{fx0, fy0}, std::array<float, 2>{fx1, fy1}})
+                if (const float h = r * r - (fy - end[1]) * (fy - end[1]); h >= 0) {
+                    const float w = std::sqrt(h);
+                    cover(end[0] - w, end[0] + w);
+                }
+            for (int i = 0; i < 4; ++i) {
+                const float ay = cy[i], by = cy[(i + 1) % 4];
+                if ((ay <= fy) == (by <= fy)) continue;
+                const float x = cx[i] + (cx[(i + 1) % 4] - cx[i]) * (fy - ay) / (by - ay);
+                cover(x, x);
+            }
+            for (int x = std::max(0, static_cast<int>(std::ceil(left)));
+                 x <= std::min(width - 1, static_cast<int>(std::floor(right))); ++x)
+                dot(x, y, c);
+        }
+    }
+    void track(const Track& t, const Theme& theme) noexcept {
+        for (int round = 0; round < 3; ++round)
+            for (std::size_t i = 1; i < t.size; ++i) {
+                const auto &a = t.dots[i - 1], &b = t.dots[i];
+                if (b.kind == Track::start) continue;
+                if (round == 0 && b.kind != Track::unsure)
+                    line(a.x, a.y, b.x, b.y, 3.2f, theme.surface);
+                // What is left lies on what is done.
+                if (round == 1 && b.kind == Track::done) line(a.x, a.y, b.x, b.y, 1.2f, theme.text);
+                if (round == 2 && b.kind == Track::ahead)
+                    line(a.x, a.y, b.x, b.y, 1.9f, theme.hue(violet));
+                if (round == 0 && b.kind == Track::unsure) {
+                    const float dx = b.x - a.x, dy = b.y - a.y, l = std::sqrt(dx * dx + dy * dy);
+                    for (float at = 0; at <= l; at += 12) {
+                        const float part = l > 0 ? at / l : 0;
+                        const int x = a.x + static_cast<int>(dx * part),
+                                  y = a.y + static_cast<int>(dy * part);
+                        disc(x, y, 3, theme.surface);
+                        disc(x, y, 2, theme.hue(violet));
+                    }
+                }
+            }
+    }
     // Words on a plate of their own, so that they can be read on any map.
     void plate(int x, int y, const char* s, const Font& f, const Theme& t) noexcept {
         const int w = static_cast<int>(std::strlen(s)) * f.width;
@@ -124,6 +210,22 @@ inline void paint_mark(Strips& s, const Mark& m, const Font& f, const Theme& t) 
         return;
     }
     const int r = f.height / 2 + 3, w = static_cast<int>(std::strlen(m.text)) * f.width;
+    if (m.kind == Mark::Kind::onward) {
+        // An arrowhead beside the ring.
+        const auto part = [&m](int along, int beside, int& x, int& y) noexcept {
+            x = m.x + (m.dx * along - m.dy * beside) / 100;
+            y = m.y + (m.dy * along + m.dx * beside) / 100;
+        };
+        for (const bool wide : {true, false})
+            for (int along = 12; along <= 24; ++along) {
+                int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                const int half = (24 - along) * 3 / 4;
+                part(along, -half, x0, y0);
+                part(along, half, x1, y1);
+                s.line(x0, y0, x1, y1, wide ? 2.6f : 1.0f, wide ? dark : t.hue(m.hue));
+            }
+        return;
+    }
     if (m.kind == Mark::Kind::point && !m.chosen) {
         // A flag whose pole stands on the spot, with the first letter on it.
         s.box(m.x - 1, m.y - 25, m.x + 14, m.y - 9, dark);
@@ -169,6 +271,7 @@ inline void paint_picture(const Picture& p, const Theme& theme, const Font& font
     }
     detail::Strips s{out, static_cast<int>(width), static_cast<int>(first),
                      static_cast<int>(count)};
+    if (p.track) s.track(*p.track, theme);
     for (std::size_t i = 0; i < p.mark_count; ++i)
         detail::paint_mark(s, p.marks[i], font, theme);
     const int bottom = p.height - font.height - 2;
@@ -177,6 +280,12 @@ inline void paint_picture(const Picture& p, const Theme& theme, const Font& font
         s.box(3, bottom - 8, 7 + w, bottom - 2, theme.surface);
         s.box(5, bottom - 6, 5 + w, bottom - 4, theme.text);
         s.plate(4, bottom, p.scale, font, theme);
+    }
+    if (*p.lead) {
+        const int w = static_cast<int>(std::strlen(p.lead)) * font.width;
+        s.box(0, 0, w + 16, font.height + 6, theme.surface);
+        s.box(0, 0, 4, font.height + 6, theme.hue(p.warn ? amber : violet));
+        s.words(10, 3, p.lead, font, p.warn ? theme.hue(amber) : theme.text);
     }
     if (p.credit) s.plate(p.width, p.height - 18, p.credit, text8x16, theme);
 }

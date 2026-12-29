@@ -62,6 +62,16 @@ SCREENS = (
     ('pager-80-maps', 'screen-pager-maps.png'),
     ('deck-86-map-coming', 'screen-deck-map-coming.png'),
     ('pager-96-continent', 'screen-pager-map-continent.png'),
+    ('pager-98-missing', 'screen-pager-map-missing.png'),
+    ('deck-102-streets', 'screen-deck-streets.png'),
+    ('pager-102-streets', 'screen-pager-streets.png'),
+    ('deck-99-streets-coming', 'screen-deck-streets-coming.png'),
+    ('pager-108-route-tracked', 'screen-pager-route.png'),
+    ('deck-110-route-back', 'screen-deck-route-back.png'),
+    ('pager-111-route-back-map', 'screen-pager-route-map.png'),
+    ('deck-112-route-astray-map', 'screen-deck-route-astray.png'),
+    ('pager-117-map-asked', 'screen-pager-map-asked.png'),
+    ('deck-118-map-for-them', 'screen-deck-map-for-them.png'),
 )
 
 

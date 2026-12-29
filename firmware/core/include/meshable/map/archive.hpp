@@ -36,7 +36,8 @@ class Archive {
 public:
     static constexpr std::size_t head_size = 127;
     static constexpr std::uint32_t directory_max = 512 * 1024;
-    enum class Kind : std::uint8_t { other, png };
+    // Pictures, or the data they are drawn from (v0.1.259, streets.hpp).
+    enum class Kind : std::uint8_t { other, png, streets };
     // From the head alone.
     struct About {
         std::uint8_t least{}, most{};  // zoom
@@ -60,7 +61,9 @@ public:
         data_ = offset(h + 56);
         gzip_ = h[97] == 2;
         if ((h[97] != 1 && h[97] != 2) || bad_ || !root_.size) return false;
-        about_.kind = h[99] == 2 && h[98] <= 1 ? Kind::png : Kind::other;
+        about_.kind = h[99] == 2 && h[98] <= 1   ? Kind::png
+                      : h[99] == 1 && h[98] <= 2 ? Kind::streets
+                                                 : Kind::other;
         about_.least = h[100];
         about_.most = h[101];
         const auto at = [&h](std::size_t i) noexcept {

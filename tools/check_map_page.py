@@ -53,10 +53,12 @@ class Service:
         self.node = subprocess.Popen(["node", "-e", TOWN, str(ROOT / "backend/tests/map_town.js")],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.asked, self.failing, self.strange, self.referers = [], 0, [], set()
-        self.slow = 0
+        self.slow, self.blocked = 0, False
 
     def answer(self, route):
         url = route.request.url
+        if self.blocked:
+            return route.abort("blockedbyclient")
         self.referers.add(route.request.headers.get("referer", ""))
         if self.failing:
             self.failing -= 1
@@ -244,7 +246,7 @@ def check(page, service, url, pictures):
 
     page.on("pageerror", lambda e: found.append(f"script error: {e}"))
     page.on("console", lambda m: found.append(f"console: {m.text}")
-            if m.type == "error" and "503" not in m.text else None)
+            if m.type == "error" and "503" not in m.text and "BLOCKED_BY_CLIENT" not in m.text else None)
     status = page.locator("#map-status")
     page.goto(url + "/maps")
     page.wait_for_load_state("networkidle")
@@ -323,7 +325,11 @@ def check(page, service, url, pictures):
     until(page, STATUS + ".includes('did not answer')")
     expect(page.locator("#map-result").is_hidden() and page.locator("#map-make").is_enabled(),
            "after a failure the page is stuck")
-    service.failing = 0
+    # An ad blocker that takes the service for a tracker: the page says what to do.
+    service.failing, service.blocked = 0, True
+    page.click("#map-make")
+    until(page, STATUS + ".includes('allow tiles.openfreemap.org')")
+    service.blocked = False
     # Far north the largest square is more than the service gives.
     page.fill("#map-place", "78.2, 15.6")
     page.click("#map-go")

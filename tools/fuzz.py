@@ -23,11 +23,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "tools/fuzz"
 CHECKS = ["-std=c++17", "-O1", "-g", "-fno-omit-frame-pointer", "-Wall", "-Wextra", "-Wpedantic",
-          "-Werror", "-D_GLIBCXX_ASSERTIONS", "-fsanitize=address,undefined",
+          "-Werror", "-D_GLIBCXX_ASSERTIONS", "-fsanitize=address,undefined,float-cast-overflow",
           "-fno-sanitize-recover=all"]
 INCLUDE = [f"-I{ROOT / 'firmware/core/include'}", f"-I{ROOT / 'firmware/tests'}"]
 # A whole device is set up for each input: about 40 a second, records 10,000.
-SLOW = ("meshcore-people", "meshtastic-device", "meshcore-device")
+SLOW = ("meshcore-people", "meshtastic-device", "meshcore-device", "web-answers",
+        "routes")
 
 
 def build(folder, compiler):
@@ -35,7 +36,7 @@ def build(folder, compiler):
     for words in ([*CHECKS, "-c", SOURCES / "engine.cpp", "-o", engine],
                   [*CHECKS, "-fsanitize-coverage=trace-pc", *INCLUDE, "-c",
                    SOURCES / "targets.cpp", "-o", targets],
-                  ["-fsanitize=address,undefined", engine, targets, "-o", program]):
+                  ["-fsanitize=address,undefined,float-cast-overflow", engine, targets, "-o", program]):
         subprocess.run([compiler, *map(str, words)], check=True, timeout=1200)
     return program
 

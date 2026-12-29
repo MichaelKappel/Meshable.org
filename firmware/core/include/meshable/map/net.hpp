@@ -50,8 +50,9 @@ public:
 
     // To and from a device nearby, whoever of the two has the network.
     virtual Lanes& nearby() noexcept = 0;
-    // To the website, encrypted, over a network that leads there.
-    virtual Lanes& site() noexcept = 0;
+    // To a website, encrypted, over a network that leads there. `host`: a name
+    // that stays where it is.
+    virtual Lanes& site(const char* host) noexcept = 0;
 
 protected:
     ~Net() = default;

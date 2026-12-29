@@ -11,6 +11,8 @@ Design records of what runs on the devices today:
 - [Check this device](architecture/device-check.md#implemented-contract)
 - [Places, sharing and maps](architecture/places-and-maps.md#implemented-contract)
 - [Passing maps on](architecture/passing-maps-on.md#implemented-contract)
+- [Streets on the device](architecture/streets-on-the-device.md#implemented-contract)
+- [The way back](architecture/way-back.md#implemented-contract)
 - [Three reports on GPS, maps and sharing](research/places-reports-intake.md#finding-dispositions)
 - [Bluetooth contacts](architecture/bluetooth-contacts.md#implemented-contract)
 - [Meshtastic LoRa, setup and join tags](architecture/meshtastic-lora-and-join.md#implemented-contract)

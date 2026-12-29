@@ -12,6 +12,8 @@
 #include "meshable/ui/render.hpp"
 #include "meshable/version.hpp"
 #include "png.hpp"
+#include "street_service.hpp"
+#include "walker.hpp"
 #include "town_map.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -105,6 +107,9 @@ struct Dev {
     map::Viewer maps;
     sim::MapCard card;
     std::optional<clocks::Fix> sky;
+    // Where its owner walks (v0.1.260).
+    std::unique_ptr<places::Way> way = std::make_unique<places::Way>();
+    std::unique_ptr<places::WayKeeper> ways = std::make_unique<places::WayKeeper>();
     Dev(sim::Air& air, LoraAir& lair, std::uint8_t last, Model m, KeyLabels keys)
         : d(air, last, m, keys), check(d.app, m == Model::pager ? "T-LoRa Pager" : "T-Deck Plus", ""), model(m) {
         radio.air = &lair;
@@ -118,9 +123,13 @@ struct Dev {
         clock.restore({{-360, clocks::Summer::america}, true, false, m == Model::tdeck_plus});
         d.app.attach_clock(&clock);
         d.app.attach_places(&maps);
-        card.files["MESHABLE/MAPS/town.pmtiles"] =
-            town_map::bytes(m == Model::pager ? town_map::dark : town_map::light);
+        static const auto streets = town::streets(16);  // drawn by the device (v0.1.259)
+        card.files["MESHABLE/MAPS/Ferrybank.pmtiles"] = streets;
+        maps.light(m == Model::tdeck_plus);
         maps.card_in();
+        ways->attach(way.get());
+        ways->card_in();
+        d.app.attach_ways(ways.get());
         // The rows each device adds to the list (v0.1.246: Sound).
         d.app.set_extra(m == Model::pager ? "Device tools" : "Notes (RAM only)");
         d.app.set_sound(App::Sound::ready, 60);
@@ -137,6 +146,10 @@ struct Dev {
         while (maps.take()) {
             maps.work(card);
             maps.done();
+        }
+        if (ways->take(d.now)) {
+            ways->work(card);
+            ways->done();
         }
         check.step(
             d.now,
@@ -684,19 +697,24 @@ struct MapDev : Dev {
     sim::MemoryStore own;
     MapDev(sim::Air& air, LoraAir& lair, sim::Street& street, std::uint8_t last, Model m, KeyLabels keys)
         : Dev(air, lair, last, m, keys), net(street) {
-        pass.mover.attach(&net, &pass.share);
+        pass.mover.attach(&net, &pass.share, &pass.streets);
         pass.share.card_in();
+        pass.streets.card_in();
         d.app.attach_passing(&pass, &own);
     }
-    void work(int rounds, sim::Website* web = nullptr) {
+    void work(int rounds, sim::Website* web = nullptr, sim::StreetService* streets = nullptr) {
         for (int i = 0; i < rounds; ++i) {
             tick(20);
             net.tick();
             if (pass.share.take(d.now)) {
                 pass.share.work(card);
                 pass.share.done();
+            } else if (pass.streets.take(d.now)) {
+                pass.streets.work(card);
+                pass.streets.done();
             }
             if (web) web->step();
+            if (streets) streets->step();
         }
     }
 };
@@ -805,7 +823,210 @@ void maps_tour(Model model, KeyLabels keys) {
     shot(a, "95-map-copied");
 }
 
+// v0.1.259: what is missing around the owner, a friend and a meeting point, loaded
+// with one press; then the streets, drawn by the device.
+void streets_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    sim::Street street;
+    sim::Website web;
+    sim::StreetService service;
+    street.website = &web.air;
+    street.streets = &service.air;
+    street.routers = {{"Garden house", "tomatoes 12"}, {"Bakery", "", true}};
+    web.air.room = service.air.room = 1u << 20;
+    auto large = town_map::bytes(town_map::dark);
+    large.resize(4600000);
+    web.maps.push_back({"North America", large});
+    MapDev a(air, lair, street, 0xa5, model, keys);
+    Dev b(air, lair, 0xa6, model, keys);
+    a.card.files.clear();
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    const auto at = [](double lat, double lon) {
+        clocks::Fix f{};
+        f.at = {static_cast<std::int32_t>(lat * 1e7), static_cast<std::int32_t>(lon * 1e7)};
+        f.about_m = 8;
+        f.satellites = 9;
+        return f;
+    };
+    a.sky = at(44.4329, -89.1179);
+    b.sky = at(44.1210, -89.1500);
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 5; ++i)
+            for (Dev* x : {static_cast<Dev*>(&a), &b}) x->tick(200);
+    };
+    run(60);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("My network") || !a.d.choose("People nearby") || !a.d.choose("Alex")) return;
+    b.d.app.show();
+    b.tick();
+    if (!b.d.choose("My network") || !b.d.choose("People nearby") || !b.d.choose("Sam") || !b.d.choose("Places") ||
+        !b.d.choose("Share my place with them") || !b.d.choose("Exactly") || !b.d.choose("Once"))
+        return;
+    run(20);
+    for (int i = 0; i < 8; ++i) a.key(Key::back);
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("Places and map")) return;
+    run(5);
+    shot(a, "97-places-missing");
+    if (!a.d.choose("Load missing maps")) return;
+    shot(a, "98-missing");
+    if (!a.d.choose("Load them now")) return;
+    a.work(20, &web, &service);
+    if (!a.d.choose("Garden house")) return;
+    a.type("tomatoes 12");
+    a.key(Key::select);
+    for (int i = 0; i < 20000 && a.pass.mover.streets().at < 250; ++i) a.work(1, &web, &service);
+    shot(a, "99-streets-coming");
+    for (int i = 0; i < 20000 && a.pass.mover.busy(); ++i) a.work(1, &web, &service);
+    shot(a, "100-streets-came");
+    if (!a.d.choose("Done")) return;
+    run(4);
+    shot(a, "101-maps-all");
+    a.key(Key::back);
+    if (!a.d.choose("Map")) return;
+    run(3);
+    a.key(Key::character, 'i');
+    run(3);
+    shot(a, "102-streets");
+    a.key(Key::character, 'b');
+    run(3);
+    shot(a, "103-streets-other-look");
+    a.key(Key::character, 'i');
+    run(3);
+    shot(a, "104-streets-near");
+    a.key(Key::character, 'b');
+    for (int i = 0; i < 6; ++i) a.key(Key::character, 'o');
+    a.d.app.map_pan(-900, 200);
+    run(8);
+    shot(a, "105-load-here");
+}
+
+// v0.1.260: somebody without a map asks for one, and gets it with a press in each chat.
+void asking_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    sim::Street street;
+    MapDev a(air, lair, street, 0xa8, model, keys), b(air, lair, street, 0xa9, model, keys);
+    const auto town = town_map::bytes(town_map::dark);
+    a.card.files.clear();
+    b.card.files.clear();
+    for (const char* name : {"Lake and hills", "Europe", "North America"})
+        a.card.files[std::string("MESHABLE/MAPS/") + name + ".pmtiles"] = town;
+    a.card.files["MESHABLE/MAPS/North America.pmtiles"].resize(18400000);
+    setup(a, "Sam", false);
+    setup(b, "Alex", false);
+    const auto run = [&](int seconds) {
+        for (int i = 0; i < seconds * 5; ++i)
+            for (MapDev* x : {&a, &b}) x->tick(200);
+    };
+    const auto home = [](Dev& x) {
+        for (int i = 0; i < 12; ++i) x.key(Key::back);
+        x.d.app.show();
+        x.tick();
+    };
+    run(60);
+    for (MapDev* x : {&a, &b}) {
+        home(*x);
+        if (!x->d.choose("My network") || !x->d.choose("People nearby") || !x->d.choose(x == &a ? "Alex" : "Sam"))
+            return;
+        home(*x);
+    }
+    if (!b.d.choose("Places")) return;
+    run(2);
+    if (!b.d.choose("Load missing maps") || !b.d.choose("Ask a contact")) return;
+    shot(b, "116-map-ask");
+    if (!b.d.choose("Sam")) return;
+    run(20);
+    const auto chat = [&](MapDev& x, const char* who) {
+        home(x);
+        if (x.d.choose(who) && x.d.app.view() == App::View::contact) (void)x.d.choose("Message");
+        x.tick();
+    };
+    chat(a, "Alex");
+    shot(a, "117-map-asked");
+    a.key(Key::select);
+    run(3);
+    shot(a, "118-map-for-them");
+    a.key(Key::select);
+    for (int i = 0; i < 400 && a.pass.mover.stage() != map::Mover::Stage::open; ++i) {
+        a.work(5);
+        b.work(5);
+    }
+    chat(b, "Sam");
+    shot(b, "119-map-given");
+}
+
 // The big picture from the website, as it comes with this source.
+// Tracking the own route through the invented town, and the way back (v0.1.260).
+void route_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0xa7, model, keys);
+    setup(a, "Sam", false);
+    // Along its streets: a tile of step 14 is 1,747 m wide there.
+    sim::Walker who;
+    who.from = town::middle;
+    who.noise = 1.5;
+    const auto corners = [&](std::vector<std::pair<double, double>> at) {
+        who.way.clear();
+        for (const auto& [x, y] : at) who.way.push_back({y * -1747, x * 1747});
+        who.at_m = 0;
+    };
+    const std::vector<std::pair<double, double>> out = {
+        {0.474, 0.15}, {0.47, -0.35}, {0.316, -0.347}, {0.313, -0.656}, {-0.153, -0.645}, {-0.152, -0.49}, {-0.62, -0.478}};
+    corners(out);
+    const auto walk = [&](int seconds, double moving = 1) {
+        for (int i = 0; i < seconds; ++i) {
+            a.sky = who.step(moving);
+            for (int k = 0; k < 5; ++k) a.tick(200);
+        }
+    };
+    a.d.app.show();
+    a.tick();
+    if (!a.d.choose("Places and map")) return;
+    walk(3, 0);
+    shot(a, "106-places-route");
+    if (!a.d.choose("Track my route")) return;
+    walk(2, 0);
+    shot(a, "107-route-begins");
+    while (!who.there()) walk(1);
+    shot(a, "108-route-tracked");
+    if (!a.d.choose("Show it on the map")) return;
+    a.key(Key::character, 'o');
+    walk(3, 0);
+    shot(a, "109-route-map");
+    a.key(Key::character, 't');
+    if (!a.d.choose("Take me back")) return;
+    corners({out.rbegin(), out.rend()});
+    walk(150);
+    shot(a, "110-route-back");
+    walk(230);
+    if (!a.d.choose("Show it on the map")) return;
+    a.key(Key::character, 'i');
+    walk(4);
+    shot(a, "111-route-back-map");
+    // Past the corner instead of round it.
+    corners({{-0.153, -0.62}, {-0.153, -0.645}, {-0.155, -0.72}});
+    while (!who.there()) walk(1);
+    shot(a, "112-route-astray-map");
+    a.key(Key::character, 't');
+    shot(a, "113-route-astray");
+    corners({{-0.155, -0.72}, {-0.153, -0.645}, {0.313, -0.656}, {0.316, -0.347}, {0.47, -0.35}, {0.474, 0.15}});
+    while (!who.there()) walk(1);
+    walk(6, 0);
+    shot(a, "114-route-home");
+    if (!a.d.choose("Start a new route")) return;
+    walk(30);
+    corners({{0.474, 0.15}, {0.47, 0.05}});
+    walk(60);
+    if (!a.d.choose("Stop tracking") || !a.d.choose("Older routes")) return;
+    walk(2, 0);
+    shot(a, "115-routes-older");
+}
 void continent_tour(Model model, KeyLabels keys) {
     std::ifstream file(MESHABLE_CONTINENT, std::ios::binary);
     const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
@@ -1087,10 +1308,17 @@ int main(int argc, char** argv) {
     maps_tour(Model::tdeck_plus, deck_keys);
     continent_tour(Model::pager, pager_keys);
     continent_tour(Model::tdeck_plus, deck_keys);
+    streets_tour(Model::pager, pager_keys);
+    streets_tour(Model::tdeck_plus, deck_keys);
+    asking_tour(Model::pager, pager_keys);
+    asking_tour(Model::tdeck_plus, deck_keys);
+    route_tour(Model::pager, pager_keys);
+    route_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (194: the compact device tools
+    // Every scripted screen must have rendered (240: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
-    // the question about unreadable data, the join code, the time, the places and the maps).
-    return written.size() == 194 ? 0 : 1;
+    // the question about unreadable data, the join code, the time, the places, the maps, the
+    // streets, asking for a map and the way back).
+    return written.size() == 240 ? 0 : 1;
 }

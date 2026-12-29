@@ -2,11 +2,8 @@
 // off by itself, and whole devices that hand each other a map from their pages,
 // over Wi-Fi, over Bluetooth, and from the website.
 #include "check.hpp"
-#include "map_card.hpp"
-#include "net_sim.hpp"
-#include "phone_sim.hpp"
+#include "maps_sim.hpp"
 #include "town_map.hpp"
-#include <memory>
 
 using namespace meshable;
 using map::Mover;
@@ -14,69 +11,19 @@ using map::Net;
 using Bytes = std::vector<std::uint8_t>;
 using Stage = Mover::Stage;
 using Why = Mover::Why;
+using sim::Bare;
+using Device = sim::MapDevice;
+using sim::Maps;
+using sim::Pair;
 using sim::Website;
 
 namespace {
 constexpr const char* town_path = "MESHABLE/MAPS/Old town.pmtiles";
-const Bytes& town() {
+const Bytes& old_town() {
     static const Bytes b = town_map::bytes(town_map::dark);
     return b;
 }
 
-// What a device has for maps, and the card service that works for it.
-struct Maps {
-    sim::MapCard card;
-    map::Viewer viewer;
-    map::Passing pass;
-    sim::SimNet net;
-    explicit Maps(sim::Street& s) : net(s) {
-        pass.mover.attach(&net, &pass.share);
-        in();
-    }
-    void in() {
-        viewer.card_in();
-        pass.share.card_in();
-    }
-    void out() {
-        viewer.card_out();
-        pass.share.card_out();
-        pass.copy.card_out();
-    }
-    void work(std::uint64_t now) {
-        net.tick();
-        if (viewer.take()) {
-            viewer.work(card);
-            viewer.done();
-        } else if (pass.share.take(now)) {
-            pass.share.work(card);
-            pass.share.done();
-        }
-        CHECK(card.closed());
-    }
-    map::Shelf shelf() {
-        map::Shelf s;
-        viewer.changed();
-        for (int i = 0; i < 20; ++i)
-            if (viewer.take()) {
-                viewer.work(card);
-                viewer.done();
-            }
-        viewer.shelf(s);
-        return s;
-    }
-};
-// Without an app around it.
-struct Bare : Maps {
-    std::uint64_t now{1000};
-    bool free{true};
-    using Maps::Maps;
-    void step(std::uint64_t ms = 50) {
-        now += ms;
-        work(now);
-        pass.mover.service(now, free);
-    }
-    Mover& m() { return pass.mover; }
-};
 constexpr std::uint8_t dice[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
 void go(Bare& a, Bare& b, unsigned rounds, Stage until) {
     while (rounds-- && b.m().stage() != until) {
@@ -155,7 +102,7 @@ static void invitations() {
 static void by_key() {
     sim::Street street;
     Bare a(street), b(street);
-    a.card.files[town_path] = town();
+    a.card.files[town_path] = old_town();
     a.m().give(a.shelf(), false, dice);
     CHECK(!std::strcmp(a.m().network(), "Meshable ABCD") && std::strlen(a.m().key()) == 8);
     a.free = false;  // the invitation is on its way still
@@ -192,7 +139,7 @@ static void by_key() {
     CHECK(b.m().stage() == Stage::getting);
     go(a, b, 3000, Stage::done);
     REQUIRE(b.m().stage() == Stage::done);
-    CHECK(b.card.files[town_path] == town() && b.net.state() == Net::State::off);
+    CHECK(b.card.files[town_path] == old_town() && b.net.state() == Net::State::off);
     CHECK(!std::strcmp(b.m().report().name.data(), "Old town") && !b.m().busy());
     a.step();
     CHECK(a.m().report().given == 1 && a.m().stage() == Stage::open && a.m().busy());
@@ -276,7 +223,7 @@ static void from_the_website() {
     Website web;
     street.website = &web.air;
     street.routers = {{"Home", "sesame99"}, {"Hotel", "sesame99", false}};
-    web.maps = {{"Africa", town()}, {"North America", town()}};
+    web.maps = {{"Africa", old_town()}, {"North America", old_town()}};
     Bare b(street);
     const auto go = [&](unsigned rounds, Stage until) {
         while (rounds-- && b.m().stage() != until) {
@@ -290,7 +237,7 @@ static void from_the_website() {
     b.m().choose(1);
     go(3000, Stage::done);
     REQUIRE(b.m().stage() == Stage::done);
-    CHECK(b.card.files["MESHABLE/MAPS/North America.pmtiles"] == town() && !web.refused);
+    CHECK(b.card.files["MESHABLE/MAPS/North America.pmtiles"] == old_town() && !web.refused);
     // The line breaks now and then: it goes on where it was.
     const auto want = map::harmless("Africa");
     b.m().get("Home", "sesame99", true, &want);
@@ -301,7 +248,7 @@ static void from_the_website() {
         if (i % 7 == 0 && b.m().stage() == Stage::getting && i < 60) web.air.cut();
     }
     REQUIRE(b.m().stage() == Stage::done);
-    CHECK(b.card.files["MESHABLE/MAPS/Africa.pmtiles"] == town() && web.asked > 4);
+    CHECK(b.card.files["MESHABLE/MAPS/Africa.pmtiles"] == old_town() && web.asked > 4);
     // A network that leads nowhere.
     b.m().get("Hotel", "sesame99", true, nullptr);
     for (int i = 0; i < 4000 && b.m().stage() != Stage::failed; ++i)
@@ -310,52 +257,11 @@ static void from_the_website() {
 }
 
 // ---- whole devices -------------------------------------------------------------------
-namespace {
-struct Device {
-    sim::Phone& phone;
-    Maps maps;
-    contacts::Store& own;  // the device's own memory
-    Device(sim::Phone& p, sim::Street& s, contacts::Store& store) : phone(p), maps(s), own(store) {
-        attach();
-    }
-    void attach() {
-        phone.app->attach_places(&maps.viewer);
-        phone.app->attach_passing(&maps.pass, &own);
-    }
-    void tick(std::uint64_t ms) {
-        phone.tick(ms);
-        maps.work(phone.now);
-    }
-};
-struct Pair {
-    sim::Air air;
-    sim::Ether ether;
-    sim::Street street;
-    Website web;
-    sim::MemoryStore own_a, own_b;
-    sim::Phone a{air, ether, 0x10, contacts::Model::pager},
-        b{air, ether, 0x20, contacts::Model::tdeck_plus};
-    Device da{a, street, own_a}, db{b, street, own_b};
-    sim::LaneAir streams;
-    void go(std::uint64_t ms) {
-        for (std::uint64_t t = 0; t < ms; t += 20) {
-            da.tick(20);
-            db.tick(20);
-            web.step();
-        }
-    }
-    template <class F>
-    bool until(F done, std::uint64_t ms = 60000) {
-        for (std::uint64_t t = 0; t < ms && !done(); t += 100)
-            go(100);
-        return done();
-    }
-};
-}  // namespace
+namespace {}  // namespace
 
 static void hand_over(bool bluetooth, bool lora) {
     Pair p;
-    p.da.maps.card.files[town_path] = town();
+    p.da.maps.card.files[town_path] = old_town();
     p.da.maps.card.files["MESHABLE/IDENT0.DAT"] = {1, 2, 3};
     REQUIRE(sim::pair(p.a, p.b));
     if (bluetooth) p.a.link.streams = p.b.link.streams = &p.streams;
@@ -397,7 +303,7 @@ static void hand_over(bool bluetooth, bool lora) {
     REQUIRE(p.b.choose("Get Old town"));
     CHECK(p.b.shows("Getting a map"));
     REQUIRE(p.until([&] { return taker.stage() == Stage::done; }));
-    CHECK(p.db.maps.card.files[town_path] == town() && p.db.maps.card.files.size() == 1);
+    CHECK(p.db.maps.card.files[town_path] == old_town() && p.db.maps.card.files.size() == 1);
     CHECK(p.b.shows("It is on the card."));
     p.go(200);
     CHECK(giver.report().given == 1);
@@ -417,7 +323,7 @@ static void hand_over(bool bluetooth, bool lora) {
 
 static void typed_key_and_browser() {
     Pair p;
-    p.da.maps.card.files[town_path] = town();
+    p.da.maps.card.files[town_path] = old_town();
     for (auto* d : {&p.a, &p.b}) {
         sim::home(*d);
         REQUIRE(d->choose("Places") && d->choose("Maps on the card"));
@@ -442,7 +348,7 @@ static void typed_key_and_browser() {
     REQUIRE(p.until([&] { return p.b.shows("Which one?"); }));
     REQUIRE(p.b.choose("Old town"));
     REQUIRE(p.until([&] { return p.b.shows("It is on the card."); }));
-    CHECK(p.db.maps.card.files[town_path] == town() && p.own_b.blobs.empty());
+    CHECK(p.db.maps.card.files[town_path] == old_town() && p.own_b.blobs.empty());
     // The codes for a phone's camera, one after the other.
     REQUIRE(p.a.choose("Show it as a code"));
     CHECK(p.a.shows("1: join"));
@@ -454,10 +360,10 @@ static void typed_key_and_browser() {
     REQUIRE(p.a.choose("Phone or computer"));
     REQUIRE(p.until([&] { return giver.stage() == Stage::open; }));
     CHECK(p.a.shows("http://192.168.4.1") && giver.giving().size == 1);
-    p.da.maps.card.files["MESHABLE/MAPS/B.pmtiles"] = town();
+    p.da.maps.card.files["MESHABLE/MAPS/B.pmtiles"] = old_town();
     REQUIRE(p.a.choose("Stop"));
     // Removing takes two presses.
-    p.db.maps.card.files["MESHABLE/MAPS/B.pmtiles"] = town();
+    p.db.maps.card.files["MESHABLE/MAPS/B.pmtiles"] = old_town();
     p.b.key(contacts::Key::back);
     p.db.maps.viewer.changed();
     p.go(500);
@@ -473,7 +379,7 @@ static void continent_by_itself() {
     Pair p;
     p.street.website = &p.web.air;
     p.street.routers = {{"Home", "Sesame 99"}};
-    p.web.maps = {{"Europe", town()}, {"North America", town()}};
+    p.web.maps = {{"Europe", old_town()}, {"North America", old_town()}};
     p.b.provision(false);
     p.db.attach();
     sim::home(p.b);

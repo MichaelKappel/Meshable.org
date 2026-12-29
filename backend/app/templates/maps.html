@@ -4,12 +4,12 @@
       <p class="eyebrow">Meshable OS / Experimental</p>
       <h1>Maps for your device</h1>
       <p class="intro">With a map on its memory card, your Pager or T-Deck Plus shows where you are, where your people are, and the streets and paths between you. No phone and no internet on the way.</p>
-      <a href="#pass">From a friend’s device</a> · <a href="#world">Your continent</a> · <a href="#make">Your streets</a> · <a href="#card">The memory card</a> · <a href="#other">Maps you already have</a> · <a href="#private">Privacy and sources</a> · <a href="/docs/device#places">How places work on the device</a>
+      <a href="#pass">From a friend’s device</a> · <a href="#load">With one press</a> · <a href="#world">Your continent</a> · <a href="#make">Streets on a computer</a> · <a href="#card">The memory card</a> · <a href="#other">Maps you already have</a> · <a href="#private">Privacy and sources</a> · <a href="/docs/device#places">How places work on the device</a> · <a href="/docs/device#way-back">Find your way back</a>
     </div>
-    <figure class="screen-shot"><img src="/static/screen-deck-map.png" width="320" height="240" alt="The map on a T-Deck Plus: an invented town with a river, your own place as a ring, and the meeting point Old mill marked with its name." loading="lazy"><figcaption>The map on a T-Deck Plus. The town is invented.</figcaption></figure>
+    <figure class="screen-shot"><img src="/static/screen-deck-streets.png" width="320" height="240" alt="Streets on a T-Deck Plus: Main Street, Maple Street and Station Road with their names, houses, a main road in yellow, a park, and your own place as a ring." loading="lazy"><figcaption>Streets on a T-Deck Plus, drawn by the device. The town is invented.</figcaption></figure>
   </div>
   <section id="pass"><p class="eyebrow">01 / Quickest</p><h2>From one device to another</h2>
-    <p>Somebody near you has the map already? Then their device gives it to yours, without the internet and without this website. A town should take seconds.</p>
+    <p>Somebody near you has the map already? Then their device gives it to yours, without the internet and without this website. A town should take seconds. From v0.1.260 you can also <a href="/docs/device#ask-maps">ask a contact for a map</a> with a message; they answer it with two presses.</p>
     <p class="notice"><strong>New, and not yet tried on a real device.</strong> Tell us how it went: <a href="/support">Support</a>.</p>
     <div class="two">
       <div><h3>They have it</h3><ol>
@@ -26,15 +26,30 @@
     <p><strong>To or from a phone or computer.</strong> Choose <strong>Phone or computer</strong> on the same page of the device, scan the two codes it shows, and save the maps, or put new ones on the card, in your browser.</p>
     <p><strong>To another memory card.</strong> Choose the map and <strong>Copy to another card</strong>. The device reads it, asks for the other card, writes it, and asks for yours again. On a computer, <a href="#card">the tool below</a> does the same.</p>
   </section>
-  <section id="world"><p class="eyebrow">02 / To begin with</p><h2>Your continent</h2>
+  <section id="load"><p class="eyebrow">02 / By itself</p><h2>Everything you are missing, with one press</h2>
+    <p>From v0.1.259 your device knows which maps you need: your continent, and the streets around you and around the people who show you their place. It asks once, then loads them all over your own Wi-Fi. No computer needed.</p>
+    <p class="notice"><strong>New, and not yet tried on a real device.</strong> Tell us how it went: <a href="/support">Support</a>.</p>
+    <div class="two">
+      <div><ol>
+        <li>Put a memory card into the device, and open <strong>Places and map</strong> once under the open sky, so that it knows where you are.</li>
+        <li>Near your Wi-Fi, choose <strong>Load missing maps</strong>. The page lists what is missing. If nothing is, the row is not there.</li>
+        <li><strong>Load them now</strong>. The first time you choose your Wi-Fi and type its password. You can leave the page; it goes on, and says when it is done.</li>
+      </ol>
+      <p><strong>Somewhere else?</strong> Move the map there and press <kbd>L</kbd>: that loads the streets around the middle of the map. Good for a trip.</p></div>
+      <figure class="screen-shot"><img src="/static/screen-pager-map-missing.png" width="480" height="222" alt="Pager page Missing maps: Load them now; Ask a contact; From a device nearby; North America, Streets around you, Streets around Alex." loading="lazy"><figcaption>What is missing, before anything is loaded</figcaption></figure>
+    </div>
+    <p>Around each place come about 12 miles or 20 km: streets and paths with their names, houses, water and parks. Close up, dots mark hospitals, police, drinking water, shelters, fuel and stations. The file gets the name of the town and can be <a href="#pass">given to others</a> whose device has v0.1.259 or later. The city of Utrecht took 5 MB in our test.</p>
+    <p>The device draws these maps itself. So lines and names stay sharp however close you go, and <kbd>B</kbd> changes between bright, for daylight, and dark, for the evening.</p>
+  </section>
+  <section id="world"><p class="eyebrow">03 / To begin with</p><h2>Your continent</h2>
     <p>The big picture, so that your device always shows something: countries, states, rivers, main roads, railways, thousands of towns, and landmarks such as mountain peaks, airports and the national parks of the United States. The finest step shows about 150 miles across the screen. Everyone else’s continent is in it, too, from farther away.</p>
-    <p><strong>On the device:</strong> <strong>Get a map</strong>, <strong>meshable.org</strong>, choose your Wi-Fi and type its password once. Your continent then comes by itself, and goes on where it stopped if the line breaks.</p>
+    <p><strong>On the device:</strong> it comes <a href="#load">with the missing maps</a>. For another one choose <strong>Maps on the card</strong>, <strong>Get a map</strong>, <strong>meshable.org</strong>. If the line breaks, it goes on where it stopped.</p>
     <p><strong>On a computer:</strong> save it here. If you have chosen your card <a href="#card">below</a>, it goes straight onto it.</p>
     <!-- CONTINENTS -->
     <figure class="screen-shot"><img src="/static/screen-pager-map-continent.png" width="480" height="222" alt="The map of North America around Chicago on a Pager: Lake Michigan, main roads in orange and yellow, and the names of towns." loading="lazy"><figcaption>North America on a Pager, near Chicago.</figcaption></figure>
   </section>
-  <section id="make"><p class="eyebrow">03 / In detail</p><h2>Your streets and paths</h2>
-    <p>Your browser draws the map in the few clear colours a small screen needs, and saves it as one file.</p>
+  <section id="make"><p class="eyebrow">04 / Without Wi-Fi on the device</p><h2>Streets, made on a computer</h2>
+    <p>For a device that has no Wi-Fi within reach, or an older version. Your browser draws the map in the few clear colours a small screen needs, and saves it as one file.</p>
     <p id="map-first"><button id="map-open" class="action" type="button">Show the map</button> <span class="small">This asks OpenFreeMap, a free map service, for the map. Nothing is asked before.</span></p>
     <div id="map-tools" hidden>
       <div class="map-frame">
@@ -56,7 +71,7 @@
     <noscript><p class="notice">Making a map needs JavaScript. A map card made for Meshtastic works, too: see <a href="#other">maps you already have</a>.</p></noscript>
     <p class="small">For a longer trip make several maps and put them all on the card. The device uses whichever has the place you look at.</p>
   </section>
-  <section id="card"><p class="eyebrow">04 / On your computer</p><h2>The memory card</h2>
+  <section id="card"><p class="eyebrow">05 / On your computer</p><h2>The memory card</h2>
     <p>Any microSD card up to 32 GB, as it comes (FAT32). It can be the card your <a href="/portable-profiles">Meshable identity</a> is on: this page looks at nothing but the maps.</p>
     <div id="card-tools">
       <p><button id="card-pick" class="action" type="button">Choose the card</button> <span id="card-chosen" class="small">Put it into your computer, press this, and choose the card itself in the window that opens.</span></p>
@@ -71,22 +86,23 @@
       <li>Copy the map file into <code>MESHABLE/MAPS</code>. Its name does not matter, only the ending <code>.pmtiles</code>.</li>
       <li>Eject the card on the computer, put it into the device, and choose <strong>Places and map</strong>, then <strong>Map</strong>.</li>
     </ol></details>
-    <p>To have more room, delete maps on the device or on your computer. Up to eight can be on a card.</p>
+    <p>To have more room, delete maps on the device or on your computer. Up to 24 can be on a card, eight before v0.1.259.</p>
   </section>
-  <section id="other"><p class="eyebrow">05 / Other sources</p><h2>Maps you already have</h2>
+  <section id="other"><p class="eyebrow">06 / Other sources</p><h2>Maps you already have</h2>
     <div class="table-scroll"><table><thead><tr><th scope="col">On the card</th><th scope="col">Made for</th></tr></thead><tbody>
       <tr><td><code>maps/STYLE/12/1050/1522.png</code></td><td>Meshtastic’s own screens (loose tiles)</td></tr>
       <tr><td><code>maps/STYLE/NAME.pmtiles</code></td><td>Meshtastic’s own screens (one file)</td></tr>
       <tr><td><code>tiles/12/1050/1522.png</code></td><td>MeshCore on a T-Deck</td></tr>
-      <tr><td><code>MESHABLE/MAPS/NAME.pmtiles</code></td><td>Meshable, from this page</td></tr>
+      <tr><td><code>MESHABLE/MAPS/NAME.pmtiles</code></td><td>Meshable: from this page, or loaded by the device</td></tr>
     </tbody></table></div>
-    <p>All of these work, also side by side. The tiles must be PNG pictures of 256 × 256 pixels. A PMTiles file with vector data, or with JPEG or WebP pictures, cannot be shown; the device then says so.</p>
+    <p>All of these work, also side by side. Pictures must be PNG tiles of 256 × 256 pixels. From v0.1.259 a PMTiles file may also hold vector tiles in the OpenMapTiles layout, compressed with gzip; <a href="https://github.com/onthegomap/planetiler">Planetiler</a> makes such files from OpenStreetMap data. JPEG and WebP pictures and other layouts cannot be shown; the device then says so.</p>
     <p class="notice"><strong>Please do not copy tiles from openstreetmap.org.</strong> Its map data is free, but its picture server is not meant for offline use, and its <a href="https://operations.osmfoundation.org/policies/tiles/">rules</a> say so. This page does not use it.</p>
   </section>
-  <section id="private"><p class="eyebrow">06 / Good to know</p><h2>Privacy and sources</h2>
+  <section id="private"><p class="eyebrow">07 / Good to know</p><h2>Privacy and sources</h2>
     <p><strong>What others see.</strong> Your browser gets the map data straight from OpenFreeMap. That service sees your internet address and which area you ask for, as with any map on the web. This website sees neither, and gets nothing of your map. “Where I am” stays in your browser.</p>
+    <p><strong>When your device loads streets,</strong> it asks OpenFreeMap itself, after you pressed <strong>Load them now</strong>. That service then sees your internet address and the squares it is asked for, about 12 miles wide: around you, and around the people whose place you know. It gets no names and no exact place. If you do not want that, take the maps <a href="#pass">from a friend’s device</a>.</p>
     <p><strong>When your device asks this website for a continent,</strong> we see what any website sees: its internet address, the time and which file. Not where you are, not your name, not your Wi-Fi password: that stays in the device. Maps that pass between devices pass nobody else.</p>
-    <p><strong>Where the maps come from.</strong> The continents are made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>, free map data in the public domain. Its borders follow who holds the land today, which is not always who claims it. For streets and paths: map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, free to use under the Open Database License. Layout by <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, served by <a href="https://openfreemap.org/tos/">OpenFreeMap</a>, whose terms allow apps to save areas for offline use: up to 3,000 pieces and 50 MB each time, started by you. This page keeps to that.</p>
+    <p><strong>Where the maps come from.</strong> The continents are made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>, free map data in the public domain. Its borders follow who holds the land today, which is not always who claims it. For streets and paths: map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, free to use under the Open Database License. Layout by <a href="https://www.openmaptiles.org/">OpenMapTiles</a>, served by <a href="https://openfreemap.org/tos/">OpenFreeMap</a>, whose terms allow apps to save areas for offline use: up to 3,000 pieces and 50 MB each time, started by you. This page and the device keep to that. If more is missing, the device says so, and you press once more.</p>
     <p><strong>How right it is.</strong> The map is as good as its volunteers made it, and as old as the day you saved it. Do not trust your safety to it alone.</p>
   </section>
   <script src="/static/map-tiles.js" defer></script><script src="/static/card-maps.js" defer></script><script src="/static/map-maker.js" defer></script>

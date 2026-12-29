@@ -242,9 +242,9 @@ static void cards_in_trouble() {
         Shelf s;
         s.size = 1;
         std::snprintf(s.at[0].path, sizeof s.at[0].path, "%s", town_path);
-        for (const bool vector : {false, true}) {
+        for (const bool other : {false, true}) {
             a.card.files[town_path] = town();
-            a.card.files[town_path][vector ? 99 : 0] = 1;
+            a.card.files[town_path][other ? 99 : 0] = 3;  // JPEG pictures, or no map
             s.at[0].bytes = static_cast<std::uint32_t>(town().size());
             a.share.give(out, s, false);
             b.share.fetch(in, {0, s.at[0].bytes, harmless("Old town")});

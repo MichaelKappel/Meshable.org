@@ -9,7 +9,9 @@
 #include "meshable/contacts/identity_store.hpp"
 #include "meshable/contacts/startup.hpp"
 #include "meshable/contacts/touch.hpp"
+#include "meshable/map/street_loader.hpp"
 #include "meshable/map/viewer.hpp"
+#include "meshable/place/way_file.hpp"
 #include "meshable/ui/render.hpp"
 
 using namespace meshable;
@@ -58,6 +60,15 @@ void task_share(map::Share& share, map::Files& files) {
 }
 void task_copy(map::Copy& copy, map::Files& files) {
     copy.work(files);
+}
+void main_ways(places::WayKeeper& ways, std::uint64_t now) {
+    if (ways.take(now)) ways.done();
+}
+void task_ways(places::WayKeeper& ways, map::Files& files) {
+    ways.work(files);
+}
+void task_streets(map::StreetLoader& streets, map::Files& files) {
+    streets.work(files);
 }
 void main_clock(clocks::Keeper& keeper, std::uint64_t now) {
     keeper.start(now);

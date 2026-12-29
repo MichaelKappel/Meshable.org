@@ -44,6 +44,13 @@ public:
         return at < n ? raw(in + at, n - at, out, capacity) : 0;
     }
 
+    // How many bytes it says it holds; 0: it is not packed like that.
+    static std::size_t gzip_size(const std::uint8_t* in, std::size_t n) noexcept {
+        if (n < 18 || in[0] != 0x1f || in[1] != 0x8b) return 0;
+        const std::uint8_t* t = in + n - 4;
+        return t[0] | std::size_t{t[1]} << 8 | std::size_t{t[2]} << 16 | std::size_t{t[3]} << 24;
+    }
+
 private:
     static constexpr unsigned longest = 15;
     // Codes by length, as the format defines them, and a table for the short
@@ -213,6 +220,9 @@ private:
         return l[256] && words_.make(l, words, true) &&
                distances_.make(l + words, distances, true) && packed();
     }
+    // The long part: everything it touches is kept in variables of its own, which
+    // stay in registers (v0.1.259: three times as fast; street data has ten times
+    // the bytes of a picture).
     bool packed() noexcept {
         constexpr std::uint16_t length[29] = {3,  4,  5,  6,   7,   8,   9,   10,  11, 13,
                                               15, 17, 19, 23,  27,  31,  35,  43,  51, 59,
@@ -222,25 +232,103 @@ private:
         constexpr std::uint16_t back[30] = {
             1,   2,   3,   4,   5,   7,    9,    13,   17,   25,   33,   49,   65,    97,    129,
             193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+        constexpr std::uint32_t quick_mask = (1u << quick_bits) - 1;
+        const std::uint8_t* in = in_;
+        const std::uint8_t* const end = end_;
+        std::uint8_t *out = out_ + used_, *const full = out_ + cap_;
+        std::uint32_t bits = bits_;
+        unsigned have = have_;
+        const std::uint16_t* const quick = words_.quick.data();
+        const auto more = [&]() noexcept {
+            while (have <= 24 && in < end) {
+                bits |= std::uint32_t{*in++} << have;
+                have += 8;
+            }
+        };
+        const auto drop = [&](unsigned n) noexcept {
+            bits >>= n;
+            have -= n;
+        };
+        // For the few codes that are longer than the table's.
+        const auto slowly = [&](const auto& codes, unsigned& v) noexcept {
+            unsigned code = 0, first = 0, index = 0;
+            for (unsigned l = 1; l <= longest && l <= have; ++l) {
+                code |= bits >> (l - 1) & 1u;
+                const unsigned n = codes.count[l];
+                if (code < first + n) {
+                    drop(l);
+                    v = codes.symbol[index + code - first];
+                    return true;
+                }
+                index += n;
+                first = (first + n) << 1;
+                code <<= 1;
+            }
+            return false;
+        };
         for (;;) {
-            unsigned s = 0, more = 0;
-            if (!symbol(words_, s)) return false;
+            more();
+            unsigned s = 0;
+            unsigned q = quick[bits & quick_mask];
+            // Single bytes, as long as what was taken in suffices for the next one.
+            while (q && q < 256u << 4 && (q & 15) <= have) {
+                if (out == full) return false;
+                *out++ = static_cast<std::uint8_t>(q >> 4);
+                drop(q & 15);
+                if (have < longest) more();
+                q = quick[bits & quick_mask];
+            }
+            if (q) {
+                if ((q & 15) > have) return false;
+                drop(q & 15);
+                s = q >> 4;
+            } else if (!slowly(words_, s)) {
+                return false;
+            }
             if (s < 256) {
-                if (used_ == cap_) return false;
-                out_[used_++] = static_cast<std::uint8_t>(s);
+                if (out == full) return false;
+                *out++ = static_cast<std::uint8_t>(s);
                 continue;
             }
-            if (s == 256) return true;
+            if (s == 256) break;
             s -= 257;
-            if (s >= 29 || !take(length_bits[s], more)) return false;
-            std::size_t n = length[s] + more;
-            if (!symbol(distances_, s) || s >= 30 || !take(s < 2 ? 0 : s / 2 - 1, more))
+            if (s >= 29) return false;
+            more();
+            unsigned extra = length_bits[s];
+            if (extra > have) return false;
+            std::size_t n = length[s] + (bits & ((1u << extra) - 1));
+            drop(extra);
+            q = distances_.quick[bits & quick_mask];
+            if (q) {
+                if ((q & 15) > have) return false;
+                drop(q & 15);
+                s = q >> 4;
+            } else if (!slowly(distances_, s)) {
                 return false;
-            const std::size_t d = back[s] + more;
-            if (d > used_ || n > cap_ - used_) return false;
-            for (const std::uint8_t* from = out_ + used_ - d; n; --n)
-                out_[used_++] = *from++;
+            }
+            if (s >= 30) return false;
+            more();
+            extra = s < 2 ? 0 : s / 2 - 1;
+            if (extra > have) return false;
+            const std::size_t d = back[s] + (bits & ((1u << extra) - 1));
+            drop(extra);
+            if (d > static_cast<std::size_t>(out - out_) ||
+                n > static_cast<std::size_t>(full - out))
+                return false;
+            const std::uint8_t* from = out - d;
+            if (d >= n) {
+                std::memcpy(out, from, n);
+                out += n;
+            } else {
+                for (; n; --n)
+                    *out++ = *from++;
+            }
         }
+        in_ = in;
+        bits_ = bits;
+        have_ = have;
+        used_ = static_cast<std::size_t>(out - out_);
+        return true;
     }
 
     const std::uint8_t *in_, *end_;
