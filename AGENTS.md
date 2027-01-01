@@ -1,6 +1,6 @@
 # Meshable OS agent entry
 
-Meshable OS is firmware for the LILYGO T-LoRa Pager and T-Deck Plus, with the website https://meshable.org that builds it and installs it over USB. This is the single project root for people and agents. Nested AGENTS.md files, where present, add rules for their folder.
+Meshable OS is firmware for the LILYGO T-LoRa Pager and T-Deck Plus, and for the SenseCAP T1000-E as their tracker, with the website https://meshable.org that builds it and installs it over USB. This is the single project root for people and agents. Nested AGENTS.md files, where present, add rules for their folder.
 
 ## Start here
 

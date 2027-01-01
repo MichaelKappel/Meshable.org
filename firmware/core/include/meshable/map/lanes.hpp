@@ -10,8 +10,12 @@ namespace meshable::map {
 
 class Lanes {
 public:
+#ifdef MESHABLE_ONE_LANE  // a tracker: Bluetooth only
+    static constexpr unsigned most = 1;
+#else
     // A browser opens several at once and leaves some of them quiet.
     static constexpr unsigned most = 4;
+#endif
 
     // Before every round of work: lets waiting visitors in.
     virtual void attend() noexcept = 0;

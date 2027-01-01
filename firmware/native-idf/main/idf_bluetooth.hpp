@@ -36,6 +36,12 @@ public:
     map::Lanes* lanes(const contacts::Address& peer, bool give) noexcept override;
     void end_lanes() noexcept override;
     bool random(std::uint8_t* out, std::size_t size) noexcept override;
+    int nearness(const contacts::Address& peer) noexcept override;
+
+private:
+    bool seek(const contacts::Address& peer) noexcept;
+    contacts::Address seeking_{};
+    std::uint32_t seeking_at_{};
 };
 
 }  // namespace meshable::native_bt

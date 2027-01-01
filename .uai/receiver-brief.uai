@@ -4,7 +4,7 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [operations](operations.uai), [risk-register](risk-register.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Source and diagnostic 0.1.262; portal 0.1.262. Read before you change:
+Source and diagnostic 0.1.267; portal 0.1.267. Read before you change:
 
 | Part | Record |
 | --- | --- |
@@ -14,9 +14,13 @@ Source and diagnostic 0.1.262; portal 0.1.262. Read before you change:
 | Meshtastic, LoRa drivers, setup, NFC, join links | [LoRa and join](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#implemented-contract) |
 | MeshCore, crypto worker | [MeshCore](../docs/long-term-memory/architecture/meshcore.md#files) |
 | Radio pins, TCXO, RF switch | [variant reports](../docs/long-term-memory/research/variant-reports-intake.md#claim-dispositions); report V01 has the LR1121 switch table wrong |
+| Places, maps, paths | [places](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract), [streets](../docs/long-term-memory/architecture/streets-on-the-device.md#implemented-contract), [passing maps on](../docs/long-term-memory/architecture/passing-maps-on.md#implemented-contract), [way back](../docs/long-term-memory/architecture/way-back.md#implemented-contract), [shared paths](../docs/long-term-memory/architecture/sharing-paths.md#implemented-contract) |
+| The T1000-E and its program | [trackers](../docs/long-term-memory/architecture/trackers.md#implemented-contract) |
+| The Pager's Device tools (from before v200) | [their rules](../docs/long-term-memory/architecture/device-tools-contracts.md#implemented-contract) |
 | SD cards and identities | [SD identities](../docs/long-term-memory/architecture/sd-first-state.md#sd-card-identities) |
 | Start-up, restarts, stack, keyboard light, settings | [native runtime](../docs/long-term-memory/architecture/native-pager-runtime.md#start-up-restarts-and-the-keyboard-light-v01245) |
-| Charging, power, input, fault handling | [code quality review](../docs/long-term-memory/reports/code-quality-review.md#3-findings), [charge policy](decisions.uai#current-owner-approved-build-direction) |
+| Turning off, the buttons on the edge | [turning off](../docs/long-term-memory/architecture/native-pager-runtime.md#turning-off-and-the-buttons-v01267) |
+| Charging, power, input, fault handling | [the Pager's own program](../docs/long-term-memory/architecture/native-pager-runtime.md#implemented-contract), [code quality review](../docs/long-term-memory/reports/code-quality-review.md#3-findings), [charge policy](decisions.uai#current-owner-approved-build-direction) |
 | Website, installer, host build | [operations](operations.uai#established-root-deployment-and-firmware-path), [deployment guide](../backend/DEPLOY.md) |
 
 Then the [architecture](architecture.uai), [constraints](constraints.uai) and [risks](risk-register.uai) for that part, and the research sections routed to it ([routing](../docs/long-term-memory/research/distributed-research-map.md#coverage-registry)). Rules that hold everywhere: received bytes are untrusted, nothing slow runs in the screen loop, no replay of sent or uncertain messages, no automatic bridge, no formatting without a typed confirmation, and a claim about hardware needs an owner result.

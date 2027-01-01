@@ -1,0 +1,39 @@
+<article class="profiles map-page">
+  <div class="profile-intro">
+    <div>
+      <p class="eyebrow">Meshable OS / In your browser</p>
+      <h1>Open files from your devices</h1>
+      <p class="intro">Routes, maps and conversations, straight from the memory card of a Pager or T-Deck Plus, or from a <a href="/tracker">T1000-E tracker</a> on its cable. They are opened on this computer and sent nowhere.</p>
+    </div>
+  </div>
+  <section id="open"><h2>Choose them</h2>
+    <div id="files-drop" class="files-drop">
+      <p><button id="files-folder" class="action" type="button">Open a card or a tracker</button> <label class="button-like" for="files-pick">Open single files</label><input id="files-pick" class="hidden-input" type="file" multiple accept=".gpx,.pmtiles,.dat"><input id="files-all" class="hidden-input" type="file" webkitdirectory tabindex="-1" aria-hidden="true"></p>
+      <p class="small">Or drop files or a whole folder here. If your browser asks whether to “upload” the folder, it means: let this page read it. Nothing is uploaded.</p>
+    </div>
+    <p id="files-status" class="verified" role="status" aria-live="polite"></p>
+    <noscript><p class="notice">This page needs JavaScript, because your browser does all the work. Any map program opens the <code>.gpx</code> files, too.</p></noscript>
+  </section>
+  <div id="files-found" hidden>
+    <section id="files-map"><h2>On the map</h2>
+      <div class="map-frame">
+        <canvas id="files-view" width="640" height="420" tabindex="0" aria-label="Map with your routes. Move it with the arrow keys, change the scale with plus and minus."></canvas>
+        <div class="map-zoom"><button id="files-in" type="button" aria-label="Closer">+</button><button id="files-out" type="button" aria-label="Farther">−</button></div>
+      </div>
+      <p class="small"><span id="files-scale"></span> The white dot is where a route begins.</p>
+      <p id="files-when" hidden><label for="files-slide">Along the route</label> <input id="files-slide" type="range" min="0" max="1" value="1"> <output id="files-moment" for="files-slide"></output></p>
+    </section>
+    <section><h2>Routes</h2><ul id="files-routes" class="files-list"></ul><p id="files-no-routes">No routes in what you chose.</p></section>
+    <section><h2>Maps</h2><ul id="files-maps" class="files-list"></ul><p id="files-no-maps">No map yet, so routes are drawn on plain ground. Open a <code>.pmtiles</code> file from your card as well, or <a href="/maps">get one</a>: this page asks no map service, which would tell it where you were.</p></section>
+    <section id="files-chats" hidden><h2>Conversations</h2><p class="small">As they are on the card. Whoever holds the card can read them like this, so keep it like a key.</p><div id="files-talk"></div></section>
+  </div>
+  <section id="where"><h2>Where the files are</h2>
+    <dl class="files-where">
+      <dt>Pager and T-Deck Plus</dt><dd>On the memory card. Take it out and put it into your computer, with an adapter if it needs one. Routes are in <code>MESHABLE/ROUTES</code>, maps in <code>MESHABLE/MAPS</code>.</dd>
+      <dt>T1000-E tracker</dt><dd>Connect its cable. A drive named <code>MESHABLE</code> appears, with a <code>.GPX</code> file for each route. Its Bluetooth brings routes to your Pager or T-Deck Plus instead: see <a href="/tracker#routes">routes</a>.</dd>
+      <dt>Wi-Fi, without taking the card out</dt><dd>On the device: <strong>Places and map</strong>, <strong>My route</strong>, <strong>Give its file to someone near</strong>, <strong>Phone or computer</strong>. Save the file it offers, and open it here.</dd>
+    </dl>
+  </section>
+  <section id="private"><h2>What this page does with them</h2><p>It reads the files you choose, in your browser, and forgets them when you close the page. It writes nothing and sends nothing. From the identity on a card it reads the names of your contacts, to put them over your conversations; keys are not looked at. <a href="/privacy">Privacy</a></p></section>
+</article>
+<script src="/static/map-tiles.js" defer></script><script src="/static/device-files.js" defer></script>

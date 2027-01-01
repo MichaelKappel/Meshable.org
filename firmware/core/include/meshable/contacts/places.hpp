@@ -7,6 +7,7 @@
 #include "../place/finder.hpp"
 #include "card.hpp"
 #include "my_places.hpp"
+#include "paths.hpp"
 #include <algorithm>
 #include <array>
 
@@ -78,6 +79,9 @@ struct Share {
     std::uint64_t sent_at{}, retry{};
     places::Point sent{};
     std::uint32_t token{};
+    // With the way they walk (v0.1.263).
+    bool path{};
+    PathTelling telling{};
     bool used() const noexcept { return bits != 0; }
 };
 
@@ -130,8 +134,9 @@ public:
     }
     // The place is needed for one of them.
     bool running() const noexcept {
+        // A way that was walked is known without the receiver.
         for (const auto& s : shares_)
-            if (s.used() && !(s.once && s.sent_at)) return true;
+            if (s.used() && !(s.once && (s.sent_at || s.path))) return true;
         return false;
     }
     void service(std::uint64_t now) noexcept {
@@ -141,7 +146,7 @@ public:
     // The next one to tell about this place, or null. Afterwards call told().
     Share* due(places::Point here, std::uint64_t now, const MyPlaces& mine) noexcept {
         for (auto& s : shares_) {
-            if (!s.used() || now < s.retry) continue;
+            if (!s.used() || s.path || now < s.retry) continue;
             if (!s.sent_at) return &s;
             if (s.once || now - s.sent_at < (s.group ? group_gap_ms : gap_ms)) continue;
             const auto next = places::coarse(here, mine.told(here, s.bits));
@@ -170,10 +175,43 @@ public:
         if (s.once) s.until = now + done_ms;
     }
     void not_now(Share& s, std::uint64_t now) noexcept { s.retry = now + retry_ms; }
-    void answered(std::uint32_t token, bool ok) noexcept {
+    void answered(std::uint32_t token, bool ok, std::uint64_t now, bool near = false) noexcept {
         for (auto& s : shares_)
-            if (s.used() && s.token == token && s.state == Share::State::sent)
+            if (s.used() && s.token == token && s.state == Share::State::sent) {
                 s.state = ok ? Share::State::delivered : Share::State::failed;
+                if (!s.path) continue;
+                s.telling.answered(ok, now, near);
+                if (s.telling.over()) s.until = now + done_ms;
+            }
+    }
+
+    // ---- the way they walk (v0.1.263) ----------------------------------------------
+    static constexpr std::uint64_t path_once_ms = 2ull * 3600 * 1000;
+    // `id`: a number for the path, anything but 0.
+    void with_path(const DeviceId& who, std::uint32_t id) noexcept {
+        auto* s = find(who);
+        if (!s) return;
+        s->path = true;
+        s->telling.begin(id, s->once);
+        if (s->once) s->until += path_once_ms;
+    }
+    // Everybody who may be told of the path; `tell` finds out whether now.
+    template <class Tell>
+    void paths(Tell&& tell) noexcept {
+        for (auto& s : shares_)
+            if (s.used() && s.path) tell(s);
+    }
+    // They ask for what they lack. Only who gets the path anyway has an answer.
+    void path_asked(const DeviceId& who, const places::PathAsk& a) noexcept {
+        auto* s = find(who);
+        if (s && s->path) s->telling.asked(a);
+    }
+    void path_sent(Share& s, std::uint32_t token, std::uint64_t now) noexcept {
+        s.telling.sent(now);
+        s.sent_at = now ? now : 1;
+        s.token = token;
+        s.state = Share::State::sent;
+        s.told = 32;
     }
 
 private:
@@ -184,7 +222,7 @@ private:
     }
     Share* find_free() noexcept {
         for (auto& s : shares_)
-            if (!s.used() || (s.once && s.sent_at)) return &s;
+            if (!s.used() || (s.once && s.sent_at && (!s.path || s.telling.over()))) return &s;
         return nullptr;
     }
     std::array<Share, capacity> shares_{};

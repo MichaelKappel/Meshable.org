@@ -2,6 +2,7 @@
 #include "idf_pager_i2c_bus.hpp"
 #include "idf_pager_runtime.hpp"
 #include "pager_panel_startup.hpp"
+#include "power/ship.hpp"
 #include "idf_key_light.hpp"
 #include "idf_radio_board.hpp"
 #include "idf_speaker.hpp"
@@ -30,6 +31,8 @@ public:
     virtual bool stock_board() const noexcept { return false; }
     // Short on-screen warning when the power policy needs attention, else null.
     virtual const char* power_policy_note(std::uint64_t) noexcept { return nullptr; }
+    // The battery away from the board, by the user's own command (v0.1.267).
+    virtual pager_power::Cut cut_power() noexcept { return pager_power::Cut::no_answer; }
 };
 
 // Sole board owner for the offline Pager UI. GPIO, SPI and I2C are allocated
@@ -93,7 +96,7 @@ public:
             if (!authority_.service_software_power(epoch_)) return fail();
         }
         spi_device_interface_config_t panel_cfg{};
-        panel_cfg.clock_speed_hz = 20 * 1000 * 1000;  // conservative vs vendor 80MHz
+        panel_cfg.clock_speed_hz = native_display::panel_write_hz;
         panel_cfg.mode = 0;
         panel_cfg.spics_io_num = pager_board::display_cs;
         panel_cfg.queue_size = 1;
@@ -176,6 +179,15 @@ public:
         return (storage_.started() || storage_.unavailable()) ? &storage_ : nullptr;
     }
     // Off works at any time; on only while the board is in order.
+    // The keyboard's chip once more from its reset, as at the start: after a dip
+    // of the supply it knows nothing of its matrix. Takes 170 ms.
+    bool revive_keys() noexcept override {
+        const auto h = i2c_.expander;
+        return runtime_epoch().has_value() && masked(h, 3, key_power, key_power) &&
+               masked(h, 7, key_power, 0) && masked(h, 2, key_reset, 0) &&
+               masked(h, 6, key_reset, 0) && delay_ms(5) && masked(h, 2, key_reset, key_reset) &&
+               delay_ms(120) && prepare_keyboard();
+    }
     bool keyboard_light(bool on) noexcept override {
         return (!on || runtime_epoch().has_value()) && key_light_.set(on);
     }
@@ -258,6 +270,24 @@ public:
         return light_visible(false) && light_visible(true);
     }
     void latch_recovery() noexcept override { (void)fail(); }
+    // BOOT, the middle button on the bottom edge. The chip reads it at a reset
+    // only; afterwards it is a button like any other.
+    bool side_button() noexcept override { return gpio_get_level(pin(pager_board::boot)) == 0; }
+    // After the session has ended: the supply goes away here. When it does not,
+    // because the cable feeds the board, this returns with everything dark that
+    // can be: the panel asleep, the card, the radios and the keyboard unpowered.
+    pager_power::Cut shut_down() noexcept {
+        const auto cut = authority_.cut_power();
+        for (const std::uint8_t command : {0x28, 0x10}) {  // ST7796: display off, sleep
+            spi_transaction_t t{};
+            t.tx_buffer = &command;
+            t.length = 8;
+            if (data_mode(false)) (void)spi_device_polling_transmit(panel_, &t);
+        }
+        (void)masked(i2c_.expander, 2, rails0, 0);
+        (void)masked(i2c_.expander, 3, rails1, 0);
+        return cut;
+    }
 
 private:
     static gpio_num_t pin(int value) noexcept { return static_cast<gpio_num_t>(value); }
@@ -321,21 +351,23 @@ private:
     }
     bool prepare_encoder() noexcept {
         gpio_config_t cfg{};
-        for (int n : {pager_board::encoder_a, pager_board::encoder_b, pager_board::encoder_push})
+        for (int n : {pager_board::encoder_a, pager_board::encoder_b, pager_board::encoder_push,
+                      pager_board::boot})
             cfg.pin_bit_mask |= std::uint64_t{1} << n;
         cfg.mode = GPIO_MODE_INPUT;
         cfg.pull_up_en = GPIO_PULLUP_ENABLE;
         return current() && gpio_config(&cfg) == ESP_OK && current();
     }
+    static constexpr std::uint8_t key_reset = 0x04, key_power = 0x01,  // of the expander
+        rails0 = 0x3f, rails1 = 0x13;
     bool prepare_rails() noexcept {
         // XL9555 output latches precede direction changes. Exact port/bit map
         // from the pinned variant. Haptic, audio, RF, GNSS, NFC and initially SD rails
         // remain off; keyboard is enabled with its reset asserted.
-        constexpr std::uint8_t p0 = 0x3f, p1 = 0x13, kb_reset = 0x04, kb_power = 0x01;
         auto h = i2c_.expander;
-        return masked(h, 2, p0, 0) && masked(h, 3, p1, 0) && masked(h, 6, p0, 0) &&
-               masked(h, 7, p1, 0) && masked(h, 3, p1, kb_power) && delay_ms(20) &&
-               masked(h, 2, kb_reset, kb_reset) && delay_ms(120);
+        return masked(h, 2, rails0, 0) && masked(h, 3, rails1, 0) && masked(h, 6, rails0, 0) &&
+               masked(h, 7, rails1, 0) && masked(h, 3, rails1, key_power) && delay_ms(20) &&
+               masked(h, 2, key_reset, key_reset) && delay_ms(120);
     }
     bool prepare_keyboard() noexcept {
         // TCA8418 4x10 scan matrix. No event FIFO drain or silent loss:

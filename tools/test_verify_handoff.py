@@ -1,8 +1,9 @@
 import hashlib
+import shutil
 import unittest
 import tempfile
 from pathlib import Path
-from verify_handoff import heading_slugs, verify_report_source, verify, verify_current_versions, verify_execution_logs, verify_version_transition
+from verify_handoff import ROOT, heading_slugs, verify_report_source, verify, verify_current_versions, verify_current_records, verify_execution_logs, verify_version_transition
 
 
 class HandoffTests(unittest.TestCase):
@@ -124,6 +125,19 @@ class HandoffTests(unittest.TestCase):
             other.unlink()
             (mem/'taboo.uai').write_text('something else')
             with self.assertRaisesRegex(ValueError, 'rule is missing'): verify_active_public_policy(root)
+
+    def test_what_was_cleaned_does_not_come_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            memory = Path(temp)/'.uai'
+            shutil.copytree(ROOT/'.uai', memory)
+            verify_current_records(Path(temp))
+            record = memory/'architecture.uai'
+            before = record.read_text()
+            for line, why in (('Retained connected milestone: [Proof](x.md). Host only.', 'repeats a proof'),
+                              ('The candidate is ready, no actual cross-compile yet.', 'Retired claim')):
+                record.write_text(before + '\n' + line + '\n')
+                with self.assertRaisesRegex(ValueError, why):
+                    verify_current_records(Path(temp))
 
     def test_ledger_header(self):
         from verify_handoff import verify_ledger_header

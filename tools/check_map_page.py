@@ -7,7 +7,8 @@ nothing leaves this computer. Checked: nothing is asked of the service before
 the visitor wants the map; it is asked only for what the page says, never more
 than four at once; the file can be read by this program, which knows the format
 only from its specification; trouble and a stop leave no file behind. And the
-tool for memory cards: a continent onto one, and from that onto another.
+tool for memory cards: a continent onto one, and from that onto another. And the
+page /files: routes and a map from this computer, with nothing asked or sent.
 --fixture also writes firmware/tests/town_map.hpp, a few tiles of that town as
 the page made them, for the device's own tests and pictures. Needs Playwright
 with Chromium, and Node.
@@ -392,6 +393,50 @@ def check_cards(context, url, pictures):
     return found
 
 
+def check_files(context, url, pictures):
+    """Routes, a map and a damaged file on the page /files, with nothing sent anywhere."""
+    found, asked = [], []
+    page = context.new_page()
+    page.on("pageerror", lambda e: found.append(f"script error: {e}"))
+    page.goto(url + "/files")
+    page.on("request", lambda r: None if "/favicon" in r.url else asked.append(r.url))
+
+    def route(name, lon):
+        steps = "".join(f'<trkpt lat="{41.0 + i / 100:.4f}" lon="{lon + (i % 7) / 100:.4f}">'
+                        f"<time>2026-12-{30 if lon < -88 else 29}T{i // 60 + 15}:{i % 60:02}:00Z</time></trkpt>"
+                        for i in range(90))
+        return {"name": name, "mimeType": "", "buffer":
+                f"<gpx><trk><name>{name}</name><trkseg>{steps}</trkseg></trk></gpx>".encode()}
+    page.set_input_files("#files-pick", [
+        route("Rex.gpx", -89.0), route("Alex.GPX", -87.5),
+        {"name": "Broken.pmtiles", "mimeType": "", "buffer": b"no map"}])
+    page.set_input_files("#files-pick", ROOT / "backend/continents/north-america.pmtiles")
+    until(page, "() => document.getElementById('files-status').textContent.includes('1 map')")
+    page.wait_for_timeout(1500)
+    colours = """() => { const c = document.getElementById('files-view'), d = c.getContext('2d')
+        .getImageData(0, 0, c.width, c.height).data, n = {};
+        for (let i = 0; i < d.length; i += 4) { const k = [d[i], d[i + 1], d[i + 2]].join(); n[k] = (n[k] || 0) + 1; }
+        return n; }"""
+    seen = page.evaluate(colours)
+    if seen.get("224,33,138", 0) < 100:
+        found.append(f"the newest route is not on the map: {len(seen)} colours")
+    if seen.get("28,88,122", 0) < 500:
+        found.append("Lake Michigan is not on the map")
+    listed = page.locator("#files-routes li").all_text_contents()
+    if len(listed) != 2 or "Rex.gpx" not in listed[0] or "90 places" not in listed[0]:
+        found.append(f"routes listed: {listed}")
+    page.locator("#files-slide").evaluate("e => { e.value = 40; e.dispatchEvent(new Event('input')); }")
+    if page.evaluate(colours).get("255,195,74", 0) < 50:
+        found.append("the moment on the route is not shown")
+    page.locator("#files-routes input").nth(1).check()
+    if pictures:
+        page.locator("article").screenshot(path=pictures / "files-open.png")
+    if asked:
+        found.append(f"asked for {asked}")
+    page.close()
+    return found
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--pictures", type=Path, help="directory for a picture of the page and the file")
@@ -406,6 +451,7 @@ def main(argv=None):
             page.route(SERVICE + "**", service.answer)
             found = check(page, service, url, args.pictures)
             found += check_cards(browser.new_context(viewport={"width": 1100, "height": 900}), url, args.pictures)
+            found += check_files(browser.new_context(viewport={"width": 1100, "height": 900}), url, args.pictures)
             if args.fixture:
                 write_fixture(page, service)
     finally:

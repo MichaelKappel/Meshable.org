@@ -34,6 +34,12 @@ inline esp_err_t esp_wifi_set_ps(wifi_ps_type_t) {
 inline esp_err_t esp_wifi_connect() {
     return ESP_FAIL;
 }
+inline esp_err_t esp_wifi_disconnect() {
+    return ESP_FAIL;
+}
+inline esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t*) {
+    return ESP_FAIL;
+}
 inline esp_err_t esp_wifi_scan_start(const wifi_scan_config_t*, bool) {
     return ESP_FAIL;
 }

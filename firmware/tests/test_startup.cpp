@@ -234,7 +234,7 @@ void causes() {
                                                         {ESP_RST_USB, Cause::usb},
                                                         {ESP_RST_JTAG, Cause::usb},
                                                         {ESP_RST_SW, Cause::software},
-                                                        {ESP_RST_DEEPSLEEP, Cause::software},
+                                                        {ESP_RST_DEEPSLEEP, Cause::power_on},
                                                         {ESP_RST_WDT, Cause::other},
                                                         {ESP_RST_UNKNOWN, Cause::other}};
     for (const auto& [reason, cause] : all) {

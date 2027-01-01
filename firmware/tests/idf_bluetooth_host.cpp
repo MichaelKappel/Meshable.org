@@ -34,6 +34,9 @@ map::Lanes* IdfBluetooth::lanes(const contacts::Address&, bool) noexcept {
     return nullptr;
 }
 void IdfBluetooth::end_lanes() noexcept {}
+int IdfBluetooth::nearness(const Address&) noexcept {
+    return 0;
+}
 bool IdfBluetooth::poll(Event&) noexcept {
     return false;
 }

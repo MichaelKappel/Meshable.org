@@ -4,8 +4,6 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-2026-12-07 local root review: both intake buckets contain only zero-byte `.gitkeep` placeholders; no new intake promoted. Remote/live hosting intake has not been inspected directly. Historical archive review: Incoming flat archive CRC and 1158 top-level hashes verified before edits; two embedded historical manifests reference 29 unavailable historic paths (15 + 14), retained as inherited gaps, not current inventory failures. Embedded handoff copies match exactly; v066 predecessor preserved. No new files in intake; eight previously supplied independent reports remain byte-identical under docs/research-reports as N01–N08. No runtime state, credential or binary imported.
-
 R01–R08 and H01–H10 exact originals preserved; two earlier reports preserved. New corpus: 44 inline figure payloads, 285 heading spans, 32 focused routes in 10 owners. [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes). All remaining semantic/primary-source/figure review is pending. No old R/H route promotions; no physical or release authority.
 
 ## December intake outcome
@@ -31,3 +29,7 @@ Attached by the owner and used the same day for v0.1.255. Originals P01 to P03 i
 ## December 24 memory maintenance
 
 2026-12-24: both intake buckets hold only `.gitkeep`. The owner supplied the UAIX text "Reinforce and Clean for Pre-Handoff" (contract 1.4.0) as the guide for this round; it was followed within the owner's request, and it is not project memory, so no copy is kept. The pages it links to could not be opened from the workspace and were not compared. No new research, no changed route or disposition.
+
+## December 30 memory maintenance
+
+2026-12-30: both intake buckets hold only `.gitkeep`. The owner supplied the same UAIX text again (contract 1.4.0) and asked for the cleaning, not for a handoff ([decision](decisions.uai#current-owner-approved-build-direction)). The text itself was followed; its web pages could not be opened from the workspace and were not compared. No new research, no changed route or disposition.

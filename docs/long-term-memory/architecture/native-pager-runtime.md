@@ -1,104 +1,19 @@
-# Native Pager runtime and startup integration
+# The Pager's own program
 
-## Implemented v196 checkpoint
+Status: runs on the owner's Pager since v202. How it was put together from v196 to v202 is in the [version record](../implementation-history/version-record.md#rounds-since-v211) and the code; what it must do is here. Back: [durable ledger](../../../.uai/long-term-memory.uai).
 
-The first physical UI session is implemented in [IdfPagerRuntime](../../../firmware/native-idf/main/idf_pager_runtime.hpp). Its actual native I2C, display, keyboard and power adapters feed the existing Meshable Shell, Controller, Runtime and Presenter. The detached synthetic self-test is deliberately unchanged as the current app_main. This does not yet produce a publishable runtime image.
+## Implemented contract
 
-The session uses a verified prepared board owner. It runs the existing narrow charger-inhibit operation first, then takes a coherent fuel-gauge/charger sample before admitting keypad events and display strips. The keyboard is the existing TCA8418 FIFO driver; no assumed physical map. The display uses the real RGB565 strip writer and shared SPI gate; no synthetic sink. The app uses a volatile workspace; SD, RF, audio and persistent storage are not enabled. Offline adapters definitively reject both network activation and transmission. Every awake screen explicitly labels RF off and audio unavailable. Loss of custody, clock, power, keyboard or SPI terminates the session, hides the display through the independent path, and latches recovery; no automatic retry or relabeling.
+- **One task owns the board.** `main.cpp` keeps everything in static storage and runs one loop; [`idf_pager_session.hpp`](../../../firmware/native-idf/main/idf_pager_session.hpp) holds the board and the [loop](../../../firmware/native-idf/main/idf_pager_runtime.hpp). Of our code only the crypto worker and the card's task run beside it, and neither touches I2C.
+- **The charger comes first.** Nothing else on the bus or any pin is driven before the charge policy is written and read back ([`idf_stock_pager.hpp`](../../../firmware/native-idf/main/idf_stock_pager.hpp), `power/charge_policy.hpp`). It is checked every 250 ms; a charger that reset gets it again, and repeated failures are shown, not fatal. What the charger does before the program starts is its own default and not measured.
+- **The bus** ([`idf_pager_i2c_bus.hpp`](../../../firmware/native-idf/main/idf_pager_i2c_bus.hpp)) has known addresses only and is never scanned: charger 0x6b, gauge 0x55, keyboard 0x34, expander 0x20; sound chip 0x18, motor 0x5a and clock chip 0x51 may be missing. A lost bus makes every older reading unknown.
+- **The board** ([`idf_pager_board.hpp`](../../../firmware/native-idf/main/idf_pager_board.hpp)) keeps lights dark and every switched supply off at first. The keyboard and the card get theirs during the start; radio, NFC, GPS, sound and motor only when somebody needs them. All chips on the shared SPI are deselected before it starts. The values of the display and its window are LilyGoLib's ([notices](../../../THIRD_PARTY_NOTICES.md)).
+- **The loop** takes input only once all keys are seen released, draws the first picture before the light goes on, and never waits: 100 ms without reading the wheel counts as a gap.
+- **What ends the program**, with a dark screen and a line `Pager stopped: ...` in the log: no charger or bus at the start, a lost bus, a clock that runs backwards, a display that takes no more data. Once it runs, a fault of keys, wheel, battery data or card does not.
 
-[IdfPagerI2cBus](../../../firmware/native-idf/main/idf_pager_i2c_bus.hpp) now creates and owns the actual ESP-IDF synchronous I2C0 master/resource graph on SDA3/SCL2 and three 7-bit device handles (charger 0x6b, gauge 0x55, keyboard 0x34) at 100 kHz. It requires independently established charge inhibition and prepared external pullups before initialization. It never scans unknown addresses. Explicit consumer retirement permits reverse-order handle removal; an uncertain SDK allocation/removal or authority loss stops further operations without guessing at cleanup. This is not yet wired to an actual boot owner.
+Sources: [LILYGO's hardware page](https://github.com/Xinyuan-LilyGO/LilyGoLib/blob/master/docs/hardware/lilygo-t-lora-pager.md), [LilyGoLib](https://github.com/Xinyuan-LILYGO/LilyGoLib/blob/7d81fa3690783fb5f97ae11e1c11b052af63c486/src/LilyGo_LoRa_Pager.cpp), data sheets of the [BQ25896](https://www.ti.com/lit/ds/symlink/bq25896.pdf), the [TCA8418](https://www.ti.com/lit/ds/symlink/tca8418.pdf) and the [AW9364](https://doc.awinic.com/doc/20230609wm/9f53ac5f-650f-41d3-9787-4aabfabd27cc.pdf). Where LILYGO's description of the expander differs from its own code, the code is right.
 
-## External evidence and scope
-
-- [LILYGO hardware overview](https://github.com/Xinyuan-LilyGO/LilyGoLib/blob/master/docs/hardware/lilygo-t-lora-pager.md) and [vendor product page](https://wiki.lilygo.cc/products/t-lora-series/t-lora-pager/) corroborate controller types and MCU bus pins. Vendor quick-start descriptions of expander signals do not consistently match the reviewed pinned variant; do not infer rail polarity, actual matrix, LCD offsets or power safety from those descriptions.
-- [ESP-IDF v5.5.6 ESP32-S3 I2C API](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/api-reference/peripherals/i2c.html) specifies the synchronous master bus/device allocation interfaces used here.
-- [TI BQ25896 datasheet](https://www.ti.com/lit/ds/symlink/bq25896.pdf) specifies active-low CE and charge enable behavior. The existing [charger bootstrap review](charger-bootstrap.md#remaining-physical-safety-gate) describes the unresolved pre-host current and watchdog/reset conditions; this code does not establish external inhibition. Never assert that the battery is protected by a software flag or waiver.
-- [TI TCA8418 datasheet](https://www.ti.com/lit/ds/symlink/tca8418.pdf) establishes keypad configuration and FIFO register semantics, not the physical installed matrix.
-
-## Tests and remaining work
-
-The [runtime integration fixture](../../../firmware/tests/test_idf_pager_runtime.cpp) and [bus allocation fixture](../../../firmware/tests/test_idf_pager_i2c_bus.cpp) execute actual driver API paths against SDK doubles: charger-before-UI ordering, valid gauge sample, active strips and backlight, key dispatch/sleep/wake, offline RF, loss/revocation, incorrect/faulty power, input or display and resource teardown failures. They also verify no I/O before preparation and no retries after a terminal failure. Native entry retains compile-only behavior. No actual SDK compiler or physical device was available in this development session.
-
-Next actual hardware implementation: compose the bus allocator with the concrete board initialization owner, reviewed XL9555 startup/rail polarities, ST7796U init/window and AW9364 backlight sequence, TCA8418 setup/exact map and encoder, and independent power-safe cold-start/reset conditions. Hook the actual UI session into the target entry and run it with a native scheduler once these dependencies exist. The successful genuine firmware build itself must automatically publish via the v195 build-terminal-to-live-installer integration. No separate upload or publication. Do not publish this detached probe as firmware.
-
-[Durable ledger](../../../.uai/long-term-memory.uai).
-
-## Unpublished follow-up: v198 hosted build outcome, panel startup
-
-Owner reported that the live automatic v198 build reached "Build finished. No
-installable firmware is available yet" after 9m47s on 2026-12-17. The current
-source entry still runs a detached diagnostic; its binary cannot meet the
-experimental runtime marker contract. The exact hosted terminal receipt has
-not been retrieved. Do not repeat an unchanged diagnostic build.
-
-A concrete ST7796 SPI startup transport and base physical keyboard mapping
-are in [pager_panel_startup.hpp](../../../firmware/native-idf/main/pager_panel_startup.hpp).
-The values and landscape window are derived from [pinned manufacturer
-source](https://github.com/Xinyuan-LILYGO/LilyGoLib/blob/7d81fa3690783fb5f97ae11e1c11b052af63c486/src/LilyGo_LoRa_Pager.cpp).
-See root third-party notices. The display stays dark until the runtime
-presenter completes the initial frame. Fault injection covers each command/data
-transfer. Keyboard modifiers, actual hardware owner, cold-start and watchdog
-power safety, expander, GPIO setup and scheduler hookup remain outstanding.
-This is local development, not a new deployable milestone or firmware release.
-Do not insert the runtime marker to make the diagnostic publishable.
-
-## Unpublished connected board session
-
-The local next milestone now has the concrete [SDK board owner](../../../firmware/native-idf/main/idf_pager_board.hpp)
-and [foreground session](../../../firmware/native-idf/main/idf_pager_session.hpp).
-The allocator adds the XL9555 handle on the existing I2C bus and startup
-preloads inactive rail latches before output directions, keeps radio, NFC,
-GNSS, haptics, audio and SD unpowered, powers/resets the keyboard, configures
-its 4x10 matrix and verifies write readbacks. SPI2 and panel CS/DC are set
-up using the actual GPIO/API paths and manufacturer panel values. AW9364
-brightness uses a clean off interval and bounded low pulse observations;
-exact physical waveform and timing still require measurement. Encoder A/B
-and active-low center button flow through the existing checked quadrature
-and button decoder. The preview maps ALT to Back and CAPS to Controls
-until full modifier support exists. The session owns the application graph
-and services it from one yielding FreeRTOS foreground task.
-
-Evidence: manufacturer
-[ESP-IDF Pager board definition and setup](https://github.com/Xinyuan-LILYGO/LilyGoLib/blob/7d81fa3690783fb5f97ae11e1c11b052af63c486/lilygo_boards/lilygo_t_lora_pager/setup_device.c),
-[TI TCA8418 data sheet](https://www.ti.com/lit/ds/symlink/tca8418.pdf),
-[AW9364 data sheet](https://doc.awinic.com/doc/20230609wm/9f53ac5f-650f-41d3-9787-4aabfabd27cc.pdf),
-[ESP-IDF SPI master documentation](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/api-reference/peripherals/spi_master.html).
-Independent board commissioning is required before the first GPIO write;
-it is not a software flag inferred from a detected peripheral. The host
-integration test drives actual SDK-shaped calls through all startup stages
-to live pixels, then forces authority loss, verifies dark display and
-no further traffic. It also exercises foreground session start, encoder
-samples and terminal retirement. SDK allocation and panel failure cases
-remain fail-stop. The native entry test still verifies the diagnostic
-performs no GPIO/I2C/SPI activity. No ESP-IDF compiler, physical PMIC
-measurement, target runtime, installer publication or new deployable ZIP
-was produced in this local round. Remaining critical issue: implement or
-establish real board-specific safe power/reset authority, then wire the
-session into the actual build entry, compile and verify on the existing
-hosting SDK; do not publish a synthetic probe or add its release marker.
-
-## Stock entry connected — unpublished follow-up
-
-The actual ESP-IDF target now selects `MESHABLE_NATIVE_STOCK_PAGER`.
-Its real `app_main` owns static `StockPagerCommissioning` and
-`IdfPagerSession` instances and runs the offline UI in a yielding
-foreground task. The detached host diagnostic remains a separate test
-configuration. The stock PMIC policy is the first peripheral transaction;
-see [stock power policy](charger-bootstrap.md#stock-software-managed-bootstrap).
-The board then prepares the rails, verifies all matrix keys initially released,
-and starts the display and encoder. The first screen is rendered before
-backlight admission. RF, audio, SD and durable messages remain unavailable.
-
-Local SDK-double regressions exercise the actual entry to first pixels
-and simulated terminal PMIC reset, full board graph to visible frame,
-charger transfer failure/reset paths, I2C ownership, keyboard, panel and
-power interfaces. No pinned ESP-IDF compilation, measured target stack or
-physical cold-boot/reset evidence exists for this changed source. At that stage the experimental marker was absent. The automatic same-host build and
-validated artifact delivery remain the required route for the next
-eligible firmware; do not add a separate administrative publish operation.
-Do not deploy another locked diagnostic as a solution. The installer now
-distinguishes a completed but ineligible image, failed release
-verification, and a request that ended without a verified candidate.
+Tests: `test_idf_pager_runtime`, `test_idf_pager_board` (also built with the real `main.cpp`), `test_idf_pager_i2c_bus`, `test_stock_pager_power`, `test_idf_keyboard`, `test_pager_monkey`, against doubles of the SDK that fail at every call in turn.
 
 ## Start-up, restarts and the keyboard light (v0.1.245)
 
@@ -112,3 +27,32 @@ Both devices start the same way: light pins low, identity line, start reason, st
 - Device settings live in NVS "devsettings" and stay with the device when an SD card brings another identity.
 
 Why this exists and what it was tested with: [review section 14](../reports/code-quality-review.md#14-follow-up-in-01245-owner-2026-12-23-restarts-with-a-half-drawn-screen-dark-keyboard).
+
+## Turning off, and the buttons (v0.1.267)
+
+Files: core `contacts/off_page.hpp`, `hold_button.hpp`, App's `offer_off()`, `leaving()` and `left()`; `idf_off.hpp`, `main.cpp`; the Pager's `power/ship.hpp`. Tests: `test_off`, and new cases in the four Pager tests above and `test_tdeck_contacts`.
+
+Owner, 2026-12-31: "Pager can not be turned off. I tied and it just turns back on." **Cause:** nothing in the firmware could turn it off. POWER on the Pager is wired to the BQ25896 charger: a second of it ends "ship mode", and held for about ten it makes the chip start the system again. Only the program can order the chip to let go of the battery. BOOT was not read at all, so two of three buttons seemed to do nothing. The T-Deck Plus has a slide switch, but nothing saved before it cut the power.
+
+**What the edge has** (LILYGO's page for the Pager, its LilyGoLib): from the left RST, BOOT (GPIO0), POWER, the card, USB-C. The T-Deck Plus: a slide switch and RST on its side, BOOT is the press of its trackball.
+
+**What it does now:**
+
+- **One page** (`contacts/off_page.hpp`), last in the contacts list on both devices: Screen off, Turn off, Start again, and each button with what it does. On the Pager all of that stands on the first eight rows.
+- **BOOT on the Pager** (`hold_button.hpp`): pressed, the screen goes off or on; held for 2 s, that page opens from wherever its user is, and back leads there again. Down from the start it counts for nothing.
+- **Turning off** asks once. Then the app saves what a change of identity saves, stops LoRa and Bluetooth and takes no more input; the card gets the identity, the messages, notes and the route at once (`hurry()`, `settled()`). After 8 s it goes on without what could not be saved and says so in the log (`Turned off: ...`).
+- **The Pager without its cable** is off (`power/ship.hpp`): REG09 of the charger with BATFET_DIS, without the delay bit; about 26 uA remain. POWER for a second or the cable turns it on. That register can be written by this one call only.
+- **With the cable** the chip feeds the board whatever is ordered. So the processor goes into deep sleep with the light, the panel, the card, the radios and the keyboard off, and the battery goes on charging. BOOT held for about a second turns it on. Every 30 s it wakes for a moment, asks the charger for the cable, and gives the order once that is gone. Such a start touches nothing else, shows nothing and does not count as a start.
+- **The T-Deck Plus** always sleeps that way, with the supply of its parts (GPIO10) low; the trackball held for a second turns it on. Its switch cuts the rest.
+- **A version on trial** is kept when its user turns the device off with it: it works, and the short looks at the cable would use up its three starts.
+- Nothing turns a device off by itself, not even an empty battery.
+
+**Proven on a computer:** the page and both ways of its end on simulated devices, the card written before the end, the order to the charger with every register and value and with each transfer failing, the sleep and the three ways to wake, the whole Pager program on such a start, BOOT on the real main loop. **Not proven:** the order on a real BQ25896, the current that remains, waking by BOOT and by the trackball, and whether the computer finds the USB port again after the sleep. If a Pager does not turn on: connect the cable and press RST.
+
+## A picture that stops, and keys that fail (v0.1.263)
+
+On 2026-12-30 the owner's LR1121 Pager with v0.1.262, at 2 to 3% battery on USB power, showed the Contacts page half drawn with the LoRa row just turning green, and nothing after it; the log says that the program ran on, took keys and that nothing had failed. The photo of 2026-12-23 (v243, 8%) shows the same. **Cause, inferred:** the display chip lost its settings or its place in the picture when the radio started on a weak supply. It gives no answer to what is written, so the program did not know. Not provable from here.
+
+- **The display is looked after** (`display/panel_care.hpp`): its settings are sent again and the page is drawn again behind the next changes every five seconds and 0.3 and 1.5 s after a radio went on or off; whenever the screen goes dark the chip is reset and set up anew. If it answers to reading its registers it is asked every second, and restarted after two wrong answers. The log then has `Screen: it answers when asked` or `Screen: had lost its settings, started again (N)`.
+- **Keys and wheel never switch the device off any more.** Up to v262 six pauses of the main loop over 100 ms in a minute, or one failed transfer to the keyboard, ended the program with a dark screen. Now a failure is counted, tried again with pauses of a second, and the keyboard's chip is reset after three; the program's own pauses do not count. The log says `First key felt`, `First turn felt`, `First press felt`, and the device check how many there were.
+- An SD card that is slow to write no longer counts as a fault of the display (3 s instead of 20 ms for a strip).

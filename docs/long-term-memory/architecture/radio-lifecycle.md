@@ -1,5 +1,7 @@
 # Radio lifecycle contract — Meshable 0.1.11
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone).
+
 ## Contract and failure paths
 
 Prior implementation assumed `IProtocol::stop()` always released the radio. A real driver can fail mid-start or fail to confirm release. In the old service there was no way to report the latter. The new [interface](../../../firmware/core/include/dualmesh/messaging.hpp) returns bool from stop and Error from shutdown. It requires idempotent stop even after a failed start. Start success confirms acquisition; start failure makes ownership uncertain until stop confirms release. The [service](../../../firmware/core/src/messaging.cpp) keeps the owning adapter reference on failure and enters release-pending state. No further start or submission is permitted; the queue is preserved. Explicit shutdown retries release. The next activation is a separate deliberate operation after confirmed release. Error::transport is returned for uncertain ownership. A start failure whose cleanup succeeds leaves the service offline, not release-pending. No automatic fallback or retry.

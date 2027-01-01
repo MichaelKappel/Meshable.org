@@ -585,6 +585,17 @@ int main() {
     for (int i = 0; i < 4 && rig.row(0) != "Bluetooth contacts"; ++i)
         rig.roll(1);
     CHECK(rig.row(0) == "Bluetooth contacts");
+    // v0.1.267: the screen alone, from the page for it; a touch wakes it there.
+    rig.bt.offer_off(true);
+    rig.bt.open_off();
+    rig.step();
+    CHECK(rig.shows("Switch on the side") && rig.shows("Screen off") && levels[42]);
+    rig.bt.input(contacts::Key::select, 0, static_cast<std::uint64_t>(now_us) / 1000);
+    rig.step();
+    CHECK(!levels[42] && !rig.session.visible());
+    rig.tap(160, 120);
+    CHECK(levels[42] && rig.row(0) == "Bluetooth contacts");
+    rig.bt.offer_off(false);
     // v0.1.237: the first tap on a row only highlights it; a second tap on
     // the same row opens it: Notes.
     const int notes = rig.find("Notes (RAM only)");

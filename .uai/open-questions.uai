@@ -14,8 +14,11 @@ For the owner (asked in [next actions](next-actions.uai#owner-tests-most-useful-
 - Does LoRa carry a message between two devices, and with stock Meshtastic and MeshCore nodes? Do acknowledgements reach the LR1121 Pager (upstream #1376)?
 - Do the symbols printed on the Pager's keys match what ALT types? How loud should 60% be, and is the motor strong enough? Is 35 cm the usual reading distance?
 - Is the battery cell rated for 4.288 V charging, as the vendor sets? Until its datasheet says so, 4.208 V stays.
-- Decisions made by the agent and waiting for a word from the owner: the charge policy (v211); LoRa off after three restarts in a row (v245); sound, vibration and key choices (v246); private network and mark choices (v247); passing on resting below 15% battery (v0.1.248) ([decisions](decisions.uai#current-owner-approved-build-direction)).
-- May the older fixture code leave the Pager image (15% of the partition is free in v0.1.248)?
+- Decisions made by the agent and waiting for a word from the owner: the charge policy (v211); LoRa off after three restarts in a row (v245); sound, vibration and key choices (v246); private network and mark choices (v247); passing on resting below 15% battery (v248); how the check, the time, places, sharing, the way back and maps behave (v253 to v260); what a tracker says by itself and who may ask it (v264, v265); how turning off works and what BOOT does (v267) ([decisions](decisions.uai#current-owner-approved-build-direction)).
+- Should a tracker show its routes to every computer it is connected to, or only after a word from its owner's device? Now it does: simple, but whoever finds it sees where it lives.
+- Our program runs on both T1000-E (2026-12-31). Does its path come over LoRa, too, how far? How long does its battery last, and is it loud enough to be found?
+- Why did the Pager's picture stop on 2026-12-30 at 2-3% battery, and does it go on since v263? How far from the router do maps still load?
+- May the older fixture code leave the Pager image (42% of its place is free, so nothing presses)?
 
 For the agent:
 
@@ -31,9 +34,8 @@ For the agent:
 
 ## Returned research strategies
 
-- **N03-Q04** (N03-S019, lines 152–156; reviewed direction / candidate, not target proof): LR1121 switch DIO, TCXO voltage/startup, module SKU, internal firmware, PA rating and upstream ACK issue unresolved. No physical adapter or RF action approved. Acceptance: Revision-matched schematic/vendor table and separate authorized RX/bench plan; no guessed DIO or power. [Original section](../docs/research-reports/MeshCore%2C%20Meshtastic%2C%20Radio%20Policy.md#flagship-hardware-analysis-lilygo-t-lora-pager-lr1121-unresolved-conditions).
+- **N03-Q04** (N03-S019, lines 152–156; reviewed direction / candidate, not target proof): LR1121 switch DIO, TCXO voltage/startup, module SKU, internal firmware, PA rating and upstream ACK issue unresolved. Now: in use with the maker's values; whether acknowledgements arrive is an owner test. Acceptance: Revision-matched schematic/vendor table and separate authorized RX/bench plan; no guessed DIO or power. [Original section](../docs/research-reports/MeshCore%2C%20Meshtastic%2C%20Radio%20Policy.md#flagship-hardware-analysis-lilygo-t-lora-pager-lr1121-unresolved-conditions).
 
-## December source/physical uncertainties
 ## Returned research unresolved choices
 
 SEC-01 (restricted original in owner-held local-review patch): actual GCM alternate function definitions owner-recorded by static review; runtime reachability and correctness remain unverified. SEC-03 (restricted original in owner-held local-review patch): production custody/recovery choice, entropy scheduling, anti-rollback threat scope, NVS/secure element compatibility and endurance remain pending; no owner decision inferred. HW-01 (restricted original in owner-held local-review patch): exact board/preboot evidence remains missing; HW-03 (restricted original in owner-held local-review patch): exact driver and protocol licenses, revisions and interop remain unverified. HW-04 (restricted original in owner-held local-review patch): wake/latency and power measurements blocked on authorized physical tests.

@@ -101,6 +101,7 @@ struct ble_gap_disc_desc {
     ble_addr_t addr;
     const std::uint8_t* data;
     std::uint8_t length_data;
+    std::int8_t rssi;
 };
 struct ble_gap_event {
     int type;
@@ -238,6 +239,7 @@ struct Link {
 };
 struct World {
     // Radio and host state.
+    bool once_each{};     // the controller tells of an address once only
     std::uint32_t now{};  // ticks = milliseconds
     bool adv{}, scan{}, connecting{};
     ble_addr_t target{};
@@ -318,6 +320,9 @@ inline void ble_npl_callout_stop(ble_npl_callout* c) {
 inline bool ble_npl_callout_is_active(ble_npl_callout* c) {
     return c->armed;
 }
+inline std::uint32_t ble_npl_time_ticks_to_ms32(std::uint32_t ticks) {
+    return ticks;
+}
 inline std::uint32_t ble_npl_time_get() {
     return ble_stub::world.now;
 }
@@ -351,9 +356,10 @@ inline int ble_gap_adv_start(std::uint8_t, const ble_addr_t*, std::int32_t,
 inline int ble_gap_disc_active() {
     return ble_stub::world.scan;
 }
-inline int ble_gap_disc(std::uint8_t, std::int32_t, const ble_gap_disc_params*,
+inline int ble_gap_disc(std::uint8_t, std::int32_t, const ble_gap_disc_params* how,
                         ble_gap_event_fn* fn, void*) {
     ble_stub::world.scan = true;
+    ble_stub::world.once_each = how->filter_duplicates;
     ble_stub::world.gap = fn;
     return 0;
 }

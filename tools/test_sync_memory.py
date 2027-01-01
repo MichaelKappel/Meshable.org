@@ -31,6 +31,13 @@ class SyncMemoryTest(unittest.TestCase):
         self.assertEqual((self.root/'HANDOFF-PROMPT.md').read_text(), 'next')
         self.assertEqual(sync_memory.sync(self.root), [])
 
+    def test_a_changed_document_belongs_to_this_version(self):
+        (self.root/'CMakeLists.txt').write_text('project(Meshable VERSION 0.1.9 LANGUAGES CXX)\n')
+        self.ledger.write_text(self.ledger.read_text().replace('label: a\n', 'label: a\nsource_identity: v3 workspace\n')
+                               .replace('label: b\n', 'label: b\nsource_identity: v4 workspace\n'))
+        sync_memory.sync(self.root, write=True)
+        self.assertRegex(self.ledger.read_text(), r'(?s)label: a\nsource_identity: v9 workspace\n.*label: b\nsource_identity: v4 workspace\n$')
+
     def test_missing_document_is_an_error(self):
         (self.root/'docs/a.md').unlink()
         with self.assertRaisesRegex(ValueError, 'missing file: docs/a.md'):

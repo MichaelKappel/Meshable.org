@@ -35,6 +35,25 @@ struct I2cHandles {
     }
 };
 
+inline constexpr std::uint16_t pager_charger_address = 0x6b;
+inline i2c_master_bus_config_t pager_bus_config() noexcept {
+    i2c_master_bus_config_t config{};
+    config.i2c_port = I2C_NUM_0;
+    config.sda_io_num = static_cast<gpio_num_t>(pager_board::sda);
+    config.scl_io_num = static_cast<gpio_num_t>(pager_board::scl);
+    config.clk_source = I2C_CLK_SRC_DEFAULT;
+    config.glitch_ignore_cnt = 7;
+    config.flags.enable_internal_pullup = false;  // board has externally reviewed pullups
+    return config;
+}
+inline i2c_device_config_t pager_chip_config(std::uint16_t address) noexcept {
+    i2c_device_config_t config{};
+    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+    config.device_address = address;
+    config.scl_speed_hz = 100000;
+    return config;
+}
+
 // Concrete ESP-IDF bus/device allocation for the documented Pager wiring.
 // It does not probe unknown addresses, manipulate XL9555 rails, or infer
 // charger inhibition. A synchronous single owner must retire consumers BEFORE
@@ -52,21 +71,15 @@ public:
         if (!e || !*e || !authority_.bus_permitted(*e)) return false;
         epoch_ = *e;
         state_ = State::opening;
-        i2c_master_bus_config_t config{};
-        config.i2c_port = I2C_NUM_0;
-        config.sda_io_num = static_cast<gpio_num_t>(pager_board::sda);
-        config.scl_io_num = static_cast<gpio_num_t>(pager_board::scl);
-        config.clk_source = I2C_CLK_SRC_DEFAULT;
-        config.glitch_ignore_cnt = 7;
-        config.flags.enable_internal_pullup = false;  // board has externally reviewed pullups
+        const auto config = pager_bus_config();
         if (!current() || i2c_new_master_bus(&config, &bus_) != ESP_OK || !bus_ || !current())
             return fail();
         // Allocate exact known target handles, charger first. No physical scan
         // or register accesses by this constructor.
-        if (!add(0x6b, handles_.charger) || !authority_.prepare_charger(handles_.charger, epoch_) ||
-            !current() || !add(0x55, handles_.gauge) ||
-            !authority_.prepare_gauge(handles_.gauge, epoch_) || !current() ||
-            !add(0x34, handles_.keyboard) || !add(0x20, handles_.expander) ||
+        if (!add(pager_charger_address, handles_.charger) ||
+            !authority_.prepare_charger(handles_.charger, epoch_) || !current() ||
+            !add(0x55, handles_.gauge) || !authority_.prepare_gauge(handles_.gauge, epoch_) ||
+            !current() || !add(0x34, handles_.keyboard) || !add(0x20, handles_.expander) ||
             !handles_.complete() || !current())
             return fail();
         for (const auto& [address, handle] :
@@ -131,10 +144,7 @@ private:
                h == handles_.clock;
     }
     bool add(std::uint16_t address, i2c_master_dev_handle_t& result) noexcept {
-        i2c_device_config_t config{};
-        config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        config.device_address = address;
-        config.scl_speed_hz = 100000;
+        const auto config = pager_chip_config(address);
         return current() && i2c_master_bus_add_device(bus_, &config, &result) == ESP_OK && result &&
                current();
     }

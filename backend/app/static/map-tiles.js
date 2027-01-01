@@ -420,5 +420,38 @@
     return { bounds, jobs, tiles: jobs.length * 4 + (to > DEEPEST + 1 ? deepest * 16 : 0), finer: to > DEEPEST + 1 };
   }
 
-  globalThis.MeshableMap = { TILE, CANVAS, DEEPEST, STYLES, lonToX, latToY, xToLon, yToLat, tileNumber, readTile, palette, indexer, drawTile, png, Archive, plan, join };
+  // ---- a map on a page that can be moved: map-maker.js and device-files.js ------------
+  // `visit(z, x, y, left, top)` for every tile that shows; `at` is where the middle is.
+  function visible(view, at, zoom, visit) {
+    const z = zoom - 1, n = 2 ** z, side = n * CANVAS;
+    const left = Math.round(at.x * side - view.width / 2), top = Math.round(at.y * side - view.height / 2);
+    for (let y = Math.max(0, Math.floor(top / CANVAS)); y < n && y * CANVAS < top + view.height; ++y)
+      for (let x = Math.floor(left / CANVAS); x * CANVAS < left + view.width; ++x) visit(z, ((x % n) + n) % n, y, x * CANVAS - left, y * CANVAS - top);
+    return { side, left, top };
+  }
+  function moved(at, zoom, dx, dy) {
+    const side = 2 ** (zoom - 1) * CANVAS;
+    return { x: ((at.x + dx / side) % 1 + 1) % 1, y: Math.max(0.02, Math.min(0.98, at.y + dy / side)) };
+  }
+  // The hand, the wheel's double press and the keys.
+  function handle(view, move, nearer) {
+    let held = null;
+    view.addEventListener('pointerdown', e => { held = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
+    view.addEventListener('pointermove', e => {
+      if (!held) return;
+      const scale = view.width / view.getBoundingClientRect().width;
+      move((held[0] - e.clientX) * scale, (held[1] - e.clientY) * scale);
+      held = [e.clientX, e.clientY];
+    });
+    for (const end of ['pointerup', 'pointercancel']) view.addEventListener(end, () => { held = null; });
+    view.addEventListener('dblclick', () => nearer(1));
+    view.addEventListener('keydown', e => {
+      const step = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[e.key];
+      if (step) { e.preventDefault(); move(step[0], step[1]); }
+      if (e.key === '+' || e.key === '=') nearer(1);
+      if (e.key === '-') nearer(-1);
+    });
+  }
+
+  globalThis.MeshableMap = { visible, moved, handle, TILE, CANVAS, DEEPEST, STYLES, lonToX, latToY, xToLon, yToLat, tileNumber, readTile, palette, indexer, drawTile, png, Archive, plan, join };
 })();

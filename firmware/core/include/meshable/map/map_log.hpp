@@ -122,6 +122,8 @@ private:
                 return "password refused";
             case Why::address:
                 return "no address";
+            case Why::weak:
+                return "weak signal";
             case Why::lost:
                 return "connection lost";
             case Why::refused:

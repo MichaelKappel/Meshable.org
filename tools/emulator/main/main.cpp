@@ -21,10 +21,12 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "saved_before.hpp"
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -167,12 +169,21 @@ __attribute__((noinline)) void on_meshcore_with_people(MemStore& store) {
     store.save_blob(records::core_peers, b, n);
 }
 
+// One app after the other in the same memory: the emulated chip has none beside
+// its own, where five of them have no room.
+App& new_app(Store& store, Model model, KeyLabels keys) {
+    alignas(App) static std::byte room[sizeof(App)];
+    static App* last = nullptr;
+    if (last) last->~App();
+    last = new (room) App(link_, store, model, firmware_version, keys);
+    return *last;
+}
 // The app on MeshCore with saved people, on the main task's own stack: its
 // largest calls, such as making the keys, must leave room.
 void app_stack() {
     static MemStore store;
     on_meshcore_with_people(store);
-    static App app(link_, store, Model::pager, firmware_version, pager_keys);
+    App& app = new_app(store, Model::pager, pager_keys);
     attach(app);
     std::uint64_t now = 1000;
     for (int i = 0; i < 500 && !core.running(); ++i) {
@@ -194,7 +205,7 @@ void app_stack() {
 void restart_loop() {
     static MemStore store;
     on_meshcore_with_people(store);
-    static App app(link_, store, Model::pager, firmware_version, pager_keys);
+    App& app = new_app(store, Model::pager, pager_keys);
     static native_restart::Boot boot(app);
     boot.begin();
     attach(app);
@@ -303,7 +314,7 @@ void update(int version) {
     if (!ok) return result("update", "could not write the old records");
     static native_bt::IdfContactStore store;
     if (!store.open()) return result("update", "the store did not open");
-    static App app(link_, store, Model::pager, firmware_version, pager_keys);
+    App& app = new_app(store, Model::pager, pager_keys);
     attach(app);
     std::uint64_t now = 1000;
     for (int i = 0; i < 500 && !core.running(); ++i) {
@@ -342,7 +353,7 @@ bool choose(App& app, const char* words, std::uint64_t now) {
 void clock_restart() {
     static native_bt::IdfContactStore store;
     if (!store.open()) return result("clock-restart", "the store did not open");
-    static App app(link_, store, Model::tdeck_plus, firmware_version, deck_keys);
+    App& app = new_app(store, Model::tdeck_plus, deck_keys);
     static native_clock::IdfTime device_time(app, store, nullptr, nullptr);
     std::uint8_t look[clocks::look_size];
     std::size_t size = sizeof look;

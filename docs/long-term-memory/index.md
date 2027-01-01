@@ -13,6 +13,9 @@ Design records of what runs on the devices today:
 - [Passing maps on](architecture/passing-maps-on.md#implemented-contract)
 - [Streets on the device](architecture/streets-on-the-device.md#implemented-contract)
 - [The way back](architecture/way-back.md#implemented-contract)
+- [Sharing a path](architecture/sharing-paths.md#implemented-contract)
+- [Rules of the older device tools](architecture/device-tools-contracts.md#implemented-contract)
+- [Trackers without a screen](architecture/trackers.md#implemented-contract)
 - [Three reports on GPS, maps and sharing](research/places-reports-intake.md#finding-dispositions)
 - [Bluetooth contacts](architecture/bluetooth-contacts.md#implemented-contract)
 - [Meshtastic LoRa, setup and join tags](architecture/meshtastic-lora-and-join.md#implemented-contract)
@@ -84,7 +87,7 @@ Back: [pointer ledger](../../.uai/long-term-memory.uai).
 - [Fuel gauge read-only contract](architecture/fuel-gauge.md#implemented-host-contract)
 - [Fuel gauge validation](reports/fuel-gauge-proof.md#validation)
 
-- [Native Pager runtime and I2C allocation](architecture/native-pager-runtime.md#implemented-v196-checkpoint)
+- [The Pager's own program: start, ownership, turning off](architecture/native-pager-runtime.md#implemented-contract)
 - [Power monitor contract](architecture/power-monitor.md#implemented-host-contract)
 - [Power monitor evidence](reports/power-monitor-proof.md#validation)
 

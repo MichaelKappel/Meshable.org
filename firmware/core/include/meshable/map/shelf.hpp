@@ -13,6 +13,7 @@ struct Item {
     char path[path_max]{};
     std::uint32_t bytes{};
     Archive::About about{};
+    char as[41]{};  // what it is called on the way, if not as its file
 };
 // About 3 KB since v0.1.259: never on the stack of a device's task.
 struct Shelf {
@@ -59,22 +60,44 @@ inline Title harmless(const char* in, bool web = false) noexcept {
                         n ? all : "Map");
     return out;
 }
+// The name of a route keeps its ending: that is how one is known on the way.
+inline bool is_route(const char* name) noexcept {
+    return ends_so(name, ways_end);
+}
+inline Title route_title(const char* name, bool web = false) noexcept {
+    const auto end = std::strlen(ways_end);
+    auto t = harmless(name, web);
+    auto n = std::strlen(t.data());
+    if (is_route(t.data())) n -= end;
+    n = n < title_max - end ? n : title_max - end;
+    (void)std::snprintf(t.data() + n, t.size() - n, "%s", ways_end);
+    return t;
+}
+// Of a map or of a route, as its ending says.
+inline Title name_for(const char* name, bool web = false) noexcept {
+    return is_route(name) ? route_title(name, web) : harmless(name, web);
+}
 inline Title title_of(const char* path) noexcept {
     const char* slash = std::strrchr(path, '/');
-    return harmless(slash ? slash + 1 : path);
+    return name_for(slash ? slash + 1 : path);
 }
-// Where a map of this name goes; `number` from 2 on when there is one already.
+inline Title title_of(const Item& m) noexcept {
+    if (!*m.as) return title_of(m.path);
+    return is_route(m.path) ? route_title(m.as) : harmless(m.as);
+}
+// Where one of this name goes; `number` from 2 on when there is one already.
 inline void place_for(const Title& name, unsigned number, char (&out)[path_max]) noexcept {
-    if (number < 2)
-        (void)std::snprintf(out, sizeof out, "%s/%s%s", maps_folder, name.data(), maps_end);
-    else
-        (void)std::snprintf(out, sizeof out, "%s/%s %u%s", maps_folder, name.data(), number,
-                            maps_end);
+    const bool route = is_route(name.data());
+    const int n = static_cast<int>(std::strlen(name.data()) - (route ? std::strlen(ways_end) : 0));
+    char more[8] = "";
+    if (number >= 2) (void)std::snprintf(more, sizeof more, " %u", number % 1000);
+    (void)std::snprintf(out, sizeof out, "%s/%.*s%s%s", route ? ways_folder : maps_folder, n,
+                        name.data(), more, route ? ways_end : maps_end);
 }
 // What the shelf has under this name; null: nothing.
 inline const Item* find(const Shelf& s, const Title& name) noexcept {
     for (std::size_t i = 0; i < s.size; ++i)
-        if (same_words(title_of(s.at[i].path).data(), name.data())) return &s.at[i];
+        if (same_words(title_of(s.at[i]).data(), name.data())) return &s.at[i];
     return nullptr;
 }
 
@@ -90,12 +113,21 @@ enum class Trouble : std::uint8_t {
     there_already
 };
 
-// The part is whole and a map: it gets its name, the next free one if need be.
+// The file that is open is a route: its first words say so.
+inline bool holds_route(Files& f) noexcept {
+    char head[513]{};
+    const auto n = f.size() < sizeof head - 1 ? f.size() : sizeof head - 1;
+    return n && f.read(0, head, n) && std::strstr(head, "<gpx") != nullptr;
+}
+// The part is whole and what it should be: it gets its name, the next free one
+// if need be.
 inline Trouble settle(Files& f, const Title& name, std::uint32_t bytes) noexcept {
     if (!f.end_part()) return Trouble::card_error;
     Archive a{};
     const bool open = f.open(part_file), whole = open && f.size() == bytes,
-               good = whole && a.begin(f) && a.about().kind != Archive::Kind::other;
+               good = whole && (is_route(name.data())
+                                    ? holds_route(f)
+                                    : a.begin(f) && a.about().kind != Archive::Kind::other);
     f.close();
     if (!whole || !good) {
         f.drop_part();

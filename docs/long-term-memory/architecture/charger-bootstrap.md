@@ -1,5 +1,7 @@
 # Pager charger bootstrap prototype
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone), and the charge policy in use in [the Pager's own program](native-pager-runtime.md#implemented-contract).
+
 ## Evidence and scope
 
 Source: [LILYGO Pager hardware documentation](https://github.com/Xinyuan-LilyGO/LilyGoLib/blob/master/docs/hardware/lilygo-t-lora-pager.md) (750 mA ceiling; uninitialized charger defaults near 2 A), [TI BQ25896 SLUSC76C datasheet](https://www.ti.com/lit/ds/symlink/bq25896.pdf), revision C, sections 9.4.4–5, 9.4.7 and 9.4.21, reviewed 2026-12-04. TI specifies 64 mA increments, 2048 mA default, and ±5% charge-current regulation accuracy under specified conditions. 640 mA is a conservative proposed register setting (672 mA at +5% nominal tolerance); not a measured battery current or guarantee for all conditions. No upstream code imported. The original reports remain unchanged; see [hardware safety review](../research/pager-evidence-review.md#hardware-safety).

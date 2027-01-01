@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.262 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.267 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -18,14 +18,14 @@ supersedes: prior body in 0.1.5 archive
 
 stable_id: dualmesh.code-map
 path: docs/long-term-memory/architecture/code-map.md
-sha256: 42f53ece75bb4bb257464e47527188d0e8e6540926359b783f315d87373c32ab
+sha256: 89608d81d9818073b45b6c9f3674597e0fc93bb7b9e9f09950c067991007b39a
 label: [Actual component map](../docs/long-term-memory/architecture/code-map.md#actual-components)
 routing_summary: Route and core implementation lookup
 authority: inspected source and local tests
 review_evidence: [Integration evidence](../docs/long-term-memory/reports/pager-integration-proof.md#validation)
 truth_boundary: local source or plan only; no live deployment or hardware proof
 review_status: pending human review
-source_identity: meshable-os 0.1.15 handoff; baseline 0.1.14 archive
+source_identity: v267 workspace
 supersedes: prior body in 0.1.14 archive; historical proof preserved
 
 stable_id: dualmesh.engineering
@@ -54,14 +54,14 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: a715f40b7989c8013dc64b11cb0008b3fab5bac91f5297a559ca0da8b3c71fc7
+sha256: 475fb0534405d3ef845aef087e5073f08d5d8a7d7f9b3d06f65801f9c9e1c25f
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
 review_evidence: [code quality review](../docs/long-term-memory/reports/code-quality-review.md#14-follow-up-in-01245-owner-2026-12-23-restarts-with-a-half-drawn-screen-dark-keyboard)
 truth_boundary: statements hold for the version and day they name
 review_status: pending human review
-source_identity: moved from the active records on 2026-12-24, wording unchanged
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.foundation
@@ -234,14 +234,14 @@ supersedes: prior body in 0.1.14 archive; historical proof preserved
 
 stable_id: dualmesh.verification-matrix
 path: docs/long-term-memory/architecture/verification-matrix.md
-sha256: 971c6b76c44123571931981ca24569d75e66b17c4857117ed7de4c3f5eacdae5
+sha256: 285729019f5af1463dbc8514d04075676febb0f55d98acbe2c7ec284754d75fc
 label: [Risk-based local, physical and release checks](../docs/long-term-memory/architecture/verification-matrix.md#physical-and-release-evidence)
 routing_summary: Risk-based local, physical and release checks
 authority: source and proposed validation requirements
 review_evidence: [Integration evidence](../docs/long-term-memory/reports/pager-integration-proof.md#validation)
 truth_boundary: no embedded build, live deployment or physical proof; reported and proposed claims remain attributed
 review_status: pending human review
-source_identity: meshable-os 0.1.15 handoff; baseline 0.1.14 archive
+source_identity: v267 workspace
 supersedes: prior body in 0.1.14 archive; historical proof preserved
 
 stable_id: dualmesh.knowledge-integration
@@ -259,14 +259,14 @@ supersedes: none; prior research and proof retained
 
 stable_id: dualmesh.charger-bootstrap
 path: docs/long-term-memory/architecture/charger-bootstrap.md
-sha256: 56dd069b545fca561fc4eb7ad99bcd008198539fad50cd2c0f856a7615d4f142
+sha256: 26c4f44ca89a1e6faabbbfd7c515665975f70209fa5c8683c3e8dae27bb32a30
 label: [Charger bootstrap and safety boundary](../docs/long-term-memory/architecture/charger-bootstrap.md#implemented-host-contract)
 routing_summary: Charger bootstrap and safety boundary
 authority: source inspection, vendor data and local tests; human review pending
 review_evidence: [Integration evidence](../docs/long-term-memory/reports/pager-integration-proof.md#validation)
 truth_boundary: host-only; no embedded compile or physical safety proof
 review_status: pending human review
-source_identity: meshable-os 0.1.15 handoff; baseline 0.1.14 archive
+source_identity: v267 workspace
 supersedes: prior body in 0.1.14 archive; historical proof preserved
 
 
@@ -284,14 +284,14 @@ supersedes: none
 
 stable_id: dualmesh.radio-lifecycle
 path: docs/long-term-memory/architecture/radio-lifecycle.md
-sha256: bb14a1e32b0ca4952857060fcf87ef16463b26b3afcf7ef31477061eecb58d1a
+sha256: 809e207b9df8502914265ed95f4a3fa6ee7e956fd055e79de97c64e5e3027a41
 label: [Radio lifecycle and recovery contract](../docs/long-term-memory/architecture/radio-lifecycle.md#contract-and-failure-paths)
 routing_summary: Radio lifecycle and recovery contract
 authority: inspected source and local tests; vendor documentation for reference only
 review_evidence: [current proof](../docs/long-term-memory/reports/radio-lifecycle-proof.md#validation)
 truth_boundary: host-only; no real SDK, radio or hardware proof
 review_status: pending human review
-source_identity: meshable-os 0.1.11 workspace; baseline 0.1.10 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.radio-lifecycle-proof
@@ -321,14 +321,14 @@ supersedes: earlier optional extended hardware scope; historical evidence retain
 
 stable_id: dualmesh.fuel-gauge
 path: docs/long-term-memory/architecture/fuel-gauge.md
-sha256: 093bf936da3ee6d316f95cbd14eaa5734a4d02f1ddd850c3406eaddbcf6e7073
+sha256: dab0e661b965b2099082a491eedc149f4755d96b022ab30a799a2f7fc1a7c3a4
 label: [BQ27220 snapshot contract](../docs/long-term-memory/architecture/fuel-gauge.md#implemented-host-contract)
 routing_summary: BQ27220 snapshot contract
 authority: inspected source, manufacturer documentation and native tests
 review_evidence: [Integration evidence](../docs/long-term-memory/reports/pager-integration-proof.md#validation)
 truth_boundary: host-only; no physical or embedded evidence
 review_status: pending human review
-source_identity: meshable-os 0.1.15 handoff; baseline 0.1.14 archive
+source_identity: v267 workspace
 supersedes: prior body in 0.1.14 archive; historical proof preserved
 
 
@@ -347,14 +347,14 @@ supersedes: none
 
 stable_id: dualmesh.power-monitor
 path: docs/long-term-memory/architecture/power-monitor.md
-sha256: 4b7de769a99570771a8ef6ad6bbf03c4b0816407483d22138cb1ad1095fe3b94
+sha256: 4aeed2c124d0c03979ec07aa0fb60ccbf341797a66058c0d88c9beae3ea59aac
 label: [Power monitor host contract](../docs/long-term-memory/architecture/power-monitor.md#implemented-host-contract)
 routing_summary: Power monitor host contract
 authority: inspected source and native tests
 review_evidence: [Integration evidence](../docs/long-term-memory/reports/pager-integration-proof.md#validation)
 truth_boundary: host-only; no embedded or physical evidence
 review_status: pending human review
-source_identity: meshable-os 0.1.15 handoff; baseline 0.1.14 archive
+source_identity: v267 workspace
 supersedes: prior body in 0.1.14 archive; historical proof preserved
 
 
@@ -372,14 +372,14 @@ supersedes: none
 
 stable_id: dualmesh.pager-integration
 path: docs/long-term-memory/architecture/pager-integration.md
-sha256: bd7b74317b5cbdcd25fb90f5fa5602699279791caa96a502dafd3a5f2eedc1b0
+sha256: a45293a6e01488a80b04d6ded1119d58f1d2b9b369e7da30389cbd7e41a73c70
 label: [Flagship application, logical controls and candidate transport](../docs/long-term-memory/architecture/pager-integration.md#implemented-host-contract)
 routing_summary: Flagship application, logical controls and candidate transport
 authority: inspected source, vendor documentation and local tests
 review_evidence: [Integration evidence](../docs/long-term-memory/reports/pager-integration-proof.md#validation)
 truth_boundary: host-only, detached SDK-facing candidate; no real embedded or physical evidence
 review_status: pending human review
-source_identity: meshable-os 0.1.15 handoff; baseline 0.1.14 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.pager-integration-proof
@@ -396,14 +396,14 @@ supersedes: none
 
 stable_id: dualmesh.energy-saver
 path: docs/long-term-memory/architecture/energy-saver.md
-sha256: 9b84e147d1c9d0de41374f8403965faae126288e601eecb2485c5fde2c31f331
+sha256: 278e93ffc88330a928b5d7c65ad821cd9c57f856ecd3fff44c4cfea2883ea9fd
 label: [energy-saver](../docs/long-term-memory/architecture/energy-saver.md#implemented-host-contract)
 routing_summary: Owner energy policy and host integration evidence
 authority: owner directive, inspected source and tests
 review_evidence: [Energy integration evidence](../docs/long-term-memory/reports/energy-saver-proof.md#validation)
 truth_boundary: host-only; no actual RF, display, audio or power savings
 review_status: pending human review
-source_identity: meshable-os 0.1.16 handoff; baseline 0.1.15 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.energy-saver-proof
@@ -420,14 +420,14 @@ supersedes: none
 
 stable_id: dualmesh.pager-io-integration
 path: docs/long-term-memory/architecture/pager-io-integration.md
-sha256: 0a0c559940042f566f604157f81d2d3886d7b4c8e8d67d5db485973320e0e630
+sha256: 974e5102ce151aa319589b66c8cae5445b3b8ff7fca627d42b238497b8b84dfb
 label: [pager-io-integration](../docs/long-term-memory/architecture/pager-io-integration.md#implemented-host-contract)
 routing_summary: Active protocol service and integrated RGB565, PCM and input evidence
 authority: inspected source and local tests; vendor references for candidate constraints
 review_evidence: [I/O integration evidence](../docs/long-term-memory/reports/pager-io-integration-proof.md#validation)
 truth_boundary: host-tested only; no actual SDK, RF, panel, codec, input hardware or savings
 review_status: pending human review
-source_identity: meshable-os 0.1.17 handoff; baseline 0.1.16 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.pager-io-integration-proof
@@ -444,14 +444,14 @@ supersedes: none
 
 stable_id: dualmesh.sd-first-state
 path: docs/long-term-memory/architecture/sd-first-state.md
-sha256: c8bbfd3c92851f6bae0c76f1feee43f1a74c7603e01f4f631a8c6760f3acd38e
+sha256: ad332af63f68d70e6ba27b88f84215318631166a466befcd747ae2bcde61fc2d
 label: [SD-first sd-first-state](../docs/long-term-memory/architecture/sd-first-state.md#product-directive)
 routing_summary: Owner SD-first state directive and preference integration
 authority: owner instruction, inspected code and local tests; vendor references for candidate constraints
 review_evidence: [Validation](../docs/long-term-memory/reports/sd-first-state-proof.md#validation)
-truth_boundary: host-only; physical card, reflash, RF and charger unverified
+truth_boundary: an identity and its messages from a card were seen on the T-Deck Plus (v262); swapping, removal and power cuts tested on files only
 review_status: pending human review
-source_identity: meshable-os 0.1.18 handoff; baseline 0.1.17 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.sd-first-state-proof
@@ -468,14 +468,14 @@ supersedes: none
 
 stable_id: dualmesh.sd-workspace
 path: docs/long-term-memory/architecture/sd-workspace.md
-sha256: 79cca1cfea67b6a343fa2a97ee0e1a07a35b9a67ed8b0fa9dfda6e704760ccc0
+sha256: 650dae6ed26150db7bcfff7118e16c91e2187afcb347a553984095ae5b65d6a8
 label: [sd-workspace](../docs/long-term-memory/architecture/sd-workspace.md#implemented-host-contract)
 routing_summary: SD workspace, backup, and explicit initialization offer
 authority: owner directives and inspected source; local tests; vendor references for candidate constraints
 review_evidence: [Workspace validation](../docs/long-term-memory/reports/sd-workspace-proof.md#validation)
 truth_boundary: host only; no physical SD format, mount, RF, charger or actual SDK evidence
 review_status: pending human review
-source_identity: meshable-os 0.1.19 handoff; baseline 0.1.18 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.sd-workspace-proof
@@ -492,14 +492,14 @@ supersedes: none
 
 stable_id: dualmesh.workspace-ui-media-lease
 path: docs/long-term-memory/architecture/workspace-ui-media-lease.md
-sha256: d6f26c592d099e4035c8a4af3d5824b1377bd4e5e6d327a941250e06a9e79730
+sha256: b12ca645ea5a5635fdf6a1979b3278ee677e0460eede03287db8a081ffdaaf92
 label: [workspace-ui-media-lease](../docs/long-term-memory/architecture/workspace-ui-media-lease.md#implemented-host-contract)
 routing_summary: Native workspace screens, guarded initialization and SDK-facing media lease
 authority: owner directives, inspected implementation and host tests; vendor refs for candidate constraints
 review_evidence: [Validation](../docs/long-term-memory/reports/workspace-ui-media-lease-proof.md#validation)
 truth_boundary: host only; actual SDK, physical owner, mount, format, RF and charger unverified
 review_status: pending human review
-source_identity: meshable-os 0.1.20 handoff; baseline 0.1.19 archive
+source_identity: v267 workspace
 supersedes: none
 
 stable_id: dualmesh.workspace-ui-media-lease-proof
@@ -516,14 +516,14 @@ supersedes: none
 
 stable_id: dualmesh.journal-transaction
 path: docs/long-term-memory/architecture/journal-transaction.md
-sha256: 1049c4165496160948a973fa697e00161d428f56f8aa829317b1da8a9db69486
+sha256: 3b48ce1228603ad9eb731becb12bc2007f32d5876d6750fede0e56491a51c0e7
 label: [journal-transaction](../docs/long-term-memory/architecture/journal-transaction.md#implemented-contract)
 routing_summary: Whole-journal media lease and current memory audit
 authority: inspected implementation and executed local tests
 review_evidence: [Current validation](../docs/long-term-memory/reports/journal-transaction-proof.md#validation)
 truth_boundary: host only; no actual embedded or physical evidence
 review_status: pending human review
-source_identity: meshable-os 0.1.21 handoff; baseline 0.1.20 archive
+source_identity: v267 workspace
 supersedes: per-slot lease description for current implementation; historical report retained
 
 stable_id: dualmesh.journal-transaction-proof
@@ -2485,10 +2485,11 @@ source_identity: v191-based batch evidence consolidated into v192
 
 stable_id: dualmesh.native-pager-runtime
 path: docs/long-term-memory/architecture/native-pager-runtime.md
-sha256: ab0a9905e79c80c694cca03adf5f22d2fbd905035c1d2303a901cae6bf245215
-label: [Native Pager UI runtime and I2C allocation](../docs/long-term-memory/architecture/native-pager-runtime.md#implemented-v196-checkpoint)
-routing_summary: Concrete SDK adapter graph, offline UI, resource lifetime and remaining physical startup
-authority: implemented source and SDK-double tests; physical evidence pending
+sha256: fc7aec72a34dab43974078dd3e0b8df93cf69a74c383eb0581ab37e129ee1f5c
+label: [The Pager program, turning off, its picture](../docs/long-term-memory/architecture/native-pager-runtime.md#implemented-contract)
+routing_summary: The Pager program: order of the start, who owns the board, what ends it, turning off and the buttons, the picture that stops
+authority: implemented source, tests and the owner's boot logs
+truth_boundary: runs on the owner's Pager since v202; its picture stopped twice on a nearly empty battery, the repair of v263 was not seen on a device; turning off (v267) was not tried on a device
 
 stable_id: dualmesh.web-installer
 path: docs/long-term-memory/architecture/web-installer.md
@@ -2497,7 +2498,7 @@ label: [Web installer checks](../docs/long-term-memory/architecture/web-installe
 routing_summary: What the installer looks at before it writes, how it tells the boards apart, how saved data is proven unchanged, saved data the firmware cannot read, the two places for the program and how an update falls back, what report A09 asks and was not adopted
 authority: report A09 checked against esptool-js, ESP-IDF and the owner's install logs
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
-truth_boundary: simulated chip and real images; not run on a device
+truth_boundary: installed on both devices keeping data (v262, second program place made); never seen on a device: an update that was cut off, going back to the version before
 
 stable_id: dualmesh.passing-messages-on
 path: docs/long-term-memory/architecture/passing-messages-on.md
@@ -2508,7 +2509,7 @@ authority: owner request of 2026-12-24; rules from the upstream sources
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v251 workspace
 supersedes: relaying as an option, off by default
 
 stable_id: dualmesh.private-networks-and-delivery
@@ -2520,7 +2521,7 @@ authority: agent design under the owner's action list
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, emulator and target builds only; not run on a device
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v252 workspace
 supersedes: random numbers only while Bluetooth runs
 
 stable_id: dualmesh.sounds-and-typing
@@ -2542,9 +2543,9 @@ label: [Places, sharing and maps](../docs/long-term-memory/architecture/places-a
 routing_summary: The own place from GPS and when the receiver runs, who is told and how exactly, sealed positions on Meshtastic, places as messages on MeshCore, maps from the card (PMTiles, loose tiles), the website's map maker, numbers and limits
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
-truth_boundary: host, target builds and a browser only; not tried on a device
+truth_boundary: the T-Deck Plus receiver answered (v262), no place was found yet; the rest host tests, target builds and a browser
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v260 workspace
 
 stable_id: dualmesh.passing-maps-on
 path: docs/long-term-memory/architecture/passing-maps-on.md
@@ -2555,29 +2556,62 @@ authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a browser only; not tried on a device
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v259 workspace
 
 stable_id: dualmesh.streets-on-the-device
 path: docs/long-term-memory/architecture/streets-on-the-device.md
-sha256: cd908a57cdee60c5e5e9b9ade6c1a8c3c0c74626a7a822e3bf73de4f93be5331
+sha256: df678fa5d7d8773296727494533518072fe047ad39bec9bdc452da38f1d7613e
 label: [Streets on the device](../docs/long-term-memory/architecture/streets-on-the-device.md#implemented-contract)
 routing_summary: Which maps are missing and how one press loads them, the map service's terms and habits, the reader of vector tiles, the painter, letters and names, one file for each town, numbers from real data, how to make such data for a look
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and an emulated chip only; the real map service was never asked by the program, no device has run it
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v263 workspace
 
 stable_id: dualmesh.way-back
 path: docs/long-term-memory/architecture/way-back.md
-sha256: 2cca5436cca8edd48eedef62b17403efb73adccd124ba6b8f38643daa3302cd7
+sha256: e4054c2c18a15d2ace8ac8f8bbba754799531b13e72c23463de25fcdc8a0a392
 label: [The way back](../docs/long-term-memory/architecture/way-back.md#implemented-contract)
 routing_summary: Tracking the owner's route and leading them back along it: what is remembered, the GPX file on the card, restarts, other people's cards, when somebody is beside the way, no short cuts, privacy
 authority: owner request of 2026-12-28; agent design
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; a simulated walker, no device has run it
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v263 workspace
+
+stable_id: dualmesh.sharing-paths
+path: docs/long-term-memory/architecture/sharing-paths.md
+sha256: d27033a561ca57e37bcb4dbd58d91fe4ad7d0b33ea49d600638a9b4869429659
+label: [Sharing a path](../docs/long-term-memory/architecture/sharing-paths.md#implemented-contract)
+routing_summary: A chosen contact sees the owner's way on their own map, live or afterwards: the line of places and times that LoRa and Bluetooth carry, never a map; pieces, gaps, the hidden home; following and keeping a path; giving a route's file nearby
+authority: owner request of 2026-12-30; agent design
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: host and target builds only; simulated walkers and radios, no device has run it
+review_status: pending human review
+source_identity: v264 workspace
+
+stable_id: dualmesh.device-tools-contracts
+path: docs/long-term-memory/architecture/device-tools-contracts.md
+sha256: 4335e523ab4259f2bf105e8b14c5e3ad9b981c923812ca70c5f96c021364e9a3
+label: [Rules of the older device tools](../docs/long-term-memory/architecture/device-tools-contracts.md#implemented-contract)
+routing_summary: Rules of queues, journals, SD workspace, input, sound, display, shared buses and the simulator's fixtures from before v200, with the proof document of each
+authority: consolidation of the active records, owner request of 2026-12-30
+review_evidence: each linked proof document
+truth_boundary: code tested on a computer; the Device tools run on the Pager, the fixtures on no device
+review_status: pending human review
+source_identity: v200 workspace
+
+stable_id: dualmesh.trackers
+path: docs/long-term-memory/architecture/trackers.md
+sha256: 9513f9c101a7db5084ba4c6436ef1003489aa28bb5db71196287db1c0aeee68e
+label: [Trackers without a screen](../docs/long-term-memory/architecture/trackers.md#implemented-contract)
+routing_summary: The SenseCAP T1000-E as a contact: pairing by button, settings from other devices, what it sends and keeps, its own nRF52840 program, flash layout, UF2 file and its build, the emulated chip and the faults it found, what to ask when the first one runs
+authority: owner request of 2026-12-30; agent design
+review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
+truth_boundary: started, paired, found its place and told its path on two real T1000-E (owner's photos, 2026-12-31); all else host tests, target build and an emulated nRF52840
+review_status: pending human review
+source_identity: v266 workspace
 
 stable_id: dualmesh.places-reports-intake
 path: docs/long-term-memory/research/places-reports-intake.md
@@ -2588,7 +2622,7 @@ authority: owner-supplied reports 2026-12-27
 review_evidence: [primary-source checks](../docs/long-term-memory/research/places-reports-intake.md#primary-source-checks)
 truth_boundary: report claims are evidence, not authority; inline figures not reviewed; battery, range and airtime figures not checked
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v255 workspace
 
 stable_id: dualmesh.device-check
 path: docs/long-term-memory/architecture/device-check.md
@@ -2597,7 +2631,7 @@ label: [Check this device](../docs/long-term-memory/architecture/device-check.md
 routing_summary: What works on a device, part by part: measured and tried findings, the guided check, the lines in the boot log, the installer page's card, what a report may hold
 authority: agent design
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
-truth_boundary: host, target builds and a simulated installer only; not tried on a device
+truth_boundary: the report came from both devices with v262; the guided walk was not done; the rest host tests and a simulated installer
 review_status: pending human review
 source_identity: v254 workspace
 supersedes: fourteen separate owner tests as the only way to know
@@ -2609,9 +2643,9 @@ label: [The time and when messages came](../docs/long-term-memory/architecture/c
 routing_summary: Where a device gets the time, whom it believes, time zones, PCF85063A, GPS lines, the installer's USB line, times of messages on screen, card and MeshCore
 authority: agent design; vendor and upstream sources for wiring, registers and packets
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
-truth_boundary: host, target builds and a simulated installer only; clock chip, GPS and USB input not tried on a device
+truth_boundary: the time over USB was taken by the Pager (v262); GPS time, clock chip and time from others not tried on a device
 review_status: pending human review
-source_identity: v0.1.262 workspace
+source_identity: v255 workspace
 supersedes: messages without a time
 
 stable_id: dualmesh.bluetooth-contacts
@@ -2621,7 +2655,7 @@ label: [Bluetooth contacts, pairing and radio-settings match](../docs/long-term-
 routing_summary: v213 owner direction, portable contacts module, NimBLE adapter, Pager and T-Deck integration, security and privacy, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations and ESP-IDF target builds
 review_evidence: [verification](../docs/long-term-memory/architecture/bluetooth-contacts.md#verification)
-truth_boundary: host simulation and target compile evidence only; no over-the-air Bluetooth or physical device verification
+truth_boundary: pairing by code and private messages both ways were seen between the Pager and the T-Deck Plus (v236); the rest host tests and target builds
 review_status: pending human review
 source_identity: meshable-os 0.1.213 local continuation
 
@@ -2632,7 +2666,7 @@ label: [Meshtastic LoRa, simple setup and NFC join tags](../docs/long-term-memor
 routing_summary: v215 owner direction and answers, AES and Meshtastic core, client-mute node with the v221 relay option (managed flooding), v222 PKI direct messages (X25519, SHA-256, AES-256-CCM), join link/NDEF/Type 2 codec, record v2 (flag 16 relay), setup and network screens, LR1121 and ST25R3916 drivers, website /join, verification and next steps
 authority: owner direction 2026-12-19; implemented source, host simulations, protobuf oracle and ESP-IDF target builds
 review_evidence: [verification](../docs/long-term-memory/architecture/meshtastic-lora-and-join.md#verification)
-truth_boundary: host simulation, oracle and target compile evidence only; no over-the-air LoRa, NFC or physical device verification
+truth_boundary: LR1121 and SX1262 start on real devices and one packet was sent (v262); no message proven to have arrived, no stock node, no tag; the rest host tests, oracles and target builds
 review_status: pending human review
 source_identity: meshable-os 0.1.224 local continuation
 
@@ -2643,7 +2677,7 @@ label: [MeshCore messaging](../docs/long-term-memory/architecture/meshcore.md#fi
 routing_summary: v232 built-in MeshCore companion: Ed25519 (orlp layout) and key exchange, AES-128-ECB with 2-byte MAC, packets, adverts, private messages with ACKs and learned routes, Public channel, one network at a time ("LoRa uses"), contacts from adverts, saved peers and clock, verification and next steps
 authority: owner request 2026-12-22 ("finish implementing the meshcore network functionality"); implemented source, orlp and Python oracles, host simulations and ESP-IDF target builds
 review_evidence: [verification](../docs/long-term-memory/architecture/meshcore.md#verification)
-truth_boundary: host simulation, oracle and target compile evidence only; no over-the-air LoRa or real MeshCore node verification
+truth_boundary: host simulation, oracles and target builds only; never tried between devices or with a stock node
 review_status: pending human review
 source_identity: v232 workspace
 
@@ -2700,7 +2734,7 @@ label: [Shared UI foundation](../docs/long-term-memory/architecture/ui-foundatio
 routing_summary: v0.1.214 theme roles, fonts, device tiers, strip renderer, page layout; Pager legible contacts, T-Deck port and glyph fix, SD setup list item, screenshot goldens, next steps
 authority: owner UI/UX answers 2026-12-19 and implemented source; host tests and ESP-IDF builds in this round
 review_evidence: [tests](../docs/long-term-memory/architecture/ui-foundation.md#tests)
-truth_boundary: legibility figures are calculations from recorded panel sizes; nothing here is verified on hardware
+truth_boundary: both screens and two-step touch run on real devices (v236, v262); legibility figures are calculations from panel sizes
 review_status: pending human review
 source_identity: meshable-os 0.1.214
 
@@ -2711,6 +2745,6 @@ label: [Visual language and ease of use](../docs/long-term-memory/architecture/v
 routing_summary: v0.1.218 UI deep dive: findings (LoRa waited for Bluetooth, setup name dropped, Pager opened on shell, clipped prose), decisions (front door, Bluetooth once, colour by section), elements (title bands, chips, keycaps, avatars, bubbles, icons), Spleen 8x16, verification, next steps
 authority: owner direction 2026-12-20 ("easy to operate… more color and more distinctive UI elements")
 review_evidence: [verification](../docs/long-term-memory/architecture/visual-language.md#verification)
-truth_boundary: host-rendered and contrast-computed only; nothing seen on a physical panel
+truth_boundary: pictures and contrast computed on a computer; seen on both devices in photos of the owner, readability at arm's length not judged
 review_status: pending human review
 source_identity: meshable-os 0.1.223 local continuation

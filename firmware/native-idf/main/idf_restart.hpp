@@ -11,6 +11,7 @@ inline RestartCause cause() noexcept {
     switch (esp_reset_reason()) {
         case ESP_RST_POWERON:
         case ESP_RST_EXT:
+        case ESP_RST_DEEPSLEEP:  // turned off by its user, and on again (v0.1.267)
             return RestartCause::power_on;
         case ESP_RST_BROWNOUT:
         case ESP_RST_PWR_GLITCH:
@@ -25,7 +26,6 @@ inline RestartCause cause() noexcept {
         case ESP_RST_JTAG:
             return RestartCause::usb;
         case ESP_RST_SW:
-        case ESP_RST_DEEPSLEEP:
             return RestartCause::software;
         default:  // ESP_RST_WDT too: the installer restarts the chip that way
             return RestartCause::other;

@@ -108,7 +108,10 @@ public:
         busy_since_ = 0;
         // Never trust "received" alone: drop frames with a header or CRC error.
         if (irq & chip_.bad) {
-            if (!clear(chip_.all)) fail();
+            // From standby, not only cleared: after a bad header an LR11x0 puts the
+            // frames that follow at the wrong place in its memory (v0.1.264, as
+            // MeshCore found).
+            if (!standby() || !listen_again()) fail();
             return Event::none;
         }
         std::uint8_t place[2]{}, strength[3]{};  // size and offset; rssi, snr, rssi of the signal

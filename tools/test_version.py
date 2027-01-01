@@ -40,6 +40,13 @@ class VersionTests(unittest.TestCase):
         self.assertEqual((self.root / v.TRANSITION).read_text(),
                          f"previous_version: {old}\nprevious_archive_sha256: {'a' * 64}\n")
 
+    def test_the_past_stays_with_its_version(self):
+        text = ("Source 0.1.9; portal 0.1.9.\n- **v0.1.9** (2026-12-30, x): what it did.\n"
+                "v0.1.9 (2026-12-30) was delivered.\nsource_identity: v0.1.9 workspace\nnot 0.1.90\n")
+        self.assertEqual(v.quoted(text, "0.1.9", "0.1.10"),
+                         "Source 0.1.10; portal 0.1.10.\n- **v9** (2026-12-30, x): what it did.\n"
+                         "v9 (2026-12-30) was delivered.\nsource_identity: v9 workspace\nnot 0.1.90\n")
+
     def test_set_refuses_unsafe_bumps(self):
         old = v.project_version(self.root)
         with self.assertRaises(ValueError):

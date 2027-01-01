@@ -72,6 +72,47 @@ void charger_reset_is_reapplied_not_fatal() {
     CHECK(d.writes == 8);
 }
 
+// v0.1.267: the order to take the battery away. Nothing but the user's command
+// writes it, and never while the cable feeds the board.
+void off_by_command_only() {
+    auto d = charger();
+    d.power_words[9] = 0xdf;  // everything beside the order itself
+    StockPagerCommissioning a;
+    REQUIRE(a.prepare_charger(&d, 1));
+    d.power_words[0x0b] = 0x24;  // a computer's port
+    const auto writes = d.writes;
+    CHECK(a.cut_power() == pager_power::Cut::cable && d.writes == writes);
+    d.power_words[0x0b] = 0;
+    time_us += 250000;
+    CHECK(a.service_software_power(1) && d.writes == writes);
+    CHECK(a.cut_power() == pager_power::Cut::ordered && d.writes == writes + 1);
+    CHECK(d.power_words[9] == 0x74);
+    CHECK(a.reapplications() == 0 && a.software_power_ready(1));
+    for (unsigned n = 1; n <= 4; ++n) {
+        d.power_words[9] = 0;
+        d.fail_at = d.calls + n;
+        CHECK(a.cut_power() == pager_power::Cut::no_answer && d.power_words[9] == 0);
+    }
+    d.fail_at = 0;
+    d.power_words[0x14] = 0;  // another chip
+    CHECK(a.cut_power() == pager_power::Cut::no_answer && d.power_words[9] == 0);
+    for (unsigned reg = 0; reg < 0x15; ++reg)
+        for (unsigned value = 0; value < 256; ++value) {
+            const auto v = static_cast<std::uint8_t>(value);
+            CHECK(pager_power::permitted_ship_write(static_cast<std::uint8_t>(reg), v) ==
+                  (reg == 9 && (v & 0x20) && !(v & 0x8b)));
+            CHECK(!(reg == 9 && pager_power::permitted_policy_write(9, v)));
+        }
+    // At a start that only looks after the cable: nothing but the charger.
+    sdk_i2c_alloc_stub::reset();
+    auto& chip = sdk_i2c_alloc_stub::bus.devices[0];
+    chip = charger();
+    StockPagerCommissioning early;
+    CHECK(early.cut_again() == pager_power::Cut::ordered && (chip.power_words[9] & 0x20));
+    CHECK(chip.writes == 1 && sdk_i2c_alloc_stub::additions == 1);
+    CHECK(early.cut_again() == pager_power::Cut::no_answer);  // once
+}
+
 void transport_failures_warn_after_repeats() {
     auto d = charger();
     StockPagerCommissioning a;
@@ -148,6 +189,7 @@ void gauge_is_provisioned_once() {
 }  // namespace
 
 int main() {
+    off_by_command_only();
     boot_applies_charging_policy();
     charger_reset_is_reapplied_not_fatal();
     transport_failures_warn_after_repeats();

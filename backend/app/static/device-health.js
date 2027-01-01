@@ -13,6 +13,7 @@
     radio: 'LoRa radio', bluetooth: 'Bluetooth', sound: 'Sound', vibration: 'Vibration', light: 'Keyboard light',
     keys: 'Keys', roller: 'Wheel or trackball', touch: 'Touch screen', tags: 'NFC tags', card: 'Memory card',
     storage: 'Saved contacts', battery: 'Battery', clock: 'Time', gps: 'GPS receiver', memory: 'Working memory', start: 'Last start',
+    motion: 'Movement sensor', warmth: 'Warmth sensor', routes: 'Its routes',
   }));
   // Worst first; the class picks the mark in front.
   const results = new Map(Object.entries({

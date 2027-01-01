@@ -1,5 +1,7 @@
 # Workspace UI and media lease integration (0.1.20)
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone).
+
 ## Implemented host contract
 
 Shell exposes the existing bounded Workspace through native logical history, contacts and workspace screens. Home retains the original seven entries, adds SD workspace, and keeps the Saver toggle as the final entry. Controller navigation browses entries with the encoder, selects a contact into an editor bound to its own network/address, and reopens saved drafts without enqueuing. History is explicitly distinguished from live inbox/outbox and queued is not delivered. Archive consent, a plaintext/removable-media warning, last save result, capacity and draft presence are visible. A logical save-draft action captures the current draft and requests an explicit save; a workspace save requests the same external service. No filesystem operation is performed in Runtime or the controller. Simulator services these requests outside the runtime using real host files. Changes after last save are not guaranteed persisted; no automatic autosave or draft replay. Contact creation/editing remains via simulator command, not native UI. Existing schema unchanged.

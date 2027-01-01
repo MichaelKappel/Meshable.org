@@ -7,7 +7,7 @@ const DeploymentCheck = (() => {
   const fixed = ['.htaccess','DEPLOY.md','START-HERE.md','passenger_wsgi.py','requirements.txt','review_candidate.py','run.py','setup_admin.py','setup_diagnostics.py','verify_deployment.py'];
   // Entry points that came later: from which 0.1.N on a manifest must name them.
   const later = [[160,'source_bootstrap.py'],[180,'run_attached_probe.py'],[182,'run_hosted_native.py'],[185,'run_sdk_setup.py'],[185,'run_sdk_recovery.py'],[185,'run_firmware_build.py'],[185,'run_verify_site.py'],[187,'run_inspection_recovery.py']];
-  const pictures = /^app\/static\/(?:esptool-js-licenses\.txt|(?:meshable-logo|favicon-16|favicon-32|screen-[a-z0-9-]+)\.png|meshable-hero\.webp)$/;
+  const pictures = /^app\/static\/(?:(?:esptool-js|t1000e)-licenses\.txt|meshable-t1000e\.uf2|(?:meshable-logo|favicon-16|favicon-32|screen-[a-z0-9-]+)\.png|meshable-hero\.webp)$/;
   const required = [...fixed,'app/interfaces/http.py'];
   function object(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function keys(v, names) { return object(v) && Object.keys(v).sort().join('|') === names.slice().sort().join('|'); }

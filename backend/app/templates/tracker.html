@@ -1,0 +1,115 @@
+<article class="profiles map-page">
+  <div class="profile-intro">
+    <div>
+      <p class="eyebrow">Meshable OS / Experimental</p>
+      <h1>A tracker for your Pager or T-Deck Plus</h1>
+      <p class="intro">The SenseCAP T1000-E is as small as a bank card, has GPS and LoRa, and no screen. With Meshable on it, it tells you, and only you, where it is: on a dog, a bike, a child or a bag. It says so when somebody moves it, when it leaves its circle, and when five presses of its button call for help.</p>
+      <a href="#which">Which T1000-E</a> · <a href="#install">Put Meshable on it</a> · <a href="#pair">Pair it</a> · <a href="#watch">What it watches</a> · <a href="#button">Button, sounds and light</a> · <a href="#check">Is it working?</a> · <a href="#routes">Routes</a> · <a href="#back">Back to Meshtastic</a> · <a href="#limits">What to expect</a>
+    </div>
+    <figure class="screen-shot"><img src="/static/screen-deck-tracker.png" width="320" height="240" alt="The page of the tracker Rex on a T-Deck Plus: 0.7 miles to the north-east, on the move south, battery 77 percent, and rows to show it on the map, ask where it is now, let it beep, see its routes and set it up." loading="lazy"><figcaption>A tracker among your contacts</figcaption></figure>
+  </div>
+  <p class="notice"><strong>New, and seen on two real T1000-E.</strong> On December 31, 2026 both started, were paired with a Pager, found their place and sent their path. Everything else here was tried on an emulated tracker only: the call for help, the circle, heat, routes over the cable, how long the battery lasts. <strong>Bring your Pager or T-Deck Plus up to date first:</strong> an older version takes a tracker for a person and shows its path as a line of odd signs. Trackers paired that way are recognized after the update. The way back to Meshtastic is <a href="#back">below</a>.</p>
+  <section id="which"><p class="eyebrow">01</p><h2>Which T1000-E</h2>
+    <p>The one sold <strong>for Meshtastic</strong> or MeshCore. <strong>Not the one “for LoRaWAN”.</strong> It looks the same, but Seeed warns that the programs of the two must never be mixed. Our file carries the mark of the Meshtastic kind, and the start program of the LoRaWAN kind should refuse it. Do not try.</p>
+    <p>You also need a Pager or T-Deck Plus with v0.1.266 or later. The tracker is set up from there; it has no app.</p>
+  </section>
+  <section id="install"><p class="eyebrow">02 / A computer and its cable</p><h2>Put Meshable on it</h2>
+    <ol>
+      <li><strong>Charge it</strong> for half an hour first. An update that ends for want of power is the usual reason that a T1000-E seems dead.</li>
+      <li><strong>Save this file:</strong> <a class="action" href="/static/meshable-t1000e.uf2" download>meshable-t1000e.uf2</a></li>
+      <li><strong>Open its drive.</strong> Hold the button of the tracker, and connect, disconnect and connect the magnetic cable quickly. Keep holding until the green light stays on. A drive named <code>T1000-E</code> appears within 15 seconds. If not, try again, a little faster.</li>
+      <li><strong>Copy the file</strong> onto that drive. It takes about ten seconds, then the drive goes away by itself. Your computer may complain that it was not ejected. That is how it should be.</li>
+      <li>The tracker starts and sounds two rising notes. It can be paired with <strong>for ten minutes</strong>.</li>
+    </ol>
+    <p class="small">SHA-256 of the file: <code class="hash"><!-- TRACKER-SHA --></code>. It holds a program for this tracker and nothing else; settings that Meshtastic kept there stay where they are and are not used.</p>
+    <p><strong>It seems dead, and no trick with the cable helps?</strong> Many come back once the battery is quite empty, which can take days or weeks. Then connect the cable as above.</p>
+    <p><strong>Later versions</strong> go the same way, and with Meshable on it there is an easier one: <strong>hold the button while you connect the cable</strong>, two seconds. Or press <a href="#check">Open its update drive</a> below. Its owners, settings and routes stay. If Meshable cannot start four times in a row, the tracker opens the drive by itself.</p>
+  </section>
+  <section id="pair"><p class="eyebrow">03 / Pager or T-Deck Plus</p><h2>Pair it</h2>
+    <ol>
+      <li>Put the two side by side. In its first ten minutes the tracker is open; later <strong>hold its button for three seconds</strong> first. On your device choose <strong>Pair a nearby device</strong>, as you would <a href="/bluetooth">with a person</a>.</li>
+      <li>Choose <strong>T1000-E</strong> with its four signs. If it is the only one near, your device takes it by itself. There is no code and no question: a tracker has no screen, and holding its button is its yes. From then on it obeys your device.</li>
+      <li>It sounds three rising notes, and it is a contact now. The first owner’s radio settings become its own: Meshtastic or MeshCore, region and channel speed.</li>
+      <li>Your device asks <strong>what it is on</strong>: a dog or cat, a bike or vehicle, a bag or box, a person. That sets everything at once. Each of it can be changed later.</li>
+      <li>Take it outside for some minutes, until it has found its place. Then select it in your contacts.</li>
+    </ol>
+    <figure class="screen-shot"><img src="/static/screen-pager-tracker-found.png" width="480" height="222" alt="Pager page Pair: Paired with T1000-E 8461. Saved to contacts. It obeys this device from now on." loading="lazy"><figcaption>No code, no question</figcaption></figure>
+    <p>A tracker obeys the people it is paired with, at most four, and nobody else. To let another one pair, your T-Deck Plus for example, hold its button for three seconds: it is open for two minutes. What you have set stays. Because there is no code to compare, do that where no stranger is within a few yards.</p>
+    <div class="two">
+      <div><h3>What you can do from there</h3><ul>
+        <li><strong>Find it</strong>: how strongly your device hears it, warmer or colder, and it beeps for as long as you like. For the last 100 feet, where a map is of no more help.</li>
+        <li><strong>Ask where it is now</strong>, <strong>Follow its path</strong>.</li>
+        <li><strong>What it told</strong>: every word it said by itself.</li>
+        <li><strong>Set it up</strong>: how it is, for how long its battery will last at this rate, and everything it can do for you.</li>
+        <li><strong>Remove this tracker</strong>, which makes it forget you, too.</li>
+      </ul></div>
+      <figure class="screen-shot"><img src="/static/screen-pager-tracker-setup.png" width="480" height="222" alt="Pager page of the tracker Rex: battery 77 percent, place found, 9 satellites. Rows: Tells its place every 1 min; Remembers its route: on; Sounds: on." loading="lazy"><figcaption>Setting it up from a Pager</figcaption></figure>
+    </div>
+    <figure class="screen-shot"><img src="/static/screen-pager-tracker-find.png" width="480" height="222" alt="Pager page of the tracker Rex: Near, a bar of signs half full, minus 66 dBm, Warmer. Row: Let it beep, off." loading="lazy"><figcaption>Warmer, colder</figcaption></figure>
+    <h3>What it sends</h3>
+    <p>Its place every minute or so while it moves, sealed for its owners. Only the new places: never its whole way again. When you open the map after a while, your device asks for what it missed since you last looked, and the tracker sends just that. At rest it says so once and is quiet, which saves its battery. By LoRa go places and times, never a map; within Bluetooth’s reach the same goes over Bluetooth if LoRa does not get through.</p>
+  </section>
+  <section id="watch"><p class="eyebrow">04 / It speaks up by itself</p><h2>What it watches</h2>
+    <p>These words come at once, over LoRa or Bluetooth, and it tries until you have them. Your device sounds, and keeps them under <strong>What it told</strong>.</p>
+    <table class="files-table"><thead><tr><th>It says</th><th>When</th></tr></thead><tbody>
+      <tr><td><strong>Help!</strong></td><td>Its button was pressed five times quickly. Your device rings like a siren, whatever is on its screen, and shows how far away and in which direction. Choose <strong>I have seen it</strong>, and the tracker plays a tune: somebody knows. Five presses again take it back.</td></tr>
+      <tr><td><strong>All is well</strong></td><td>Its button was pressed twice: a sign of life, with the place.</td></tr>
+      <tr><td><strong>Somebody is moving me</strong></td><td>It lay still for two minutes and is now moved for more than a bump. Switch on <strong>Tells me when moved</strong>. It then makes no sound, tells its place every 30 seconds for half an hour, and does not rest.</td></tr>
+      <tr><td><strong>I have left my circle</strong></td><td>You drew a circle of 160 feet to 3 miles around it or around you, with <strong>Its circle</strong>. It says so too when it is back.</td></tr>
+      <tr><td><strong>It is hot here</strong></td><td>Warmer in its case than what you chose, from 86 to 122 °F: a dog in a parked car.</td></tr>
+      <tr><td><strong>My battery is low</strong></td><td>At 20 % and at 7 %, and a last word with its place before it is empty or switched off.</td></tr>
+    </tbody></table>
+    <div class="two">
+      <figure class="screen-shot"><img src="/static/screen-pager-tracker-help.png" width="480" height="222" alt="Pager page Help is needed: Rex calls for help, now, 0.7 miles north-east of here. It hears a tune when you say that you have seen it. Enter: I have seen it." loading="lazy"><figcaption>Five presses of its button</figcaption></figure>
+      <figure class="screen-shot"><img src="/static/screen-deck-tracker-map.png" width="320" height="240" alt="Map on a T-Deck Plus: the path of the tracker Rex as a green line, and a dotted circle around the place it should not leave." loading="lazy"><figcaption>Its path and its circle</figcaption></figure>
+    </div>
+    <h3>So that the battery lasts</h3>
+    <p>With <strong>Saves its battery</strong> it looks for satellites only when it is time to tell its place, so its route is rougher. Ten minutes after it was moved last, its LoRa receiver sleeps, too: it says how it is every half hour and listens for a moment. What you ask of it meanwhile waits on your device and arrives then, or at once by Bluetooth when you are near. A bike or bag has this on from the start; when it is moved, it is awake at once.</p>
+  </section>
+  <section id="button"><p class="eyebrow">05 / On the tracker</p><h2>Button, sounds and light</h2>
+    <table class="files-table"><thead><tr><th>Button</th><th>What happens</th></tr></thead><tbody>
+      <tr><td>Press</td><td>One high note: it knows its place. Two low ones: still looking for satellites. Three low ones: nobody has paired with it, and now you can for ten minutes.</td></tr>
+      <tr><td>Press twice</td><td>Tells its owners that all is well, and where. Two high notes when one of them has it.</td></tr>
+      <tr><td>Press five times, quickly</td><td>Calls its owners for help: three short, three long, three short. Again: it was a mistake.</td></tr>
+      <tr><td>Hold 3 seconds, one click</td><td>Open for pairing, for two minutes.</td></tr>
+      <tr><td>Hold 8 seconds, two clicks</td><td>Off. Pressing the button, or the cable, switches it on again.</td></tr>
+      <tr><td>Hold 20 seconds, three clicks</td><td>Forgets its owners, settings and routes, and is as new. Three falling notes.</td></tr>
+      <tr><td>Hold while you connect the cable</td><td>Opens the drive for a new version.</td></tr>
+    </tbody></table>
+    <p>The green light blinks quickly while it can be paired with, shortly every three seconds when it knows its place, and every ten when it does not. Very fast: it calls for help, or is being looked for.</p>
+  </section>
+  <section id="check"><p class="eyebrow">06 / Cable, Chrome or Edge</p><h2>Is it working?</h2>
+    <p>Connect the tracker while Meshable runs on it. This page asks it how each part is doing. What it answers stays here, and says neither who you are nor where it is.</p>
+    <p class="device-buttons"><button type="button" class="action" id="cable-check" disabled>Check my tracker</button> <button type="button" class="secondary" id="cable-drive" disabled>Open its update drive</button></p>
+    <p id="cable-note" role="status"></p>
+    <div class="panel device-card health" id="health" hidden>
+      <h3 id="health-title">How your tracker is doing</h3>
+      <p><strong id="health-device"></strong> <span id="health-summary" role="status"></span></p>
+      <dl class="device-facts" id="health-parts"></dl>
+      <p id="health-walk" class="small">Satellites need the open sky: disconnect it, take it outside for ten minutes, and ask again.</p>
+      <p class="device-buttons"><button type="button" class="secondary" id="health-copy">Copy this report</button></p>
+      <p class="small" id="health-note" role="status"></p>
+    </div>
+  </section>
+  <section id="routes"><p class="eyebrow">07</p><h2>Its routes</h2>
+    <p>It keeps every route, about 16,000 places, and lets the oldest go when there is no more room. A new route begins after half an hour of rest.</p>
+    <ul>
+      <li><strong>Onto your device, by Bluetooth:</strong> select the tracker, <strong>Routes on it</strong>, the route, <strong>Get it onto my card</strong>. Then it is an older route of <strong>My route</strong>: see it on the map, follow it, give it to others.</li>
+      <li><strong>Onto a computer, by cable:</strong> connect it while it runs. A drive named <code>MESHABLE</code> has a file for each route, which can only be read. Look at them <a href="/files">on this website, without uploading them</a>, or in any map program. <strong>Whoever finds a lost tracker can do the same</strong>, and its routes may lead to your home. If that worries you, choose <strong>Delete its routes</strong> now and then, or switch off <strong>Remembers its route</strong>.</li>
+    </ul>
+    <p>Wi-Fi is not possible: the chip in the T1000-E can hear networks and cannot join one.</p>
+  </section>
+  <section id="back"><p class="eyebrow">08</p><h2>Back to Meshtastic</h2>
+    <p>Hold the button while you connect the cable, so that the drive opens. Then use <a href="https://flasher.meshtastic.org/">Meshtastic’s own web flasher</a>, or copy its file for the T1000-E onto the drive. Never use a wireless update for this tracker, and never a file made for the LoRaWAN kind.</p>
+  </section>
+  <section id="limits"><p class="eyebrow">09</p><h2>What to expect</h2>
+    <ul>
+      <li><strong>It is no rescue device.</strong> Its call for help reaches the devices of its owners, if they are in reach of its radio, and nobody else. In danger call the emergency number.</li>
+      <li>How long the battery lasts we do not know yet. The tracker tells you after some hours, going by what it has used. GPS rests while it does; three minutes without movement are enough.</li>
+      <li>Its movement sensor feels, and its circle depends on satellites: under a roof it may think it has left, or not notice it.</li>
+      <li>Put it only on what is yours, or on somebody who knows about it and agrees. Following people in secret is wrong, and in most places a crime.</li>
+    </ul>
+    <p>Tell us how it goes, best with the <a href="#check">report of the check</a>: <a href="/support">Support</a>. How it is built: <a href="https://github.com/MichaelKappel/Meshable">the source</a>, folder <code>firmware/native-nrf52</code>; <a href="/static/t1000e-licenses.txt">licences of what it contains</a>.</p>
+  </section>
+</article>
+<script src="/static/device-health.js" defer></script><script src="/static/tracker-check.js" defer></script>

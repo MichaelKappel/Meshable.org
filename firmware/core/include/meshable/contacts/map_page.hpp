@@ -2,6 +2,7 @@
 // The map on the screen (v0.1.255): what part of it is shown, where the marks
 // go, and what the keys do. It works without a map, too: then the same marks
 // stand on a plain grid, with a scale beside them.
+#include "../tracker/talk.hpp"
 #include "../map/viewer.hpp"
 #include "../place/way.hpp"
 #include "look.hpp"
@@ -101,10 +102,13 @@ public:
     }
 
     // `chosen`: the person whose name is written out, or none.
-    // `way`: the line of a walk and where to go now, or null.
+    // `way`: the line of a walk and where to go now, or null. `theirs`: the path
+    // somebody has told, in their colour. `fence`: a tracker's circle, dotted.
     const ui::Picture& picture(const clocks::Fix* here, const Person* people, std::size_t count,
                                std::size_t chosen, bool miles, const places::Way* way = nullptr,
-                               const char* lead = "", bool warn = false) const noexcept {
+                               const char* lead = "", bool warn = false,
+                               const TheirPath* theirs = nullptr, std::uint8_t hue = ui::violet,
+                               const tracker::Fence* fence = nullptr) const noexcept {
         auto& p = picture_;
         p = {};
         p.width = width_;
@@ -120,9 +124,28 @@ public:
                static_cast<std::int16_t>(height_ / 2),
                {},
                false});
+        const bool told = theirs && theirs->size, fenced = fence && fence->radius;
+        if (told || fenced) {
+            const auto number =
+                (told ? theirs->number : 0) +
+                (fenced ? fence->radius * 65599u +
+                              static_cast<std::uint32_t>(fence->at.lat ^ fence->at.lon)
+                        : 0);
+            plot(theirs_, told ? static_cast<const void*>(theirs) : fence, number, hue,
+                 [&](auto&& to) noexcept {
+                     return (!told || their_dots(*theirs, to)) &&
+                            (!fenced || circle_dots(*fence, to));
+                 });
+            p.theirs = &theirs_.track;
+        }
+        if (told) {
+            ui::Mark s{ui::Mark::Kind::point, hue, 0, 0, "S", false};
+            if (theirs->size > 1 && place(theirs->steps[0].spot, s)) p.add(s);
+        }
         if (way && way->size()) {
-            draw_way(*way);
-            p.track = &track_;
+            plot(way_, way, way->number(), ui::violet,
+                 [&](auto&& to) noexcept { return way_dots(*way, to); });
+            p.track = &way_.track;
             // Where it began, with an S on the flag.
             ui::Mark s{ui::Mark::Kind::point, ui::mint, 0, 0, "S", false};
             if (place((*way)[0].spot, s)) p.add(s);
@@ -175,52 +198,92 @@ public:
     }
 
 private:
-    // The way in dots of this picture, worked out when one of them has changed.
-    void draw_way(const places::Way& w) const noexcept {
-        if (w.number() == way_number_ && view_ == way_view_ && track_.number) return;
-        way_number_ = w.number();
-        way_view_ = view_;
-        for (int least = 3; !try_way(w, least); least *= 2) {
+    // A line in dots of this picture, worked out when one of them has changed.
+    struct Plot {
+        ui::Track track{};
+        const void* of{};
+        std::uint32_t number{};
+        map::View view{};
+    };
+    // `each(to)` calls to(spot, kind, must) for every place of it, until that is
+    // false: there is no room for so many. Then what is nearer to the dot before
+    // than some pixels is left out.
+    template <class Each>
+    void plot(Plot& p, const void* of, std::uint32_t number, std::uint8_t hue,
+              Each&& each) const noexcept {
+        if (p.of == of && p.number == number && p.view == view_ && p.track.hue == hue &&
+            p.track.number)
+            return;
+        p.of = of;
+        p.number = number;
+        p.view = view_;
+        p.track.hue = hue;
+        for (int least = 3;; least *= 2) {
+            p.track.size = 0;
+            std::int32_t x0 = 0, y0 = 0;
+            const auto to = [&](map::Spot at, ui::Track::Kind kind, bool must) noexcept {
+                return dot_to(p.track, least, at, kind, must, x0, y0);
+            };
+            if (each(to)) break;
         }
-        ++track_.number;
+        ++p.track.number;
     }
-    // Leaves out what is nearer than `least` pixels to the dot before. False:
-    // there is no room for so many.
-    bool try_way(const places::Way& w, int least) const noexcept {
+    bool dot_to(ui::Track& t, int least, map::Spot at, ui::Track::Kind kind, bool must,
+                std::int32_t& x0, std::int32_t& y0) const noexcept {
         using Kind = ui::Track::Kind;
-        auto& t = track_;
-        t.size = 0;
         const auto side = map::side_px(view_.zoom);
-        const bool back = w.state() == places::Way::State::following && w.guide().known;
-        std::int32_t x0 = 0, y0 = 0;
-        const auto dot = [&](std::int32_t x, std::int32_t y, Kind kind) noexcept {
+        const auto dot = [&](std::int32_t x, std::int32_t y, Kind k) noexcept {
             if (t.size == t.dots.size()) return false;
-            t.dots[t.size++] = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), kind};
+            t.dots[t.size++] = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), k};
             return true;
         };
-        const auto to = [&](map::Spot at, Kind kind, bool must) noexcept {
-            const auto v = map::view_of(at, view_.zoom);
-            std::int32_t dx = v.x - view_.x;
-            dx += dx > side / 2 ? -side : dx < -side / 2 ? side : 0;
-            const std::int32_t x1 = dx + width_ / 2, y1 = v.y - view_.y + height_ / 2;
-            if (kind != Kind::start) {
-                if (!must && std::abs(x1 - x0) < least && std::abs(y1 - y0) < least) return true;
-                float a = 0, b = 1;
-                if (crosses(x0, y0, x1, y1, a, b)) {
-                    const auto along = [&](float part, std::int32_t p, std::int32_t q) noexcept {
-                        return p + static_cast<std::int32_t>(static_cast<float>(q - p) * part);
-                    };
-                    const auto ax = along(a, x0, x1), ay = along(a, y0, y1);
-                    if (!t.size || t.dots[t.size - 1].x != ax || t.dots[t.size - 1].y != ay)
-                        if (!dot(ax, ay, Kind::start)) return false;
-                    if (!dot(b < 1 ? along(b, x0, x1) : x1, b < 1 ? along(b, y0, y1) : y1, kind))
-                        return false;
-                }
+        const auto v = map::view_of(at, view_.zoom);
+        std::int32_t dx = v.x - view_.x;
+        dx += dx > side / 2 ? -side : dx < -side / 2 ? side : 0;
+        const std::int32_t x1 = dx + width_ / 2, y1 = v.y - view_.y + height_ / 2;
+        if (kind != Kind::start) {
+            if (!must && std::abs(x1 - x0) < least && std::abs(y1 - y0) < least) return true;
+            float a = 0, b = 1;
+            if (crosses(x0, y0, x1, y1, a, b)) {
+                const auto along = [&](float part, std::int32_t p, std::int32_t q) noexcept {
+                    return p + static_cast<std::int32_t>(static_cast<float>(q - p) * part);
+                };
+                const auto ax = along(a, x0, x1), ay = along(a, y0, y1);
+                if (!t.size || t.dots[t.size - 1].x != ax || t.dots[t.size - 1].y != ay)
+                    if (!dot(ax, ay, Kind::start)) return false;
+                if (!dot(b < 1 ? along(b, x0, x1) : x1, b < 1 ? along(b, y0, y1) : y1, kind))
+                    return false;
             }
-            x0 = x1;
-            y0 = y1;
-            return true;
-        };
+        }
+        x0 = x1;
+        y0 = y1;
+        return true;
+    }
+    template <class To>
+    static bool their_dots(const TheirPath& p, To&& to) noexcept {
+        using Kind = ui::Track::Kind;
+        for (std::size_t i = 0; i < p.size; ++i) {
+            const auto& s = p.steps[i];
+            const auto kind = !i ? Kind::start : s.gap ? Kind::unsure : Kind::ahead;
+            if (!to(s.spot, kind, s.gap || i + 1 == p.size)) return false;
+        }
+        return true;
+    }
+    template <class To>
+    static bool circle_dots(const tracker::Fence& f, To&& to) noexcept {
+        using Kind = ui::Track::Kind;
+        constexpr int parts = 48;
+        for (int i = 0; i <= parts; ++i) {
+            const double turn = i * 2 * places::pi / parts, r = f.radius;
+            const auto at = places::moved(f.at, r * std::cos(turn), r * std::sin(turn));
+            if (!to(map::spot_of(at), i ? Kind::unsure : Kind::start, i == parts)) return false;
+        }
+        return true;
+    }
+    template <class To>
+    static bool way_dots(const places::Way& w, To&& to) noexcept {
+        using Kind = ui::Track::Kind;
+        const bool back = w.state() == places::Way::State::following && w.guide().known;
         for (std::size_t i = 0; i < w.size(); ++i) {
             const auto& s = w[i];
             const auto kind = [&](float along) noexcept {
@@ -297,9 +360,7 @@ private:
     map::View view_{zoom_min, 512, 512};
     bool open_{}, placed_{}, follow_{};
     mutable ui::Picture picture_{};
-    mutable ui::Track track_{};
-    mutable std::uint32_t way_number_{};
-    mutable map::View way_view_{};
+    mutable Plot way_{}, theirs_{};
 };
 
 }  // namespace meshable::contacts

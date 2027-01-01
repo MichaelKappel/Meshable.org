@@ -241,7 +241,7 @@ void a_file() {
     h.walk(2, 0);
     REQUIRE(h.a.choose("Take me to its end"));
     h.walk(5);
-    CHECK(h.a.shows("Along my route") && h.a.shows("to the end") && h.a.shows("Go north"));
+    CHECK(h.a.shows("Along the route") && h.a.shows("to the end") && h.a.shows("Go north"));
     h.to_the_end();
     h.walk(10, 0);
     CHECK(h.way().guide().arrived);

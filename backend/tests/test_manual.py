@@ -101,7 +101,7 @@ class ManualTests(unittest.TestCase):
         for name in tests:
             self.assertIn(name, cmake)
         # Newest first, and the version on this page is the newest.
-        listed = re.findall(r'<dt>v(0\.1\.\d+)</dt>', self.portal.page('/releases'))
+        listed = re.findall(r'<dt>v(0\.1\.\d+)</dt>', self.portal.page('/whats-new'))
         self.assertEqual(listed[0], SOURCE_VERSION)
         self.assertEqual(listed, sorted(listed, key=lambda v: [int(n) for n in v.split('.')], reverse=True))
 
@@ -113,7 +113,7 @@ class ManualTests(unittest.TestCase):
         body = chapter.split('<article class="panel prose">')[1].split('</article>')[0]
         for anchor in ('keys', 'typing', 'first-start', 'talk', 'sounds', 'light', 'networks', 'cards', 'trouble'):
             self.assertEqual(body.count(f'id="{anchor}"'), 1)
-        self.assertEqual(sorted(re.findall('data-chime="([a-z]+)"', body)), ['astray', 'channel', 'message', 'paired', 'pairing', 'timer'])
+        self.assertEqual(sorted(re.findall('data-chime="([a-z]+)"', body)), ['alarm', 'astray', 'channel', 'message', 'paired', 'pairing', 'timer'])
         self.assertIn('src="/static/sounds.js', chapter)
         self.assertIn('has only been tested on a computer', chapter)
         # The key map matches the firmware's table, key by key.
@@ -147,7 +147,7 @@ class ManualTests(unittest.TestCase):
         self.assertIn('from your computer', (firmware / 'clock/words.hpp').read_text(encoding='utf-8'))
         zones = (firmware / 'clock/zones.hpp').read_text(encoding='utf-8')
         rows = re.findall(r'^    \{"[^"]+", \{-?\d+, Summer::\w+\}\},$', zones, re.M)
-        self.assertIn(f'{len(rows)} time zones', self.portal.page('/releases'))
+        self.assertIn(f'{len(rows)} time zones', self.portal.page('/whats-new'))
         self.assertIn('not to this website', section)
         self.assertIn('this website does not receive them', self.portal.page('/privacy'))
 
@@ -162,7 +162,13 @@ class ManualTests(unittest.TestCase):
         parts, results = words('part_keys'), words('result_keys')
         self.assertEqual(len(parts), 16)
         shown = script.split('const parts')[1].split('}));')[0]
-        self.assertEqual(re.findall(r"\b(\w+): '", shown), parts)
+        # A tracker says the same kind of lines over its cable (v0.1.265).
+        tracker = (ROOT / 'firmware/core/include/meshable/tracker/check.hpp').read_text(encoding='utf-8')
+        own = set(re.findall(r'part\([^"]*?"([a-z]+)"', tracker))
+        self.assertTrue({'gps', 'motion', 'warmth', 'routes'} < own)
+        listed = re.findall(r"\b(\w+): '", shown)
+        self.assertEqual([name for name in listed if name in parts], parts)
+        self.assertEqual(set(listed), set(parts) | own)
         told = script.split('const results')[1].split('}));')[0]
         self.assertEqual(sorted(re.findall(r'\b(\w+): \[', told)), sorted(set(results) - {'none'}))
         request = re.search(r'check\[\] = "([^"]+)"', (firmware / 'clock/usb_line.hpp').read_text(encoding='utf-8'))

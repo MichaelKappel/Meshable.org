@@ -126,6 +126,20 @@ public:
         ++input_revision_;
         return true;
     }
+    // The Pager's BOOT button (v0.1.267), pressed and held.
+    void toggle_screen() noexcept {
+        if (awake())
+            sleep();
+        else
+            (void)wake_for_message();
+    }
+    void open_off() noexcept {
+        if (!bt_) return;
+        if (!awake() && !wake_for_message()) return;
+        activity_ = true;
+        if (book_ && book_->visible()) book_->close();
+        bt_->open_off();
+    }
     void bind_notebook(portable::Notebook* book, std::uint64_t now) noexcept {
         book_ = book;
         book_time_ = now;

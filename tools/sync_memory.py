@@ -4,7 +4,8 @@
     python tools/sync_memory.py --write   # refresh it
 
 Derived, so never edited by hand: the SHA-256 of every durable document in the
-pointer ledger (.uai/long-term-memory.uai) and HANDOFF-PROMPT.md, the copy of
+pointer ledger (.uai/long-term-memory.uai), the version whose round changed it
+(`source_identity`), and HANDOFF-PROMPT.md, the copy of
 .uai/next-recursive-prompt.uai. What the records say is still the work of
 whoever changed the project; tools/verify_handoff.py checks the result.
 """
@@ -14,8 +15,10 @@ from pathlib import Path
 import re
 import sys
 
+from version import project_version, revision
+
 ROOT = Path(__file__).resolve().parents[1]
-POINTER = re.compile(r'^path: (\S+)\nsha256: ([a-f0-9]{64})$', re.M)
+POINTER = re.compile(r'^path: (\S+)\nsha256: ([a-f0-9]{64})$((?:\n(?!source_identity: ).+)*)(\nsource_identity: .+)?', re.M)
 
 
 def sync(root, write=False):
@@ -29,9 +32,11 @@ def sync(root, write=False):
         if not target.is_file():
             raise ValueError(f'The ledger points to a missing file: {match[1]}')
         actual = hashlib.sha256(target.read_bytes()).hexdigest()
+        source = match[4] or ''
         if actual != match[2]:
             changed.append(match[1])
-        return f'path: {match[1]}\nsha256: {actual}'
+            source = source and f'\nsource_identity: {revision(project_version(root))} workspace'
+        return f'path: {match[1]}\nsha256: {actual}{match[3]}{source}'
 
     fresh = POINTER.sub(digest, text)
     prompt = (root/'.uai/next-recursive-prompt.uai').read_bytes()

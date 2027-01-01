@@ -1,5 +1,7 @@
 # Pager I/O integration and active protocol service — 0.1.17
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone), and [the Pager's own program](native-pager-runtime.md#implemented-contract).
+
 ## Implemented host contract
 
 This is a host-tested implementation, not approved physical firmware. The owner-directed [Totem](../../../.uai/totem.uai) requires full flagship capabilities and screen-off communications/sounds. The following source advances several connected paths without introducing hardware writes or vendor dependencies.

@@ -1,5 +1,7 @@
 # Energy Saver and screen-off communications — v0.1.16
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone); the screen, sounds and key light it asks for run on the Pager, the processor does not sleep.
+
 ## Product directive
 
 The owner explicitly authorizes adding this principle to [Totem](../../../.uai/totem.uai): screen shutoff must never disable messaging or message sounds. Energy Saver is a primary, conspicuous, easily reversible control; its purpose is minimum practical consumption while retaining messaging and notification sounds. Full-feature operation is equally easy to restore. The active network is not switched by power policy. This is a product requirement, not a claim of radio concurrency, continuous delivery, battery runtime, or physical audio output.
@@ -32,6 +34,6 @@ Manufacturer [factory firmware guide](https://wiki.lilygo.cc/products/t-lora-ser
 | ENG-05 | Validate shared SPI, I2C, codec/amp rail start/stop, alert queue overflow and actual audio fault recovery without dropping accepted inbox data. Bound loop latency, audio poll/start and power reads. |
 | ENG-06 | Verify safe charger/current/thermal/watchdog and battery monitoring continue; no MCU deep sleep or rail changes until interrupt, power and recovery analysis supports them. Test explicit offline/fault states independently of mode. |
 
-Exact SDK/library pins, hardware revision, charger CE and pre-boot state remain unresolved. Do not boot or flash diagnostic. No physical GUI, real radio, audio backend or optional rail implementation is claimed. Future scope includes all flagship peripherals and an optimized measured messaging-only profile, not removing hardware support.
+Energy Saver never puts the processor to sleep. Deep sleep is used only for a device its user has turned off: a T-Deck Plus, or a Pager on its cable ([turning off](native-pager-runtime.md#turning-off-and-the-buttons-v01267)); it receives nothing then. None of ENG-01 to 06 has been measured.
 
 Back: [pointer ledger](../../../.uai/long-term-memory.uai), [test plan](../../../.uai/test-plan.uai), [validation](../reports/energy-saver-proof.md#validation).

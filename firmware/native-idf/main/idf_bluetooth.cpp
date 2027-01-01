@@ -70,7 +70,17 @@ enum class State : std::uint8_t { off, starting, on, stopping };
 std::atomic<State> state{State::off};
 
 // ---- queues between the UI task and the host task -------------------------
-enum class Op : std::uint8_t { publish, trust, discover, pair, confirm, send, forget, stream };
+enum class Op : std::uint8_t {
+    publish,
+    trust,
+    discover,
+    pair,
+    confirm,
+    send,
+    forget,
+    stream,
+    seek
+};
 struct Command {
     Op op{};
     bool flag{};
@@ -129,6 +139,14 @@ Name self_name{};
 std::array<Address, ContactBook::capacity> trusted{};
 std::size_t trusted_count{};
 bool pairing{};
+// One contact that its owner is looking for (v0.1.265): how strongly it is heard,
+// and when that was: 24 bits of time in steps of 16 ms, and 8 of dBm.
+Address sought{};
+std::atomic<std::uint32_t> heard{};
+std::uint32_t steps() noexcept {
+    return ble_npl_time_ticks_to_ms32(ble_npl_time_get()) >> 4;
+}
+constexpr std::uint32_t heard_for_ms = 4000, asked_for_ms = 3000;
 struct Seen {
     Address address{};
     bool named{};
@@ -223,11 +241,15 @@ void disarm() noexcept {
     if (npl_ready) ble_npl_callout_stop(&guard);
 }
 
-// Runs the sweep while anyone is connected to us without being secured.
+// Who has only so much time: anyone connected to us without being secured, and our
+// connection for files once its channel is gone (v0.1.266: a fast one that nobody
+// closed cost both sides their batteries).
+bool limited(const Conn& c) noexcept;
+// Runs the sweep while there is one.
 void watch_inbound() noexcept {
     if (!npl_ready || ble_npl_callout_is_active(&sweep)) return;
     for (const auto& c : conns)
-        if (c.kind != Kind::free && !c.ours && !(c.kind == Kind::incoming && c.secured)) {
+        if (limited(c)) {
             ble_npl_callout_reset(&sweep, ble_npl_time_ms_to_ticks32(sweep_ms));
             return;
         }
@@ -235,6 +257,7 @@ void watch_inbound() noexcept {
 
 int gap_event(ble_gap_event* event, void* arg);
 void stream_unreachable() noexcept;  // the connection a stream needs is not there
+void stream_goes_on() noexcept;      // it may have waited for a connection to close
 
 void advertise() noexcept {
     if (state.load() != State::on) return;
@@ -267,12 +290,16 @@ void advertise() noexcept {
 }
 
 void scan() noexcept {
-    if (!pairing || outgoing || ble_gap_disc_active() || state.load() != State::on) return;
+    if ((!pairing && sought.empty()) || outgoing || ble_gap_disc_active() ||
+        state.load() != State::on)
+        return;
     ble_gap_disc_params params{};
     params.itvl = 160;   // 100 ms
     params.window = 80;  // 50 ms
     params.passive = 0;  // scan responses carry the device name
-    params.filter_duplicates = 1;
+    // The controller would tell of each address once, by its first report. Somebody
+    // who was there before they opened for pairing would never be found (v0.1.264).
+    params.filter_duplicates = 0;
     const int rc = ble_gap_disc(own_type, BLE_HS_FOREVER, &params, gap_event, nullptr);
     if (rc != 0) ESP_LOGW(tag, "scan failed: %d", rc);
 }
@@ -304,6 +331,7 @@ void closed(Conn& c, bool was_open) noexcept {
     const bool stream = c.kind == Kind::stream_out;
     release(c);
     if (stream) stream_unreachable();
+    stream_goes_on();
 }
 
 void finish(Conn& c) noexcept {
@@ -547,8 +575,10 @@ int access(std::uint16_t handle, std::uint16_t, ble_gatt_access_ctxt* ctxt, void
 // ---- GAP events ----------------------------------------------------------------
 void on_disc(const ble_gap_disc_desc& d) noexcept {
     ble_hs_adv_fields f{};
-    if (ble_hs_adv_parse_fields(&f, d.data, d.length_data) != 0) return;
     const Address a = from(d.addr);
+    if (!sought.empty() && a == sought && d.rssi < 0)
+        heard = steps() << 8 | static_cast<std::uint8_t>(d.rssi);
+    if (!pairing || ble_hs_adv_parse_fields(&f, d.data, d.length_data) != 0) return;
     if (a == own) return;
     Seen* s = nullptr;
     for (std::size_t i = 0; i < seen_count; ++i)
@@ -582,7 +612,11 @@ void on_disc(const ble_gap_disc_desc& d) noexcept {
 // begun before this side says so again.
 constexpr std::uint16_t stream_psm = 0x00c5, stream_packet = 2048, stream_head = 2;
 constexpr std::uint16_t stream_load = stream_packet - stream_head;
+#ifdef NRF52840_XXAA
+constexpr std::uint32_t stream_room = 8 * 1024;  // the T1000-E has no outer memory
+#else
 constexpr std::uint32_t stream_room = 16 * 1024;
+#endif
 constexpr unsigned stream_buffers = 3;  // one coming, one going, one between
 enum class Flow : std::uint8_t {
     closed,
@@ -614,8 +648,15 @@ ble_npl_event stream_event{};
 bool stream_turn(Flow from, Flow to) noexcept {
     return stream.flow.compare_exchange_strong(from, to);
 }
+bool limited(const Conn& c) noexcept {
+    if (c.kind == Kind::stream_out) return c.secured && !stream.channel && &c != outgoing;
+    return c.kind != Kind::free && !c.ours && !(c.kind == Kind::incoming && c.secured);
+}
 void stream_gone() noexcept {
     stream.channel = nullptr;
+    for (auto& c : conns)
+        if (c.kind == Kind::stream_out) c.since = ble_npl_time_get();
+    watch_inbound();
     stream.stalled = stream.owed = false;
     for (;;) {
         const auto f = stream.flow.load();
@@ -823,7 +864,12 @@ int gap_event(ble_gap_event* event, void*) {
             return 0;
         }
         case BLE_GAP_EVENT_DISCONNECT: {
-            if (Conn* c = find(event->disconnect.conn.conn_handle)) closed(*c, true);
+            if (Conn* c = find(event->disconnect.conn.conn_handle)) {
+                // How a pairing ended is worth knowing: 0x208 is a lost signal.
+                if (c->kind == Kind::pair_out || c->kind == Kind::pair_in)
+                    ESP_LOGI(tag, "pairing over: 0x%x", event->disconnect.reason);
+                closed(*c, true);
+            }
             advertise();
             scan();
             return 0;
@@ -832,6 +878,7 @@ int gap_event(ble_gap_event* event, void*) {
             Conn* c = find(event->enc_change.conn_handle);
             if (!c) return 0;
             if (event->enc_change.status != 0 || ble_gap_conn_find(c->handle, &desc) != 0) {
+                ESP_LOGW(tag, "not secured: %d", event->enc_change.status);
                 abort(*c, Failure::security);
                 return 0;
             }
@@ -963,14 +1010,20 @@ void connect(Kind kind, const Address& peer) noexcept {
 void stream_dial() noexcept {
     if (stream.channel) return;  // the last one is still being closed
     if (Conn* c = find(stream.peer)) {
-        if ((c->kind != Kind::incoming && c->kind != Kind::stream_out) || !c->secured ||
-            !is_trusted(c->peer))
+        // Theirs is closed right after their message, and a channel with it: ours
+        // comes when that one is gone, see closed() (v0.1.264).
+        if (c->kind == Kind::incoming) return;
+        if (c->kind != Kind::stream_out || !c->secured || !is_trusted(c->peer))
             return stream_gone();
         if (stream_turn(Flow::wanted, Flow::dialing)) open_channel(*c);
         return;
     }
     if (outgoing) return stream_gone();  // something else is being sent; soon again
     if (stream_turn(Flow::wanted, Flow::dialing)) connect(Kind::stream_out, stream.peer);
+}
+void stream_goes_on() noexcept {
+    if (stream.flow.load() == Flow::wanted)
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &stream_event);
 }
 void on_stream(ble_npl_event*) {
     if (stream.flow.load() == Flow::wanted) stream_dial();
@@ -1016,6 +1069,11 @@ void run(const Command& cmd) noexcept {
             seen_count = 0;
             if (!pairing && ble_gap_disc_active()) ble_gap_disc_cancel();
             advertise();
+            scan();
+            break;
+        case Op::seek:
+            sought = cmd.peer;
+            if (!pairing && sought.empty() && ble_gap_disc_active()) ble_gap_disc_cancel();
             scan();
             break;
         case Op::pair:
@@ -1163,7 +1221,7 @@ void on_guard(ble_npl_event*) {
 void on_sweep(ble_npl_event*) {
     const auto now = ble_npl_time_get();
     for (auto& c : conns) {
-        if (c.kind == Kind::free || c.ours || (c.kind == Kind::incoming && c.secured)) continue;
+        if (!limited(c)) continue;
         if (now - c.since >= ble_npl_time_ms_to_ticks32(inbound_ms)) {
             ESP_LOGW(tag, "closing an idle connection");
             abort(c, Failure::timeout);
@@ -1211,6 +1269,16 @@ bool post(const Command& cmd) noexcept {
     return true;
 }
 
+// NimBLE beside ESP-IDF, as on the T1000-E, always starts.
+bool begin_stack() noexcept {
+#ifdef NRF52840_XXAA
+    nimble_port_init();
+    return true;
+#else
+    return nimble_port_init() == ESP_OK;
+#endif
+}
+
 }  // namespace
 
 IdfBluetooth::IdfBluetooth() noexcept {
@@ -1222,7 +1290,7 @@ IdfBluetooth::IdfBluetooth() noexcept {
 bool IdfBluetooth::start() noexcept {
     if (state.load() != State::off) return state.load() != State::stopping;
     if (!commands || !events) return false;
-    if (nimble_port_init() != ESP_OK) {
+    if (!begin_stack()) {
         ESP_LOGW(tag, "nimble_port_init failed");
         return false;
     }
@@ -1230,6 +1298,8 @@ bool IdfBluetooth::start() noexcept {
         c = Conn{};
     outgoing = nullptr;
     pairing = false;
+    sought = {};
+    heard = 0;
     seen_count = 0;
     if (stream_memory) (void)stream_pool();
 
@@ -1292,6 +1362,7 @@ bool IdfBluetooth::start() noexcept {
 }
 
 void IdfBluetooth::stop() noexcept {
+    seeking_ = {};
     const auto s = state.load();
     if (s == State::off || s == State::stopping) return;
     state = State::stopping;
@@ -1316,6 +1387,8 @@ void IdfBluetooth::stop() noexcept {
         c = Conn{};
     outgoing = nullptr;
     pairing = false;
+    sought = {};
+    heard = 0;
     if (commands) xQueueReset(commands);
     state = State::off;
     ESP_LOGI(tag, "Bluetooth off");
@@ -1349,6 +1422,25 @@ bool IdfBluetooth::discover(bool on) noexcept {
     cmd.op = Op::discover;
     cmd.flag = on;
     return post(cmd);
+}
+
+int IdfBluetooth::nearness(const Address& peer) noexcept {
+    if (!seek(peer)) return 0;
+    seeking_at_ = steps();
+    const auto h = heard.load();
+    const bool now = h && ((seeking_at_ - (h >> 8)) & 0xffffff) << 4 < heard_for_ms;
+    return now ? static_cast<std::int8_t>(h & 0xff) : 0;
+}
+bool IdfBluetooth::seek(const Address& peer) noexcept {
+    if (peer == seeking_) return true;
+    auto& cmd = ui_command;
+    cmd = Command{};
+    cmd.op = Op::seek;
+    cmd.peer = peer;
+    if (!post(cmd)) return false;
+    seeking_ = peer;
+    heard = 0;
+    return true;
 }
 
 bool IdfBluetooth::pair(const Address& peer) noexcept {
@@ -1427,6 +1519,8 @@ void IdfBluetooth::end_lanes() noexcept {
 }
 
 bool IdfBluetooth::poll(Event& out) noexcept {
+    // Nobody has asked for a while: the search costs battery, so it ends.
+    if (!seeking_.empty() && (steps() - seeking_at_) << 4 > asked_for_ms) (void)seek({});
     return events && xQueueReceive(events, &out, 0) == pdTRUE;
 }
 

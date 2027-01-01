@@ -25,6 +25,7 @@ The owner, 2026-12-27: "Then the closer areas should download in high detail aut
 | `Maps: on the network after 4.2 s` | Joined the Wi-Fi |
 | `Maps: a map, 18733 kB in 62.0 s` | The continent, or a map from a device nearby |
 | `Maps: 198 of 198 pieces of streets, 4719 kB in 71.3 s` | All places together |
+| `Maps: stopped while joining the network: no address` | The router let the device in and gave no address in 25 s, twice; on 2026-12-30 the owner's T-Deck Plus gave up after ten seconds at -79 dBm, because the way in had taken three tries. Since v0.1.263: 15 s to be let in, then 25 s of their own for the address, up to four joins; lines `meshable_wifi` with signal and reason; below -75 dBm the page and the log say "weak signal" |
 | `Maps: stopped while getting streets: refused, last answer 403` | Where and why. 403: the service refuses us. 503 or 429: busy. 200 with "refused": a sign-in page of the Wi-Fi. 0: nobody answered |
 | `Maps: done after 135.2 s` | From the press to the end |
 | `Map: a picture in 812 ms, 5 pieces, 640 ms of work, 240 ms at most` | The slowest picture of the last ten seconds: until it was there, its jobs, their time, the longest |

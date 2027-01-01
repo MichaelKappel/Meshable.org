@@ -3,6 +3,7 @@
 // title bands, chips, avatars, rows and menus, chat bubbles and the words for
 // failures and matches. Pure drawing helpers with no app state; App inherits
 // them privately, so its views call them unqualified as before.
+#include "../clock/words.hpp"
 #include "chat.hpp"
 #include "link.hpp"
 #include "radio_settings.hpp"
@@ -108,6 +109,11 @@ protected:
     }
 
     // A menu row with a coloured icon, and its value at the far edge if any.
+    static void ago_words(std::uint64_t ms, char* out, std::size_t size) noexcept {
+        char t[16];
+        clocks::age_words(static_cast<std::uint32_t>(ms / 1000), t, sizeof t);
+        fit(out, size, "%s%s", t, std::strcmp(t, "now") ? " ago" : "");
+    }
     static std::size_t menu(ui::Page& p, bool focus, std::uint8_t hue, char icon, const char* words,
                             const char* value = nullptr) noexcept {
         char left[ui::line_bytes + 1], ic[4], right[24];

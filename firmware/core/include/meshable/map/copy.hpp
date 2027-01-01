@@ -150,7 +150,7 @@ public:
         kept_ += n;
         if (used_ < held_) return;
         if (kept_ == what_.bytes)
-            result_ = settle(files, title_of(what_.path), what_.bytes);
+            result_ = settle(files, title_of(what_), what_.bytes);
         else if (!files.end_part())
             result_ = Trouble::card_error;
     }
@@ -167,7 +167,7 @@ private:
         }
         std::uint64_t free = 0;
         char path[path_max];
-        place_for(title_of(what_.path), 1, path);
+        place_for(title_of(what_), 1, path);
         const bool there = files.open(path) && files.size() == what_.bytes;
         files.close();
         result_ = there                                                  ? Trouble::there_already

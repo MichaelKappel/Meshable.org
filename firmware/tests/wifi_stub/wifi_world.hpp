@@ -193,7 +193,8 @@ struct Radio {
     std::vector<Handler*> handlers;
     std::vector<esp_netif_t*> netifs;
     std::size_t scan_at{};
-    int power{-1}, channel{};
+    int power{-1}, channel{}, strength{-50};
+    unsigned joins{};
     std::array<std::uint8_t, 6> mac{};
 };
 inline std::recursive_mutex air;  // everything below
@@ -203,6 +204,8 @@ struct Router {
     std::string name, key;
     int strength{-50};
     bool gives_address{true};
+    unsigned answers_after{};  // ms, as over a weak signal
+    int puts_out{};            // so many times, before the first address
 };
 inline std::vector<Router> routers;
 inline std::string fail;  // this call fails, by name
@@ -215,11 +218,12 @@ inline bool refuses(const char* name) {
     return true;
 }
 // As the system's event task does: one after the other, in its own thread.
-inline void post(int to, esp_event_base_t base, std::int32_t id, std::vector<std::uint8_t> data) {
+inline void post(int to, esp_event_base_t base, std::int32_t id, std::vector<std::uint8_t> data,
+                 unsigned after = 1) {
     ++tasks;
     ++tasks_of[static_cast<std::size_t>(to)];
     std::thread([=]() mutable {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(after));
         {
             std::lock_guard<std::recursive_mutex> lock(air);
             device = to;
@@ -359,30 +363,54 @@ inline esp_err_t esp_wifi_connect() {
     if (refuses("connect")) return ESP_FAIL;
     std::lock_guard<std::recursive_mutex> lock(air);
     auto& me = radios[device];
-    bool there = false, in = false, address = true;
+    bool there = false, in = false, address = true, out = false;
+    unsigned after = 0;
     for (auto& [d, r] : radios)
         if (d != device && r.own && r.started && r.name == me.name) {
             there = true;
             in = r.key == me.key;
             if (in) post(d, WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, {});
         }
-    for (const auto& r : routers)
+    for (auto& r : routers)
         if (r.name == me.name) {
             there = true;
             in = r.key == me.key;
             address = r.gives_address;
+            after = r.answers_after;
+            out = in && r.puts_out > 0;
+            r.puts_out -= out;
+            me.strength = r.strength;
         }
     if (!in) {
         drop(device, there ? WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT : WIFI_REASON_NO_AP_FOUND);
         return ESP_OK;
     }
     me.joined = true;
+    ++me.joins;
+    post(device, WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, {});
+    if (out) {
+        me.joined = false;
+        post(device, WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, {WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT},
+             20);
+        return ESP_OK;
+    }
     if (!address) return ESP_OK;
     ip_event_got_ip_t e{};
     e.ip_info.gw.addr = htonl(INADDR_LOOPBACK);
     std::vector<std::uint8_t> data(sizeof e);
     std::memcpy(data.data(), &e, sizeof e);
-    post(device, IP_EVENT, IP_EVENT_STA_GOT_IP, data);
+    post(device, IP_EVENT, IP_EVENT_STA_GOT_IP, data, 1 + after);
+    return ESP_OK;
+}
+inline esp_err_t esp_wifi_disconnect() {
+    wifi_world::drop(wifi_world::device, 8);
+    return ESP_OK;
+}
+inline esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t* out) {
+    std::lock_guard<std::recursive_mutex> lock(wifi_world::air);
+    const auto& me = wifi_world::radios[wifi_world::device];
+    if (!me.joined) return ESP_FAIL;
+    out->rssi = static_cast<std::int8_t>(me.strength);
     return ESP_OK;
 }
 inline esp_err_t esp_wifi_scan_start(const wifi_scan_config_t*, bool) {

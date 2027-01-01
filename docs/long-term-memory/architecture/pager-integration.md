@@ -1,5 +1,7 @@
 # Flagship application and board integration — v0.1.15
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone), and [the Pager's own program](native-pager-runtime.md#implemented-contract).
+
 ## Implemented host contract
 
 The current source closes the gap between independent messaging and power prototypes at the application boundary. This is a compile-only candidate, not a hardware-supported firmware. The actual [Shell](../../../firmware/boards/lilygo/tlora-pager-lr1121/app/shell.hpp), [Controller](../../../firmware/boards/lilygo/tlora-pager-lr1121/app/controller.hpp), [input gate](../../../firmware/boards/lilygo/tlora-pager-lr1121/app/input_gate.hpp), and [Wire power adapter](../../../firmware/boards/lilygo/tlora-pager-lr1121/bus/wire_power.hpp) are used by the [diagnostic sketch](../../../firmware/boards/lilygo/tlora-pager-lr1121/bringup/bringup.ino). The sketch uses fake protocol adapters and an intentionally unattached power adapter, never begins I2C, never performs a transaction, and has no charge-enable operation. It remains prohibited to boot on hardware until G1 is closed.

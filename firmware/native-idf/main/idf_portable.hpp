@@ -240,9 +240,7 @@ public:
     // its own when it is whole; a file that exists is never written over.
     bool begin_part() noexcept override {
         drop_part();
-        if (!same() || (::mkdir("/card/MESHABLE", 0777) != 0 && errno != EEXIST) ||
-            (::mkdir("/card/MESHABLE/MAPS", 0777) != 0 && errno != EEXIST))
-            return false;
+        if (!same() || !folders_of(map::part_file)) return false;
         part_ = ::open(card_path(map::part_file).data(), O_WRONLY | O_CREAT | O_EXCL, 0600);
         return part_ >= 0;
     }
@@ -279,7 +277,7 @@ public:
         // FAT renames onto nothing only; other file systems would replace it.
         struct stat about {};
         const auto to = card_path(path);
-        return same() && ::stat(to.data(), &about) != 0 &&
+        return same() && folders_of(path) && ::stat(to.data(), &about) != 0 &&
                ::rename(card_path(map::part_file).data(), to.data()) == 0;
     }
     void drop_part() noexcept override {
@@ -292,14 +290,7 @@ public:
     }
     // v0.1.260: a small file that grows, the way somebody walks.
     bool make(const char* path, const void* data, std::size_t n) noexcept override {
-        if (!same()) return false;
-        auto folder = card_path(path);
-        for (char* c = folder.data() + std::strlen("/card/"); *c; ++c) {
-            if (*c != '/') continue;
-            *c = 0;
-            if (::mkdir(folder.data(), 0777) != 0 && errno != EEXIST) return false;
-            *c = '/';
-        }
+        if (!same() || !folders_of(path)) return false;
         return put_down(::open(card_path(path).data(), O_WRONLY | O_CREAT | O_TRUNC, 0600), data,
                         n);
     }
@@ -338,6 +329,17 @@ private:
         std::array<char, map::path_max + 8> out{};
         (void)std::snprintf(out.data(), out.size(), "/card/%s", path);
         return out;
+    }
+    // The folders a file is in, made where they are missing.
+    static bool folders_of(const char* path) noexcept {
+        auto folder = card_path(path);
+        for (char* c = folder.data() + std::strlen("/card/"); *c; ++c) {
+            if (*c != '/') continue;
+            *c = 0;
+            if (::mkdir(folder.data(), 0777) != 0 && errno != EEXIST) return false;
+            *c = '/';
+        }
+        return true;
     }
     // All of it, on the card and not only in the driver's memory.
     static bool put_down(int fd, const void* data, std::size_t n) noexcept {
@@ -628,6 +630,19 @@ public:
         return found;
     }
     void stop() { job_.store(Job::stop); }
+    // The device is about to be switched off (v0.1.267): what waits for a better
+    // moment is written now; settled() says when the card has it all.
+    void hurry() {
+        book.hurry();
+        chats_next_ = 0;
+        if (ways_) ways_->hurry();
+    }
+    bool settled() const {
+        if (!present_) return true;
+        return job_.load() == Job::idle && !book.unsaved() &&
+               !(identity_ && identity_->writing()) &&
+               !(ways_ && ways_->card() == places::WayKeeper::Card::behind);
+    }
     bool started() const { return started_; }
     bool unavailable() const { return unavailable_; }
     bool present() const { return present_; }

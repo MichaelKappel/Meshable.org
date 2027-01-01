@@ -1,6 +1,6 @@
 # SD-first state and device preferences
 
-Back to [durable memory ledger](../../../.uai/long-term-memory.uai). Owner directive recorded in 0.1.18; implementation is host tested, physical SD and reflash verification pending.
+Back to [durable memory ledger](../../../.uai/long-term-memory.uai). Owner directive recorded in 0.1.18; the preference journal below is host tested only; cards as identities are in use on the devices ([below](#sd-card-identities)).
 
 ## Product directive
 

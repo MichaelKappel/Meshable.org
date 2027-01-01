@@ -72,6 +72,18 @@ SCREENS = (
     ('deck-112-route-astray-map', 'screen-deck-route-astray.png'),
     ('pager-117-map-asked', 'screen-pager-map-asked.png'),
     ('deck-118-map-for-them', 'screen-deck-map-for-them.png'),
+    ('pager-120-path-choose', 'screen-pager-path-choose.png'),
+    ('deck-123-path-person', 'screen-deck-path-person.png'),
+    ('pager-124-path-map', 'screen-pager-path-map.png'),
+    ('pager-126-tracker-found', 'screen-pager-tracker-found.png'),
+    ('pager-127-tracker-setup', 'screen-pager-tracker-setup.png'),
+    ('deck-128-tracker', 'screen-deck-tracker.png'),
+    ('deck-129-tracker-map', 'screen-deck-tracker-map.png'),
+    ('pager-137-tracker-find', 'screen-pager-tracker-find.png'),
+    ('pager-138-tracker-help', 'screen-pager-tracker-help.png'),
+    ('pager-139-off', 'screen-pager-off.png'),
+    ('pager-142-off-cable', 'screen-pager-off-cable.png'),
+    ('deck-139-off', 'screen-deck-off.png'),
 )
 
 

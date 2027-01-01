@@ -99,6 +99,31 @@ struct Crowd final : contacts::PlaceHost {
     }
     void keep(const contacts::MyPlaces& mine) noexcept override { kept = mine; }
     std::uint32_t dice() noexcept override { return 0x80004000u; }
+    void path_name(const contacts::TheirPath&, char* out,
+                   std::size_t size) const noexcept override {
+        meshable::base::fit(out, size, "Ann 2026-12-30 1005");
+    }
+    void path_opened(const contacts::DeviceId&) noexcept override {}
+    void path_asked(const contacts::DeviceId&) noexcept override {}
+    void route_taken(const contacts::DeviceId&) noexcept override {}
+    int nearness(const contacts::DeviceId&) const noexcept override { return 0; }
+    places::Point owner_at() const noexcept override { return {}; }
+    std::size_t news_of(const contacts::DeviceId&) const noexcept override { return 0; }
+    void open_news(const contacts::DeviceId&) noexcept override {}
+    const contacts::TrackerView* tracker(const contacts::DeviceId&) const noexcept override {
+        return nullptr;
+    }
+    void order(const contacts::DeviceId&, const meshable::tracker::Line&) noexcept override {}
+    meshable::tracker::Profile own_radio(
+        const meshable::tracker::Profile& as) const noexcept override {
+        return as;
+    }
+    std::uint32_t utc_now() const noexcept override { return 0; }
+    void moment_words(std::uint32_t, bool, char* out, std::size_t) const noexcept override {
+        *out = 0;
+    }
+    bool bluetooth_on() const noexcept override { return true; }
+    void give_up(const contacts::DeviceId&) noexcept override {}
 };
 struct Pages {
     contacts::PlacePages pages;

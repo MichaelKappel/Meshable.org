@@ -29,6 +29,11 @@ class Events final {
 public:
     Events(pager_app::Controller& controller, const KeyMap& verified_map) noexcept
         : controller_(controller), map_(verified_map) {}
+    // What was felt since the start, for the device check.
+    struct Felt {
+        unsigned keys{}, steps{}, presses{};
+    };
+    const Felt& felt() const noexcept { return felt_; }
     pager_app::ActionResult keyboard(std::uint8_t raw) noexcept {
         using namespace pager_app;
         if (fault_) return ActionResult::consumed;
@@ -40,6 +45,7 @@ public:
             invalidate();
             return ActionResult::rejected;
         }
+        felt_.keys += press;
         const auto& b = map_[code - 1];
         if (b.mapped && b.modifier) return modifier_key(code - 1, press, b);
         const bool typing = controller_.typing();
@@ -88,6 +94,7 @@ public:
         }
         if (edge == ButtonDebounce::Edge::none) return ActionResult::consumed;
         const bool press = edge == ButtonDebounce::Edge::press;
+        felt_.presses += press;
         const auto result = controller_.key(60, press, wheel_action(press));
         button_.dispatched(revision());
         return result;
@@ -124,6 +131,7 @@ public:
             return ActionResult::rejected;
         }
         if (step == Quadrature::Step::none) return ActionResult::consumed;
+        ++felt_.steps;
         if (modifier_down_) modifier_used_ = true;
         const auto result = controller_.rotate(step == Quadrature::Step::forward);
         // Rebase at the just-observed anchor without treating it as new input.
@@ -254,6 +262,7 @@ private:
     Quadrature encoder_;
     ButtonDebounce button_;
     bool legacy_button_held_{}, fault_{};
+    Felt felt_{};
     std::uint64_t encoder_last_{};
     std::uint32_t encoder_gap_{};
 };

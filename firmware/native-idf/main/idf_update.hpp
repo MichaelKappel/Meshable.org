@@ -32,6 +32,13 @@ public:
     }
     const Trial& trial() const noexcept { return trial_; }
 
+    // The user turns it off with this very version: it works. The starts that only
+    // look after the cable would use up its trial otherwise.
+    void keep() noexcept {
+        if (trial_.start() == Trial::Start::on_trial && !trial_.settled())
+            (void)esp_ota_mark_app_valid_cancel_rollback();
+    }
+
     // Every loop. Writes to the internal flash at most once.
     void step(bool visible, std::uint64_t now) noexcept {
         switch (trial_.step(visible, now)) {

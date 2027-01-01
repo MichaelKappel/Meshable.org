@@ -12,13 +12,13 @@
 // next (take, done); the card's own task only moves bytes (work).
 #include "meshable/base/text.hpp"
 #include "../clock/calendar.hpp"
-#include "../map/files.hpp"
+#include "../map/shelf.hpp"
 #include "way.hpp"
 
 namespace meshable::places {
 
-inline constexpr const char *ways_folder = "MESHABLE/ROUTES", *ways_end = ".gpx",
-                            *way_now = "MESHABLE/ROUTES/NOW.gpx",
+using map::ways_folder, map::ways_end;
+inline constexpr const char *way_now = "MESHABLE/ROUTES/NOW.gpx",
                             *way_next = "MESHABLE/ROUTES/NEXT.gpx";
 
 using base::copy_text;
@@ -40,21 +40,25 @@ inline const char* word(const Way& w) noexcept {
     return "stopped  ";
 }
 // The head, and where the word is in it.
-inline std::size_t head(const Way& w, char* out, std::size_t size,
-                        std::uint32_t& word_at) noexcept {
+inline std::size_t head(const char* name, const char* doing, bool copy, std::uint32_t id, char* out,
+                        std::size_t size, std::uint32_t& word_at) noexcept {
     int n = std::snprintf(out, size,
                           "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                           "<gpx version=\"1.1\" creator=\"Meshable\" "
                           "xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk><name>%s</name><cmt>",
-                          w.name());
+                          name);
     word_at = static_cast<std::uint32_t>(n);
     n += std::snprintf(out + n, size - static_cast<std::size_t>(n),
-                       "%s</cmt>%s<number>%lu</number><trkseg>\n", word(w),
-                       w.copy() ? "<src>copy</src>" : "", static_cast<unsigned long>(w.id()));
+                       "%s</cmt>%s<number>%lu</number><trkseg>\n", doing,
+                       copy ? "<src>copy</src>" : "", static_cast<unsigned long>(id));
     return static_cast<std::size_t>(n);
 }
+inline std::size_t head(const Way& w, char* out, std::size_t size,
+                        std::uint32_t& word_at) noexcept {
+    return head(w.name(), word(w), w.copy(), w.id(), out, size, word_at);
+}
 inline constexpr std::size_t step_max = 128;
-inline std::size_t step(const Way::Step& s, char* out) noexcept {
+inline std::size_t step(Point at, std::uint32_t when, bool gap, char* out) noexcept {
     const auto part = [](std::int32_t v, char(&to)[16]) noexcept {
         const auto a = static_cast<std::uint32_t>(v < 0 ? -static_cast<std::int64_t>(v) : v);
         (void)std::snprintf(to, sizeof to, "%s%lu.%07lu", v < 0 ? "-" : "",
@@ -62,17 +66,20 @@ inline std::size_t step(const Way::Step& s, char* out) noexcept {
                             static_cast<unsigned long>(a % 10000000));
     };
     char lat[16], lon[16], time[48] = "";
-    part(s.at.lat, lat);
-    part(s.at.lon, lon);
-    if (s.when) {
-        const auto m = clocks::moment_of(s.when);
+    part(at.lat, lat);
+    part(at.lon, lon);
+    if (when) {
+        const auto m = clocks::moment_of(when);
         (void)std::snprintf(time, sizeof time, "<time>%04d-%02u-%02uT%02u:%02u:%02uZ</time>",
                             static_cast<int>(m.date.year % 10000), m.date.month % 100,
                             m.date.day % 100, m.hour % 100, m.minute % 100, m.second % 100);
     }
     return static_cast<std::size_t>(
         std::snprintf(out, step_max, "%s<trkpt lat=\"%s\" lon=\"%s\">%s</trkpt>\n",
-                      s.gap ? "</trkseg><trkseg>\n" : "", lat, lon, time));
+                      gap ? "</trkseg><trkseg>\n" : "", lat, lon, time));
+}
+inline std::size_t step(const Way::Step& s, char* out) noexcept {
+    return step(s.at, s.when, s.gap, out);
 }
 
 // Reads such a file, and those of others, piece by piece: tracks and routes.
@@ -243,6 +250,8 @@ public:
         open_[0] = 0;
         kept_size_ = 0;
         listed_ = false;
+        if (foreign_size_) saved_ = Kept::no;
+        foreign_size_ = 0;
     }
     Card card() const noexcept {
         if (!in_) return Card::none;
@@ -251,6 +260,8 @@ public:
         if (elsewhere()) return Card::other;
         return whole() ? Card::kept : Card::behind;
     }
+    // The device is about to be switched off (v0.1.267): everything at once.
+    void hurry() noexcept { hurry_ = true; }
     // The way is forgotten here and on the card.
     void forget() noexcept {
         if (!way_) return;
@@ -272,6 +283,44 @@ public:
     // Takes one of them for the way that is followed. The one before stays on the card.
     void open(const char* name) noexcept { copy_text(open_, name); }
     bool opening() const noexcept { return open_[0] != 0; }
+
+    // Somebody else's path (v0.1.263), beside the own way: a file of its own among
+    // the older ones. `each(i)` gives its places. False: one is being written, or
+    // there is no card.
+    static constexpr std::size_t foreign_max = 512;
+    struct Foreign {
+        Point at{};
+        std::uint32_t when{};
+        bool gap{};
+    };
+    template <class Each>
+    bool save(const char* name, std::uint32_t id, std::size_t n, Each&& each) noexcept {
+        if (!in_ || foreign_size_ || !n || n > foreign_max) return false;
+        for (std::size_t i = 0; i < n; ++i)
+            foreign_[i] = each(i);
+        copy_text(foreign_name_, name);
+        foreign_id_ = id;
+        foreign_size_ = n;
+        foreign_at_ = 0;
+        foreign_end_ = 0;
+        return true;
+    }
+    // Once after it: whether it is on the card.
+    enum class Kept : std::uint8_t { nothing, yes, no };
+    Kept take_saved() noexcept {
+        const auto was = saved_;
+        saved_ = Kept::nothing;
+        return was;
+    }
+    // The way on the card as a file to give away; empty while it still changes.
+    map::Item file() const noexcept {
+        map::Item out{};
+        if (card() != Card::kept || !way_->size() || way_->running()) return out;
+        copy_text(out.path, way_now);
+        copy_text(out.as, *way_->name() ? way_->name() : "Route");
+        out.bytes = end_ + static_cast<std::uint32_t>(std::strlen(gpx::tail));
+        return out;
+    }
     // It was no way: broken, or of another kind.
     bool take_unread() noexcept {
         const bool was = unread_;
@@ -312,6 +361,13 @@ public:
                 if (!ok) return failed();
                 fails_ = 0;
                 end_ += static_cast<std::uint32_t>(job_.size - std::strlen(gpx::tail));
+                return;
+            case Job::foreign:
+                foreign_end_ += static_cast<std::uint32_t>(job_.size - std::strlen(gpx::tail));
+                if (ok && foreign_at_ < foreign_size_) return;
+                saved_ = ok ? Kept::yes : Kept::no;
+                foreign_size_ = 0;
+                listed_ = false;
                 return;
             case Job::word:
                 if (!ok) return failed();
@@ -360,6 +416,10 @@ public:
             case Job::make:
                 j.ok = files.make(way_next, j.bytes, j.size);
                 return;
+            case Job::foreign:
+                j.ok = j.at ? files.put(j.path, j.at, j.bytes, j.size)
+                            : files.make(j.path, j.bytes, j.size);
+                return;
             case Job::add:
             case Job::word:
                 j.ok = files.put(j.path, j.at, j.bytes, j.size);
@@ -374,7 +434,7 @@ private:
     enum class Reading : std::uint8_t { no, now, other };
     static constexpr unsigned fails_max = 5;
     struct Job {
-        enum What : std::uint8_t { none, first, read, list, gone, make, add, word, swap };
+        enum What : std::uint8_t { none, first, read, list, gone, make, add, word, swap, foreign };
         What what{none};
         bool ok{};
         char path[map::path_max]{};
@@ -453,7 +513,7 @@ private:
             const auto from = way_->unkept(), all = way_->size();
             // Some at a time, or after a while: a card is written in whole blocks.
             if (from == all) since_ = now_ms_;
-            if (from < all && (next_ || all - from >= 8 || now_ms_ - since_ >= 20000 ||
+            if (from < all && (next_ || hurry_ || all - from >= 8 || now_ms_ - since_ >= 20000 ||
                                way_->state() != Way::State::recording)) {
                 begin(Job::add, next_ ? way_next : way_now, end_);
                 auto i = from;
@@ -478,11 +538,26 @@ private:
                 return;
             }
         }
+        if (foreign_size_) return plan_foreign();
         if (open_[0]) {
             path_of(open_, reading_path_);
             return begin_reading(Reading::other, now_ms_ ? static_cast<std::uint32_t>(now_ms_) : 1);
         }
         if (want_list_) begin(Job::list);
+    }
+    void plan_foreign() noexcept {
+        begin(Job::foreign, "", foreign_end_);
+        path_of(foreign_name_, job_.path);
+        std::uint32_t unused = 0;
+        if (!foreign_end_)
+            job_.size = gpx::head(foreign_name_, "stopped  ", true, foreign_id_, job_.bytes,
+                                  sizeof job_.bytes, unused);
+        for (; foreign_at_ < foreign_size_ && job_.size + gpx::step_max + 32 < sizeof job_.bytes;
+             ++foreign_at_) {
+            const auto& f = foreign_[foreign_at_];
+            job_.size += gpx::step(f.at, f.when, f.gap && foreign_at_, job_.bytes + job_.size);
+        }
+        finish_with_tail();
     }
     void finish_with_tail() noexcept {
         const auto n = std::strlen(gpx::tail);
@@ -647,6 +722,7 @@ private:
     bool in_{}, looked_{}, listed_{}, want_list_{}, unread_{};
     bool gone_{};       // the way on the card is to be deleted
     bool next_{};       // a new file is being written beside NOW.gpx
+    bool hurry_{};      // the device is about to be switched off
     bool now_there_{};  // there is a NOW.gpx
     bool now_copy_{};
     std::uint64_t card_{};  // the one that is in
@@ -658,6 +734,11 @@ private:
     unsigned fails_{};
     std::uint32_t now_id_{}, gone_id_{}, way_id_{}, shape_{}, end_{}, word_at_{}, at_{};
     std::uint64_t now_ms_{}, retry_{}, since_{};
+    std::array<Foreign, foreign_max> foreign_{};
+    std::size_t foreign_size_{}, foreign_at_{};
+    char foreign_name_[Way::name_max + 1]{};
+    std::uint32_t foreign_id_{}, foreign_end_{};
+    Kept saved_{Kept::nothing};
 };
 
 }  // namespace meshable::places

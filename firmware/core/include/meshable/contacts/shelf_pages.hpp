@@ -107,7 +107,7 @@ public:
 
     void open() noexcept {
         to(Page::list);
-        asked_ = false;
+        asked_ = of_route_ = false;
     }
     // What is missing, found out by the places' pages.
     static constexpr std::size_t wishes_max = map::StreetLoader::places_max;
@@ -140,6 +140,14 @@ public:
         name_ = {};
         fit(name_.data(), name_.size(), "%s", who.name);
     }
+    // A route from the card instead of a map (v0.1.263).
+    void give_route(const map::Item& what) noexcept {
+        to(Page::whom);
+        at_ = what;
+        for_them_ = false;
+        of_route_ = true;
+    }
+    bool of_route() const noexcept { return of_route_; }
     // Something in here waits for its owner.
     bool waits(const ShelfHost& host) const noexcept {
         ShelfHost::Invited one[1];
@@ -293,6 +301,7 @@ private:
                 to(all_ ? Page::missing : Page::source);
                 return true;
             case Page::whom:
+                if (of_route_) return false;
                 to(Page::map);
                 return true;
             case Page::how:
@@ -342,6 +351,7 @@ private:
                 for (std::size_t i = 0; i < host.readers(); ++i)
                     rows.add(Do::reader, i);
                 rows.add(Do::anyone);
+                if (of_route_) rows.add(Do::copy);
                 break;
             case Page::how:
                 rows.add(Do::wifi);
@@ -662,14 +672,20 @@ private:
             case W::key:
                 return web ? "The password was not accepted." : "The key was not accepted.";
             case W::address:
-                return "Joined, but the network does not talk to this device.";
+                return web ? "Joined, but your router gave no address. Try again, or restart the "
+                             "router."
+                           : "Joined, but the other device does not talk to this one. Try again.";
+            case W::weak:
+                return web ? "The signal of your Wi-Fi is too weak here. Go closer to the router "
+                             "and try again."
+                           : "The signal is too weak. Bring the devices close together.";
             case W::lost:
                 return "The connection was lost.";
             case W::refused:
                 return web ? "The service did not give it. Try again later."
                            : "The other device did not give it.";
             case W::nothing:
-                return "There is no map to get.";
+                return "There is nothing to get.";
             case W::room:
                 return "The card has no room for it.";
             case W::card:
@@ -677,7 +693,7 @@ private:
             case W::no_card:
                 return "The SD card is out.";
             case W::unsuited:
-                return "It is no map this device can show.";
+                return "It is nothing this device can show.";
             case W::nobody:
                 return "Nobody came, so it was switched off.";
             case W::none:
@@ -695,7 +711,7 @@ private:
             case T::no_memory:
                 return "There is not enough memory now. Restart the device and try again.";
             case T::there_already:
-                return "The other card has a map of this name already.";
+                return "The other card has one of this name already.";
             case T::unsuited:
                 return "It did not arrive whole. Try again.";
             default:
@@ -754,7 +770,7 @@ private:
                     p.add(Role::muted, "Looking at the card...");
                 break;
             case Page::map:
-                title(p, ui::ic::map, map::title_of(at_.path).data());
+                title(p, ui::ic::map, map::title_of(at_).data());
                 map::size_words(at_.bytes, size, sizeof size);
                 ui::addf(p, Role::text, "%s, zoom steps %u to %u", size,
                          static_cast<unsigned>(at_.about.least),
@@ -762,7 +778,7 @@ private:
                 p.gap();
                 break;
             case Page::whom:
-                title(p, ui::ic::send, "Give the map to");
+                title(p, ui::ic::send, of_route_ ? "Give the route to" : "Give the map to");
                 break;
             case Page::how:
                 fit(text, sizeof text, "To %s", name_.data());
@@ -811,7 +827,10 @@ private:
     void draw_giving(ui::Page& p, const map::Mover& m) const noexcept {
         const auto& r = m.report();
         const bool page = m.goal() == Goal::give_page, direct = m.over_bluetooth();
-        title(p, ui::ic::send, page ? "Phone or computer" : "Giving a map");
+        title(p, ui::ic::send,
+              page                           ? "Phone or computer"
+              : map::is_route(shown_name(m)) ? "Giving a route"
+                                             : "Giving a map");
         switch (m.stage()) {
             case Stage::waiting:
                 ui::addf(p, Role::text, "Telling %s...", *name_.data() ? name_.data() : "them");
@@ -850,9 +869,13 @@ private:
         }
         p.gap();
     }
+    // What is given, if it is one thing.
+    static const char* shown_name(const map::Mover& m) noexcept {
+        return m.giving().size == 1 ? m.giving().at[0].path : "";
+    }
     void draw_coming(ui::Page& p, const map::Mover& m, const ShelfHost& host) const noexcept {
         const auto& r = m.report();
-        title(p, ui::ic::map, "Getting a map");
+        title(p, ui::ic::map, map::is_route(m.want().data()) ? "Getting a route" : "Getting a map");
         switch (m.stage()) {
             case Stage::waiting:
             case Stage::joining:
@@ -923,7 +946,7 @@ private:
                      38);
     }
     void draw_copy(ui::Page& p, const map::Copy& c) const noexcept {
-        const auto name = map::title_of(c.what().path);
+        const auto name = map::title_of(c.what());
         title(p, ui::ic::map, "Copy to another card");
         p.add(Role::strong, name.data());
         if (c.wrong_card()) p.add(Role::warn, "That is a third card. Take it out.");
@@ -1003,7 +1026,7 @@ private:
                 const bool fitting = r.what == Do::fitting;
                 const auto& item = shelf_.at[fitting ? order_[r.index] : r.index];
                 map::size_words(item.bytes, right, sizeof right);
-                fit(text, sizeof text, "%.24s", map::title_of(item.path).data());
+                fit(text, sizeof text, "%.24s", map::title_of(item).data());
                 return menu(p, focus, fitting && r.index < fits_ ? ui::amber : ui::sky, ui::ic::map,
                             text, right);
             }
@@ -1100,7 +1123,11 @@ private:
                              38);
                 break;
             case Page::whom:
-                if (host.readers())
+                if (of_route_)
+                    ui::para(p, Role::muted,
+                             "They get all of it, also the part near your home, with the times.",
+                             38);
+                else if (host.readers())
                     ui::para(p, Role::muted,
                              "A contact's device gets the key with a message. Anyone else types it "
                              "in.",
@@ -1109,7 +1136,7 @@ private:
             case Page::giving:
                 if (m.busy() && !m.over_bluetooth())
                     ui::para(p, Role::muted,
-                             "Only maps are given, nothing else on the card. Bluetooth is off "
+                             "Nothing else on the card is given. Bluetooth is off "
                              "meanwhile, and Wi-Fi goes off by itself.",
                              38);
                 break;
@@ -1198,7 +1225,7 @@ private:
     mutable std::size_t askings_size_{}, fits_{};
     mutable std::array<std::uint8_t, map::Shelf::capacity> order_{};  // our maps, for them
     map::Request wish_{};
-    bool for_them_{};
+    bool for_them_{}, of_route_{};
 };
 
 }  // namespace meshable::contacts

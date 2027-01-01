@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Meshable VERSION 0.1.262 LANGUAGES CXX)
+project(Meshable VERSION 0.1.267 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -156,7 +156,7 @@ if(BUILD_TESTING)
   # simulated devices over Bluetooth, the Meshtastic core (AES, frequencies,
   # frames, simulated LoRa nodes) and join links/NFC tags end to end.
   foreach(contacts_test test_base test_contacts test_contacts_app test_ui test_meshtastic test_contacts_join test_pki_crypto test_meshcore test_sound test_invitations test_mesh_relay test_core_relay test_passing_on test_qr test_trace test_show_way
-                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_places test_meeting test_map test_streets test_street_loader test_share test_mover test_missing_maps test_way test_way_file test_way_home test_ask_for_map test_upgrade test_long_run)
+                      test_private_channels test_radio_trouble test_one_person test_kept_chats test_clock test_message_times test_device_check test_places test_meeting test_map test_streets test_street_loader test_share test_mover test_missing_maps test_way test_way_file test_way_home test_paths test_tracker test_ask_for_map test_upgrade test_long_run)
     add_executable(${contacts_test} firmware/tests/${contacts_test}.cpp)
     target_include_directories(${contacts_test} PRIVATE firmware/core/include firmware/tests)
     target_compile_definitions(${contacts_test} PRIVATE MESHABLE_PROJECT_VERSION="${PROJECT_VERSION}")
@@ -166,6 +166,7 @@ if(BUILD_TESTING)
       target_compile_options(${contacts_test} PRIVATE -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion)
     endif()
   endforeach()
+  target_compile_definitions(test_tracker PRIVATE MESHABLE_ONE_LANE=1)  # as in tools/build_tracker.py
   add_test(NAME contacts_contract COMMAND test_contacts)
   add_test(NAME contacts_app_two_device COMMAND test_contacts_app)
   add_test(NAME meshtastic_core COMMAND test_meshtastic)
@@ -209,6 +210,8 @@ if(BUILD_TESTING)
   add_test(NAME way_back COMMAND test_way)
   add_test(NAME way_on_card COMMAND test_way_file)
   add_test(NAME way_home COMMAND test_way_home)
+  add_test(NAME shared_paths COMMAND test_paths)
+  add_test(NAME tracker COMMAND test_tracker)
   add_test(NAME ask_for_map COMMAND test_ask_for_map)
   add_test(NAME update_from_older COMMAND test_upgrade)
   add_test(NAME long_run COMMAND test_long_run)
@@ -409,6 +412,11 @@ if(BUILD_TESTING AND UNIX)
     SOURCES firmware/tests/test_idf_boot.cpp
     INCLUDES firmware/tests/idf_stub  firmware/tests
       firmware/boards/lilygo/tlora-pager-lr1121)
+  meshable_add_test(turning_off test_off
+    SOURCES firmware/tests/test_off.cpp
+    INCLUDES firmware/tests/idf_stub  firmware/tests
+      firmware/boards/lilygo/tlora-pager-lr1121
+    LIBS dualmesh_core)
   meshable_add_test(idf_time_contract test_idf_time
     SOURCES firmware/tests/test_idf_time.cpp
     INCLUDES firmware/tests/idf_stub  firmware/tests

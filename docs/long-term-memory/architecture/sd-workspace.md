@@ -1,5 +1,7 @@
 # SD-first workspace and offline backups
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone).
+
 Authority: owner persistence directive; inspected code and host tests, not physical support. Review pending. [Durable ledger](../../../.uai/long-term-memory.uai). Extends [preferences](sd-first-state.md#implemented-host-contract), does not change its existing binary format.
 
 ## Implemented host contract

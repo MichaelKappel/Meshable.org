@@ -20,111 +20,22 @@ See [engineering practice](../docs/long-term-memory/architecture/engineering.md#
 
 Board diagnostic code stays outside portable messaging core. Use unsigned elapsed-time arithmetic and host stub tests for portable timing. Browser async checks must reset stale output on file changes, bound memory, use textContent, and never promote checksum comparison to release authorization.
 
-Board adapter owns pin and bus/rail state; keep PMIC safety and verified initialization outside portable core. Add no drivers or vendor libraries without exact board, license and test evidence. [Design ownership](../docs/long-term-memory/architecture/pager-roadmap.md#design-ownership).
-
-Adapter stop must be idempotent even after partial start; check explicit shutdown; destructor is best effort. Test failure/ownership invariants. [radio lifecycle contract](../docs/long-term-memory/architecture/radio-lifecycle.md#contract-and-failure-paths).
-
 Keep flagship-only drivers and UI panels when justified; do not postpone them solely to generalize for hypothetical boards. Reuse stable interfaces at real boundaries, with capability-specific acceptance tests. [flagship capability strategy](../docs/long-term-memory/decisions/flagship-capabilities.md#product-principle).
 
-SDK raw read copies one sector only after timely completion and fresh authority/lease; software deadline detects lateness after return, not cancellation. Never use synchronous raw reads in mandatory runtime.
-
-Do not treat RAII destruction as physical completion: gate inhibit and retained reservation on uncertainty, no automatic power cut/reset. [Original R03](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#error-types-spans-and-shared-spi2-bus-arbiter)
-
-Prepared SD observations run in the sole dispatcher; edge producer must publish synchronized epoch/loss evidence, not issue bus calls in ISR. 10 us proposed ISR target unmeasured; exact IRQ and IRAM placement unverified. [Original R03](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#interrupt-service-routine-isr-contract).
-
-Volatile inbox IDs are monotonic and never reused within an instance; exhaustion rejects new messages, never wraps to an accepted ID. Selection cannot be rebound implicitly on stale access; Back restores exact saved ID and query, even if stale. Archive filter indexes loaded RAM only and exposes no reply/dismiss action. All mutations remain single-owner. [Inbox browse evidence](../docs/long-term-memory/reports/sender-scope-archive-proof.md#implemented-contracts)
-
-Contact edit staged value and original-label snapshot, checked bounds and exact key; duplicate create rejects; no write during editing. Error and storage status separate; single caller, no credentials. [Contact editor proof](../docs/long-term-memory/reports/contact-editor-proof.md#implemented-contracts) [Original R03](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#10-c-coding-standards)
-
-Saturating volatile RX rejection count only for valid decoded capacity/ID exhaustion; archive outcome is retained/disabled/unavailable/rejected/not attempted, never durable storage. No new allocations or queues. [RX saturation proof](../docs/long-term-memory/reports/rx-saturation-proof.md#implemented-contracts) [Original R03](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#7-task-and-interrupt-ownership-design)
-
-Audio policy is dispatcher-owned: synchronize before service/receive; cancellation survives unmute before service. Suppression distinct from rejection; backend abort requires confirmed release, not merely zero samples. [Mute cancellation proof](../docs/long-term-memory/reports/mute-cancellation-proof.md#implemented-contracts)
-
-Adapter submit is one bounded attempt. Return busy only when no acceptance, TX or retained copy is provable; other documented errors are definitive rejection, uncertain/unknown is never retried. Preserve FIFO; bool pump reports terminal removal only. No references retained across ownership boundaries. [TX contract](../docs/long-term-memory/reports/tx-backpressure-outbox-proof.md#implemented-contracts).
-
-Retain always-on CHECK in Release, independent reference models and fixed seed diagnostics; coverage counts unique instrumented lines only. Do not reduce test inventory or mask sanitizer errors. RawIdentity CID buffer alignment at least natural and four bytes; physical DMA proof outstanding. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
-
 ## Research-backed domain guidance
-Status labels describe local disposition, not independent source verification or physical evidence.
+The labels say what was decided about a claim of a report, mostly before the devices ran (v200); they are no proof. Where a note says that something is pending, absent or a candidate, it is from that day; notes that say "Now:" were brought up to date on 2026-12-31. What exists: [progress](progress.uai#current-root-milestone).
 - **R03-ISR** (proposal): ISR signals task only; no SPI/I2C/filesystem, allocation or protocol parsing in ISR. Verify IRAM/cache and notification semantics on SDK target. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#interrupt-service-routine-isr-contract).
 - **R03-BOUNDS** (proposal): Fixed bounds, explicit ownership, hot-path allocation avoidance, compiler warnings and measured heap high-water marks; analytical budgets are not actual linker output. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#memory-pressure-and-fragmentation-control).
 - **R07-ENTROPY** (proposal): True entropy must be explicitly established when RF off; fail closed on RNG/KDF/authentication failure, bounded buffers and zeroization. Do not use ad-hoc crypto or unverified randomness. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#64-off-grid-randomness-and-entropy-guard).
 - **R03-RECOVERY** (proposal): Explicit typed errors, bounded retry, quarantine and subsystem-specific recovery; never assume a timed-out bus or adapter has released hardware. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Embedded%20Software%20Architecture.md#12-error-handling-and-recovery-patterns).
 
-Recovery diagnostics identify last attempted SD lifecycle stage, not successful SDK completion; keep failure stage through successful nested identity checks and avoid automatic recovery from stage alone. [Recovery evidence](../docs/long-term-memory/reports/sd-release-recovery-proof.md#validation).
-
-FAT32 candidate geometry uses bounded 64-bit calculations and cluster count, not type label; verify lease around reads. [FAT32 candidate proof](../docs/long-term-memory/reports/fat32-candidate-proof.md#implemented-contracts).
-
-Use shared typed SessionAccess for native VFS. Unverified absence, short/failed I/O, sync/close failure latch uncertainty; exact-size invalid content is not equivalent to transport failure. No blind retry. [Mounted VFS evidence](../docs/long-term-memory/reports/mounted-vfs-recovery-proof.md#validation).
-
-Keep port/bit notation typed; Arduino selected-variant static assertions must match shared pin map. Do not turn source candidate IRQ/rail constants into physical bindings without G1. [Current proof](../docs/long-term-memory/reports/hardware-intake-pin-contract-proof.md#validation).
-
-Use full exact slot state/bytes, not generation/CRC alone, for stale observation checks. Both final scans must select exact written bytes and preserve observed peer state/bytes; failed verification invokes commit_uncertain (default no-op on non-native ports). [Current proof](../docs/long-term-memory/reports/two-slot-continuity-proof.md#implemented-contract)
-
-TCA8418 SCPS215G overflow errata requires CFG bits 5 and 3 together. Pointer reads consume FIFO entries; bracket batch with configuration/status and reject invalid edges before dispatch. Never use asynchronous I2C callbacks with stack-local buffers. [Keyboard FIFO proof](../docs/long-term-memory/reports/native-keyboard-fifo-proof.md#implemented-contracts)
-
-Preserve typed hardware route IDs and verify against source span, owner and requirements. Do not treat an unverified report claim as a hardware configuration. [Routing contract](../docs/long-term-memory/reports/distributed-hardware-memory-proof.md#implemented-contract).
-
 ## Hardware research-backed guidance
 - **H10-S007** (conflicting evidence): Airtime needs actual PHY frame size and header/CRC/preamble/SF/BW/CR/DE; duty budget differs from dwell Requirement: Use integer Hz and microseconds, explicit assumptions and independent test fixtures; no unverified model as permit [Original section](../docs/long-term-memory/research/raw-hardware/LoRa%20Regional%20Frequency%20Plans.md#how-dwell-time-and-duty-cycle-constrain-real-world-payloads).
-
-Use explicit uint64 microseconds; checked end and expiry sums; bound PHY byte view to 1–255 and reject unsupported modulation. Do not calculate from application payload or copy ledger. [Current airtime-window proof](../docs/long-term-memory/reports/airtime-window-proof.md#implemented-contract).
-
-Check integer deadline addition; use monotonic milliseconds, rounded-up remaining seconds without overflow, single expiry disposition. Keep local timer event distinct from network message and avoid any repeated audio after denial or unmute. [Countdown runtime proof](../docs/long-term-memory/reports/countdown-runtime-proof.md#implemented-contract).
-
-Use checksum-repaired malformed synthetic records to reach semantic parser checks; CRC rejection alone is not a parser robustness test. Preserve canonical accepted-record round trips and unchanged settings outputs on rejection. [Storage mutation proof](../docs/long-term-memory/reports/storage-mutation-proof.md#implemented-contract)
-
-Recheck epoch on both successful and busy admission; preserve ambiguous results. Idempotent uncertainty callback may be called twice during cleanup. [Messaging lifecycle proof](../docs/long-term-memory/reports/messaging-lifecycle-proof.md#implemented-contract).
-
-Reject unknown Io and ToneState enum results; a positive consumed count cannot validate an unknown offer. [Audio release proof](../docs/long-term-memory/reports/audio-release-proof.md#implemented-contract).
-
-Validate signed native clock values and raw monotonicity before unit conversion; equal timestamps valid. Never coerce missing samples to zero, replay timer events, or recover a faulted clock object from later time. [Native clock proof](../docs/long-term-memory/reports/native-clock-proof.md#implemented-contract)
-
-Staged finite captures use checked elapsed subtraction after clock validation; one synchronous read per tick, no partial publication, no catch-up burst. Entry time is not completion time; preserve explicit timeout. [Bounded power sampling proof](../docs/long-term-memory/reports/bounded-power-poll-proof.md#implemented-contract)
-
-Validate fresh pre-I/O and post-read time before publishing; no actual-clock callers may substitute fixed time. [Power completion proof](../docs/long-term-memory/reports/power-completion-proof.md#implemented-contract)
-
-Use bounded signed quarter accounting and reset at anchor; do not dispatch uncertain paths; rebase at same phase after controller changes revision on dispatch. [Rotary quadrature proof](../docs/long-term-memory/reports/rotary-quadrature-proof.md#implemented-contract)
-
-Check optional time and rollback before subtraction; qualify stable edges using elapsed time, rebase only own dispatch, preserve release after external revision. [Rotary pushbutton debounce proof](../docs/long-term-memory/reports/button-debounce-proof.md#implemented-contract)
-
-Check optional time and ordering before unsigned subtraction; equal time and exact gap boundary allowed. Do not fabricate timestamps for physical input. [Rotary continuity proof](../docs/long-term-memory/reports/rotary-continuity-proof.md#implemented-contract)
 
 ## Returned research strategies
 
 - **N07-Q02** (N07-S023, lines 315–331; reviewed direction / candidate, not target proof): Structural gates must distinguish provenance, exact source hashes, ordered section coverage and reciprocal owner routing from semantic truth. This intake adds deterministic report verifier and mutation tests. Acceptance: Reject modified/missing report, stale section inventory and absent/duplicated owner route; human adjudication remains pending. [Original section](../docs/research-reports/Embedded%20QA%20and%20Memory%20Integrity.md#uai-memory-hygiene-acceptance-checklist).
 
-Keep successful FixedText assignments canonical; copy before tail clear to allow aliased subviews; do not use this as secret zeroization. [Fixed-text tail proof](../docs/long-term-memory/reports/fixed-text-tail-proof.md#implemented-contract)
-
-Use bounded views; check raw metadata with valid_nonempty when nonempty text is required. Do not treat the view fallback as validation of optional fields. [Fixed-text view proof](../docs/long-term-memory/reports/fixed-text-view-proof.md#implemented-contract)
-
-Use subtraction-based cursor/width checks before field copy, cap length prefixes, and use overlap-safe copy; check encoding success and discard failed record scratch. Do not assume all raw corruption is detectable. [Workspace field boundary proof](../docs/long-term-memory/reports/workspace-field-boundary-proof.md#implemented-contract)
-
-Keep encode and decode semantic validation aligned; share predicates, validate enums and duplicate identities before storage dispatch. [Workspace encode parity proof](../docs/long-term-memory/reports/workspace-encode-parity-proof.md#implemented-contract)
-
-Classify external enum results by explicit recognized states; unknown slot read states are unavailable. [Slot-state uncertainty proof](../docs/long-term-memory/reports/slot-state-uncertainty-proof.md#implemented-contract)
-
-Use non-reused RAM revision and request identities for stale UI/work rejection; saturation fails closed. Workspace values remain bounded; revisions are not persisted or proof against arbitrary memory corruption. Explicitly distinguish successful no-op value assignments from changed content. Never treat view indices as durable identities. [Workspace lifecycle milestone](../docs/long-term-memory/reports/workspace-lifecycle-proof.md#implemented-contract)
-
-Use session lifecycle revision rather than comparing only active-network value for confirmation; away-and-back transitions invalidate reviews. Keep separate overlay focus and reject unrelated actions while modal. [Network controls milestone](../docs/long-term-memory/reports/network-controls-proof.md#implemented-contract).
-
-Do not truncate host slot before checking opened file type, link count and current session. Distinguish RAM preference changes from storage availability; no stale success after loss. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
-
 ## Invention and recursive engineering
 Use executable miniatures and tests to explore design alternatives; record expected and observed behavior, keep failing seeds and do not loosen established contracts to accommodate an experiment. Consolidate repeated mechanisms where justified by tests. [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice).
 
-Prefer shared explicit ingress type and validated boundary over label-based inference. Validate before publish/queue, preserve default unverified, do not promote old records. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Capture immutable owned request bytes before storage dispatch, recheck live token/revision, publish only matching completion. Discarded settings reload invalidates observed baseline; repeated media loss invalidates both request classes. No mutable UI pointers across task boundary. One coordinator, one executor, exact non-reused dispatch ticket and release/acquire ownership; deferred discard, no concurrent owner calls, join/drain before destruction. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-Pack bounded ticket and phase in one unsigned atomic word, compare exact authorization in one CAS; release/acquire state transitions, no cross-task access to mutable Controller or journals. Coordinator must invalidate tokens on discard; after execution starts drain, do not clear owned bytes. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-Separate accepted baseline from observed/write-eligible state and tentative read. Stale load must never establish a new anchor; soft invalidation retains old bytes, media discard/release failure/post-dispatch uncertainty forgets them. Recheck matches both complete records and presence. Exact operation/revision/token gates remain. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-ArchiveBrowser validates entire segment before append, owns bounded rows and byte-indexed result offsets; query validates ASCII/length and scopes exact case-sensitive peer bytes with network/kind. One-shot owner request, no I/O in controller/frame; no unsafe cached fallback on refresh. [Archive browser workflow](../docs/long-term-memory/reports/archive-browser-workflow-proof.md#implemented-contract).
-
-Bind both journal slot paths to exact owner namespace before file access; logical claim and raw reservation are distinct. Never infer physical custody from a CID observation or automatically clean up uncertain hardware. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-VFS replacements require current positive observation, exclusive create when missing, non-truncating existing open and exact size check. No automatic repair; deny on uncertainty. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Apply R03-BOUNDS with caller-owned scratch and nonoverlapping lifetimes; host per-function stack measurements are not target call-chain budgets. [Native resource budget proof](../docs/long-term-memory/reports/native-resource-budget-proof.md#implemented-contract)

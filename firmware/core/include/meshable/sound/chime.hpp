@@ -10,8 +10,8 @@ namespace meshable::sound {
 inline constexpr std::uint32_t sample_rate = 16000;
 
 // The most important first: what waits for an answer, then what is new.
-enum class Chime : std::uint8_t { pairing, message, timer, paired, channel, astray };
-inline constexpr std::size_t chime_count = 6;
+enum class Chime : std::uint8_t { alarm, pairing, message, timer, paired, channel, astray };
+inline constexpr std::size_t chime_count = 7;
 
 struct Note {
     std::uint16_t hz{}, ms{};  // 0 Hz is a rest
@@ -23,6 +23,15 @@ struct Score {
 // Between 850 and 1800 Hz, where a speaker this small is loud and clear.
 constexpr Score score(Chime c) noexcept {
     switch (c) {
+        case Chime::alarm:  // up and down like a siren: somebody needs help (v0.1.265)
+            return {{{{1319, 130},
+                      {1760, 130},
+                      {1319, 130},
+                      {1760, 130},
+                      {1319, 130},
+                      {1760, 130},
+                      {1319, 200}}},
+                    0};
         case Chime::pairing:  // three calls: someone has to compare a code
             return {{{{1319, 90}, {0, 50}, {1319, 90}, {0, 50}, {1319, 200}}}, 0};
         case Chime::message:  // two notes up: a message for you

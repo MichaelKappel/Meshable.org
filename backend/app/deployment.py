@@ -20,9 +20,12 @@ SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in '''
     pager-map-giving pager-maps deck-map-coming pager-map-continent pager-map-missing
     deck-streets pager-streets deck-streets-coming pager-route deck-route-back
     pager-route-map deck-route-astray pager-map-asked deck-map-for-them
+    pager-path-choose deck-path-person pager-path-map
+    pager-tracker-found pager-tracker-setup deck-tracker deck-tracker-map pager-tracker-find pager-tracker-help
+    pager-off pager-off-cable deck-off
 '''.split())
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',
-                          'app/static/meshable-hero.webp', *SCREEN_ASSETS))
+                          'app/static/meshable-hero.webp', 'app/static/meshable-t1000e.uf2', 'app/static/t1000e-licenses.txt', *SCREEN_ASSETS))
 MANIFEST = 'DEPLOYMENT-ID.txt'
 # Root launcher digest participates in the backend manifest via this module.
 ROOT_LOADER_SHA256 = '8e39e3e639e0b361b1ca5a5bcb52d02c55a4a61f68e5463543e34ef40d293044'
@@ -77,9 +80,13 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/static/device-time.js',
     'app/static/flash-console.js',
     'app/static/device-check.js',
+    'app/static/device-files.js',
+    'app/static/tracker-check.js',
     'app/static/experimental-install.js',
     'app/static/esptool-js-0-7-1.js',
     'app/static/esptool-js-licenses.txt',
+    'app/static/meshable-t1000e.uf2',
+    'app/static/t1000e-licenses.txt',
     'app/static/learn.js',
     'app/static/card-maps.js',
     'app/static/map-maker.js',
@@ -110,6 +117,8 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/templates/doc-storage.html',
     'app/templates/docs.html',
     'app/templates/file-check.html',
+    'app/templates/files.html',
+    'app/templates/tracker.html',
     'app/templates/flash-plan.html',
     'app/templates/index.html',
     'app/templates/getting-started.html',
@@ -123,6 +132,7 @@ PUBLIC_REPAIR_PATHS = frozenset((
     'app/templates/pager-trial.html',
     'app/templates/learn.html',
     'app/templates/bluetooth.html',
+    'app/templates/whats-new.html',
     'app/templates/join.html',
     'app/templates/maps.html',
     'app/templates/portable-profiles.html',

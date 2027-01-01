@@ -36,7 +36,8 @@ COPIES = (
 )
 # The same version as numbers, for contact cards.
 TUPLE = ("firmware/core/include/meshable/version.hpp", r"firmware_version\{(\d+), (\d+), (\d+)\}")
-# Active memory records quote the version in prose; every quote is replaced.
+# Active memory records quote the version in prose. What they say of the version
+# before, as of a round or a source, stays with it, in the short form of old versions.
 MEMORY = ("identity", "world-context", "progress", "receiver-brief", "agent-pickup", "long-term-memory")
 TRANSITION = "docs/long-term-memory/research/version-transition.txt"
 
@@ -51,6 +52,14 @@ def project_version(root=ROOT):
 def revision(version=None):
     """The build slot name for a version: 0.1.239 -> v239."""
     return "v" + (version or project_version()).rsplit(".", 1)[1]
+
+
+def quoted(text, old, new):
+    """A record's text for the new version, without giving it the old one's history."""
+    past = re.escape(old)
+    text = re.sub(rf"(^source_identity: |^- \*\*)v{past}\b", rf"\g<1>{revision(old)}", text, flags=re.M)
+    text = re.sub(rf"\bv{past}(?= \(\d{{4}}-)", revision(old), text)
+    return re.sub(rf"{past}(?!\d)", new, text)
 
 
 def mismatches(root=ROOT):
@@ -96,7 +105,7 @@ def set_version(new, previous_archive, root=ROOT):
                     encoding="utf-8")
     for name in MEMORY:
         file = root / ".uai" / f"{name}.uai"
-        file.write_text(file.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+        file.write_text(quoted(file.read_text(encoding="utf-8"), old, new), encoding="utf-8")
     (root / TRANSITION).write_text(
         f"previous_version: {old}\nprevious_archive_sha256: {previous_archive}\n", encoding="utf-8")
     return old

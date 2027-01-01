@@ -1,5 +1,7 @@
 # Verification and release gates
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone); the checks in use: [test plan](../../../.uai/test-plan.uai#what-runs-and-when).
+
 ## Local baseline
 
 Current consolidated command: `python tools/check_project.py`; nine native CTest suites, both simulators (including scripted end-to-end scenario), 18 portal and 22 development-tool tests, Node scripts and UAIX integrity. `--embedded` and `--browser` require those real environments; skips explicitly reported. [Integration evidence](../reports/pager-integration-proof.md#validation).

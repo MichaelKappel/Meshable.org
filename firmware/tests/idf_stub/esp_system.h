@@ -19,7 +19,11 @@ enum esp_reset_reason_t {
 };
 namespace sdk_system_stub {
 inline esp_reset_reason_t reason{ESP_RST_POWERON};
-}
+inline unsigned restarts{};
+}  // namespace sdk_system_stub
 inline esp_reset_reason_t esp_reset_reason() {
     return sdk_system_stub::reason;
+}
+inline void esp_restart() {
+    ++sdk_system_stub::restarts;
 }

@@ -1,6 +1,6 @@
 # The way back
 
-Status: current for v0.1.260 (2026-12-28). Everything here was tested on a computer: against a simulated walker with a noisy receiver, simulated and real files, pulled and exchanged cards, damaged files, and as builds for both devices. No device has run it.
+Status: current for v0.1.260 (2026-12-28), sharing added in v0.1.263. Everything here was tested on a computer: against a simulated walker with a noisy receiver, simulated and real files, pulled and exchanged cards, damaged files, and as builds for both devices. No device has run it.
 
 The owner, 2026-12-28, 14:57: "Also I have need to find my way back before so there needs to be a way to turn on the map tracking so you can follow your root back the way you came."
 
@@ -12,7 +12,7 @@ The owner, 2026-12-28, 14:57: "Also I have need to find my way back before so th
 - **Beside the way** three places one after the other: a chime of three notes down (`Chime::astray`), a long shake on the Pager, and the distance and direction to the way. Walking along it the wrong way for 50 m says so. How far off still counts as on it depends on the receiver: 2.5 times its own error, at least 25 m, at most 80 m.
 - **Kept on the card as it is walked,** `MESHABLE/ROUTES/NOW.gpx`: a GPX 1.1 file other programs can open. A few places at a time or after 20 s; a battery that runs out loses no more than that. After a restart the device goes on tracking or leading by itself. A new route gives the old one its day as a name; **Older routes** lists up to 32, and GPX files of others put into that folder (tracks and routes).
 - **Without a card** it is known until the device is switched off, and the page says so.
-- **Nobody gets it.** It is not sent, not in the boot log, not on the website. It is never written onto a card that is not the one it is on: a card is somebody's identity, and a friend's card in this device gets nothing (`WayKeeper::Card::other`). A card on which it is walked goes on where it was. **Delete it** removes it here and on the card, also when that card is out just now.
+- **Nobody gets it unless its owner says so** ([sharing a path](sharing-paths.md#implemented-contract), since v0.1.263). It is not in the boot log, not on the website. It is never written onto a card that is not the one it is on: a card is somebody's identity, and a friend's card in this device gets nothing (`WayKeeper::Card::other`). A card on which it is walked goes on where it was. **Delete it** removes it here and on the card, also when that card is out just now.
 - The file is not encrypted, like everything on a card (the owner's choice).
 
 ## What is remembered
@@ -47,7 +47,6 @@ Program: Pager 1,770,656 bytes (44 % of its place free), T-Deck Plus 1,661,184 (
 
 ## Not done
 
-- Sending a route to a contact, or giving it over Wi-Fi like a map.
 - Heights, speed, and a list of what was walked in total.
 - A warning when the battery will not last for the way back.
 - A compass: the devices have none. "Go east" is a direction on the map; "left" and "right" are meant along the way.

@@ -21,6 +21,16 @@ class DiscoveryTests(unittest.TestCase):
         self.portal.setUp()
         self.request = self.portal.request
 
+    def test_one_line_of_news_and_its_page(self):
+        home = self.request('/')[2].decode()
+        line = home[home.index('<a class="news-line"'):]
+        line = line[:line.index('</a>')]
+        self.assertIn('href="/whats-new"', line)
+        self.assertLess(len(re.sub('<[^>]+>', '', line)), 90)  # stays thin
+        page = self.request('/whats-new')[2].decode()
+        for part in ('<h1>What is new</h1>', 'id="can-do"', 'id="versions"'):
+            self.assertIn(part, page)
+
     def test_portable_profiles_guide(self):
         path = '/portable-profiles'
         home = self.request('/')[2].decode()

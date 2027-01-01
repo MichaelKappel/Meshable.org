@@ -5,6 +5,7 @@
 | Part | Files |
 | --- | --- |
 | Start | `firmware/native-idf/main/main.cpp` picks Pager or T-Deck Plus; `idf_device.hpp` connects what both have (v0.1.262); `idf_boot.hpp`, `idf_restart.hpp` and core `restart.hpp`, `contacts/startup.hpp` for the order and the start reason |
+| Turning off, the buttons | core `contacts/off_page.hpp`, `hold_button.hpp`, `idf_off.hpp`, the Pager's `power/ship.hpp` ([contract](native-pager-runtime.md#turning-off-and-the-buttons-v01267)) |
 | Pager | `idf_pager_runtime.hpp` (loop), `idf_pager_board.hpp` (pins, rails), `idf_panel.hpp`, `idf_keyboard.hpp`, `idf_key_light.hpp`, `idf_power.hpp` and `idf_stock_pager.hpp` (charging) |
 | T-Deck Plus | `idf_tdeck_plus.hpp` (screen, keyboard, trackball, GT911 touch, keyboard light) |
 | The user's app | core `contacts/app.hpp` with `look.hpp`, `way.hpp`, `book.hpp`, `chat.hpp`, `card.hpp`, `join.hpp`, `nfc.hpp`, `radio_settings.hpp`, `touch.hpp`; pages that are a list (`place_pages.hpp`, `shelf_pages.hpp`, `way_page.hpp`) on `choosing.hpp`; drawn by core `ui/` |
@@ -14,12 +15,14 @@
 | The device check | core `check/`, `contacts/check_pages.hpp`, `contacts/check_service.hpp`, `idf_check.hpp`, `device-health.js` ([contract](device-check.md#implemented-contract)) |
 | Tracking a route and the way back | core `place/way.hpp`, `place/way_file.hpp`, `contacts/way_page.hpp`, `idf_portable.hpp` ([contract](way-back.md#implemented-contract)) |
 | Streets drawn and loaded by the device | core `map/vector.hpp`, `brush.hpp`, `letters.hpp`, `streets.hpp`, `street_loader.hpp`, `answer.hpp`, `idf_maps.cpp` ([contract](streets-on-the-device.md#implemented-contract)) |
+| Paths told to contacts | core `place/path_note.hpp`, `contacts/paths.hpp`, `contacts/places.hpp`, `WayKeeper::save` in `place/way_file.hpp` ([contract](sharing-paths.md#implemented-contract)) |
+| Trackers | core `tracker/` (`tracker.hpp` the whole behaviour, `talk.hpp` what is said, `log.hpp`, `records.hpp` flash, `route_file.hpp`, `drive.hpp`, `button.hpp`, `watch.hpp` what it notices, `check.hpp` its report), `contacts/trackers.hpp`, `contacts/tracker_pages.hpp`, `contacts/tracker_news.hpp` (its words, the call for help); its program `firmware/native-nrf52/` (`main/`, with `pulse.c` that notices dead Bluetooth, `shim/`, `memory.ld`); `tools/build_tracker.py`, `tools/check_tracker.py` with `tools/tracker_board/`; website `/tracker`, `tracker-check.js`, `device-files.js` ([contract](trackers.md#implemented-contract)) |
 | Maps for others, Wi-Fi | core `map/share.hpp`, `mover.hpp`, `copy.hpp`, `contacts/shelf_pages.hpp`, `idf_wifi.hpp`, `idf_bluetooth.cpp`, website `continents.py`, `card-maps.js` ([contract](passing-maps-on.md#implemented-contract)) |
 | Places, sharing, maps | core `place/`, `map/`, `ui/picture.hpp`, `contacts/places.hpp`, `place_pages.hpp`, `map_page.hpp`, `idf_portable.hpp`, website `map-tiles.js`, `map-maker.js` ([contract](places-and-maps.md#implemented-contract)) |
 | The time, message times | core `clock/`, `contacts/time_pages.hpp`, `contacts/chat.hpp` (`stamp`), `idf_time.hpp`, `idf_gps.hpp` ([contract](clock-and-message-times.md#implemented-contract)) |
 | Networks | core `mesh/node.hpp` with `meshtastic.hpp`; `mesh/meshcore_node.hpp` with `meshcore.hpp`; both on `sender.hpp` (starting the radio, the queue, one packet at a time on the air) and `lora_radio.hpp`; `airtime.hpp`; crypto in `aes`, `ccm`, `sha2` (SHA-256 and SHA-512), `x25519`, `ed25519`; slow work through `worker.hpp` and `idf_worker.hpp` |
 | Shared by everything | core `base/`: `bytes.hpp` (numbers in bytes, CRC-32), `text.hpp` (characters, digits, clipped text), `queue.hpp` |
-| Radios, NFC, Bluetooth | `idf_lora_chip.hpp` for both LoRa chips; `idf_lr1121.hpp`, `idf_sx1262.hpp`, chosen by `idf_pager_radio.hpp`; `idf_st25r3916.hpp`; `idf_bluetooth.cpp` |
+| Radios, NFC, Bluetooth | `idf_lora_chip.hpp` for all LoRa chips; `idf_lr11xx.hpp` (LR1110 and LR1121), `idf_lr1121.hpp`, `idf_sx1262.hpp`, chosen by `idf_pager_radio.hpp`; `idf_st25r3916.hpp`; `idf_bluetooth.cpp` |
 | Storage | `idf_contact_store.hpp` (NVS), core `contacts/identity_store.hpp` and `idf_portable.hpp` (SD identities), `idf_device_settings.hpp` with `app/settings_keeper.hpp` |
 | Pager Device tools | `firmware/boards/lilygo/tlora-pager-lr1121/app/`: `shell.hpp`, `controller.hpp`, `frame.hpp`, `shell_page.hpp`; older `dualmesh` namespace |
 

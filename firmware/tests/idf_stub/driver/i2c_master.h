@@ -36,7 +36,8 @@ struct FakeI2cDevice {
 inline bool fake_policy_write_allowed(std::uint8_t reg, std::uint8_t value) {
     return (reg == 3 && !(value & 0xe0)) || (reg == 4 && value == 10) ||
            (reg == 6 && (value >> 2) == 23) ||
-           (reg == 7 && !(value & 0x30) && (value & 0x88) == 0x88);
+           (reg == 7 && !(value & 0x30) && (value & 0x88) == 0x88) ||
+           (reg == 9 && !(value & 0x8b) && (value & 0x20));
 }
 using i2c_master_dev_handle_t = FakeI2cDevice*;
 namespace sdk_i2c_stub {

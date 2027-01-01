@@ -10,7 +10,7 @@ const script = fs.readFileSync(path.join(__dirname, '../app/static/sounds.js'), 
 
 function page({audio = true, box = true} = {}) {
   const log = [];
-  const buttons = ['message', 'pairing', 'paired', 'channel', 'timer', 'astray'].map(name => ({
+  const buttons = ['message', 'pairing', 'paired', 'channel', 'timer', 'astray', 'alarm'].map(name => ({
     dataset: {chime: name}, addEventListener(type, fn) { assert.equal(type, 'click'); this.click = fn; }}));
   const volume = {value: '60', addEventListener(type, fn) { assert.equal(type, 'input'); this.input = fn; }};
   const label = {textContent: ''}, classes = [];
@@ -45,9 +45,9 @@ const fingerprint = pcm => {
 
 // The same table is in firmware/tests/test_sound.cpp: samples and fingerprint.
 const DEVICE = {
-  20: {pairing: [7680, '8ab228b6'], message: [5760, '98027b24'], timer: [14080, '0c51c40c'], paired: [6400, 'f51251ad'], channel: [2880, 'd36c932a'], astray: [9600, '2b8c9197']},
-  60: {pairing: [7680, '83db9c1a'], message: [5760, '8fb03c48'], timer: [14080, '37f5794c'], paired: [6400, '37c777c8'], channel: [2880, '48a466a0'], astray: [9600, '9c01ea72']},
-  100: {pairing: [7680, '66771019'], message: [5760, '293582be'], timer: [14080, '14813060'], paired: [6400, 'd8974928'], channel: [2880, 'c48768f8'], astray: [9600, '37bb9275']},
+  20: {alarm: [15680, '4bd3934a'], pairing: [7680, '8ab228b6'], message: [5760, '98027b24'], timer: [14080, '0c51c40c'], paired: [6400, 'f51251ad'], channel: [2880, 'd36c932a'], astray: [9600, '2b8c9197']},
+  60: {alarm: [15680, 'ea5d7a31'], pairing: [7680, '83db9c1a'], message: [5760, '8fb03c48'], timer: [14080, '37f5794c'], paired: [6400, '37c777c8'], channel: [2880, '48a466a0'], astray: [9600, '9c01ea72']},
+  100: {alarm: [15680, 'eb094640'], pairing: [7680, '66771019'], message: [5760, '293582be'], timer: [14080, '14813060'], paired: [6400, 'd8974928'], channel: [2880, 'c48768f8'], astray: [9600, '37bb9275']},
 };
 for (const [volume, chimes] of Object.entries(DEVICE)) {
   const p = page();
@@ -62,7 +62,7 @@ for (const [volume, chimes] of Object.entries(DEVICE)) {
     assert.deepEqual([pcm.length, fingerprint(pcm)], chimes[button.dataset.chime], button.dataset.chime);
   }
   // One context, woken once; a new chime ends the one before.
-  assert.deepEqual(p.log.filter(x => typeof x === 'string'), ['context', 'resume', 'stop', 'stop', 'stop', 'stop', 'stop']);
+  assert.deepEqual(p.log.filter(x => typeof x === 'string'), ['context', 'resume', 'stop', 'stop', 'stop', 'stop', 'stop', 'stop']);
 }
 const off = page();
 off.volume.value = '0';

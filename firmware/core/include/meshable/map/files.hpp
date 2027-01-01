@@ -11,6 +11,8 @@ inline constexpr std::size_t path_max = 96, file_name_max = 64;
 // is whole: a card pulled out in the middle holds no broken map.
 inline constexpr const char *maps_folder = "MESHABLE/MAPS", *maps_end = ".pmtiles",
                             *part_file = "MESHABLE/MAPS/COMING.PRT";
+// And the ways people have walked (v0.1.263): GPX files.
+inline constexpr const char *ways_folder = "MESHABLE/ROUTES", *ways_end = ".gpx";
 
 class Files {
 public:

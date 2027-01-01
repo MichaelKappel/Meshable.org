@@ -4,10 +4,4 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [architecture](architecture.uai), [constraints](constraints.uai), [operations](operations.uai), [risk-register](risk-register.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Requesting human is product/deployment authority; identity and repository ownership not independently verified. Agent is local implementer/reviewer, not release approver. Hardware owner/operator must authorize physical flashing and prove recovery. Hosting operator controls cPanel, DNS and MySQL. No additional named reviewers known.
-
-Native scheduler owner must provide distinct stable task handles, exclusive notification slot zero, bounded coordinator/executor service and external quiescence/join before graph replacement. No ISR or competing journal clients; verify actual SDK notification usage and target resource/timing. [Native storage dispatch](../docs/long-term-memory/reports/native-storage-dispatch-proof.md#implemented-contract).
-
-External prepared media owner must provide a pure bounded non-I/O continuous publication epoch for the exact mount namespace, with every transient custody loss latched and zero on uncertainty/reset/overflow; no reused epoch. Logical fault inhibition must not invoke physical cleanup or block the coordinator. Both tasks and media graph remain alive through collection/join; all mutable owner access is serialized and edge production synchronized. [Executor media publication](../docs/long-term-memory/reports/executor-media-publication-proof.md#implemented-contract).
-
-The storage coordinator checks the idle bound epoch; the executor alone owns mutable media state while a ticket is outstanding. Direct clients under bound custody cannot bypass it. External owner must latch every transient fault; zero/changed evidence terminally inhibits access, not automatic physical cleanup. [Idle storage custody](../docs/long-term-memory/reports/idle-storage-custody-proof.md#implemented-contract).
+The requesting human is owner, deployer and operator of the devices and of the hosting (cPanel, DNS, MySQL); identity and ownership were not verified independently. The agent implements, tests and packages; it does not approve a release and does nothing to a device. No other reviewers are known.

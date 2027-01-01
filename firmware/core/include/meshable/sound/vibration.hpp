@@ -28,6 +28,8 @@ public:
     using Pattern = std::array<std::uint16_t, 5>;
     static constexpr Pattern pattern(Chime c) noexcept {
         switch (c) {
+            case Chime::alarm:
+                return {600, 100, 600, 100, 600};
             case Chime::pairing:
                 return {120, 80, 120, 80, 240};
             case Chime::message:

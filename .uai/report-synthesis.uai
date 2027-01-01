@@ -12,8 +12,6 @@ Use [distributed coverage registry](../docs/long-term-memory/research/distribute
 
 New separate hardware research corpus H01–H10 with exact original hashes and section registry. 405 spans/55 focused/350 triaged, H10 figures reviewed previously, earlier hardware figures mostly pending. Updated R corpus: 357/154/203, 79 routes. [Exact manifest](../docs/long-term-memory/research/hardware-originals-manifest.md#exact-byte-inventory); [Hardware sections](../docs/long-term-memory/research/hardware-section-ledger.md#section-registry).
 
-Retained keyboard adjudication: R04-S037/H01-S018 and R04-S021/R01-S013; see [keyboard proof](../docs/long-term-memory/reports/native-keyboard-fifo-proof.md#implemented-contracts). Prior hardware review added 18 focused spans and verifies all 37 owning active-memory routes; [routing evidence](../docs/long-term-memory/reports/distributed-hardware-memory-proof.md#implemented-contract).
-
 154 focused engineering spans: 63 have existing curated topic routes; 91 have direct supplemental routes. Nine R06 spans newly focused; no full audit. [Engineering crosswalk](../docs/long-term-memory/research/distributed-research-map.md#focused-engineering-section-routes).
 
 H10-S005/S007 and related regional/switching requirements reapplied to existing gate; no new original, figure review, route promotion or complete semantic claim. [Current airtime-window proof](../docs/long-term-memory/reports/airtime-window-proof.md#implemented-contract).
@@ -24,46 +22,12 @@ Revisited R03-S008 and R05-S015 against runtime, display and audio source: no di
 
 R08-S012/S014/S035 focused re-review: scoped host CI plus separate compile-only workflows; new S035 route, three dedicated requirements; no new figure or full corpus review. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
 
-R03-S008/R05-S015 rereview and official ESP Timer API v5.5.6 selection support a local boot clock, not the reports’ physical actor or power assertions. Existing research routes unchanged; no new figure review. [Native clock proof](../docs/long-term-memory/reports/native-clock-proof.md#implemented-contract)
-
-R03-S008 and R05-S015 focused rereview: staged power work protects mandatory logical runtime servicing; no adoption of unverified sleep, rail, flash WAL or actor assumptions. No promotion. [Bounded power sampling proof](../docs/long-term-memory/reports/bounded-power-poll-proof.md#implemented-contract)
-
 All eight assignments returned and exact reports integrated. Continue reviewing claims against actual code, existing section ledgers, licensing and authority. Route accepted findings into typed owners, reject unsupported claims, and retire superseded active statements. [Assignments](../docs/research-assignments/README.md).
 
 Current returned independent research: [Returned research integration](../docs/long-term-memory/research/returned-reports-integration.md#focused-owner-routes). Treat new corpus separately from R/H and preserve exact bytes, ordered span ledger and focused owner routes. `tools/returned_research.py` is a blocking structural check, not a semantic or physical proof.
 
-N01-S013 delivery-honesty rereview: global volatile last-attempt presentation now exposed on outbox; no native seven-state reducer, persistence or ACK proof. [Outbox attempt proof](../docs/long-term-memory/reports/outbox-attempt-proof.md#implemented-contract). No route promotion or new figure review.
-
-R07-S036 revisited for bounded-text normalization only; external claim verification, cryptographic wipe and full semantic audit remain open. [Fixed-text tail proof](../docs/long-term-memory/reports/fixed-text-tail-proof.md#implemented-contract)
-
-R07-S036 revisited for safe bounded view and decoded text validation only; no new route or external/figure verification. [Fixed-text view proof](../docs/long-term-memory/reports/fixed-text-view-proof.md#implemented-contract)
-
-R07-S036 (original lines 340–347) checked for unsigned bounds before copy; N06-S021 (180–195) for pre-write and maintenance guards; N07-S008 (72–85) for coverage interpretation. Applied only to existing synthetic workspace serialization and targeted regression; no crypto, hardware or new regulatory claims accepted. No route promotions, independent external claim verification or figure audit. Full ordered semantic audit remains incomplete. [Workspace field boundary proof](../docs/long-term-memory/reports/workspace-field-boundary-proof.md#implemented-contract)
-
-R07-S036 and N06-S021 were revisited for bounded validation and pre-write safety; no external claim promoted, new routes or figure audit. Full ordered semantic audit remains incomplete. [Workspace encode parity proof](../docs/long-term-memory/reports/workspace-encode-parity-proof.md#implemented-contract)
-
-N06-S021 reviewed narrowly: separate uncertainty from positively corrupt records; apply only to synthetic journal status classification. No external claim promotion or figure audit. [Slot-state uncertainty proof](../docs/long-term-memory/reports/slot-state-uncertainty-proof.md#implemented-contract)
-
-N01-S029 (224–238) applied to Cancel-first destructive UX; N02-S025 (239–247) applied to explicit new draft/no replay, N06-S021 (180–195) to dirty and commit gating, N07-S008 (72–85) to scoped QA/model evidence. Existing loaded-RAM history only; no native wire limit, hold-duration, AEAD or physical durability accepted. Full semantic and figure audit remains open. [Workspace lifecycle milestone](../docs/long-term-memory/reports/workspace-lifecycle-proof.md#implemented-contract)
-
-N01-S027/S029/S030 reviewed for global logical control overlay, safe focus and semantic input; N02-S014 considered for original network queue scoping. No physical gestures, measured accessibility or radio policy claims promoted. [Network controls milestone](../docs/long-term-memory/reports/network-controls-proof.md#implemented-contract).
-
-N06-S020/S021/S022/S023 consulted for explicit checked saves, commit uncertainty, RAM/RX and offline backups; applied only to cooperative host directory workflow, not physical, crypto or new externally verified claims. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
-
 ## Invention and recursive engineering
 Additional owner-supplied methodological source, separate from formal R/H/N engineering corpora: [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice). Preserve exact PDF and source hash; route creative methods as guidance, not externally verified technical claims. Do not change engineering corpus counts or imply independent companion experiment verification.
-
-N01-S019/S020, N02-S025 and N03-S012 applied narrowly to origin/identity UI and archive; no new external claims or reviewed routes. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-N06-S020/S021/S022/S023 reviewed narrowly for shared worker, dirty state, compatibility and backups; physical FAT/AEAD claims remain proposals. No new research route. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-N06-S020–S023 applied narrowly to serialized task ownership, checked completion, volatile RX and media exclusion; no physical FAT, regulatory or crypto claim promoted. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-N06-S020–S023 applied narrowly to read-only exact baseline re-verification, tentative publication and active RX/dirty retention; no physical CID, FAT, crypto or new research route established. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-N06-S020–S023 narrowly inspected for single owner, checked storage and maintenance; offline public candidate does not prove native concurrent live messaging or encryption. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-N06-S020–S023 narrow application to one actor, explicit replacement, read-only verification and maintenance boundaries; no new routes or physical/crypto claims. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
 
 ## December report intake and review status
 2026-12-13 two complementary security and hardware reports received: see [dispositions and source identity](intake-outcome-ledger.uai#december-13-returned-research-review). No gate approval or new dependency; actual owners contain reviewed facts and qualified proposals.

@@ -222,6 +222,8 @@ public:
     bool visible() const { return active_ && shown_; }
     bool leaving() const { return leaving_; }
     bool saving() const { return saving_; }
+    bool unsaved() const { return dirty_ || saving_; }
+    void hurry() { due_ = 0; }
     bool failed() const { return failed_; }
     bool ejected() const { return ejected_; }
     bool available() const { return !failed_ && !ejected_; }

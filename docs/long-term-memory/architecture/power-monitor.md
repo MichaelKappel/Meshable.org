@@ -1,5 +1,7 @@
 # Flagship power-monitor service
 
+Status: written before the devices ran (before v200). Its rules hold for the code it describes; where it says that hardware, a driver, a build or an approval is missing, that is from its day. What is true now: [progress](../../../.uai/progress.uai#current-root-milestone), and [the Pager's own program](native-pager-runtime.md#implemented-contract), which feeds it from the real chips.
+
 ## Implemented host contract
 
 CAP-03/CAP-04: [Monitor](../../../firmware/boards/lilygo/tlora-pager-lr1121/power/power_monitor.hpp) now composes incremental charger Inspection and gauge Capture. One serialized cooperative caller supplies 64-bit monotonic milliseconds at each step and view. Validate time before controller changes, then service logical RX/TX/countdown/audio before a single optional power read per runtime tick. A full valid pair takes three charger and twelve gauge reads across separate calls; no partial publication, writes or retries within a capture. Start-to-start cadence at least 1000 ms. Hide old values while sampling; at observed start-to-step age >=1000 ms discard both staged results without another read, and at age >=5000 ms hide completed values. No catch-up bursts. Clock rollback/missing time latches failure until reconstruction. These provisional timing rules use tick-entry time, not measured completion or electrical safety; the final synchronous read can overrun the observed window. The caller owns serialization, actual continuity and I/O latency; the class is not a scheduler or thread-safe arbiter.

@@ -15,6 +15,7 @@
 #include "street_service.hpp"
 #include "walker.hpp"
 #include "town_map.hpp"
+#include "tracker_sim.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -123,6 +124,7 @@ struct Dev {
         clock.restore({{-360, clocks::Summer::america}, true, false, m == Model::tdeck_plus});
         d.app.attach_clock(&clock);
         d.app.attach_places(&maps);
+        d.app.offer_off(true);
         static const auto streets = town::streets(16);  // drawn by the device (v0.1.259)
         card.files["MESHABLE/MAPS/Ferrybank.pmtiles"] = streets;
         maps.light(m == Model::tdeck_plus);
@@ -521,6 +523,26 @@ void check_tour(Model model, KeyLabels keys) {
     if (a.d.choose("Alex")) run(9);
     shot(a, "54-check");
     if (a.d.choose(model == Model::pager ? "Keyboard light" : "LoRa radio")) shot(a, "60-check-part");
+}
+
+// v0.1.267: what turns off, and what the buttons on the edge do.
+void switching_off(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    Dev a(air, lair, 0x73, model, keys);
+    setup(a, "Sam", false);
+    if (!a.d.choose("Screen, power, buttons")) return;
+    shot(a, "139-off");
+    for (int i = 0; i < 12; ++i) a.d.key(Key::down);
+    shot(a, "140-off-buttons");
+    a.d.key(Key::back);
+    if (a.d.choose("Screen, power, buttons") && a.d.choose("Turn off")) shot(a, "141-off-sure");
+    if (model == Model::pager) {
+        a.d.app.set_battery(64, true);
+        shot(a, "142-off-cable");
+    }
+    a.d.key(Key::select);
+    shot(a, "143-off-saving");
 }
 
 // v0.1.249: the join link on the screen, for a phone's camera.
@@ -980,6 +1002,149 @@ void route_tour(Model model, KeyLabels keys) {
     walk(2, 0);
     shot(a, "115-routes-older");
 }
+// Two of them that are set up and hear each other.
+template <class D>
+struct Two {
+    sim::Air air;
+    LoraAir lair;
+    D a, b;
+    Two(std::uint8_t number, Model model, KeyLabels keys, const char* first, const char* second)
+        : a(air, lair, number, model, keys),
+          b(air, lair, static_cast<std::uint8_t>(number + 1), model, keys) {
+        setup(a, first, false);
+        setup(b, second, false);
+    }
+};
+// Somebody on a walk through the invented town.
+sim::Walker through_town() {
+    sim::Walker who;
+    who.from = town::middle;
+    who.noise = 1.5;
+    for (const auto& [x, y] : std::vector<std::pair<double, double>>{
+             {-0.153, 0.42}, {-0.152, -0.49}, {-0.153, -0.645}, {0.313, -0.656}, {0.316, -0.347}, {0.47, -0.35}, {0.474, 0.15}})
+        who.way.push_back({y * -1747, x * 1747});
+    return who;
+}
+// The page of a person or a tracker, the map from there, closer, and one more row.
+template <class Walk>
+void around(Dev& x, const Walk& walk, const char* page, const char* on_map, const char* row,
+            const char* behind) {
+    shot(x, page);
+    if (!x.d.choose("Show it on the map")) return;
+    x.key(Key::character, 'o');
+    x.d.app.map_pan(-60, -10);
+    walk(3, 0);
+    shot(x, on_map);
+    x.key(Key::back);
+    if (!x.d.choose(row)) return;
+    walk(6, 0);
+    shot(x, behind);
+}
+// The path of a friend, live on the own map (v0.1.263).
+void path_tour(Model model, KeyLabels keys) {
+    Two<Dev> two(0xa5, model, keys, "Alex", "Sam");
+    auto &a = two.a, &b = two.b;
+    auto who = through_town();
+    const auto run = passing<200>(a, b);
+    const auto walk = [&](int seconds, double moving = 1) {
+        for (int i = 0; i < seconds; ++i) {
+            a.sky = who.step(moving);
+            run(1);
+        }
+    };
+    b.sky = who.step(0);
+    for (Dev* x : {&a, &b}) {
+        home(*x);
+        if (!x->d.choose("Pair a nearby device")) return;
+    }
+    run(60);
+    a.key(Key::character, 'y');
+    b.key(Key::character, 'y');
+    run(5);
+    for (Dev* x : {&a, &b}) home(*x);
+    if (!a.d.choose("Places")) return;
+    walk(3, 0);
+    if (!a.d.choose("Share my place") || !a.d.choose("Sam")) return;
+    a.key(Key::up);
+    shot(a, "120-path-choose");
+    if (!a.d.choose("and the way you walk")) return;
+    shot(a, "121-path-how-long");
+    if (!a.d.choose("For 4 hours")) return;
+    while (!who.there()) walk(1);
+    shot(a, "122-path-shared");
+    if (!b.d.choose("Places")) return;
+    walk(3, 0);
+    if (!b.d.choose("Alex")) return;
+    walk(2, 0);
+    around(b, walk, "123-path-person", "124-path-map", "Follow their path", "125-path-followed");
+}
+// A T1000-E on a dog, paired and set up from here (v0.1.264).
+void tracker_tour(Model model, KeyLabels keys) {
+    sim::Air air;
+    LoraAir lair;
+    sim::Ether quiet;  // the dog is near: Bluetooth is enough
+    Dev a(air, lair, 0xa9, model, keys);
+    setup(a, "Sam", false);
+    sim::Tag dog(air, quiet, 0x66);
+    auto who = through_town();
+    std::uint32_t utc = 1798301040;
+    const auto walk = [&](int seconds, double moving = 1) {
+        for (int i = 0; i < seconds; ++i) {
+            const auto f = who.step(moving);
+            if (moving > 0) dog.it->moved(dog.now);
+            dog.it->fix(f, ++utc, dog.now);
+            dog.it->battery(77, false, dog.now);
+            for (int k = 0; k < 5; ++k) {
+                a.tick(200);
+                dog.tick(200);
+            }
+        }
+    };
+    a.sky = who.step(0);
+    walk(2, 0);
+    home(a);
+    if (!a.d.choose("Pair a nearby device")) return;
+    walk(60, 0);
+    shot(a, "126-tracker-found");
+    a.key(Key::select);
+    shot(a, "134-tracker-use");
+    if (!a.d.choose("A dog or cat")) return;
+    walk(4, 0);
+    const auto open = [&] {
+        home(a);
+        return a.d.choose("T1000-E") || a.d.choose("Rex");
+    };
+    if (!open() || !a.d.choose("Set it up")) return;
+    walk(6, 0);
+    if (!a.d.choose("Give it a name")) return;
+    for (int i = 0; i < 20; ++i) a.key(Key::erase);
+    for (const char c : {'R', 'e', 'x'}) a.key(Key::character, c);
+    a.key(Key::select);
+    walk(8, 0);
+    shot(a, "127-tracker-setup");
+    dog.it->warm(24, dog.now);
+    if (!a.d.choose("Its circle") || !a.d.choose("Around where it is now")) return;
+    walk(6, 0);
+    if (!a.d.choose("How far")) return;
+    walk(6, 0);
+    shot(a, "135-tracker-circle");
+    while (!who.there()) walk(1);
+    if (!open()) return;
+    walk(60, 0);
+    around(a, walk, "128-tracker", "129-tracker-map", "Routes on it", "130-tracker-routes");
+    if (!open() || !a.d.choose("What it told")) return;
+    shot(a, "136-tracker-told");
+    if (!open() || !a.d.choose("Find it")) return;
+    a.d.link.dbm = -71;
+    walk(4, 0);
+    a.d.link.dbm = -62;
+    walk(1, 0);
+    shot(a, "137-tracker-find");
+    home(a);
+    dog.it->help(dog.now);
+    walk(5, 0);
+    shot(a, "138-tracker-help");
+}
 void continent_tour(Model model, KeyLabels keys) {
     std::ifstream file(MESHABLE_CONTINENT, std::ios::binary);
     const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
@@ -1014,11 +1179,8 @@ void continent_tour(Model model, KeyLabels keys) {
 
 // v0.1.232: two devices switch LoRa to MeshCore and find each other.
 void meshcore_tour(Model model, KeyLabels keys) {
-    sim::Air air;
-    LoraAir lair;
-    CoreDev a(air, lair, 0x30, model, keys), b(air, lair, 0x40, model, keys);
-    setup(a, "Sam", false);
-    setup(b, "Alex", false);
+    Two<CoreDev> two(0x30, model, keys, "Sam", "Alex");
+    auto &a = two.a, &b = two.b;
     for (CoreDev* x : {&a, &b}) {
         x->d.app.show();
         x->tick();
@@ -1247,6 +1409,8 @@ int main(int argc, char** argv) {
     way_tour(Model::tdeck_plus, deck_keys);
     unreadable_data(Model::pager, pager_keys);
     unreadable_data(Model::tdeck_plus, deck_keys);
+    switching_off(Model::pager, pager_keys);
+    switching_off(Model::tdeck_plus, deck_keys);
     join_code(Model::pager, pager_keys);
     join_code(Model::tdeck_plus, deck_keys);
     time_tour(Model::pager, pager_keys);
@@ -1265,11 +1429,15 @@ int main(int argc, char** argv) {
     asking_tour(Model::tdeck_plus, deck_keys);
     route_tour(Model::pager, pager_keys);
     route_tour(Model::tdeck_plus, deck_keys);
+    path_tour(Model::pager, pager_keys);
+    path_tour(Model::tdeck_plus, deck_keys);
+    tracker_tour(Model::pager, pager_keys);
+    tracker_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (240: the compact device tools
+    // Every scripted screen must have rendered (281: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
     // the question about unreadable data, the join code, the time, the places, the maps, the
-    // streets, asking for a map and the way back).
-    return written.size() == 240 ? 0 : 1;
+    // streets, asking for a map, the way back, the path of a friend, a tracker and switching off).
+    return written.size() == 281 ? 0 : 1;
 }

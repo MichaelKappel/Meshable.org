@@ -245,6 +245,7 @@ public:
         return unreadable_ ? Identity::card_unreadable : Identity::device;
     }
     bool identity_waiting() const noexcept override { return waiting_ != current_; }
+    bool writing() const noexcept override { return dirty() || chats_dirty(); }
     void switch_identity() noexcept override { current_ = waiting_; }
     bool keeps_chats() const noexcept override { return route() == Route::card && chats_.usable(); }
     bool load_chats(const DeviceId& owner, Chat& out, std::uint64_t now) noexcept override {

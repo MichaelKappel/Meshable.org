@@ -10,6 +10,8 @@
 #include "app/home_page.hpp"
 #include "app/shell_page.hpp"
 #include "app/settings_keeper.hpp"
+#include "display/panel_care.hpp"
+#include "meshable/hold_button.hpp"
 
 // First physical UI runtime composition. No fake RF or persistence.
 // A prepared board owner controls actual GPIO/rail/bus initialization and
@@ -59,6 +61,8 @@ public:
     virtual portable::Service* notebook() noexcept { return nullptr; }
     // Keyboard light, and where device settings are kept (v0.1.245).
     virtual bool keyboard_light(bool) noexcept { return true; }
+    // Sets the keyboard's chip up once more. False: not now.
+    virtual bool revive_keys() noexcept { return false; }
     // The speaker, when the board has one (v0.1.246).
     virtual sound::Speaker* speaker() noexcept { return nullptr; }
     virtual sound::Motor* motor() noexcept { return nullptr; }
@@ -68,6 +72,8 @@ public:
     virtual bool has_encoder() const noexcept { return false; }
     virtual std::optional<EncoderSample> encoder_sample() noexcept { return {}; }
     virtual bool encoder_forward() const noexcept { return true; }
+    // A button beside the keys and the wheel: whether it is down.
+    virtual bool side_button() noexcept { return false; }
 };
 struct Handles {
     i2c_master_dev_handle_t charger{}, gauge{}, keyboard{};
@@ -224,8 +230,7 @@ public:
         auto* bt = owner_.bluetooth();
         if (bt) {
             bt->service(*now);
-            // v0.1.235: the wheel check fails after a 100 ms gap, so a slow
-            // app step is named in the boot log (once per 10 s at most).
+            // A slow app step is named in the boot log, once per 10 s at most.
             if (const auto after = sample();
                 after && *after > *now + 80 && *after >= slow_logged_ + 10000) {
                 slow_logged_ = *after;
@@ -239,6 +244,11 @@ public:
         }
         pager_app::service_sounds(player_, motor_, controls_.settings(), bt, *now);
         sound_ms_ = *now;
+        // BOOT (v0.1.267): the screen off or on; held, the page about all of that.
+        const auto side = side_.feed(owner_.side_button(), *now);
+        if (side == HoldButton::Event::press) controls_.toggle_screen();
+        if (side == HoldButton::Event::hold) controls_.open_off();
+        if (bt && bt->take_dark()) controls_.sleep();
         auto* storage = owner_.notebook();
         if (storage) {
             storage->poll(*now);
@@ -254,29 +264,43 @@ public:
                 return state_;
             }
             released = !e->pressed;
-            (void)events_.encoder_sample(e->phase, t);
-            (void)events_.button_sample(e->pressed, t);
-            // A quarantined wheel stream (sample gap, bad phase) drops the
-            // uncertain gesture; it is re-anchored at the current detent once
-            // the wheel button and keys are verified released. Repeated
-            // faults within a minute indicate hardware trouble and stop.
-            if (events_.fault() && !recover_wheel(*t)) {
-                fail(Fault::input);
-                return state_;
+            // What the wheel did while this loop was away (a radio that starts, a
+            // card) is not known; that is no trouble of the wheel.
+            const bool away = wheel_seen_ && *t > wheel_seen_ + wheel_gap_ms;
+            wheel_seen_ = *t;
+            if (away && !input_lost_) {
+                events_.invalidate();
+                input_lost_ = true;
+            } else if (!input_lost_) {
+                (void)events_.encoder_sample(e->phase, t);
+                (void)events_.button_sample(e->pressed, t);
+                if (events_.fault()) {
+                    ++wheel_recoveries_;
+                    lose_input(*t);
+                }
             }
         }
         events_.time(*now);
-        const auto input = keyboard_.poll_checked(sample, 20);
-        if (input == native_input::IdfKeyboard::Result::idle && released && keyboard_.released())
-            controls_.profile_input_idle();
-        // v0.1.239 (review C4): a keyboard fault with the bus still current
-        // (a late read, a wheel turn during a batch, an uncertain edge) is
-        // re-synchronised without replaying any key, as the wheel is.
-        if ((input == native_input::IdfKeyboard::Result::fault && !recover_keyboard(*now)) ||
-            !current()) {
+        if (!input_lost_) {
+            using Result = native_input::IdfKeyboard::Result;
+            const auto input = keyboard_.poll_checked(sample, 20);
+            if (input == Result::idle || input == Result::delivered) keys_bad_ = 0;
+            if (input == Result::idle && released && keyboard_.released())
+                controls_.profile_input_idle();
+            if (input == Result::fault) {
+                ++keyboard_recoveries_;
+                ++keys_bad_;
+                ESP_LOGW("meshable", "Keyboard out of step (%u); keys pressed now are dropped",
+                         keyboard_recoveries_);
+                lose_input(*now);
+            }
+        }
+        if (!current()) {
             fail(Fault::input);
             return state_;
         }
+        if (input_lost_) mend_input(*now);
+        felt_first();
         if (!pager_app::render_checked_frame(
                 frame_, shell_, controls_, sample(), runtime_.alert_failures(), 0,
                 runtime_.suppressed_alerts(), &runtime_.receive_health(),
@@ -391,7 +415,7 @@ public:
             shown_.from(tools_screen_, frame_.blank, frame_.brightness);
         else
             shown_.from(frame_);
-        if (!presenter_.service(shown_) || !current()) {
+        if (!paint(*now, bt) || !current()) {
             fail(Fault::display);
             return state_;
         }
@@ -421,49 +445,80 @@ public:
     }
     unsigned wheel_recoveries() const noexcept { return wheel_recoveries_; }
     unsigned keyboard_recoveries() const noexcept { return keyboard_recoveries_; }
-    // Recoveries allowed per minute, for the wheel and the keyboard each; more
-    // indicate hardware trouble and stop the device.
-    static constexpr unsigned wheel_recovery_limit = 5;
-    static constexpr unsigned keyboard_recovery_limit = 5;
+    const pager_input::Events::Felt& felt() const noexcept { return events_.felt(); }
+    const pager_display::PanelCare& panel_care() const noexcept { return care_; }
+    // More faults than this in a minute, and the keys and the wheel pause for a
+    // second after each. They never stop the device (v0.1.263): it still
+    // receives, shows and passes on.
+    static constexpr unsigned input_fault_limit = 5;
+    static constexpr std::uint64_t input_pause_ms = 1000, wheel_gap_ms = 100;
     std::uint64_t slow_logged_{};
 
 private:
-    // At most `limit` uses in any minute-long window.
-    struct Budget {
-        std::uint64_t start{};
-        unsigned used{};
-        bool take(std::uint64_t now, unsigned limit) noexcept {
-            if (now - start >= 60000) {
-                start = now;
-                used = 0;
-            }
-            return ++used <= limit;
+    // ---- the wheel and the keys ------------------------------------------------
+    // Out of step: what was pressed or turned just now is dropped, never guessed.
+    void lose_input(std::uint64_t now) noexcept {
+        if (now - faults_from_ >= 60000) {
+            faults_from_ = now;
+            faults_ = 0;
         }
-    };
-    // Clears the input quarantine and anchors the wheel and its button at
-    // their current state; neither may be held.
-    bool reanchor_input(std::uint64_t now) noexcept {
-        if (!owner_.has_encoder()) return events_.recover(owner_.keys_released());
-        const auto e = owner_.encoder_sample();
-        return e && !e->pressed && events_.recover(owner_.keys_released()) &&
-               events_.attach_encoder(e->phase, owner_.encoder_forward(), now, 100, true) &&
-               events_.attach_button(now, 25, 100, true);
+        if (++faults_ > input_fault_limit) mend_next_ = now + input_pause_ms;
+        input_lost_ = true;
     }
-    bool recover_wheel(std::uint64_t now) noexcept {
-        if (!wheel_budget_.take(now, wheel_recovery_limit) || !owner_.keys_released() ||
-            !keyboard_.released() || !current() || !reanchor_input(now))
-            return false;
-        ++wheel_recoveries_;
-        return true;
+    // Begins to watch them anew, once the wheel's button and the keys are let go.
+    void mend_input(std::uint64_t now) noexcept {
+        if (now < mend_next_) return;
+        // Three times in a row nothing sensible: the chip has lost its settings.
+        if (keys_bad_ >= 3) {
+            keys_bad_ = 0;
+            const bool there = owner_.revive_keys();
+            ESP_LOGW("meshable", "Keyboard set up again: %s", there ? "done" : "no answer");
+            mend_next_ = now + input_pause_ms;
+            return;
+        }
+        std::optional<EncoderSample> wheel;
+        if (owner_.has_encoder()) {
+            wheel = owner_.encoder_sample();
+            if (!wheel || wheel->pressed) return;
+        }
+        if (!owner_.keys_released()) return;
+        if (!events_.recover(true) ||
+            (wheel && (!events_.attach_encoder(wheel->phase, owner_.encoder_forward(), now,
+                                               wheel_gap_ms, true) ||
+                       !events_.attach_button(now, 25, wheel_gap_ms, true))) ||
+            (keyboard_.faulted() && !keyboard_.resync(events_))) {
+            events_.invalidate();
+            mend_next_ = now + input_pause_ms;
+            return;
+        }
+        input_lost_ = false;
     }
-    bool recover_keyboard(std::uint64_t now) noexcept {
-        if (!keyboard_budget_.take(now, keyboard_recovery_limit) || !current() ||
-            !reanchor_input(now) || !keyboard_.resync(events_))
-            return false;
-        ++keyboard_recoveries_;
-        ESP_LOGW("meshable", "Keyboard input re-synchronised (%u); keys pressed then were dropped",
-                 keyboard_recoveries_);
-        return true;
+    // The first of each, so that a log says whether they are felt at all.
+    void felt_first() noexcept {
+        const auto& f = events_.felt();
+        const unsigned now = (f.keys ? 1u : 0u) | (f.steps ? 2u : 0u) | (f.presses ? 4u : 0u);
+        for (const auto& [bit, what] :
+             {std::pair{1u, "key"}, {2u, "turn of the wheel"}, {4u, "press of the wheel"}})
+            if (now & ~felt_said_ & bit) ESP_LOGI("meshable", "First %s felt", what);
+        felt_said_ = now;
+    }
+
+    // ---- the screen ---------------------------------------------------------------
+    // False: it cannot be reached any more.
+    bool paint(std::uint64_t now, const contacts::App* app) noexcept {
+        using Do = pager_display::PanelCare::Do;
+        const auto radios = app ? app->radio_changes() : 0;
+        const auto was = care_.restarts();
+        const bool answered = care_.answers();
+        const auto what = care_.step(gated_, presenter_, shown_.blank, radios, now);
+        if (care_.answers() && !answered) ESP_LOGI("meshable", "Screen: it answers when asked");
+        if (care_.restarts() != was)
+            ESP_LOGW("meshable", "Screen: had lost its settings, started again (%u)",
+                     care_.restarts());
+        if (what == Do::fault) return false;
+        // Its light goes off at once, whatever the panel is doing.
+        if (what == Do::wait) return !shown_.blank || presenter_.service(shown_);
+        return presenter_.service(shown_);
     }
     std::optional<std::uint64_t> millis() noexcept {
         const auto t = clock_.micros();
@@ -512,10 +567,12 @@ private:
     std::uint64_t epoch_{}, i2c_epoch_{}, panel_epoch_{};
     State state_{State::detached};
     Fault fault_{Fault::none};
-    Budget wheel_budget_{}, keyboard_budget_{};
     pager_app::SettingsKeeper keeper_{};
-    unsigned wheel_recoveries_{}, keyboard_recoveries_{};
+    unsigned wheel_recoveries_{}, keyboard_recoveries_{}, keys_bad_{}, faults_{}, felt_said_{};
+    bool input_lost_{};
+    std::uint64_t wheel_seen_{}, faults_from_{}, mend_next_{};
     std::uint32_t bt_attention_{};
+    HoldButton side_{};
     std::uint64_t sound_ms_{};
     ui::Screen bt_screen_{};
     pager_display::Grid shown_{};
@@ -567,6 +624,7 @@ private:
     native_display::IdfPanel panel_;
     pager_display::GatedPanel gated_;
     pager_display::Presenter presenter_;
+    pager_display::PanelCare care_{};
     pager_app::Frame frame_{};
 };
 }  // namespace meshable::native_pager

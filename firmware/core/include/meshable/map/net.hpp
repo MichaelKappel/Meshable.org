@@ -26,6 +26,7 @@ public:
         not_there,  // no network of that name
         wrong_key,
         no_address,  // joined, but it gives us nothing to talk with
+        weak,        // too far away for it to work
         lost
     };
     struct Found {

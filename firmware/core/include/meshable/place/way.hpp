@@ -45,6 +45,20 @@ private:
 inline float metres(Point a, Point b) noexcept {
     return Around{a}(b).length();
 }
+// How far the middle of `Around` is from the line a to b, and at which part.
+struct Near {
+    float off{}, part{};
+};
+inline Near from_line(Flat a, Flat b) noexcept {
+    const float dx = b.x - a.x, dy = b.y - a.y, all = dx * dx + dy * dy;
+    const float t = all > 0 ? std::max(0.0f, std::min(1.0f, -(a.x * dx + a.y * dy) / all)) : 0;
+    return {Flat{a.x + t * dx, a.y + t * dy}.length(), t};
+}
+// Metres from p to the straight line from a to b.
+inline float beside(Point p, Point a, Point b) noexcept {
+    const Around here{p};
+    return from_line(here(a), here(b)).off;
+}
 // From north over east, 0 to 359.
 inline unsigned heading(Flat to) noexcept {
     const float at = std::atan2(to.x, to.y) * (180 / static_cast<float>(pi));
@@ -218,6 +232,15 @@ public:
             enter(State::recording);
         ++number_;
     }
+    // It goes on (v0.1.263): somebody walks ahead and tells their path. Who had
+    // come to its end is led on.
+    void more(Point at, std::uint32_t when, bool gap) noexcept {
+        if (state_ == State::recording || !size_) return;
+        load(at, when, gap);
+        guide_.arrived = false;
+        guide_.left = left();
+        ++number_;
+    }
     // The first step the card does not have; size(): none.
     std::size_t unkept() const noexcept {
         auto i = size_;
@@ -324,19 +347,7 @@ private:
         tip_.along = metres(steps_[size_ - 1].at, fix.at);
     }
     // Whether b matters between a and c.
-    static bool bends(Point a, Point b, Point c) noexcept {
-        const Around here{b};
-        return from_line(here(a), here(c)).off > bend_m;
-    }
-    struct Near {
-        float off{}, part{};
-    };
-    // How far the middle of `Around` is from the line a to b, and at which part.
-    static Near from_line(Flat a, Flat b) noexcept {
-        const float dx = b.x - a.x, dy = b.y - a.y, all = dx * dx + dy * dy;
-        const float t = all > 0 ? std::max(0.0f, std::min(1.0f, -(a.x * dx + a.y * dy) / all)) : 0;
-        return {Flat{a.x + t * dx, a.y + t * dy}.length(), t};
-    }
+    static bool bends(Point a, Point b, Point c) noexcept { return beside(b, a, c) > bend_m; }
     // Leaves out a quarter: always the ones nearest to the line of their
     // neighbours, never two beside each other at once. `along` stays as walked.
     void thin() noexcept {
@@ -346,13 +357,9 @@ private:
             bool left_out = false;
             for (std::size_t i = 1; i < size_; ++i) {
                 const auto& s = steps_[i];
-                const bool out =
-                    !left_out && i + 1 < size_ && !s.gap && !steps_[i + 1].gap &&
-                    size_ - i + to > wanted && [&] {
-                        const Around here{s.at};
-                        return from_line(here(steps_[to - 1].at), here(steps_[i + 1].at)).off <
-                               limit;
-                    }();
+                const bool out = !left_out && i + 1 < size_ && !s.gap && !steps_[i + 1].gap &&
+                                 size_ - i + to > wanted &&
+                                 beside(s.at, steps_[to - 1].at, steps_[i + 1].at) < limit;
                 left_out = out;
                 if (!out) steps_[to++] = s;
             }

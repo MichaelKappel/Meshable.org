@@ -13,8 +13,8 @@
 #include <vector>
 using namespace meshable::sound;
 
-constexpr Chime all_chimes[] = {Chime::pairing, Chime::message, Chime::timer,
-                                Chime::paired,  Chime::channel, Chime::astray};
+constexpr Chime all_chimes[] = {Chime::alarm,  Chime::pairing, Chime::message, Chime::timer,
+                                Chime::paired, Chime::channel, Chime::astray};
 static_assert(std::size(all_chimes) == chime_count);
 
 static std::vector<std::int16_t> render(Chime c, unsigned percent, std::size_t step = 64) {
@@ -86,15 +86,17 @@ static void test_volume_steps_can_be_heard() {
         unsigned volume, samples;
         std::uint32_t mark;
     } website[] = {
-        {Chime::pairing, 20, 7680, 0x8ab228b6u},  {Chime::message, 20, 5760, 0x98027b24u},
-        {Chime::timer, 20, 14080, 0x0c51c40cu},   {Chime::paired, 20, 6400, 0xf51251adu},
-        {Chime::channel, 20, 2880, 0xd36c932au},  {Chime::pairing, 60, 7680, 0x83db9c1au},
-        {Chime::message, 60, 5760, 0x8fb03c48u},  {Chime::timer, 60, 14080, 0x37f5794cu},
-        {Chime::paired, 60, 6400, 0x37c777c8u},   {Chime::channel, 60, 2880, 0x48a466a0u},
-        {Chime::pairing, 100, 7680, 0x66771019u}, {Chime::message, 100, 5760, 0x293582beu},
-        {Chime::timer, 100, 14080, 0x14813060u},  {Chime::paired, 100, 6400, 0xd8974928u},
-        {Chime::channel, 100, 2880, 0xc48768f8u}, {Chime::astray, 20, 9600, 0x2b8c9197u},
-        {Chime::astray, 60, 9600, 0x9c01ea72u},   {Chime::astray, 100, 9600, 0x37bb9275u},
+        {Chime::alarm, 20, 15680, 0x4bd3934au},   {Chime::alarm, 60, 15680, 0xea5d7a31u},
+        {Chime::alarm, 100, 15680, 0xeb094640u},  {Chime::pairing, 20, 7680, 0x8ab228b6u},
+        {Chime::message, 20, 5760, 0x98027b24u},  {Chime::timer, 20, 14080, 0x0c51c40cu},
+        {Chime::paired, 20, 6400, 0xf51251adu},   {Chime::channel, 20, 2880, 0xd36c932au},
+        {Chime::pairing, 60, 7680, 0x83db9c1au},  {Chime::message, 60, 5760, 0x8fb03c48u},
+        {Chime::timer, 60, 14080, 0x37f5794cu},   {Chime::paired, 60, 6400, 0x37c777c8u},
+        {Chime::channel, 60, 2880, 0x48a466a0u},  {Chime::pairing, 100, 7680, 0x66771019u},
+        {Chime::message, 100, 5760, 0x293582beu}, {Chime::timer, 100, 14080, 0x14813060u},
+        {Chime::paired, 100, 6400, 0xd8974928u},  {Chime::channel, 100, 2880, 0xc48768f8u},
+        {Chime::astray, 20, 9600, 0x2b8c9197u},   {Chime::astray, 60, 9600, 0x9c01ea72u},
+        {Chime::astray, 100, 9600, 0x37bb9275u},
     };
     for (const auto& w : website) {
         const auto v = render(w.chime, w.volume);

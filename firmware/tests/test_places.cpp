@@ -433,9 +433,9 @@ void lists() {
           s.due(far_off, t + Shares::gap_ms, anywhere));
     CHECK(!s.due(chicago, t + Shares::still_ms - 1, anywhere) &&
           s.due(chicago, t + Shares::still_ms, anywhere));
-    s.answered(token + 1, true);
+    s.answered(token + 1, true, 0);
     CHECK(s.of(id(1))->state == Share::State::sent);
-    s.answered(token, false);
+    s.answered(token, false, 0);
     CHECK(s.of(id(1))->state == Share::State::failed);
     // Coarse: only another box is a move.
     CHECK(s.start(id(2), false, 13, hour, t));

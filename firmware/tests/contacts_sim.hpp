@@ -82,6 +82,14 @@ public:
         return true;
     }
 
+    // As far as the test says, while somebody asks (v0.1.265).
+    int dbm{};
+    unsigned listened{};
+    int nearness(const Address&) noexcept override {
+        ++listened;
+        return on ? dbm : 0;
+    }
+
     bool trusts(const Address& a) const {
         for (const auto& t : trusted)
             if (t == a) return true;

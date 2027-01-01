@@ -63,6 +63,12 @@ public:
     // Random bytes for keys and message numbers, with Bluetooth on or off.
     // False when the device has no randomness yet: some sources need the radio.
     virtual bool random(std::uint8_t* out, std::size_t size) noexcept = 0;
+    // How strongly this contact's device is heard now, in dBm; 0: not at all
+    // (v0.1.265). It is listened for as long as somebody goes on asking.
+    virtual int nearness(const Address& peer) noexcept {
+        (void)peer;
+        return 0;
+    }
     // A stream to one contact, for maps (v0.1.258): `give` waits for them to
     // come, otherwise this device goes to them. One at a time, for the card's
     // task. Null: this link has none, or the contact is not one of its own.
@@ -136,6 +142,8 @@ public:
     // The app then saves what it still holds, stops its radios, calls
     // switch_identity() and starts again from load().
     virtual bool identity_waiting() const noexcept { return false; }
+    // Something saved is still on its way to the card (v0.1.267).
+    virtual bool writing() const noexcept { return false; }
     virtual void switch_identity() noexcept {}
     // Conversations (v0.1.252), kept only where the identity is on an SD card.
     virtual bool keeps_chats() const noexcept { return false; }

@@ -1,0 +1,110 @@
+// The nRF52840 as Renode has it (platforms/cpus/nrf52840.repl, MIT), with the parts
+// of a T1000-E from board.cs.
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    -> cpu@0
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4"
+    nvic: nvic
+
+rtc0: Meshable.Clock @ sysbus 0x4000B000
+    -> nvic@11
+
+rtc1: Meshable.Beat @ sysbus 0x40011000
+    -> nvic@17
+
+
+wdt: Timers.NRF52840_Watchdog @ sysbus 0x40010000
+    -> nvic@16
+
+ppi: Miscellaneous.NRF52840_PPI @ sysbus 0x4001F000
+
+flash: Memory.MappedMemory @ sysbus 0x0
+    size: 0x100000
+
+ram: Memory.MappedMemory @ { sysbus 0x800000; sysbus 0x20000000 }
+    size: 0x40000
+
+gpio0: GPIOPort.NRF52840_GPIO @ sysbus 0x50000500
+
+gpio1: GPIOPort.NRF52840_GPIO @ sysbus 0x50000800
+
+gpiote: GPIOPort.NRF52840_GPIOTasksEvents @ sysbus 0x40006000
+    port0: gpio0
+    port1: gpio1
+    -> nvic@6
+
+timer0: Meshable.Micros @ sysbus 0x40008000
+
+timer1: Timers.NRF52840_Timer @ sysbus 0x40009000
+    numberOfEvents: 4
+    -> nvic@9
+
+timer2: Timers.NRF52840_Timer @ sysbus 0x4000A000
+    numberOfEvents: 4
+    -> nvic@10
+
+timer3: Timers.NRF52840_Timer @ sysbus 0x4001A000
+    numberOfEvents: 6
+    -> nvic@26
+
+timer4: Timers.NRF52840_Timer @ sysbus 0x4001B000
+    numberOfEvents: 6
+    -> nvic@27
+
+radio: Meshable.Radio @ sysbus 0x40001000
+    -> nvic@1
+
+rng: Miscellaneous.NRF52840_RNG @ sysbus 0x4000D000
+    -> nvic@13
+
+ecb: Miscellaneous.NRF52840_ECB @ sysbus 0x4000E000
+    -> nvic@14
+
+egu0 : Miscellaneous.NRF52840_EGU @ sysbus 0x40014000
+    -> nvic@20
+
+egu1 : Miscellaneous.NRF52840_EGU @ sysbus 0x40015000
+    -> nvic@21
+
+uart0: UART.NRF52840_UART @ sysbus 0x40002000
+    -> nvic@2
+
+power: Meshable.Power @ sysbus 0x40000000
+
+seal: Meshable.Seal @ sysbus 0x4000F000
+
+usb: Meshable.Usb @ sysbus 0x40027000
+
+nvmc: Meshable.Nvmc @ sysbus 0x4001E000
+
+adc: Meshable.Adc @ sysbus 0x40007000
+
+motion: Meshable.Motion @ sysbus 0x40003000
+
+spi2: SPI.NRF52840_SPI @ sysbus 0x40023000
+    easyDMA: true
+
+lora: Meshable.Lr1110 @ spi2
+    Busy -> gpio0@7
+    Irq -> gpio1@1
+
+gpio0:
+    12 -> lora@0
+
+gpio1:
+    10 -> lora@1
+
+pwm: Memory.ArrayMemory @ sysbus 0x4001C000
+    size: 0x1000
+
+sysbus:
+    init:
+        Tag <0x10000000, 0x10000FFF> "FICR"
+        Tag <0x10000060, 0x10000063> "DEVICEID[0]" 0x11223344
+        Tag <0x10000064, 0x10000067> "DEVICEID[1]" 0x55667788
+        Tag <0x10000100, 0x10000103> "PART" 0x52840
+        Tag <0x10000130, 0x10000133> "FAMILY" 0x8
+        Tag <0x10000134, 0x10000137> "REVISION" 0x3
+        Tag <0x100000a0, 0x100000a3> "DEVICEADDRTYPE" 0x1
+        Tag <0x100000a8, 0x100000ab> "DEVICEADDR[1]" 0x0000C0DE

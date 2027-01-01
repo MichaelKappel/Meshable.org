@@ -58,20 +58,27 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                        'Sound': 'The Pager chimes for a message, a pairing code and a talking channel. Sound in the '
                                 'contacts list changes the volume; after 100% it is off. It also vibrates; '
                                 'Vibration, below Sound, switches that.',
+                       'RST, BOOT and POWER': 'The three buttons on the bottom edge, from the left. RST starts the '
+                                              'Pager again at once. BOOT turns the screen off and on; held for 2 '
+                                              'seconds it opens the page that turns the Pager off. POWER, held for a '
+                                              'second, turns it on. It cannot turn it off (from v0.1.267).',
+                       'Turn off': 'Screen, power, buttons, last in the contacts list, then Turn off (from '
+                                   'v0.1.267). Everything is saved first. Hold POWER for a second to turn it '
+                                   'on again, or BOOT while it is on its cable.',
                        'Screen off': 'The screen goes dark after 60 seconds of inactivity, or 15 seconds '
-                                     'with Energy Saver. The Pager still uses battery. This preview has no '
-                                     'full shutdown command. It charges from USB at up to 640 mA.'},
-           'help': 'Still dark? Check power, RESET and BOOT',
+                                     'with Energy Saver. The Pager still receives and uses battery. It '
+                                     'charges from USB at up to 640 mA.'},
+           'help': 'Still dark? Hold POWER, then tap RST',
            'recovery': 'Connect USB-C power. If the Pager remains unresponsive, release the keyboard and '
-                       'wheel and tap RESET once. This restarts the device and clears temporary work. BOOT '
-                       'is for recovery only. To enter download mode, hold BOOT, tap RESET, then release '
-                       'BOOT. To return to Meshable, tap RESET with BOOT released.',
+                       'wheel and tap RST once. This restarts the device and clears temporary work. To '
+                       'enter download mode, hold BOOT, tap RST, then release '
+                       'BOOT. To return to Meshable, tap RST with BOOT released.',
            'warning': 'Experimental firmware. The LoRa radio transmits only after you choose where you are: your '
                       'messages, answers to others, what your device passes on for them, and your name every few '
                       'hours. Choose the region that matches your antenna. Charging is limited to 640 mA and '
                       '4.208 V; until the firmware starts, the charger uses its own defaults. Stay with the device '
                       'while it is on USB power, and disconnect it if it gets hot or does not start.',
-           'after': 'Press RESET with keys released. Meshable opens with a welcome screen: enter your name and '
+           'after': 'Press RST with keys released. Meshable opens with a welcome screen: enter your name and '
                     'choose where you are. Turn the wheel to move and press to select. Green BT ON and LORA ON '
                     'chips on the Contacts screen mean both radios are working.'},
  'deck': {'wake': 'Press or roll the trackball, or tap a letter. A new message also lights the screen.',
@@ -86,8 +93,12 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
           'photo': 'https://wiki.lilygo.cc/products/t-deck-series/t-deck-plus/',
           'exercise': 'Roll the trackball down to Notes (RAM only) and click. Type “hello” and press Enter, '
                       'then roll left to return to Contacts.',
-          'buttons': {'Power switch': 'Slide to ON with the trackball released. To power down, unplug USB '
-                                      'and slide to OFF. Power loss clears RAM-only work.',
+          'buttons': {'Power switch': 'Slide to ON with the trackball released. OFF cuts the power at once, '
+                                      'without USB. Choose Turn off on the screen first, then everything is '
+                                      'saved.',
+                      'Turn off': 'Screen, power, buttons, last in the contacts list, then Turn off (from '
+                                  'v0.1.267). Everything is saved first. Hold the trackball down for a second '
+                                  'to turn it on again.',
                       'Trackball': 'Roll up or down to move the highlight, roll right or click to choose, '
                                    'roll left to go back. In notes, a click switches between your draft and '
                                    'saved note. On the screen, tap a row to highlight it and tap it again '
@@ -104,7 +115,7 @@ FAMILIES = {'pager': {'wake': 'Tap any keyboard key or click the wheel to wake.'
                                            'does not, and a two-minute walk through sound, light, trackball, keys, '
                                            'touch and LoRa.',
                       'Keyboard light': 'The keys are lit while the screen is on. Turn '
-                                        'keyboard light off, last in the contacts list, turns it off; the '
+                                        'keyboard light off, near the end of the contacts list, turns it off; the '
                                         'choice is kept. If the keys stay dark, the keyboard may have older '
                                         'software of its own without this command.',
                       'Sound': 'The T-Deck Plus chimes for a message, a pairing code and a '
@@ -168,13 +179,15 @@ def _deck(key, model, variant, device_id, radio, note, confirmation, **extra):
 
 VARIANTS = {
     'pager': _pager('pager', 'LR1121', 'LR1121 (Sub-GHz + 2.4 GHz)', status='verified',
-                    verified=(('installing from this website', '0.1.243'), ('starting', '0.1.243'),
-                              ('battery percentage', '0.1.243'),
+                    verified=(('installing from this website', '0.1.262'), ('starting', '0.1.262'),
+                              ('an update that kept contacts and settings', '0.1.262'),
+                              ('taking the time over USB', '0.1.262'),
+                              ('battery percentage', '0.1.262'), ('starting the LR1121 radio', '0.1.262'),
                               ('typing and a private message each way over Bluetooth', '0.1.236'),
-                              ('an update that kept contacts and settings', '0.1.228'),
-                              ('the screen', '0.1.228'), ('finding the LR1121 radio', '0.1.228')),
-                    verified_on='2026-12-23', verified_by='project owner',
-                    note='The project owner installs and runs experimental builds on this version.'),
+                              ('the screen', '0.1.243')),
+                    verified_on='2026-12-30', verified_by='project owner',
+                    note='With v0.1.262 and a nearly empty battery its picture stopped soon after the start; '
+                         'v0.1.263 has a repair that nobody has tried yet.'),
     'pager-sx1262': _pager('pager-sx1262', 'SX1262', 'SX1262 (433, 868, 915 or 920 MHz)',
                            status='unverified', note=_PAGER_SX1262),
     'pager-sx1280': _pager('pager-sx1280', 'SX1280', 'SX1280 (2.4 GHz)',
@@ -188,10 +201,12 @@ VARIANTS = {
                   'I have the LILYGO T-Deck Plus 915 MHz, not a Pager, T-Deck Pro or T-Deck Max.',
                   # GitHub issue 2 ("Started and works") and what the owner saw.
                   status='verified',
-                  verified=(('installing from this website', '0.1.236'), ('starting', '0.1.236'),
-                            ('screen, keyboard and touch', '0.1.236'),
+                  verified=(('installing from this website', '0.1.262'), ('starting', '0.1.262'),
+                            ('an update that kept contacts and settings', '0.1.262'),
+                            ('screen, keyboard and touch', '0.1.262'), ('an identity on a memory card', '0.1.262'),
+                            ('an answer from the GPS receiver', '0.1.262'), ('finding Wi-Fi networks', '0.1.262'),
                             ('a private message each way over Bluetooth', '0.1.236')),
-                  verified_on='2026-12-23', verified_by='project owner'),
+                  verified_on='2026-12-30', verified_by='project owner'),
     'deck-868': _deck('deck-868', 'T-Deck Plus', '868 MHz', 'lilygo-t-deck-plus-868', 'SX1262 868 MHz',
                       _DECK_SAME_BOARD,
                       'I have the LILYGO T-Deck Plus 868 MHz, not a Pager, T-Deck Pro or T-Deck Max.'),

@@ -242,7 +242,7 @@ int access(std::uint16_t h, int which, int op, Bytes& data) {
 int put(std::uint16_t h, int which, Bytes data) {
     return access(h, which, BLE_GATT_ACCESS_OP_WRITE_CHR, data);
 }
-void advert(const ble_addr_t& from, bool marked, const std::string& name) {
+void advert(const ble_addr_t& from, bool marked, const std::string& name, int dbm = -70) {
     Bytes d;
     if (marked) {
         d = {17, 0x07};
@@ -255,7 +255,7 @@ void advert(const ble_addr_t& from, bool marked, const std::string& name) {
     }
     ble_gap_event e{};
     e.type = BLE_GAP_EVENT_DISC;
-    e.disc = {from, d.data(), static_cast<std::uint8_t>(d.size())};
+    e.disc = {from, d.data(), static_cast<std::uint8_t>(d.size()), static_cast<std::int8_t>(dbm)};
     gap(e);
 }
 
@@ -363,6 +363,8 @@ void advertising_and_finding() {
     CHECK(none());
     advert(addr(9), false, "Ana");
     auto v = events();
+    // Somebody seen before they opened for pairing must be told of again (v0.1.264).
+    CHECK(!world.once_each);
     CHECK(v.size() == 1 && v[0].kind == EventKind::found && v[0].name.view() == "Ana" &&
           v[0].peer == address(9));
     advert(addr(9), true, "Ana");
@@ -377,6 +379,50 @@ void advertising_and_finding() {
     CHECK(events().size() <= 8);  // bounded
     set_pairing(false);
     CHECK(!world.scan && !world.adv_marker && world.adv_name.empty());
+}
+
+// Warmer, colder (v0.1.265): one contact is listened for while somebody asks.
+void how_near() {
+    fresh({address(9)});
+    const auto ask = [] {
+        const int dbm = radio.nearness(address(9));
+        pump();
+        return dbm;
+    };
+    CHECK(!world.scan && ask() == 0 && world.scan && !world.adv_marker);
+    advert(addr(9), false, "", -61);
+    CHECK(ask() == -61);
+    advert(addr(8), true, "Ana", -30);  // somebody else, and nobody is told of them
+    CHECK(ask() == -61 && none());
+    advert(addr(9), false, "", -48);
+    CHECK(ask() == -48);
+    advance(3500);
+    CHECK(ask() == -48);
+    advance(1500);
+    CHECK(ask() == 0);  // too long ago
+    // A connection stops the search, and it goes on afterwards.
+    CHECK(radio.send(address(9), frame("beep"), 5));
+    pump();
+    REQUIRE(world.connecting && !world.scan);
+    connect_failed();
+    pump();
+    CHECK(world.scan);
+    (void)events();
+    advance(3500);
+    CHECK(none());
+    pump();
+    CHECK(!world.scan);
+    // Pairing meanwhile searches for itself.
+    (void)ask();
+    set_pairing(true);
+    advance(4000);
+    CHECK(none());
+    pump();
+    CHECK(world.scan);
+    set_pairing(false);
+    CHECK(!world.scan);
+    radio.stop();
+    CHECK(radio.nearness(address(9)) == 0);
 }
 
 void pairing_we_connect() {
@@ -942,7 +988,7 @@ void random_orders(std::uint64_t seed, unsigned steps) {
                     b = static_cast<std::uint8_t>(r.below(256));
                 ble_gap_event e{};
                 e.type = BLE_GAP_EVENT_DISC;
-                e.disc = {addr(who), junk.data(), static_cast<std::uint8_t>(junk.size())};
+                e.disc = {addr(who), junk.data(), static_cast<std::uint8_t>(junk.size()), -70};
                 gap(e);
                 break;
             }
@@ -1316,6 +1362,47 @@ void getting_a_map() {
     pump();
 }
 
+// A tracker says "come for it" and closes the connection that carried these words: a
+// channel over it would close too, so the adapter waits and brings its own (v0.1.264).
+void their_connection_closes() {
+    fresh({address(9)});
+    auto h = secured(9);
+    auto* lanes = radio.lanes(address(9), false);
+    REQUIRE(lanes && lanes->dial());
+    pump();
+    CHECK(!ble_stub::channel.connecting && !world.connecting);
+    close(h);
+    pump();
+    REQUIRE(world.connecting);
+    h = connected();
+    encrypt(h);
+    pump();
+    REQUIRE(ble_stub::channel.connecting && ble_stub::channel.conn == h);
+    let_in();
+    CHECK(lanes->open(0));
+    // The file is there, they end the channel, and nobody here says a word: the
+    // connection stays for the next file, but not for ever (v0.1.266).
+    advance(600000);
+    CHECK(!closing(h));
+    end_channel();
+    advance(30000);
+    CHECK(!closing(h));
+    lanes->close(0);
+    pump();
+    REQUIRE(lanes->dial());
+    pump();
+    let_in();
+    advance(100000);
+    CHECK(!closing(h) && lanes->open(0));
+    end_channel();
+    advance(55000);
+    CHECK(closing(h));
+    close(h);
+    radio.end_lanes();
+    radio_moves();
+    CHECK(reserved() == 0);
+}
+
 // Somebody who breaks the rules of the packets, and NimBLE in trouble.
 void stream_troubles() {
     fresh({address(9)});
@@ -1430,6 +1517,7 @@ int main() {
     start_and_stop();
     random_numbers_from_the_start();
     advertising_and_finding();
+    how_near();
     pairing_we_connect();
     pairing_they_connect();
     old_bond_is_not_a_pairing();
@@ -1442,6 +1530,7 @@ int main() {
     forgetting();
     giving_a_map();
     getting_a_map();
+    their_connection_closes();
     stream_troubles();
     for (std::uint64_t seed = 1; seed <= 40; ++seed)
         random_orders(seed, 20000);

@@ -1,6 +1,7 @@
 #pragma once
 #include "driver/spi_master.h"
 #include "display/gated_panel.hpp"
+#include "panel_commands.hpp"
 #include <array>
 #include <cstdint>
 namespace meshable::native_display {
@@ -71,13 +72,9 @@ public:
     pager_display::PixelWrite write(std::size_t y, std::size_t height,
                                     const pager_display::Pixel* pixels) noexcept override {
         using R = pager_display::PixelWrite;
-        if (fault_) return R::fault;
-        if (!owner_ || !gate_ || !clock_ || !handle_ || !window_.valid() || !pixels || !height ||
-            height > pager_display::strip_rows || y >= pager_app::Frame::height ||
-            height > pager_app::Frame::height - y || !owner_current())
+        if (!window_.valid() || !pixels || !height || height > pager_display::strip_rows ||
+            y >= pager_app::Frame::height || height > pager_app::Frame::height - y || !my_turn())
             return fail();
-        grant_ = gate_->active_grant(pager_bus::SpiClient::display);
-        if (!grant_.id) return fail();  // direct or mismatched dispatcher use is denied
         const auto x0 = window_.x,
                    x1 = static_cast<std::uint16_t>(x0 + pager_app::Frame::width - 1);
         const auto y0 = static_cast<std::uint16_t>(window_.y + y),
@@ -91,8 +88,65 @@ public:
         }
         return phase(true, count * 2) ? R::complete : fail();
     }
+    // Reset and wake as at the start; the waits after them are the caller's.
+    pager_display::PixelWrite care(pager_display::PanelStep step) noexcept override {
+        using Step = pager_display::PanelStep;
+        if (!my_turn()) return fail();
+        for (const auto& c : panel_commands) {
+            const auto kind = c.code == 0x01   ? Step::reset
+                              : c.code == 0x11 ? Step::wake
+                                               : Step::settings;
+            // A panel that sleeps is woken with the settings, too; one that
+            // does not takes no notice.
+            if (kind != step && !(step == Step::settings && kind == Step::wake)) continue;
+            if (!command(c.code)) return fail();
+            if (!c.size) continue;
+            for (std::size_t i = 0; i < c.size; ++i)
+                bytes_[i] = c.data[i];
+            if (!phase(true, c.size)) return fail();
+        }
+        return pager_display::PixelWrite::complete;
+    }
+    pager_display::PanelAnswer answer() noexcept override {
+        using A = pager_display::PanelAnswer;
+        if (!my_turn()) {
+            fail();
+            return A::wrong;
+        }
+        for (const auto& t : panel_truths) {
+            std::uint8_t said = 0;
+            if (!ask(t.ask, said)) {
+                fail();
+                return A::wrong;
+            }
+            if ((said & t.bits) != t.answer) return A::wrong;
+        }
+        return A::right;
+    }
 
 private:
+    // Only within a turn the dispatcher gave: direct use is denied.
+    bool my_turn() noexcept {
+        if (fault_ || !owner_ || !gate_ || !clock_ || !handle_ || !owner_current()) return false;
+        grant_ = gate_->active_grant(pager_bus::SpiClient::display);
+        return grant_.id != 0;
+    }
+    // One register. It is read slower than pictures are written.
+    bool ask(std::uint8_t reg, std::uint8_t& said) noexcept {
+        if (!boundary() || !owner_->data_mode(false) || !boundary()) return false;
+        bytes_[0] = reg;
+        bytes_[1] = 0;
+        alignas(4) std::uint8_t heard[4]{};
+        transaction_ = {};
+        transaction_.length = 16;
+        transaction_.tx_buffer = bytes_.data();
+        transaction_.rx_buffer = heard;
+        transaction_.override_freq_hz = panel_read_hz;
+        slow_ = true;  // the driver stays at it until it is told otherwise
+        if (spi_device_polling_transmit(handle_, &transaction_) != ESP_OK) return false;
+        said = heard[1];
+        return boundary();
+    }
     pager_display::PixelWrite fail() noexcept {
         fault_ = true;
         if (gate_) gate_->inhibit();
@@ -124,6 +178,8 @@ private:
         transaction_ = {};
         transaction_.length = size * 8;
         transaction_.tx_buffer = bytes_.data();
+        if (slow_) transaction_.override_freq_hz = panel_write_hz;
+        slow_ = false;
         // No automatic retry: an error can leave an unknown controller/SDK state.
         if (spi_device_polling_transmit(handle_, &transaction_) != ESP_OK) return false;
         return boundary();
@@ -131,7 +187,7 @@ private:
     PreparedPanelOwner* owner_{};
     spi_device_handle_t handle_{};
     PanelWindow window_{};
-    bool fault_{};
+    bool fault_{}, slow_{};
     pager_bus::SpiGate* gate_{};
     pager_display::PanelClock* clock_{};
     pager_bus::SpiGrant grant_{};

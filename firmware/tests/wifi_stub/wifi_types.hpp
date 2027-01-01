@@ -11,6 +11,7 @@ inline const char* const WIFI_EVENT = "wifi";
 inline const char* const IP_EVENT = "ip";
 inline constexpr std::int32_t ESP_EVENT_ANY_ID = -1;
 enum {
+    WIFI_EVENT_STA_CONNECTED = 4,
     WIFI_EVENT_STA_DISCONNECTED = 5,
     WIFI_EVENT_AP_STACONNECTED = 14,
     WIFI_EVENT_AP_STADISCONNECTED = 15,

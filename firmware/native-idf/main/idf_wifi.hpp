@@ -78,8 +78,15 @@ private:
         char name[name_max + 1]{}, key[key_max + 1]{};
     };
     static constexpr const char* tag = "meshable_wifi";
-    static constexpr EventBits_t got_address = 1, left = 2;
-    static constexpr unsigned join_ms = 15000, joins = 3, stack_bytes = 8192;
+    static constexpr EventBits_t got_address = 1, left = 2, let_in = 4;
+#ifdef MESHABLE_WIFI_SECOND  // how many ms one has, for a test
+    static constexpr unsigned second = MESHABLE_WIFI_SECOND;
+#else
+    static constexpr unsigned second = 1000;
+#endif
+    static constexpr unsigned join_ms = 15 * second, address_ms = 25 * second, joins = 4,
+                              stack_bytes = 8192;
+    static constexpr int weak_dbm = -75;
 #ifdef MESHABLE_MAPS_PORT  // where a test may listen
     static constexpr unsigned port = MESHABLE_MAPS_PORT;
 #else
@@ -266,29 +273,60 @@ private:
         netif_ = nullptr;
         guests_ = 0;
     }
-    // Until there is an address, or it is clear that there will be none.
+    // Until there is an address, or it is clear that there will be none. Being
+    // let in and getting an address take their time each: over a weak signal the
+    // router's answers are lost, and asked for again after 2, 4 and 8 s.
     bool reach() noexcept {
+        unsigned unanswered = 0;
+        strength_ = 0;
         for (unsigned i = 0; i < joins; ++i) {
-            xEventGroupClearBits(bits_, got_address | left);
+            xEventGroupClearBits(bits_, got_address | let_in | left);
             if (!fine(esp_wifi_connect(), "join")) return false;
-            for (unsigned ms = 0; ms < join_ms; ms += 100) {
-                const auto b = xEventGroupWaitBits(bits_, got_address | left, pdTRUE, pdFALSE,
-                                                   pdMS_TO_TICKS(100));
+            unsigned most = join_ms;
+            bool in = false;
+            for (unsigned ms = 0; ms < most; ms += 100) {
+                const auto b = xEventGroupWaitBits(bits_, got_address | let_in | left, pdTRUE,
+                                                   pdFALSE, pdMS_TO_TICKS(100));
                 if (b & got_address) {
+                    ESP_LOGI(tag, "joined after %u tries, signal %d", i + 1, signal());
                     dropped_ = false;
                     fault_ = Fault::none;
                     return true;
                 }
+                if (b & let_in) {
+                    in = true;
+                    ms = 0;
+                    most = address_ms;
+                    ESP_LOGI(tag, "let in, signal %d; waiting for an address", signal());
+                }
                 if (b & left) break;
                 if (uxQueueMessagesWaiting(queue_)) return false;  // not wanted any more
-                if (ms + 100 >= join_ms) {
-                    fault_ = Fault::no_address;
-                    return false;
-                }
+                if (ms + 100 < most) continue;
+                fault_ = Fault::no_address;
+                ESP_LOGW(tag, "no %s, signal %d", in ? "address" : "answer", signal());
+                if (++unanswered == 2) return tell_weak();
+                (void)esp_wifi_disconnect();
+                (void)xEventGroupWaitBits(bits_, left, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
+                reason_ = 0;
             }
-            fault_ = why_left();
+            if (reason_.load()) {
+                fault_ = why_left();
+                ESP_LOGW(tag, "not let in or put out: reason %d, signal %d", reason_.load(),
+                         strength_);
+            }
             vTaskDelay(pdMS_TO_TICKS(300));
         }
+        return tell_weak();
+    }
+    // What the network's signal was the last time it was heard, in dBm.
+    int signal() noexcept {
+        wifi_ap_record_t r{};
+        if (esp_wifi_sta_get_ap_info(&r) == ESP_OK) strength_ = r.rssi;
+        return strength_;
+    }
+    // Too far away is what there is to be done about, whatever failed because of it.
+    bool tell_weak() noexcept {
+        if (strength_ && strength_ <= weak_dbm && fault_ != Fault::not_there) fault_ = Fault::weak;
         return false;
     }
     bool reconnect() noexcept {
@@ -340,6 +378,8 @@ private:
             ++w.guests_;
         } else if (id == WIFI_EVENT_AP_STADISCONNECTED) {
             if (w.guests_) --w.guests_;
+        } else if (id == WIFI_EVENT_STA_CONNECTED) {
+            xEventGroupSetBits(w.bits_, let_in);
         } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
             w.reason_ = static_cast<const wifi_event_sta_disconnected_t*>(data)->reason;
             w.dropped_ = true;
@@ -650,6 +690,7 @@ private:
     std::size_t found_size_{};
     // The Wi-Fi task's.
     bool begun_{}, up_{};
+    int strength_{};
     esp_netif_t* netif_{};
     esp_event_handler_instance_t wifi_events_{}, ip_events_{};
 };

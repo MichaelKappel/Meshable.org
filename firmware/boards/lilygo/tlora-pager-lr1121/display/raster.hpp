@@ -110,6 +110,14 @@ struct Grid {
 // One synchronous bounded strip per service call; port must consume/copy before return.
 // Light output is separate from panel RAM; no bus/rail assumptions or hardware attachment.
 enum class PixelWrite { complete, deferred, fault };
+// Starting the panel again without its supply (panel_care.hpp): reset and wake
+// each need a wait after them; the settings harm nothing while it runs.
+enum class PanelStep : std::uint8_t { reset, wake, settings };
+enum class PanelAnswer : std::uint8_t {
+    none,  // it cannot be asked
+    right,
+    wrong  // not the settings it was given, or no words at all
+};
 class PanelPort {
 public:
     virtual ~PanelPort() = default;
@@ -120,6 +128,8 @@ public:
     // Deferred means no pixel effect and no retained ownership or pointer.
     // Complete means synchronous consumption and release; fault is uncertain.
     virtual PixelWrite write(std::size_t y, std::size_t height, const Pixel* pixels) noexcept = 0;
+    virtual PixelWrite care(PanelStep) noexcept { return PixelWrite::complete; }
+    virtual PanelAnswer answer() noexcept { return PanelAnswer::none; }
 };
 // Writes to repaint every row of a tier plus its footer, one strip each.
 constexpr std::size_t refresh_writes(const ui::Tier& tier) noexcept {
@@ -158,6 +168,7 @@ public:
             forget();
         }
         const auto& tier = *tier_;
+        if (nothing_new(grid)) bottom_rows_ = 0;  // the last of renew()
         // Clear the remaining display rows below the text without a full-height tile.
         const auto bottom_start = tier.text_height();
         const auto bottom_height = tier.height - bottom_start;
@@ -176,19 +187,15 @@ public:
         // Finish a coherent captured text row, even if the caller's reusable
         // grid changes between calls. Cache only after the last checked strip.
         // The next scan notices newer content; blanking cancels immediately.
-        if (!partial_) {
-            for (std::size_t i = 0; i < tier.rows; ++i) {
-                const auto row = (cursor_ + i) % tier.rows;
-                if (valid_[row] && cache_[row] == grid.text[row] &&
-                    cached_role_[row] == grid.roles[row])
-                    continue;
-                row_ = row;
-                staged_ = grid.text[row];
-                staged_role_ = grid.roles[row];
-                offset_ = 0;
-                partial_ = true;
-                break;
-            }
+        for (std::size_t i = 0; i < 2 * tier.rows && !partial_; ++i) {
+            const auto row = (cursor_ + i) % tier.rows;
+            // First what has changed, then what is only drawn once more.
+            if (i < tier.rows ? shows(grid, row) : !old_[row]) continue;
+            row_ = row;
+            staged_ = grid.text[row];
+            staged_role_ = grid.roles[row];
+            offset_ = 0;
+            partial_ = true;
         }
         if (partial_) {
             const auto count = std::min(strip_rows, std::size_t{tier.cell_h} - offset_);
@@ -200,6 +207,7 @@ public:
             offset_ += count;
             if (offset_ == tier.cell_h) {
                 valid_[row_] = true;
+                old_[row_] = false;
                 cache_[row_] = staged_;
                 cached_role_[row_] = staged_role_;
                 cursor_ = (row_ + 1) % tier.rows;
@@ -217,13 +225,39 @@ public:
         }
         return true;
     }
+    // Everything is drawn once more, behind whatever changes meanwhile. What is
+    // seen stays, unless the panel had lost some of it.
+    void renew() noexcept {
+        old_.fill(true);
+        old_bottom_ = true;
+    }
+    // The light goes off, and comes back with the next whole picture.
+    bool hide() noexcept {
+        forget();
+        visible_ = false;
+        return port_.visible(false) || fail();
+    }
     bool fault() const noexcept { return fault_; }
     bool visible() const noexcept { return visible_; }
     const ui::Tier& tier() const noexcept { return *tier_; }
 
 private:
+    bool shows(const Grid& grid, std::size_t row) const noexcept {
+        return valid_[row] && cache_[row] == grid.text[row] && cached_role_[row] == grid.roles[row];
+    }
+    // All rows are as they should be, and the rest below them is still to be
+    // drawn once more.
+    bool nothing_new(const Grid& grid) noexcept {
+        if (!old_bottom_ || partial_) return false;
+        for (std::size_t row = 0; row < tier_->rows; ++row)
+            if (old_[row] || !shows(grid, row)) return false;
+        old_bottom_ = false;
+        return true;
+    }
     void forget() noexcept {
         valid_.fill(false);
+        old_.fill(false);
+        old_bottom_ = false;
         bottom_rows_ = 0;
         partial_ = false;
         offset_ = 0;
@@ -241,11 +275,11 @@ private:
     std::array<GridLine, Grid::max_rows> cache_{};
     GridLine staged_{};
     std::uint8_t tone_{ui::mint};
-    std::array<bool, Grid::max_rows> valid_{};
+    std::array<bool, Grid::max_rows> valid_{}, old_{};
     std::array<ui::Role, Grid::max_rows> cached_role_{};
     ui::Role staged_role_{};
     std::size_t cursor_{}, row_{}, offset_{}, bottom_rows_{};
     unsigned level_{};
-    bool known_{}, visible_{}, fault_{}, partial_{};
+    bool known_{}, visible_{}, fault_{}, partial_{}, old_bottom_{};
 };
 }  // namespace meshable::pager_display

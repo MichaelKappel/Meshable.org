@@ -12,12 +12,15 @@
 #include "chat.hpp"
 #include "check_pages.hpp"
 #include "place_pages.hpp"
+#include "tracker_news.hpp"
 #include "core_channels.hpp"
 #include "join.hpp"
 #include "keys.hpp"
 #include "look.hpp"
 #include "nfc.hpp"
+#include "off_page.hpp"
 #include "radio_starts.hpp"
+#include "self.hpp"
 #include "records.hpp"
 #include "time_pages.hpp"
 #include "way.hpp"
@@ -65,6 +68,8 @@ public:
         time,       // what time it is, and the time zone (v0.1.253)
         check,      // what works on this device (v0.1.254)
         places,     // where we are, where others are, the map (v0.1.255)
+        help,       // a tracker calls for help (v0.1.265)
+        off,        // the screen, the power and the buttons (v0.1.267)
         unreadable  // saved data this version cannot read (v0.1.249)
     };
     // `starting`: wanted, but not running yet. `paused`: not started because
@@ -155,6 +160,25 @@ public:
         }
         return {};
     }
+    // Switching off (v0.1.267). The host offers it when it can do it, turns the
+    // screen dark when take_dark() says so, and ends the program when leaving()
+    // is something and left() says that nothing is left to save.
+    void offer_off(bool on) noexcept { off_offered_ = on; }
+    // The page for it, from wherever its user is; back returns there.
+    void open_off() noexcept {
+        if (!off_offered_ || !begun_ || view_ == View::off) return;
+        active_ = true;
+        off_from_ = view_;
+        view_ = View::off;
+        off_page_.open();
+    }
+    bool take_dark() noexcept {
+        const bool requested = dark_requested_;
+        dark_requested_ = false;
+        return requested;
+    }
+    Off leaving() const noexcept { return off_page_.leaving(); }
+    bool left() const noexcept { return left_ && !store_->writing(); }
     bool take_extra() noexcept {
         const bool requested = extra_requested_;
         extra_requested_ = false;
@@ -340,14 +364,8 @@ public:
     // This device's MeshCore public key once made (all zero before).
     const mesh::ed25519::PublicKey& meshcore_key() const noexcept { return core_pub_; }
     // This device's Meshtastic node number, derived from its device ID.
-    std::uint32_t node_number() const noexcept { return node_from(saved_.id); }
-    static std::uint32_t node_from(const DeviceId& id) noexcept {
-        for (std::size_t at = 0; at + 4 <= id.size(); at += 4) {
-            const auto n = base::little32(id.data() + at);
-            if (mesh::valid_node(n)) return n;
-        }
-        return 0;
-    }
+    const Trackers& trackers() const noexcept { return trackers_; }
+    std::uint32_t node_number() const noexcept { return self::node_from(saved_.id); }
     // Shows what a join link offers, exactly as if read from a tag.
     bool offer_join(std::string_view url) noexcept {
         const auto j = parse_join_url(url);
@@ -503,6 +521,7 @@ public:
     // Call on every loop, screen on or off.
     void service(std::uint64_t now) noexcept {
         now_ = now;
+        if (leaving() != Off::nothing) return service_leaving();
         // v0.1.236: an SD card went in or came out; this rebuilds the app.
         if (store_->identity_waiting() && change_identity()) return;
         if (start_over_ && start_over()) return;
@@ -528,7 +547,14 @@ public:
         if ((power_ == Power::on && !in_flight_) || lora_running()) send_next();
         if (view_ == View::chat && active_) chat_.read(selected_);
         keep_chats();
+        const unsigned radios = (lora_running() ? 1u : 0u) | (power_ == Power::on ? 2u : 0u) |
+                                (places_.passing && places_.passing->mover.on_wifi() ? 4u : 0u) |
+                                (places_.finder.wanted(now_) ? 8u : 0u);
+        radio_changes_ += radios != radios_;
+        radios_ = radios;
     }
+    // Changes with every radio that goes on or off: that is when the supply dips.
+    std::uint32_t radio_changes() const noexcept { return radio_changes_; }
 
     void input(Key key, char c, std::uint64_t now) noexcept {
         now_ = now;
@@ -611,6 +637,12 @@ private:
             case View::places:
                 places_input(key, c, lower);
                 break;
+            case View::off:
+                off_input(key);
+                break;
+            case View::help:
+                help_input(key);
+                break;
             case View::unreadable:
                 unreadable_input(key);
                 break;
@@ -682,6 +714,12 @@ public:
             case View::places:
                 place_pages_.draw(page, places_, *this, now_, keys_);
                 break;
+            case View::off:
+                off_page_.draw(page, model_, battery_ && battery_->external, keys_);
+                break;
+            case View::help:
+                draw_help(page);
+                break;
             case View::unreadable:
                 draw_unreadable(page);
                 break;
@@ -734,7 +772,8 @@ private:
         channel,
         time,
         check,
-        places
+        places,
+        off
     };
 
     // ---- lifecycle ---------------------------------------------------------
@@ -769,6 +808,7 @@ private:
             if (met) persist();
             i = met ? 0 : i + 1;
         }
+        know_trackers();
         // Not over a record that could not be read: it stays as it is until the
         // user does something that has to be saved.
         if ((read == StoreRead::ok || read == StoreRead::empty) &&
@@ -810,6 +850,10 @@ private:
         chat_.keep_only([this](const DeviceId& id) {
             return is_channel(id) || saved_.book.find(id) != nullptr;
         });
+        // Pieces of paths that a version before v263 took for messages.
+        chat_.remove([this](const Entry& e) {
+            return !is_channel(e.peer) && (is_tracker(e.peer) || for_devices(e.text.chars.data()));
+        });
     }
     void keep_chats() noexcept {
         load_chats();  // an identity made just now
@@ -832,6 +876,13 @@ private:
             switched_ = true;
         }
         return true;
+    }
+    // For the last time: what was said, and all that a change of identity saves.
+    // Key work still out is not waited for longer than the host waits.
+    void service_leaving() noexcept {
+        if (left_) return;
+        keep_chats();
+        left_ = !begun_ || leave_identity();
     }
     bool leave_identity() noexcept {
         if (pub_job_.busy() || core_job_.busy() || (lora_ && lora_->working()) ||
@@ -921,7 +972,7 @@ private:
         auto* passing = places_.passing;
         auto* ways = places_.ways;
         auto* device_store = device_store_;
-        const bool places_on = places_on_;
+        const bool places_on = places_on_, off_offered = off_offered_;
         place_pages_.leave();
         const auto battery = battery_;
         const auto arrivals = arrivals_, codes = codes_, wakes = wakes_;
@@ -946,6 +997,7 @@ private:
         clock_ = clock;
         checks_ = checks;
         places_on_ = places_on;
+        off_offered_ = off_offered;
         places_.viewer = viewer;
         places_.passing = passing;
         places_.ways = ways;
@@ -1010,15 +1062,8 @@ private:
     }
 
     Card self_card() const noexcept {
-        Card c{};
-        c.id = saved_.id;
-        c.model = model_;
-        c.firmware = firmware_;
-        c.name = saved_.name;
-        c.settings = saved_.settings;
-        c.node = node_number();
-        if (core_key_ready_) c.meshcore_key = core_pub_;
-        return c;
+        return self::card(saved_, model_, firmware_,
+                          core_key_ready_ ? core_pub_ : mesh::ed25519::PublicKey{});
     }
     void publish() noexcept {
         if (power_ == Power::on && saved_.has_identity) link_->publish(self_card());
@@ -1096,6 +1141,14 @@ private:
                     peer_ = e.peer;
                     if (const auto* c = candidate(e.peer)) peer_name_ = c->name;
                     code_ = e.value % 1000000;
+                    // A tracker shows nothing and is asked nothing: that somebody
+                    // holds its button is its yes, and what comes of it is checked in
+                    // paired() (owner, 2026-12-31).
+                    if (tracker_named(peer_name_)) {
+                        link_->confirm(e.peer, true);
+                        stage(Stage::accepted);
+                        break;
+                    }
                     stage(Stage::code);
                     ++codes_;
                     ring(Chime::pairing);
@@ -1184,6 +1237,7 @@ private:
         const bool newer = saved_.book.refresh(*c, e.frame.sender);
         if (learn_core_key(*c, e.frame.meshcore_key) || newer) persist();
         chat_.reachable(id, now_);
+        if (path_in_message(id, e.frame.text)) return;
         const auto time = e.frame.meshcore_time;
         const auto on_meshcore = time ? core_number(time, e.frame.text) : 0;
         if (chat_.receive(id, e.frame, now_, on_meshcore) == Chat::Arrival::added) {
@@ -1373,6 +1427,7 @@ private:
     }
     // Bluetooth receipts come over the encrypted link of a paired device.
     void bt_result(std::uint32_t token, bool ok, Failure why) noexcept {
+        if (share_answered(token, ok, true)) return;
         const auto i = pending_index(token);
         if (i == pending_.size()) {
             if (ok)
@@ -1401,6 +1456,14 @@ private:
         const bool on_air = pending_[i].on_air;
         forget_pending(i);
         chat_.not_delivered(token, why, now_, on_air);
+    }
+    // What a radio says became of something this device sent.
+    void lora_result(std::uint32_t token, bool ok, bool proven, Failure why) noexcept {
+        if (share_answered(token, ok)) return;
+        if (ok)
+            lora_delivered(token, proven);
+        else
+            lora_undelivered(token, why);
     }
     void lora_delivered(std::uint32_t token, bool proven) noexcept {
         arrived_there(token, proven);
@@ -1503,7 +1566,9 @@ private:
                     // address connects, so both users only compare the code.
                     // If the other side never does, the higher one takes over.
                     const auto alone = now_ - single_since_;
-                    if ((self_ < found_[0].address && alone >= settle_ms) || alone >= fallback_ms)
+                    const bool ours =
+                        self_ < found_[0].address || tracker_named(found_[0].name);  // never dials
+                    if ((ours && alone >= settle_ms) || alone >= fallback_ms)
                         connect(found_[0].address);
                 }
                 break;
@@ -1528,6 +1593,12 @@ private:
             fail_pairing(Failure::invalid);
             return;
         }
+        // Nobody compared a code because of its name: then it has to be a tracker.
+        if (tracker_named(peer_name_) && e.card.model != Model::t1000e) {
+            link_->forget(e.peer);
+            fail_pairing(Failure::security);
+            return;
+        }
         one_person(e.card);
         const auto put = saved_.book.put(e.peer, e.card);
         if (put == ContactBook::Put::full || put == ContactBook::Put::invalid) {
@@ -1546,11 +1617,21 @@ private:
         stage(Stage::done);
         ring(Chime::paired);
         const auto* c = saved_.book.find(e.card.id);
-        if (c && any_mismatch(*c)) {
+        // Somebody new can be told something over MeshCore at once, not only after
+        // the next start (v0.1.264).
+        if (mc_running()) sync_core_peers();
+        if (is_tracker(e.card.id)) {
+            set_up_tracker(e.card.id);
+        } else if (c && any_mismatch(*c)) {
             from_pairing_ = true;
             view_ = View::compare;
             stage(Stage::idle);
         }
+    }
+
+    // As a new one calls itself; while pairing nothing else is known of it.
+    static bool tracker_named(const Name& name) noexcept {
+        return name.view().substr(0, 8) == "T1000-E ";
     }
 
     // ---- list --------------------------------------------------------------
@@ -1567,7 +1648,8 @@ private:
     std::size_t items() const noexcept {
         return first_person_row() + saved_.book.size() + 3 + (clock_ ? 1 : 0) + (checks_ ? 1 : 0) +
                (places_on_ ? 1 : 0) + (extra_ ? 1 : 0) + (sound_ != Sound::absent ? 1 : 0) +
-               (vibration_ != Toggle::absent ? 1 : 0) + (key_light_ != KeyLight::absent ? 1 : 0);
+               (vibration_ != Toggle::absent ? 1 : 0) + (key_light_ != KeyLight::absent ? 1 : 0) +
+               (off_offered_ ? 1 : 0);
     }
     Item item(std::size_t i, std::size_t& contact) const noexcept {
         if (everyone_item()) {
@@ -1597,7 +1679,8 @@ private:
         if (checks_ && i-- == 0) return Item::check;
         if (extra_ && i-- == 0) return Item::extra;
         if (sound_ != Sound::absent && i-- == 0) return Item::sound;
-        return i == 0 && vibration_ != Toggle::absent ? Item::vibration : Item::light;
+        if (vibration_ != Toggle::absent && i-- == 0) return Item::vibration;
+        return key_light_ != KeyLight::absent && i == 0 ? Item::light : Item::off;
     }
     // True for the keys that go through a list; `cursor` has moved then.
     bool moved(Key key, std::size_t& cursor, std::size_t count) noexcept {
@@ -1635,6 +1718,10 @@ private:
                 selected_ = saved_.book.at(index)->card.id;
                 view_ = View::contact;
                 action_ = 0;
+                if (places_on_ && is_tracker(selected_)) {
+                    view_ = View::places;
+                    place_pages_.open(&selected_);
+                }
                 break;
             case Item::pair:
                 begin_pairing();
@@ -1677,6 +1764,9 @@ private:
             case Item::light:
                 key_light_requested_ = true;
                 break;
+            case Item::off:
+                open_off();
+                break;
             case Item::sound:
                 sound_requested_ = true;
                 break;
@@ -1711,6 +1801,14 @@ private:
                 stage(Stage::idle);
                 view_ = View::contact;
                 action_ = 0;
+                if (places_on_ && is_tracker(selected_)) {
+                    view_ = View::places;
+                    const auto* t = trackers_.find(selected_);
+                    if (t && t->heard && t->state.profile.use != tracker::Use::none)
+                        place_pages_.open(&selected_);  // told by another owner
+                    else
+                        place_pages_.open_use(selected_);
+                }
             }
             return;
         }
@@ -1897,12 +1995,16 @@ private:
         return (own_network() ? 1 : 0) + saved_.book.size();
     }
     Person place_person(std::size_t i) const noexcept override {
-        if (own_network() && i-- == 0) return {everyone_id(), channel_label(), true, true, true};
+        if (own_network() && i-- == 0)
+            return {everyone_id(), channel_label(), true, true, true, false};
         const auto* c = saved_.book.at(i);
         if (!c) return {};
-        const bool mt = mt_running() && lora_->pki() && lora_reaches(*c);
-        return {c->card.id, c->card.name.chars.data(), mt,
-                mt || lora_reaches(*c) || (power_ == Power::on && c->paired()), false};
+        const bool mt = mt_running() && lora_->pki() && lora_reaches(*c),
+                   any = mt || lora_reaches(*c) || (power_ == Power::on && c->paired());
+        // A path only for a device we have met: others would show it as strange
+        // signs in their chat.
+        return {c->card.id, c->card.name.chars.data(),         mt, any,
+                false,      any && c->paired() && places_.ways};
     }
     bool ask_place(const DeviceId& who) noexcept override {
         const auto* c = saved_.book.find(who);
@@ -2029,6 +2131,17 @@ private:
         std::size_t n = sizeof b;
         if (store_->load_blob(records::my_places, b, n)) places_.mine.decode(b, n);
     }
+    // "Ann 2026-12-30 1005", the time they set out.
+    void path_name(const TheirPath& p, char* out, std::size_t size) const noexcept override {
+        const auto* c = saved_.book.find(p.who);
+        const char* who = c ? c->card.name.chars.data() : "Path";
+        const auto m = clock_ ? clock_->here_at(p.since()) : std::nullopt;
+        if (m)
+            fit(out, size, "%.20s %04d-%02u-%02u %02u%02u", who, static_cast<int>(m->date.year),
+                m->date.month, m->date.day, m->hour, m->minute);
+        else
+            fit(out, size, "%.20s %lu", who, static_cast<unsigned long>(p.id % 1000));
+    }
     std::uint32_t dice() noexcept override {
         std::uint32_t v = 0;
         (void)link_->random(reinterpret_cast<std::uint8_t*>(&v), sizeof v);
@@ -2076,7 +2189,7 @@ private:
         one = {};
         one.at[one.size++] = what;
         map::Invite i{};
-        i.name = map::title_of(what.path);
+        i.name = map::title_of(what);
         i.bluetooth = bluetooth;
         map::size_words(what.bytes, i.size, sizeof i.size);
         if (bluetooth) {
@@ -2288,7 +2401,338 @@ private:
         if (const char* t = std::strstr(words, "(about "))
             about =
                 static_cast<unsigned>(std::min<std::uint64_t>(base::read_number(t += 7), 999999));
-        places_.people.put(who, at, about, 0, now_, true);
+        seen_at(who, at, about, 0, true);
+    }
+    // Where they are now, and so a bit more of the way they take.
+    void seen_at(const DeviceId& who, places::Point at, std::uint32_t about, std::uint64_t age,
+                 bool told) noexcept {
+        places_.people.put(who, at, about, age, now_, told);
+        const auto utc = clock_ ? clock_->at(now_) : 0;
+        if (about <= 100 && !told)
+            places_.paths.put(who, at, utc ? utc - static_cast<std::uint32_t>(age / 1000) : 0,
+                              now_);
+    }
+    // ---- paths (v0.1.263) --------------------------------------------------------
+    // A piece of somebody's path comes as a line of text, whichever way messages
+    // come. It is no message: it goes to the map, not into the chat.
+    bool path_in_message(const DeviceId& who, const MessageText& text) noexcept {
+        if (!places_on_) return for_devices(text.chars.data());
+        if (tracker::Line l{}; is_tracker(who) && tracker::read(text.chars.data(), l)) {
+            (void)trackers_.said(who, l, now_);
+            if (tracker::News n{}; tracker::take(l, n)) tracker_news(who, n);
+            if (const auto* t = trackers_.find(who); t && l.kind == tracker::Kind::state)
+                learn_tracker(who, t->state);
+            return true;
+        }
+        places::PathAsk ask{};
+        if (places::read_path_ask(text.chars.data(), ask)) {
+            places_.shares.path_asked(who, ask);
+            return true;
+        }
+        places::PathNote n{};
+        if (!places::read_path_note(text.chars.data(), n)) return false;
+        const auto news = places_.paths.put(who, n, now_);
+        if (news == PeoplePaths::News::none) return true;
+        const auto& last = n.points[n.size - 1];
+        const auto utc = clock_ ? clock_->at(now_) : 0;
+        places_.people.put(
+            who, last.at, 0,
+            utc && last.when && utc > last.when ? std::uint64_t{utc - last.when} * 1000 : 0, now_);
+        if (news == PeoplePaths::News::begun) {
+            const auto* c = saved_.book.find(who);
+            char line[64];
+            fit(line, sizeof line, "%s shows you a path. See Places.",
+                c ? c->card.name.chars.data() : "Someone");
+            note_copy(line, View::list);
+            arrived(Chime::message);
+        }
+        // Who walks behind them is led on, as far as nothing is missing.
+        const auto* p = places_.paths.find(who);
+        if (p && places_.ways && places_.followed == who) {
+            auto& way = *places_.ways->way();
+            if (way.copy() && way.id() == PlaceData::way_id(n.id) &&
+                way.state() == places::Way::State::following)
+                for (std::size_t i = 0; i < p->size; ++i)
+                    if (const auto& s = p->steps[i];
+                        s.when > way[way.size() - 1].when && s.when <= p->complete)
+                        way.more(s.at, s.when, s.gap);
+        }
+        return true;
+    }
+    // What became of a place or path that was sent. False: it was something else.
+    bool share_answered(std::uint32_t token, bool ok, bool near = false) noexcept {
+        if (!Shares::ours(token)) return false;
+        places_.shares.answered(token, ok, now_, near);
+        trackers_.answered(token, ok, now_);
+        if (asking_.on() && asking_.token == token) {
+            asking_.token = 0;
+            asking_.next = now_ + 300;
+            if (ok || ++asking_.tries == 3) asking_ = {};
+        }
+        return true;
+    }
+    // Tells everybody who may know it how the own path goes on, and asks for what
+    // is missing of theirs.
+    void service_paths(const clocks::Fix* here) noexcept {
+        places_.paths.service(now_);
+        places_.shares.paths([&](Share& s) noexcept { tell_path(s, here); });
+        for (std::size_t i = 0; i < PeoplePaths::capacity; ++i)
+            if (const auto& p = places_.paths[i];
+                places_.paths.ask_due(p, looks_at_path(p.who), now_))
+                ask_path(p.who, p.id, p.complete);
+    }
+    bool looks_at_path(const DeviceId& who) const noexcept {
+        return active_ && view_ == View::places && place_pages_.looks_at(who);
+    }
+    // A page with their path is opened: what is new since it was closed?
+    void path_opened(const DeviceId& who) noexcept override {
+        const auto* p = places_.paths.find(who);
+        if (p ? places_.paths.ask_on_open(*p, now_) : is_tracker(who)) path_asked(who);
+    }
+    void path_asked(const DeviceId& who) noexcept override {
+        const auto* p = places_.paths.find(who);
+        ask_path(who, p ? p->id : 0, p ? p->complete : 0);
+    }
+
+    // ---- trackers without a screen (v0.1.264) --------------------------------------
+    bool is_tracker(const DeviceId& who) const noexcept {
+        const auto* c = saved_.book.find(who);
+        return c && c->card.model == Model::t1000e && c->paired();
+    }
+    // Paired by a version that did not know this kind of device yet: it was kept as
+    // an unknown one. Seen on the first real trackers (owner, 2026-12-31).
+    void know_trackers() noexcept {
+        bool some = false;
+        for (std::size_t i = 0; i < saved_.book.size(); ++i) {
+            auto& c = *saved_.book.at(i);
+            if (c.card.model != Model::unknown || !c.paired() || !tracker_named(c.card.name))
+                continue;
+            c.card.model = Model::t1000e;
+            trackers_.order(c.card.id, tracker::line(tracker::Kind::look), now_ + 5000);
+            some = true;
+        }
+        if (some) persist();
+    }
+    // Lines that only devices read. They are no messages, whoever sends them.
+    static bool for_devices(const char* text) noexcept {
+        tracker::Line l{};
+        places::PathAsk ask{};
+        places::PathNote n{};
+        return places::read_path_note(text, n) || places::read_path_ask(text, ask) ||
+               tracker::read(text, l);
+    }
+    const TrackerView* tracker(const DeviceId& who) const noexcept override {
+        static constexpr TrackerView none{};
+        const auto* t = is_tracker(who) ? trackers_.find(who) : nullptr;
+        return t ? t : is_tracker(who) ? &none : nullptr;
+    }
+    void order(const DeviceId& who, const tracker::Line& what) noexcept override {
+        trackers_.order(who, what);
+    }
+    tracker::Profile own_radio(const tracker::Profile& as) const noexcept override {
+        auto p = as;
+        p.radio = saved_.settings;
+        p.meshcore = saved_.meshcore;
+        return p;
+    }
+    std::uint32_t utc_now() const noexcept override { return clock_ ? clock_->at(now_) : 0; }
+    void moment_words(std::uint32_t utc, bool file, char* out,
+                      std::size_t size) const noexcept override {
+        const auto m = clock_ ? clock_->here_at(utc) : std::nullopt;
+        *out = 0;
+        if (m)
+            fit(out, size, file ? "%04d-%02u-%02u %02u%02u" : "%04d-%02u-%02u %02u:%02u",
+                static_cast<int>(m->date.year), m->date.month, m->date.day, m->hour, m->minute);
+    }
+    bool bluetooth_on() const noexcept override { return power_ == Power::on; }
+    void give_up(const DeviceId& who) noexcept override {
+        trackers_.order(who, tracker::line(tracker::Kind::leave));
+        note("It is removed as soon as it knows of it.", View::list);
+    }
+    void route_taken(const DeviceId& who) noexcept override { trackers_.of(who).giving = 0; }
+    // ---- what it says by itself (v0.1.265) --------------------------------------------
+    int nearness(const DeviceId& who) const noexcept override {
+        const auto* c = power_ == Power::on ? saved_.book.find(who) : nullptr;
+        return c && c->paired() ? link_->nearness(c->address) : 0;
+    }
+    places::Point owner_at() const noexcept override {
+        const auto* here = places_.finder.here(now_, Shares::fresh_ms);
+        return here ? here->at : places::Point{};
+    }
+    std::size_t news_of(const DeviceId& who) const noexcept override { return chat_.unread(who); }
+    void open_news(const DeviceId& who) noexcept override {
+        selected_ = who;
+        open_chat();
+    }
+    void tracker_news(const DeviceId& who, const tracker::News& n) noexcept {
+        using tracker::What;
+        const auto* c = saved_.book.find(who);
+        auto& t = trackers_.of(who);
+        const auto utc = utc_now();
+        if (n.placed)
+            places_.people.put(
+                who, n.at, 0,
+                utc && n.when && utc > n.when ? std::uint64_t{utc - n.when} * 1000 : 0, now_);
+        const bool again = t.news == n.number;
+        if (!c || (again && n.what != What::help)) return;
+        t.news = n.number;
+        if (!again) {
+            char words[text_max + 1], at[40];
+            news_words(n, places_.miles, words, sizeof words);
+            if (n.placed) {
+                places::point_words(n.at, at, sizeof at);
+                const auto size = std::strlen(words);
+                fit(words + size, sizeof words - size, " %s", at);
+            }
+            Frame f{};
+            f.id = n.number;
+            (void)f.text.assign(words);
+            if (chat_.receive(who, f, now_, 0) == Chat::Arrival::duplicate) return;
+            if (n.what != What::help) {
+                fit(words, sizeof words, "%s: %s", c->card.name.chars.data(), f.text.chars.data());
+                note_copy(words, View::list);
+            }
+            arrived(n.what == What::help ? Chime::alarm
+                    : urgent(n.what)     ? Chime::astray
+                                         : Chime::message);
+        }
+        if (n.what != What::help || (help_.on() && help_.who == who && help_.number == n.number))
+            return;
+        // Asked again although its owner has seen it: then it did not hear that.
+        if (again) return tell_seen(who, n.number);
+        help_.begin(who, n.number, now_);
+        view_ = View::help;
+    }
+    void tell_seen(const DeviceId& who, std::uint32_t number) noexcept {
+        auto l = tracker::line(tracker::Kind::seen);
+        (void)l.add(number);
+        trackers_.order(who, l);
+    }
+    void help_input(Key key) noexcept {
+        if (key != Key::select && key != Key::back) return;
+        const auto who = help_.who;
+        tell_seen(who, help_.number);
+        help_ = {};
+        selected_ = who;
+        view_ = View::places;
+        place_pages_.open(&who);
+    }
+    void draw_help(ui::Page& p) const noexcept {
+        const auto* c = saved_.book.find(help_.who);
+        const auto* there = places_.people.find(help_.who);
+        const auto* here = places_.finder.here(now_, Shares::fresh_ms);
+        char where[64] = "";
+        if (there && here) {
+            char far[16];
+            places::distance_words(places::distance(here->at, there->at), places_.miles, far,
+                                   sizeof far);
+            fit(where, sizeof where, "%s %s of here", far,
+                places::direction(places::bearing(here->at, there->at)));
+        } else if (there) {
+            places::point_words(there->at, where, sizeof where);
+        }
+        help_.draw(p, c ? c->card.name.chars.data() : "Your tracker", where, now_, keys_);
+    }
+    // What its radio is set to now and what it is called, as a card would say it.
+    void learn_tracker(const DeviceId& who, const tracker::State& s) noexcept {
+        auto* c = find_person(who);
+        if (!c) return;
+        const bool renamed = !s.name.empty() && !(s.name == c->card.name);
+        if (renamed) c->card.name = s.name;
+        if (saved_.book.refresh(*c, s.profile.radio) || renamed) persist();
+    }
+    // A new one gets the settings of this device, so that both hear each other.
+    void set_up_tracker(const DeviceId& who) noexcept {
+        auto l = tracker::line(tracker::Kind::set);
+        tracker::put(l, own_radio({}));
+        (void)l.add(utc_now());
+        trackers_.order(who, l, now_ + 1500);
+    }
+    void service_trackers() noexcept {
+        if (help_.rings(now_)) arrived(Chime::alarm);
+        trackers_.service(now_, [&](const DeviceId& who, const char* line,
+                                    unsigned tries) noexcept {
+            const auto* c = saved_.book.find(who);
+            if (!c) return std::uint32_t{0};
+            const bool near = power_ == Power::on && !(tries % 2 && lora_reaches(*c));
+            const auto token = places_.shares.next_token();
+            const bool gone = carry_path(*c, line, token, near) ||
+                              (!near && power_ == Power::on && carry_path(*c, line, token, true));
+            return gone ? token : std::uint32_t{0};
+        });
+        if (const auto* t = trackers_.left()) {
+            const auto who = t->who;
+            trackers_.forget(who);
+            if (remove_person(who)) note("The tracker is removed.", View::list);
+        }
+    }
+    void ask_path(const DeviceId& who, std::uint32_t id, std::uint32_t since) noexcept {
+        places_.paths.asked(who, now_);
+        asking_ = {who, {id, since}, 0, 0, now_, now_ + 60000};
+    }
+    // The question goes out, the other way when one does not reach them.
+    void service_ask() noexcept {
+        auto& a = asking_;
+        const auto* c = a.on() && !a.token && now_ >= a.next ? saved_.book.find(a.who) : nullptr;
+        if (!c) return;
+        char line[places::PathAsk::line_max + 1];
+        places::write_path_ask(a.what, line);
+        const bool near = route_for(*c).bluetooth && !(a.tries % 2 && lora_reaches(*c));
+        const auto token = places_.shares.next_token();
+        if (carry_path(*c, line, token, near))
+            a.token = token;
+        else
+            a.next = now_ + 500;
+        if (!a.token && now_ >= a.until) a = {};
+    }
+    struct PathQuestion {
+        DeviceId who{};
+        places::PathAsk what{};
+        std::uint32_t token{};
+        unsigned tries{};
+        std::uint64_t next{}, until{};
+        bool on() const noexcept { return !is_zero(who); }
+    };
+    void tell_path(Share& s, const clocks::Fix* here) noexcept {
+        const auto* c = saved_.book.find(s.who);
+        if (!c) return;
+        const auto* way = places_.ways ? places_.ways->way() : nullptr;
+        using State = places::Way::State;
+        const bool walks = way && way->state() == State::recording;
+        const bool near = route_for(*c).bluetooth && !(s.telling.far() && lora_reaches(*c));
+        char line[places::PathNote::line_max + 1];
+        const auto next = [&](const auto& trail) noexcept {
+            return s.telling.next(trail, places_.mine, now_, PathTelling::gap_ms, 0, line);
+        };
+        const bool any =
+            walks || (s.once && way && way->state() != State::none) ? next(WayTrail{*way})
+            : here && !s.once ? next(PlaceTrail{here->at, clock_ ? clock_->at(now_) : 0})
+                              : false;
+        if (s.telling.over()) s.until = std::min(s.until, now_ + Shares::done_ms);
+        if (!any) return;
+        const auto token = places_.shares.next_token();
+        if (carry_path(*c, line, token, near))
+            places_.shares.path_sent(s, token, now_);
+        else
+            s.telling.not_now(now_);
+    }
+    bool carry_path(const Contact& c, const char* line, std::uint32_t token, bool near) noexcept {
+        if (near) {
+            Frame f{};
+            if (in_flight_ || !f.text.assign(line) ||
+                !link_->random(reinterpret_cast<std::uint8_t*>(&f.id), sizeof f.id) || !f.id)
+                return false;
+            f.sender = saved_.settings;
+            if (core_key_ready_) f.meshcore_key = core_pub_;
+            if (!link_->send(c.address, f, token)) return false;
+            in_flight_ = token;
+            in_flight_since_ = now_;
+            return true;
+        }
+        if (!lora_reaches(c)) return false;
+        if (mc_running()) return core_->send_text(c.card.meshcore_key, line, token);
+        // Sealed for them alone, or not at all.
+        return lora_->pki() && lora_->send_text(c.card.node, line, dice() | 1u, token);
     }
     // What LoRa brought. Only contacts' places are kept; everyone else's on the
     // channel are none of our business.
@@ -2300,7 +2744,7 @@ private:
             std::uint64_t age = 0;
             const auto utc = clock_ ? clock_->at(now_) : 0;
             if (utc && p.time && utc > p.time) age = std::uint64_t{utc - p.time} * 1000;
-            places_.people.put(c->card.id, p.at, places::about_m(p.bits), age, now_);
+            seen_at(c->card.id, p.at, places::about_m(p.bits), age, false);
             if (heard->asked && !(places_.asked(now_) && places_.asked_by == c->card.id)) {
                 places_.asked_by = c->card.id;
                 places_.asked_at = now_ ? now_ : 1;
@@ -2327,6 +2771,9 @@ private:
         places_.people.service(now_);
         const auto* here = places_.finder.here(now_, Shares::fresh_ms);
         if (here) service_way(*here);
+        service_paths(here);
+        service_ask();
+        service_trackers();
         if (!here || !shares.running()) return;
         if (auto* s = shares.due(here->at, now_, places_.mine)) send_place(*s, *here);
     }
@@ -2396,7 +2843,8 @@ private:
             return;
         }
         if (!place_pages_.input(key, c, places_, *this, rows_, now_))
-            view_ = place_pages_.from_person() ? View::contact : View::list;
+            view_ =
+                place_pages_.from_person() && !is_tracker(selected_) ? View::contact : View::list;
     }
     // In front of every page's title: a pin while the place is being shared,
     // footsteps while the route is tracked.
@@ -2417,6 +2865,19 @@ private:
         return out;
     }
     bool askable(const Contact& c) const noexcept { return mt_running() && lora_reaches(c); }
+    void off_input(Key key) noexcept {
+        if (moved(key, off_page_.cursor(), off_page_.rows())) return;
+        text_scroll_ = 0;
+        Off what{};
+        if (!off_page_.input(key, what)) {
+            view_ = off_from_;
+        } else if (what == Off::dark) {
+            view_ = off_from_;
+            dark_requested_ = true;
+        } else if (what != Off::nothing) {
+            off_page_.leave(what);
+        }
+    }
     void check_input(Key key, char c) noexcept {
         if (!checks_) {
             view_ = View::list;
@@ -2843,23 +3304,29 @@ private:
         keys_hint(p, "choose");
     }
 
+    // Everything about them is gone, too. False: they are no contact.
+    bool remove_person(const DeviceId id) noexcept {
+        const auto index = saved_.book.index_of(id);
+        if (!index) return false;
+        const auto address = saved_.book.at(*index)->address;
+        places_.people.forget(id);
+        places_.paths.forget(id);
+        places_.shares.stop(id);
+        trackers_.forget(id);
+        saved_.book.remove(*index);
+        chat_.erase(id);
+        forget_draft(id);
+        persist();
+        trust();
+        if (power_ == Power::on && !address.empty()) link_->forget(address);
+        return true;
+    }
     void remove_input(Key key, char c) noexcept {
         if (key == Key::character && c == 'y') {
-            const auto index = saved_.book.index_of(selected_);
-            if (index) {
-                const auto address = saved_.book.at(*index)->address;
-                places_.people.forget(selected_);
-                places_.shares.stop(selected_);
-                saved_.book.remove(*index);
-                chat_.erase(selected_);
-                forget_draft(selected_);
-                persist();
-                trust();
-                if (power_ == Power::on && !address.empty()) link_->forget(address);
-            }
+            const bool known = remove_person(selected_);
             view_ = View::list;
             cursor_ = 0;
-            if (index) note("Contact removed.");
+            if (known) note("Contact removed.");
         } else if (key == Key::back || key == Key::select || (key == Key::character && c == 'n')) {
             view_ = View::contact;
         }
@@ -2897,7 +3364,10 @@ private:
         const auto limit = text_limit(*to);
         switch (key) {
             case Key::back:
-                view_ = is_channel(selected_) ? View::list : View::contact;
+                view_ = is_channel(selected_)   ? View::list
+                        : is_tracker(selected_) ? View::places
+                                                : View::contact;
+                if (view_ == View::places) place_pages_.open(&selected_);
                 return;
             case Key::up:
                 ++scroll_;
@@ -2921,6 +3391,7 @@ private:
                 break;
         }
         scroll_ = 0;
+        if (is_tracker(selected_)) return note("It has no screen to read messages on.");
         if (draft_.empty()) {
             if (const auto j = invitation_waiting()) return offer(*j, true);
             if (const auto offered = channel_waiting()) return join_private(*offered);
@@ -3284,6 +3755,9 @@ private:
                               key_light_ == KeyLight::on ? "Turn keyboard light off"
                                                          : "Turn keyboard light on");
                     break;
+                case Item::off:
+                    at = menu(p, focus, ui::coral, ui::ic::power, "Screen, power, buttons");
+                    break;
             }
             if (focus) p.anchor = at;
         }
@@ -3318,7 +3792,7 @@ private:
                 break;
             case Stage::searching:
                 p.add(Role::text, "Open Pair on the other device too.");
-                p.add(Role::text, "Keep both devices close together.");
+                p.add(Role::text, "A tracker: hold its button 3 seconds.");
                 p.gap();
                 if (!found_size_) {
                     ui::addf(p, Role::strong, "%c Searching...", ui::ic::clock);
@@ -3339,7 +3813,8 @@ private:
                 ui::addf(p, Role::text, "Connecting to %s",
                          peer_name_.empty() ? "the other device" : peer_name_.chars.data());
                 p.gap();
-                p.add(Role::text, "A code appears on both screens.");
+                p.add(Role::text, tracker_named(peer_name_) ? "It has no screen: there is no code."
+                                                            : "A code appears on both screens.");
                 break;
             case Stage::code:
                 ui::addf(p, Role::text, "Pairing with %s",
@@ -3357,6 +3832,12 @@ private:
                 hint(p, text);
                 return;
             case Stage::accepted:
+                if (tracker_named(peer_name_)) {
+                    ui::addf(p, Role::strong, "%c Found your tracker.", ui::ic::check);
+                    p.gap();
+                    ui::addf(p, Role::text, "%s", peer_name_.chars.data());
+                    break;
+                }
                 ui::addf(p, Role::strong, "%c Code confirmed.", ui::ic::check);
                 p.gap();
                 p.add(Role::text, "Confirm the code on the other device.");
@@ -3366,7 +3847,8 @@ private:
                          ui::mk::end, peer_name_.chars.data());
                 p.add(Role::text, "Saved to contacts.");
                 p.gap();
-                p.add(Role::text, "You can message them now.");
+                p.add(Role::text, is_tracker(selected_) ? "It obeys this device from now on."
+                                                        : "You can message them now.");
                 keys_hint(p, "open");
                 return;
             case Stage::not_found:
@@ -3941,61 +4423,18 @@ private:
         return false;
     }
     // ---- learned Meshtastic keys across restarts (v0.1.223) ---------------------
-    // Record "meshpeers" (records.hpp): version 1 | count | count x (node LE32 | key 32).
     void restore_peers() noexcept {
-        constexpr auto size = records::mesh_peer_size;
-        std::uint8_t buf[records::mesh_peers_max];
-        std::size_t n = sizeof buf;
-        if (store_->load_blob(records::mesh_peers, buf, n) && n >= 2 && buf[0] == 1 &&
-            n == 2u + buf[1] * size && buf[1] <= mesh::Node::peers_capacity)
-            for (std::size_t i = 0; i < buf[1]; ++i) {
-                const std::uint8_t* e = buf + 2 + i * size;
-                mesh::x25519::Key k{};
-                std::memcpy(k.data(), e + 4, k.size());
-                lora_->restore_key(base::little32(e), k);
-            }
+        self::restore_peers(*store_, *lora_);
         peers_epoch_ = lora_->key_epoch();
     }
     void save_peers() noexcept {
-        std::array<mesh::Node::PinnedKey, mesh::Node::peers_capacity> keys{};
-        const auto count = lora_->pinned_keys(keys);
-        constexpr auto size = records::mesh_peer_size;
         std::uint8_t buf[records::mesh_peers_max];
-        buf[0] = 1;
-        buf[1] = static_cast<std::uint8_t>(count);
-        for (std::size_t i = 0; i < count; ++i) {
-            base::put_little32(buf + 2 + i * size, keys[i].node);
-            std::memcpy(buf + 6 + i * size, keys[i].key.data(), 32);
-        }
-        save_blob(records::mesh_peers, buf, 2 + count * size);
+        save_blob(records::mesh_peers, buf, self::peers_record(*lora_, buf));
         peers_epoch_ = lora_->key_epoch();
     }
     mesh::NodeConfig lora_config() const noexcept {
-        mesh::NodeConfig cfg{};
-        const auto* region = meshtastic::region(saved_.settings.meshtastic.region);
-        cfg.licensed = region && region->licensed;
-        cfg.pki = mesh_key_ready_ && mesh_pub_ready_;
-        cfg.private_key = mesh_key_;
-        cfg.public_key = mesh_pub_;
-        cfg.settings = saved_.settings.meshtastic;
-        cfg.channel = saved_.channel;
-        cfg.node = node_number();
-        mesh::meshtastic::node_id(cfg.node, cfg.user.id);
-        cfg.user.long_name.assign(saved_.name.chars.data());
-        // Short name: the last four hex digits of the node, as Meshtastic does.
-        cfg.user.short_name.assign(std::string_view(cfg.user.id + 5, 4));
-        cfg.user.hw_model = model_ == Model::pager        ? mesh::meshtastic::hw_t_lora_pager
-                            : model_ == Model::tdeck_plus ? mesh::meshtastic::hw_t_deck
-                                                          : mesh::meshtastic::hw_private;
-        cfg.relay = saved_.relay;
-        cfg.user.role =
-            saved_.relay ? mesh::meshtastic::role_client : mesh::meshtastic::role_client_mute;
-        return cfg;
-    }
-    static bool same_config(const mesh::NodeConfig& a, const mesh::NodeConfig& b) noexcept {
-        return a.settings == b.settings && a.channel == b.channel && a.node == b.node &&
-               a.user.long_name == b.user.long_name && a.pki == b.pki &&
-               a.private_key == b.private_key;
+        return self::node_config(saved_, model_, mesh_key_ready_ ? &mesh_key_ : nullptr,
+                                 mesh_pub_ready_ ? &mesh_pub_ : nullptr);
     }
     // Starts the node with `cfg` when it should run and is allowed to try.
     // True when it has just started.
@@ -4055,7 +4494,7 @@ private:
             lora_starts_.forgive();
         } else {
             const auto cfg = lora_config();
-            (void)keep_running(*lora_, cfg, lora_applied_, !same_config(cfg, lora_applied_),
+            (void)keep_running(*lora_, cfg, lora_applied_, !self::same(cfg, lora_applied_),
                                lora_starts_);
         }
         // Relaying changes without restarting the radio (never in licensed regions).
@@ -4091,18 +4530,7 @@ private:
         mesh::ed25519::PublicKey pub{};
         mesh::ed25519::PrivateKey prv{};
         bool ok{};
-        void run() noexcept override {
-            static constexpr char label[] = "meshable meshcore identity v1";
-            ok = false;
-            for (std::uint8_t counter = 0; counter < 32 && !ok; ++counter) {
-                mesh::Sha256 h;
-                h.update(reinterpret_cast<const std::uint8_t*>(label), sizeof label - 1);
-                h.update(secret.data(), secret.size());
-                h.update(&counter, 1);
-                mesh::ed25519::keypair(h.finish(), pub, prv);
-                ok = pub[0] != 0 && pub[0] != 0xff;
-            }
-        }
+        void run() noexcept override { ok = self::core_identity(secret, pub, prv); }
     };
     void ensure_core_key() noexcept {
         if (core_key_ready_ || !mesh_key_ready_) return;
@@ -4124,16 +4552,7 @@ private:
         }
     }
     mesh::CoreConfig core_config() const noexcept {
-        mesh::CoreConfig cfg{};
-        cfg.settings = saved_.settings.meshcore;
-        cfg.public_key = core_pub_;
-        cfg.private_key = core_prv_;
-        cfg.name.assign(saved_.name.view());
-        cfg.relay = saved_.relay;
-        return cfg;
-    }
-    static bool same_core_config(const mesh::CoreConfig& a, const mesh::CoreConfig& b) noexcept {
-        return a.settings == b.settings && a.public_key == b.public_key && a.name == b.name;
+        return self::core_config(saved_, core_pub_, core_prv_);
     }
     void restore_core() noexcept {
         std::size_t n = core_buf_.size();
@@ -4183,8 +4602,7 @@ private:
             restore_core();  // before the first start, so the clock continues
         }
         const auto cfg = core_config();
-        if (keep_running(*core_, cfg, core_applied_, !same_core_config(cfg, core_applied_),
-                         core_starts_))
+        if (keep_running(*core_, cfg, core_applied_, !self::same(cfg, core_applied_), core_starts_))
             sync_core_peers();
         if (core_->running() && core_->epoch() != core_epoch_ && now_ >= core_saved_at_ + 30000)
             save_core();
@@ -4238,10 +4656,8 @@ private:
         using K = mesh::CoreNode::EventKind;
         switch (e.kind) {
             case K::delivered:  // the number in it needs the message, which only they can read
-                lora_delivered(e.token, true);
-                break;
             case K::failed:
-                lora_undelivered(e.token, core_failure(e.failure));
+                lora_result(e.token, e.kind == K::delivered, true, core_failure(e.failure));
                 break;
             case K::passed_on:
                 lora_passed_on(e.token);
@@ -4293,6 +4709,7 @@ private:
                 f.id = std::uint64_t{base::little32(e.from.data())} << 32 |
                        core_number(e.timestamp, f.text);
                 chat_.reachable(id, now_);
+                if (path_in_message(id, f.text)) break;
                 if (chat_.receive(id, f, now_) == Chat::Arrival::added) {
                     arrived(Chime::message);
                     place_in_message(id, f.text);
@@ -4969,12 +5386,7 @@ private:
         switch (e.kind) {
             case K::delivered:
             case K::failed:
-                if (Shares::ours(e.token))
-                    places_.shares.answered(e.token, e.kind == K::delivered);
-                else if (e.kind == K::delivered)
-                    lora_delivered(e.token, e.proven);
-                else
-                    lora_undelivered(e.token, lora_failure(e.failure));
+                lora_result(e.token, e.kind == K::delivered, e.proven, lora_failure(e.failure));
                 break;
             case K::passed_on:
                 lora_passed_on(e.token);
@@ -5033,6 +5445,7 @@ private:
         const auto id = c->card.id;
         f.text = e.text;
         chat_.reachable(id, now_);
+        if (path_in_message(id, f.text)) return;
         if (chat_.receive(id, f, now_) == Chat::Arrival::added) {
             arrived(Chime::message);
             place_in_message(id, f.text);
@@ -6026,6 +6439,8 @@ private:
     Saved saved_{};
     Chat chat_{};
     bool ask_unreadable_{}, start_over_{};
+    unsigned radios_{};
+    std::uint32_t radio_changes_{};
     bool begun_{}, active_{}, extra_requested_{}, store_ok_{true}, from_pairing_{}, initiated_{},
         full_{};
     const char* extra_{};
@@ -6134,7 +6549,14 @@ private:
     // The device check (v0.1.254).
     checks::Report* checks_{};
     CheckPages check_pages_{};
+    // Switching off (v0.1.267).
+    OffPage off_page_{};
+    View off_from_{};
+    bool off_offered_{}, dark_requested_{}, left_{};
     PlaceData places_{};
+    Trackers trackers_{};
+    HelpCall help_{};
+    PathQuestion asking_{};
     PlacePages place_pages_{};
     std::uint64_t way_seen_{};
     bool places_on_{};

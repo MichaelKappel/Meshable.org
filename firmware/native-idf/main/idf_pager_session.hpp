@@ -38,10 +38,16 @@ public:
         if (!runtime_) return;
         r.measured(Part::light, Result::untried, "%s",
                    runtime_->settings().value().keyboard_light ? "" : "turned off");
+        const auto& felt = runtime_->felt();
         if (const auto n = runtime_->keyboard_recoveries())
             r.measured(Part::keys, Result::look, "%u times out of step", n);
+        else if (felt.keys)
+            r.measured(Part::keys, Result::works, "%u presses felt", felt.keys);
         if (const auto n = runtime_->wheel_recoveries())
             r.measured(Part::roller, Result::look, "%u times out of step", n);
+        else if (felt.steps || felt.presses)
+            r.measured(Part::roller, Result::works, "%u turns, %u presses felt", felt.steps,
+                       felt.presses);
         if (const char* note = board_.power_note())
             r.measured(Part::battery, Result::look, "%s", note);
         const auto& clock = r.measured(Part::clock);
@@ -60,7 +66,8 @@ public:
             state_ = State::fault;
             return false;
         }
-        runtime_.emplace(board_, board_.handles(), pager_window, pager_base_map(), clock_, 20000);
+        runtime_.emplace(board_, board_.handles(), pager_window, pager_base_map(), clock_,
+                         strip_budget_us);
         if (!runtime_->start()) {
             board_.latch_recovery();
             state_ = State::fault;
@@ -97,6 +104,9 @@ public:
     }
 
 private:
+    // A card that writes may keep the bus for half a second; a picture then comes
+    // later, and nothing else. Only a bus that never comes back is a fault.
+    static constexpr std::uint64_t strip_budget_us = 3000000;
     IdfPagerBoard board_;
     native_time::IdfClock clock_;
     std::optional<IdfPagerRuntime> runtime_;

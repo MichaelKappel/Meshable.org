@@ -8,27 +8,21 @@ Shared knowledge: see [architecture](architecture.uai), [decisions](decisions.ua
 
 - The agent never pushes, deploys, dispatches workflows, flashes, unlocks or publishes; the owner does. No secrets in memory, logs or ZIPs. Protected anchors change only on the owner's explicit order naming the file.
 - One root ZIP; host overlays, `.htaccess` registration and `meshable-private/` on the host stay untouched. A failed host build version is never replayed.
-- One network at a time, client behaviour, no automatic bridge, no resend of a message whose fate is uncertain. No power or region change before a regulatory review of report A10.
+- One network at a time, the behaviour of an ordinary client that also passes messages on where its network wants that, no automatic bridge, no resend of a message whose fate is uncertain. No power or region change before a regulatory review of report A10.
 - Nothing slower than a few milliseconds in the screen loop: on the Pager a gap of 100 ms in reading wheel and keys counts as a fault, and v234 stopped on it. Keys, signatures and card files belong on the worker or card task.
 - The deepest call chain stays inside the limits of `tools/stack_depth.py`; large buffers are members, not locals. The program has two places of 3 MB on both devices (`firmware/native-idf/partitions.txt`; the host builder accepts no more). A later layout keeps `nvs` at 0x9000 with 24 KB and `ota_0` at 0x10000 and adds the one before to `FORMER` in `device-check.js`: then no device is erased.
-- **An update can be undone by the bootloader**, and both versions use the same saved data. So a version that changes a saved format writes the new one only after it is kept (15 s after the first screen), or in a way the version before still reads. Nothing may restart the device on purpose in its first 15 s.
+- **An update can be undone by the bootloader**, and both versions use the same saved data. So a version that changes a saved format writes the new one only after it is kept (15 s after the first screen), or in a way the version before still reads. The program never restarts the device by itself in its first 15 s.
 - Received bytes, tags, cards and saved records are untrusted: check every length against what is there, reset the output on failure.
 - An SD card is a complete identity; a card that cannot be read is never written. No formatting without a typed confirmation.
-- Touch is two-step on every screen. Screen off and Energy Saver never stop messages.
+- Touch is two-step on every screen. Screen off and Energy Saver never stop messages; only the user turns a device off.
 - First runs must work for someone who knows nothing about mesh networks; every state has words or an icon, not only a colour.
 - Say "Delivered", "tested" or "works on a device" only with the proof at hand.
 
 ## Contracts from before the devices ran (before v200)
 
-These still bind the shared code they describe (Pager Device tools, storage, queues). Where one says that hardware, a driver, a build or an owner is missing, the statement is from its day: see [progress](progress.uai#current-root-milestone).
+These still bind the shared code they describe (Pager Device tools, storage, queues); the rules of single parts are in the [rules of the older device tools](../docs/long-term-memory/architecture/device-tools-contracts.md#implemented-contract). Where one says that hardware, a driver, a build or an owner is missing, or that the installer stays locked, the statement is from its day: see [progress](progress.uai#current-root-milestone).
 
 Hosting: builds run attached in the host's fixed private folder, one at a time; consumption is the owner's under [Taboo](taboo.uai). Delegated diagnostics only read. [Boundary](architecture.uai#planned-same-host-build-center-boundary).
-
-Historical/retained evidence: [implementation and limits](../docs/long-term-memory/reports/media-completion-retirement-proof.md#implemented-contract).
-
-Historical/retained evidence: [implementation and limits](../docs/long-term-memory/reports/bounded-history-page-proof.md#implemented-contract).
-
-Historical/retained evidence: [implementation and limits](../docs/long-term-memory/reports/conversation-draft-continuity-proof.md#implemented-contract).
 
 Hard product intent: support Meshtastic and MeshCore, multi-platform with LR1121 Pager as the initial flagship, never its exclusive hardware target. Keep implementation achievable locally; no unnecessary frameworks/services. Domain mount /, Spaceship hosting, MySQL only when persistence is justified; public repository includes approved shareable memory and reports; exclude private material and review third-party rights before publication. No deployment without explicit operator authority; no secret copying. Current core is single-owner, cooperative, fixed outbound queue and incoming FIFO, 16 each; address 80 and text 160 bytes are provisional simulator bounds. Adapter acceptance != RF delivery. No cross-network forwarding. Do not expose source, memory, tests or private files under public root. Preserve original files unless inspected and needed.
 
@@ -38,15 +32,7 @@ Normal installer must not require local firmware file selection/upload; advanced
 
 Charging: the Pager's BQ25896 would default to 2 A while the battery allows 750 mA, so the firmware sets and verifies the [charge policy](decisions.uai#current-owner-approved-build-direction) before anything else and keeps checking it. No guessed register writes, no change without vendor or cell evidence. See [hardware safety](../docs/long-term-memory/research/pager-evidence-review.md#hardware-safety).
 
-Unconfirmed adapter release blocks all further starts/submissions; no physical ownership guarantee is inferred from host state. [radio lifecycle contract](../docs/long-term-memory/architecture/radio-lifecycle.md#contract-and-failure-paths).
-
 Do not remove or dilute a Pager capability because future boards lack it; capability-specific board modules are encouraged. Unsupported or unsafe combinations must be explicit; no simultaneous RX or bridge promise. [flagship capability strategy](../docs/long-term-memory/decisions/flagship-capabilities.md#product-principle).
-
-Gauge data is not charger safety evidence; missing/invalid/stale data must be unknown, not guessed. [UI and cross-network acceptance](../docs/long-term-memory/architecture/fuel-gauge.md#ui-and-cross-network-acceptance).
-
-Power samples are non-atomic and not safety evidence. Caller must supply monotonic 64-bit time and bounded serialized transport; no charge/USB inference from current. [Power-monitor contract](../docs/long-term-memory/architecture/power-monitor.md#implemented-host-contract).
-
-Board transport requires an exclusive initialized, bounded bus owner; diagnostic must not attach or begin it. Pointer reads are not safe charger initialization; all data writes denied. Logical wake consumes all held keys; actual mapper/debounce and display remain unverified. [Board transport and safety](../docs/long-term-memory/architecture/pager-integration.md#board-transport-and-safety).
 
 Owner-directed screen-off communications and sounds remain active independent of Saver. Saver requests minimum optional workload; no physical sleep or rail writes, no silent network switch or mute. Explicit offline and fault gates still apply. [Physical energy acceptance ENG-01–06](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance)
 
@@ -57,59 +43,31 @@ Owner SD-first persistence: prefer microSD for durable state across reflash, no 
 
 Owner requires firmware to offer SD initialization for wrong format. Positive classification only; generic mount error or corrupt workspace never implies permission to erase. Cancel default, explicit destructive warning/confirmation tied to same media lease, safe offline maintenance and no unapproved format. The wrong-format repair path remains locked. On a successfully mounted FAT card with no portable records, the separate offline Format and move operation requires a named snapshot, review, typed ERASE SD and same-card checks. Never retry automatically and never automatically fall back to flash. [Initialization policy](../docs/long-term-memory/architecture/sd-workspace.md#owner-directed-sd-initialization)
 
-Workspace journal: one lease for the whole operation; check the card before and after each slot; refuse uncertain results. Never infer absence from a failed open; no format. [Journal transaction contract](../docs/long-term-memory/architecture/journal-transaction.md#implemented-contract).
-
 Raw layout evidence alone cannot authorize erase. No synchronous native raw SD reads during active communication; future owner requires verified offline exclusive lease and separate approval.
 
-Power-state guards must preserve RX, timers and audio; no automatic internal flash WAL or ship-mode BATFET changes. Offline SD reservation cannot coexist with live messaging. [Original](../docs/long-term-memory/research/raw/Meshable%20OS%20Power%20Management%20Research.md#state-transition-guard-matrix).
+Power-state guards must preserve RX, timers and audio; no automatic internal flash WAL or ship-mode BATFET changes. Since v0.1.267 the user's own "Turn off" may take the battery away, and nothing else ([design](../docs/long-term-memory/architecture/native-pager-runtime.md#turning-off-and-the-buttons-v01267)). Offline SD reservation cannot coexist with live messaging. [Original](../docs/long-term-memory/research/raw/Meshable%20OS%20Power%20Management%20Research.md#state-transition-guard-matrix).
 Supported FAT32 may create app workspace with consent, not format; corrupt vault or generic unknown I/O cannot enable erase offer. Migration must verify decryption and preserve originals. [Original](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#91-non-destructive-detection-and-initialization-workflow).
 
 Offline SD reserves every SPI client; unexpected radio demand or uncertain SDK lifecycle faults and requires reviewed recovery. Do not use maintenance for live RX; never infer removal continuity or authorization from a sampled detect bit. [Original R06](../docs/long-term-memory/research/raw/Meshable%20OS%20Multi-Network%20Architecture.md#dual-core-task-partitioning-and-bus-arbitration)
 
 No snapshot-only SD continuity, automatic warm-reset power cycle or unreviewed brownout rail cut, ship mode/private flash replay. R05 cutoff values remain proposals; [original](../docs/long-term-memory/research/raw/Meshable%20OS%20Power%20Management%20Research.md#low-voltage-brownout-and-power-failure-recovery). Authenticated-tail recovery may not silently trim media; no FAT atomic-rename assumption. [Original R07](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#65-failure-modes-and-corruption-containment).
 
-Inbox sender is unverified decoded data, not a security badge or canonical thread ID. Sender scope is exact network+sender, not bridge or proof of DM/channel. Archive filter is read-only and plaintext development data remains synthetic-only. Stale selection cannot remove/reply to another message; reply only opens the original-network editor. No send or network activation. [Inbox browse evidence](../docs/long-term-memory/reports/sender-scope-archive-proof.md#implemented-contracts)
-
-Contact labels/addresses are sensitive metadata and unverified; use synthetic-only plaintext workspace. Explicit commit modifies RAM only, then separate save; no automatic authentication, network activation, forwarding or replay. [Contact editor proof](../docs/long-term-memory/reports/contact-editor-proof.md#implemented-contracts) [Original R07](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#4-data-classification-policy)
-
-Inbox saturation must not silently suppress eligible alert attempts or opt-in RAM recording; explicit mute unchanged, queue failure is counted, no automatic eviction, replay or flash fallback. [RX saturation proof](../docs/long-term-memory/reports/rx-saturation-proof.md#implemented-contracts) [Original R05](../docs/long-term-memory/research/raw/Meshable%20OS%20Power%20Management%20Research.md#6-screen-off-runtime-design)
-
-Mute and zero volume suppress audio only, not inbox/archive or protocol work. Observed mute discards pending alerts and prevents replay on unmute; uncertain audio release must not trigger reset or new starts. [Mute cancellation proof](../docs/long-term-memory/reports/mute-cancellation-proof.md#implemented-contracts)
-
-Never retry an uncertain submission automatically or claim adapter acceptance is RF delivery. Last-attempt presentation is global volatile history, not selected-item state or delivery evidence; [Outbox attempt proof](../docs/long-term-memory/reports/outbox-attempt-proof.md#implemented-contract). Cancellation review does not suspend mandatory service; exact queued ID only, not a submitted item, archive deletion or network activation. [TX contract](../docs/long-term-memory/reports/tx-backpressure-outbox-proof.md#implemented-contracts).
-
-No release or hardware claims from host coverage or CI; every new subsystem requires deterministic positive, negative and fault tests, preserve previous tests and explicit skip/block evidence. No automatic CI publication, flashing, HIL or deployment. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
-
 ## Research-backed domain guidance
-Status labels describe local disposition, not independent source verification or physical evidence.
+The labels say what was decided about a claim of a report, mostly before the devices ran (v200); they are no proof. Where a note says that something is pending, absent or a candidate, it is from that day; notes that say "Now:" were brought up to date on 2026-12-31. What exists: [progress](progress.uai#current-root-milestone).
 - **B1C44-LICENSED** (implemented v0.1.223, verified at meshtastic/firmware develop 0144c00a): in licensed (amateur) regions Meshable sends nothing encrypted (no channel key, no PKI) and does not relay, as stock `Channels::ensureLicensedOperation` does; with keys, direct texts never fall back to the channel key and channel-encrypted texts to us are refused (stock 2.7.15+, CVE-2025-53627). Findings A10-F007/F008/F010, A02-F003; [intake](../docs/long-term-memory/research/batch-1c44-reports-intake.md#finding-dispositions).
 - **R01-SAFETY** (accepted-direction): Wake-only first input, pocket lock, explicit send review and destructive confirmation; report shortcuts cannot authorize TX or formatting. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Handheld%20UI%20Design.md#safeguards-against-accidental-messages-pocket-typing-and-destructive-actions).
 - **R02-FALLBACK** (conflict): Keep active messaging and bounded RAM when SD fails; reject report automatic LittleFS/internal fallback under owner SD-first directive. No silent flash persistence, auto-replay or format. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20SD%20Storage%20Architecture.md#conservative-fallback-guarantee).
-- **R02-FORMAT** (accepted-direction): Only positive classification, explicit destructive same-card consent, exclusive offline maintenance; no actual formatter until safety/authorization. Never infer unformatted from generic errors. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20SD%20Storage%20Architecture.md#pseudocode-safe-format-execution-execute_verified_format).
-- **R04-CHARGER** (conflict): BQ25896 2048 mA reset/watchdog default vs manufacturer <=750 mA ceiling: keep existing inhibited 640 mA candidate, not report 704 mA immediate enable. G1 CE/ILIM, preboot and thermal/current/recovery evidence before boot. [Original section](../docs/long-term-memory/research/raw/T-LoRa%20Pager%20Hardware%20Engineering.md#critical-battery-safety-analysis-pre-firmware-reset-watchdog-and-usb-attachment).
+- **R02-FORMAT** (accepted-direction): Only positive classification, explicit destructive same-card consent, exclusive offline maintenance; Now: only "Format and move" of a readable FAT card, after a typed ERASE SD. Never infer unformatted from generic errors. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20SD%20Storage%20Architecture.md#pseudocode-safe-format-execution-execute_verified_format).
+- **R04-CHARGER** (conflict): BQ25896 2048 mA reset/watchdog default vs manufacturer <=750 mA ceiling: 640 mA, not the 704 mA of the report. Now: set and verified before anything else since v211 ([policy](decisions.uai#current-owner-approved-build-direction)). G1 CE/ILIM, preboot and thermal/current/recovery evidence before boot. [Original section](../docs/long-term-memory/research/raw/T-LoRa%20Pager%20Hardware%20Engineering.md#critical-battery-safety-analysis-pre-firmware-reset-watchdog-and-usb-attachment).
 - **R05-SCREEN** (conflict): Screen-off preserves RX, timers and audio; report internal-flash WAL default rejected under SD-first. Audio wake must not wake panel; measure notification onset, avoid implicit mute. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Power%20Management%20Research.md#6-screen-off-runtime-design).
-- **R06-REGION** (open): Require verified band/power/channel/airtime rules for actual jurisdiction and SKU, fail closed on unknown region/profile, distinguish requested and effective power, share regulatory airtime accounting when required across protocol switches. A community preset or user acknowledgment does not authorize TX. No RF TX until regulatory review. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Multi-Network%20Architecture.md#firmware-validation-and-enforcement-net-025).
+- **R06-REGION** (open): Require verified band/power/channel/airtime rules for actual jurisdiction and SKU, fail closed on unknown region/profile, distinguish requested and effective power, share regulatory airtime accounting when required across protocol switches. Now: LoRa sends after the user chose a region, with the limits of the stock projects; no higher power and no new region before the review of report A10. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Multi-Network%20Architecture.md#firmware-validation-and-enforcement-net-025).
 - **R07-PRIVACY** (accepted-direction): No plaintext private credentials in persistent native user data; classify secrets, metadata, location and logs, redact by default. Existing opt-in host plaintext archive is not production-safe. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#4-data-classification-policy).
 - **R07-EFUSE** (accepted-direction): No irreversible eFuse/secure-boot/flash-encryption operation without separate owner approval; signed-update and recovery design first. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#111-mandatory-irreversible-esp32-s3-efuse-constraints).
-- **R04-SKU** (open): Verify LR1121 SKU K257-04, PCB revision and region against markings and approved exact schematic; do not substitute SX1262 or an assumed board revision. [Original section](../docs/long-term-memory/research/raw/T-LoRa%20Pager%20Hardware%20Engineering.md#reliable-variant-identification-user-and-firmware).
+- **R04-SKU** (open): Verify LR1121 SKU K257-04, PCB revision and region against markings and approved exact schematic; Now: the program asks the chip which one it is. [Original section](../docs/long-term-memory/research/raw/T-LoRa%20Pager%20Hardware%20Engineering.md#reliable-variant-identification-user-and-firmware).
 - **R06-BRIDGE** (accepted-direction): No implicit bridging; any future bridge requires owner opt-in, loop prevention, identity/crypto and regulatory review. Single-radio switching cannot promise continuous dual-network coverage. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Multi-Network%20Architecture.md#10-optional-bridging-analysis).
 - **R07-DEFAULTS** (proposal): Default optional Wi-Fi/BLE/GNSS/NFC/mic capture off; explicitly enable for user task, redact logs and location. Mic isolation is software-only until verified otherwise; no physical privacy switch claim. [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#12-privacy-by-default-policy).
 
-Admin authentication and SHA-256 consistency never equal hardware approval, signature authenticity, or release publication. Compile-only candidates must remain private. No arbitrary default update offsets, autoerase or USB permission.
-
-A signed compile-only review is not a release signature, build attestation, physical acceptance, or flashing authorization. Never reuse a production signing key for review.
-
-A successful SDK or electrical finish does not alone authorize client resumption; complete the final gate release in the serialized dispatcher. If it fails, latch external recovery even after finish. Last-attempt diagnostics never authorize hardware cleanup. [Recovery evidence](../docs/long-term-memory/reports/sd-release-recovery-proof.md#validation).
-
-Unknown or unavailable FAT32 candidate checks never authorize initialization; candidate does not establish writable or healthy media. [FAT32 candidate proof](../docs/long-term-memory/reports/fat32-candidate-proof.md#implemented-contracts).
-
-After uncertain native VFS I/O, neither journal may retry through the same session; no automatic remount, power cycle, format or private flash fallback. Closing an existing descriptor is not physical release proof. [Mounted VFS evidence](../docs/long-term-memory/reports/mounted-vfs-recovery-proof.md#validation).
-
-New hardware reports do not authorize alternative targets. Exact model, revision, radio, memory topology, bootloader and jurisdiction-specific plan precede future support. Seeed LoRaWAN T1000-E cross-flash prohibited; Heltec R2/R8 carrier mismatch rejected; no RF enable based on band label alone. [Hardware sections](../docs/long-term-memory/research/hardware-section-ledger.md#section-registry).
-
-Do not retry a failed post-write readback in the same native mounted session; no claim of rollback or physical safe release. [Commit verification evidence](../docs/long-term-memory/reports/vfs-commit-verification-proof.md#validation)
-
-No input action from uncertain TCA8418 batch; no automatic reset, replay, guessed map, IRQ clear or rail write. Ordinary idle observation may restart on navigation/sleep; nonempty captured history invalidates on input revision change. [Keyboard FIFO proof](../docs/long-term-memory/reports/native-keyboard-fifo-proof.md#implemented-contracts)
+New hardware reports do not authorize alternative targets; the owner does. On 2026-12-30 they ordered the SenseCAP T1000-E **for Meshtastic**, over its UF2 drive ([design](../docs/long-term-memory/architecture/trackers.md#implemented-contract)). Exact model, revision, radio, memory topology, bootloader and jurisdiction-specific plan precede future support. The T1000-E for LoRaWAN stays excluded, and cross-flashing prohibited; Heltec R2/R8 carrier mismatch rejected; no RF enable based on band label alone. [Hardware sections](../docs/long-term-memory/research/hardware-section-ledger.md#section-registry).
 
 ## Hardware research-backed guidance
 
@@ -146,109 +104,13 @@ Reviewed sections without a curated-topic route; evidence and uncertainty remain
 - Section **R07-S027** (accepted constraint): Restore drafts/history only; never replay outgoing messages automatically. Requirement: Dedicated requirement extraction pending; see knowledge/disposition [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#102-hard-invariant-zero-automatic-retransmission-on-restore).
 - Section **R07-S036** (accepted development direction): Bound untrusted input before copy; local contact text is printable ASCII and fixed capacity. Distinguish ordinary comparisons of non-secret labels from constant-time cryptographic verification. Do not claim zeroization or target hardening. Requirement: Dedicated requirement extraction pending; see knowledge/disposition [Original section](../docs/long-term-memory/research/raw/Meshable%20OS%20Security%20Architecture.md#132-embedded-cc-secure-coding--static-analysis).
 
-Historical/retained evidence: [regional admission proof](../docs/long-term-memory/reports/regional-admission-proof.md#implemented-contracts).
-
-No overlapping predicted emissions, no refund after reservation, no reset of budget/uncertainty on profile change; reject expired/retrograde clock and stale access evidence. All values synthetic; no real RF authorization. [Current airtime-window proof](../docs/long-term-memory/reports/airtime-window-proof.md#implemented-contract).
-
-No writes on a changed two-slot snapshot, even when latest generation/CRC match or save is a no-op. After any save fails (including acquisition failure) require reload; native uncertainty inhibits both clients. [Current proof](../docs/long-term-memory/reports/two-slot-continuity-proof.md#implemented-contract).
-
-Countdown must remain logically serviced with screen off, Saver or offline; mute/zero volume suppress sound only. No implicit restart, timer recovery/replay, wall-clock alarm, wake hardware or safety alarm claim. Backward time or deadline overflow disables timer until reconstructed. [Countdown runtime proof](../docs/long-term-memory/reports/countdown-runtime-proof.md#implemented-contract).
-
-Failed adapter lifecycle may include autonomous TX; no start of another network before checked release, no automatic reset. Uncertain admission never downgraded to stale invalid. [Messaging lifecycle proof](../docs/long-term-memory/reports/messaging-lifecycle-proof.md#implemented-contract).
-
-Unknown or uncertain audio release must block further audio operations; no replay, auto-reset or power-gate inference. [Audio release proof](../docs/long-term-memory/reports/audio-release-proof.md#implemented-contract).
-
-No fabricated local timestamp, expiry, idle blanking or stale battery reading after missing/backward time; fault is sticky. Boot-relative local time is not an approved RF clock. Physical emission owner must independently validate its own time and fail closed on uncertainty. [Native clock proof](../docs/long-term-memory/reports/native-clock-proof.md#implemented-contract)
-
-Power sampling never authorizes charger or rails. Incomplete/old data hidden, timeout discards both staged outcomes, missing/rollback time inhibits reads. Physical owner must prevent device changes across capture. [Bounded power sampling proof](../docs/long-term-memory/reports/bounded-power-poll-proof.md#implemented-contract)
-
-Missing/backward completion time inhibits local power reads; a late result is discarded, not cancelled. No physical timing or ownership inference. [Power completion proof](../docs/long-term-memory/reports/power-completion-proof.md#implemented-contract)
-
-Never act on partial, diagonal or cross-revision rotary input. Only a verified phase/orientation may attach; invalid phase/lost input requires verified recovery and fresh attach. Rotation never wakes or confirms. [Rotary quadrature proof](../docs/long-term-memory/reports/rotary-quadrature-proof.md#implemented-contract)
-
-Require verified all-released attachment and reviewed sampling timing; reject legacy button bypass after raw attach. Lost/uncertain sampling invalidates input, no automatic recovery. [Rotary pushbutton debounce proof](../docs/long-term-memory/reports/button-debounce-proof.md#implemented-contract)
-
-Raw rotary capture requires verified phase/orientation, nonzero maximum gap and trusted monotonic timestamps; missing/backward/late observations quarantine both decoders. [Rotary continuity proof](../docs/long-term-memory/reports/rotary-continuity-proof.md#implemented-contract)
-
 ## Returned research strategies
 
 - **N02-Q03** (N02-S033, lines 302–306; reviewed direction / candidate, not target proof): Additional boards are research-only; no SD-less silent flash fallback and no lowest-common-denominator flagship design. Explicit capability and unsupported-state descriptors before second board. Acceptance: Descriptor tests reject unsupported storage and unknown radio; flagship capability regression. [Original section](../docs/research-reports/Meshable%20OS%20Product%20Roadmap%20Research.md#multi-platform-hardware-benchmark-and-capability-tiers).
 - **N03-Q02** (N03-S020, lines 157–166; reviewed direction / candidate, not target proof): Retain default-deny synthetic admission; all future user/ACK/relay/timer emissions share one immutable frame and epoch/time/airtime gate. Local countdown time is not RF permission. Acceptance: Call-graph and negative tests for every emission kind, stale epoch, unknown clock, uncertain TX and reboot debt. [Original section](../docs/research-reports/MeshCore%2C%20Meshtastic%2C%20Radio%20Policy.md#default-deny-per-emission-admission-integration).
-- **N04-Q03** (N04-S011, lines 175–180; reviewed direction / candidate, not target proof): BQ25896 reset/watchdog high current risk and unverified CE/ILIM/TS wiring are blocking; software read-only inspection cannot prove preboot charging safety. Acceptance: G1 schematic and separately authorized controlled charger tests across reset/USB/watchdog; no register writes now. [Original section](../docs/research-reports/Meshable%20OS%20Build%20and%20Portability.md#power-management-bq25896-safety-hazards-and-power-states).
+- **N04-Q03** (N04-S011, lines 175–180; reviewed direction / candidate, not target proof): BQ25896 reset/watchdog high current risk and unverified CE/ILIM/TS wiring are blocking; software read-only inspection cannot prove preboot charging safety. Acceptance: G1 schematic and separately authorized controlled charger tests across reset/USB/watchdog; Now: the charge policy is written and checked every 250 ms; what the charger does before the program starts is not measured. [Original section](../docs/research-reports/Meshable%20OS%20Build%20and%20Portability.md#power-management-bq25896-safety-hazards-and-power-states).
 - **N05-Q02** (N05-S012, lines 104–117; reviewed direction / candidate, not target proof): Active screen-off and Saver must preserve RX, protocol timers and sounds; no active deep sleep or implicit mute. PM locks, pin isolation and wake continuity must be verified before rail/sleep changes. Acceptance: Model all transition/fault paths; physical current and RX continuity only after G1 and separate authorization. [Original section](../docs/research-reports/Meshable%20OS%20Low-Power%20Runtime.md#state-to-hardware-matrix-and-safe-transition-guards).
 - **N06-Q01** (N06-S021, lines 180–195; reviewed direction / candidate, not target proof): Normal mount must never auto-format; generic I/O, corrupt records and FR_NO_FILESYSTEM alone are not positive classification. Same-card verification and offline exclusive maintenance remain required. Acceptance: Injected mount errors produce zero format/writes; explicit warning/cancel and card swap negative cases. [Original section](../docs/research-reports/SD-First%20Storage%20Security%20Architecture.md#crash-consistency-and-gated-maintenance-state-transition-matrix).
-
-Canonical non-secret fixed text does not imply erasure of credentials or other copies; preserve checked bounds and malformed-adapter fault handling. [Fixed-text tail proof](../docs/long-term-memory/reports/fixed-text-tail-proof.md#implemented-contract)
-
-A defensive empty view does not mean corrupt raw metadata is a valid empty value. Received adapter text requires valid_nonempty before publication. Do not infer cryptographic or RF safety. [Fixed-text view proof](../docs/long-term-memory/reports/fixed-text-view-proof.md#implemented-contract)
-
-Check workspace field bounds before access; malformed optional draft raw lengths are not valid empties. Reject encode failure before journal replacement/no-op success; never infer formatting authority. [Workspace field boundary proof](../docs/long-term-memory/reports/workspace-field-boundary-proof.md#implemented-contract)
-
-Reject workspace semantic invalidity before dispatch; preserve same peer on different networks and optional empty draft fields. No auto-format or replay. [Workspace encode parity proof](../docs/long-term-memory/reports/workspace-encode-parity-proof.md#implemented-contract)
-
-Unknown port read states must fail closed as uncertainty, never authorize salvage, formatting, or implicit replacement. Known invalid record and unavailable reads remain distinct. [Slot-state uncertainty proof](../docs/long-term-memory/reports/slot-state-uncertainty-proof.md#implemented-contract)
-
-Local RAM removal is not disk erasure, RF retraction or authenticated identity deletion. Review must bind the live revision and default to Cancel. A save request must match exact ID/revision and be current before dispatch; a matching completion clears dirty state only when the live revision remains exact. No new physical authority. [Workspace lifecycle milestone](../docs/long-term-memory/reports/workspace-lifecycle-proof.md#implemented-contract)
-
-Network transitions through logical UI require Cancel-first review and a current lifecycle revision. Uncertain release permits only explicit reviewed Offline/Recover, never a start. Existing active service continues while reviewing; queues remain network-qualified, may submit on later active-network ticks under prior admission. No automatic bridging/replay or inferred delivery. [Network controls milestone](../docs/long-term-memory/reports/network-controls-proof.md#implemented-contract).
-
-Linux owner loss or unsafe slot entries inhibit both stores; no automatic reattach, fallback, formatting or repair. Cooperative private directory only, not hostile path-race protection or physical durability. [Mounted host persistence workflow](../docs/long-term-memory/reports/mounted-directory-workflow-proof.md#implemented-contract)
-
-Public fixtures are diagnostic, not production identity. Exact typed network/label required; legacy reserved names remain unverified and nonreplyable. CRC is not authentication; old readers may recover stale v1. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Intact current-size unknown schema with recognizable magic, generation and outer CRC is unsupported, not corrupt/absent; no salvage publication or write. Unknown-size or corrupt records not guaranteed classifiable. Old readers still unsafe to downgrade. No auto format, repair or retry. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-Task handoff is not I/O cancellation or new authority. Only exact ticket may claim an authorized slot; no real FAT ownership, hardware deadline or automatic recovery. Unknown schema guard preserved. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-Revalidation only compares a previously accepted clean exact pair under the same continuous owner and checked release. Changed/unsupported/invalid/uncertain records block. No stale candidate adoption, implicit writes, physical reattach, repair, anti-rollback or clearance of uncertainty. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-Public-fixture offline FAT candidate only, no formatting/trim/remount, no actual private state, no new physical action authority. No write outside validated BPB extent. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-No native sector writes during mount, scan, readback, revalidation or close; explicit one-shot replacement only, still public offline fixture authority. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
-
-Inbox removal requires explicit review of exact local ID with Keep default; read/unread and filter are RAM-only, no secure erase, no network read receipt or auto-eviction. Screen-off/input fault cancels review; valid RX still independent. [Inbox triage and reviewed local removal](../docs/long-term-memory/reports/inbox-triage-review-proof.md#implemented-contract).
-
-Paused draft retains original network and blocks new composer, reply and saved-draft/SD workspace; resume requires new send review, discard is explicit and never removes saved copies. [Draft continuity](../docs/long-term-memory/reports/draft-continuity-proof.md#implemented-contract).
-
-Historical/retained evidence: [Source-preview check-in and checked LR1121 status/error inspection](../docs/long-term-memory/reports/source-checkin-radio-status-proof.md#implemented-contract).
-
-Historical/retained evidence: [proof](../docs/long-term-memory/reports/radio-retirement-dispatch-proof.md#implemented-contract).
-
-Historical/retained evidence: [proof](../docs/long-term-memory/reports/prepared-radio-continuity-proof.md#implemented-contract).
-
-Historical/retained evidence: [prepared display continuity and staged Git quality gate](../docs/long-term-memory/reports/quality-checkin-proof.md#implemented-contract).
-
-Historical/retained evidence: [prepared observation continuity](../docs/long-term-memory/reports/prepared-i2c-observations-proof.md#implemented-contract).
-
-Historical/retained evidence: [bounded outgoing result metadata and flagship vision](../docs/long-term-memory/reports/local-tx-results-proof.md#implemented-contract).
-
-Historical/retained evidence: [queue hold and reviewed resumption](../docs/long-term-memory/reports/queue-hold-proof.md#implemented-contract).
-
-Historical/retained evidence: [Reception health and alert lifecycle](../docs/long-term-memory/reports/reception-health-proof.md#implemented-contract).
-
-Historical/retained evidence: [Checked workspace reload](../docs/long-term-memory/reports/workspace-reload-proof.md#implemented-contract).
-
-Historical/retained evidence: [Reviewed settings reload](../docs/long-term-memory/reports/settings-reload-review-proof.md#implemented-contract).
-
-Historical/retained evidence: [Selective history management](../docs/long-term-memory/reports/selective-history-proof.md#implemented-contract).
-
-Historical/retained evidence: [Prepared SD and shared I2C continuity](../docs/long-term-memory/reports/prepared-sd-i2c-continuity-proof.md#implemented-contract).
-
-Historical/retained evidence: [Shared SPI clock and custody](../docs/long-term-memory/reports/shared-spi-clock-custody-proof.md#implemented-contract).
-
-Historical/retained evidence: [TX grant continuity](../docs/long-term-memory/reports/tx-grant-continuity-proof.md#implemented-contract).
-
-Historical/retained evidence: [Storage task return](../docs/long-term-memory/reports/storage-task-return-proof.md#implemented-contract).
-
-Historical/retained evidence: [Native storage dispatch](../docs/long-term-memory/reports/native-storage-dispatch-proof.md#implemented-contract).
-
-Historical/retained evidence: [Executor media publication](../docs/long-term-memory/reports/executor-media-publication-proof.md#implemented-contract).
-
-Historical/retained evidence: [Idle storage custody](../docs/long-term-memory/reports/idle-storage-custody-proof.md#implemented-contract).
-
-Historical/retained evidence: [Adapter report correlation](../docs/long-term-memory/reports/adapter-report-correlation-proof.md#implemented-contract).
-
-Persistent checkpoint is a cooperative host-only fixture, not a production trust anchor: rollback of both stores or host compromise defeats it; physical independence, power-loss behavior, key custody and target acceptance remain unverified. See [architecture](architecture.uai) and [checkpoint proof](../docs/long-term-memory/reports/persistent-checkpoint-proof.md#implemented-contract).
 
 ## Returned research safety qualifications
 
@@ -265,7 +127,7 @@ Routes from the [UI/UX research intake](../docs/long-term-memory/research/ui-res
 - **U03-WAKE** (accepted-direction): Existing rule, corroborated: while the screen is off, the first key, wheel or trackball event only wakes the display and is consumed; it never acts on the hidden screen (Pager wake handling, T-Deck Plus "waking input is not acted on"). Keep this through any overhaul (N01-Q03). [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#quantitative-interaction-latency-menu-breadth-and-numeric-entry).
 - **U03-ISR** (accepted-direction): Existing practice, corroborated: interrupt handlers only latch counts or flags (T-Deck Plus trackball pulse counters), Bluetooth host calls are marshalled through a queue onto the host task, and screens are drawn only by the main UI loop. New display, input or animation work keeps this boundary. [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#clean-separation-of-firmware-state-and-presentation).
 - **U03-SAMPLING** (accepted-direction): Existing design, corroborated: the Pager paints one small strip per loop pass and samples the wheel between strips, so input stays inside its 100 ms gap guard even during a full repaint (computed about 122 ms at 20 MHz). Any new renderer or font must keep input sampling independent of paint time (the style rule on encoder capture). [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#three-layer-semantic-input-pipeline).
-- **U03-PHYSICAL** (accepted-direction): Every essential task stays reachable with physical keys, wheel and trackball alone. If T-Deck Plus touch is ever enabled it stays optional: touching hides the focus ring, the next physical input restores it at the last focused item, and selection state is never lost. [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#hybrid-touch-and-physical-control-coexistence).
+- **U03-PHYSICAL** (accepted-direction): Every essential task stays reachable with physical keys, wheel and trackball alone. Touch on the T-Deck Plus (since v236, two-step) stays optional: touching hides the focus ring, the next physical input restores it at the last focused item, and selection state is never lost. [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#hybrid-touch-and-physical-control-coexistence).
 - **U01-FLICKER** (open): Any backlight dimming must avoid visible flicker: if driven by PWM, use at least about 3 kHz at full modulation (the report's reading of IEEE 1789). The Pager's AW9364 is set by pulse-counted steps and its output modulation is not established; the T-Deck Plus backlight is only on or off. Measure with a photodiode before claiming flicker-free dimming. [Original section](../docs/long-term-memory/research/raw-ui/Small_Embedded_Screen_Best_Practices.md#backlight-dimming-and-ieee-1789-2015-flicker-safety).
 - **U03-I18N** (proposal): Displayed text is ASCII today. Before any translation: no text inside images, 40–50 % spare width on short labels, pseudo-localization (+40–100 % length) and glyph-coverage checks in host tests, and regional font packs sized to flash. [Original section](../docs/long-term-memory/research/raw-ui/Small_Display_Firmware_UI_UX.md#localization-i18nl10n-under-tight-pixel-and-flash-budgets).
 

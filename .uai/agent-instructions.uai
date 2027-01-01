@@ -4,47 +4,17 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [decisions](decisions.uai), [file-handoff](file-handoff.uai), [next-actions](next-actions.uai), [operations](operations.uai), [report-synthesis](report-synthesis.uai), [startup-packet](startup-packet.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Use [AGENTS.md](../AGENTS.md) and the startup order as authority. Inspect code and tests before edits; never assume that something proposed in an earlier conversation exists. Record facts separately from proposals and gaps. Run the tests, then update the records and the next prompt ([procedure](operations.uai#release-procedure)). See [constraints](constraints.uai).
+[AGENTS.md](../AGENTS.md) has the authority, the owner's rules for every round and the rules of the public repository. This record says how to work under them and repeats none of them.
 
-Treat the owner-directed [Totem](totem.uai) as the product compass. Do not trade away Pager functionality for hypothetical hardware portability. [flagship capability strategy](../docs/long-term-memory/decisions/flagship-capabilities.md#product-principle).
-
-Owner requests substantial integrated increments: combine related implementation, integration and verification in a single handoff. Keep reversible slices internally; do not stop at cosmetic documentation or one isolated prototype when useful related work is possible. Owner reiterates: always deliver a new version-identified complete flat ZIP and identical complete next recursive prompt with every continuation, both as standalone files and full prompt in final response; include full evidence under docs and typed compact memory. A round that changes only memory keeps the version. No simulated success for blocked gates.
-
-Treat display blanking and energy profile as separate from messaging and notification sounds; preserve active network and easy reversal, verify physical ENG acceptance before claims. [Physical energy acceptance ENG-01–06](../docs/long-term-memory/architecture/energy-saver.md#physical-integration-and-acceptance)
-
-Refresh active records rather than append dated status paragraphs; correct superseded facts and document provenance in durable reports.
-
-Preserve and maintain [distributed report coverage](../docs/long-term-memory/research/distributed-research-map.md#maintenance-contract) every round, checking actual code before changing dispositions. Do not drop a topic just to shorten memory or satisfy verifier.
-
-Mandatory [Owner continuity protocol](../docs/long-term-memory/research/owner-continuity-protocol.md#1-mandatory-startup-and-authority): inspect original spans and linked specs before subsystem changes, update section and curated topic dispositions from evidence, record blocked/unreadable content. Full copyable next prompt in final response is mandatory alongside both identical copies, even when blocked.
-
-For hardware work follow the focused hardware routes to the owning typed guidance and read the original span. [Hardware routes](../docs/long-term-memory/research/distributed-research-map.md#focused-hardware-memory-routes).
-
-Automated testing is mandatory: new work includes tests and full regression, distinct evidence for skipped/failed host, embedded and hardware stages. [Automated verification proof](../docs/long-term-memory/reports/automated-verification-proof.md#implemented-contract).
-
-Version policy: [memory maintenance](memory-maintenance.uai) and [AGENTS.md](../AGENTS.md#owner-rules-for-every-round).
-
-Owner reiterated larger rounds. Plan multiple dependent deliverables across relevant layers, complete end-to-end workflows and another feasible connected slice before packaging. Reserve final regression and evidence capacity. No token/line-count quota, no weakened gates or speculative hardware work. [Public fixture vault milestone](../docs/long-term-memory/reports/public-fixture-vault-workflow-proof.md#implemented-contract).
-
-## Invention and recursive engineering
-Owner-approved methodological guidance: [Invention and recursive engineering](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice). Work backward from an end-to-end product outcome, compare genuinely different approaches, question inherited implementation assumptions, and seek a reusable mechanism when repeated work can be collapsed. Complete dependent functional slices, not just the first acceptable fix. Preserve safety and final verification.
-
-Apply invention method through reusable common boundaries and connected workflows; target remaining native blockers rather than repeating detached fixture work. [Typed ingress provenance milestone](../docs/long-term-memory/reports/typed-ingress-provenance-proof.md#implemented-contract).
-
-Owner creative method: common request/dispatch/completion mechanism serves both settings/workspace and actual host task handoff; use common ownership instead of adding redundant queues or isolated fixtures. Product blocker (real native owner) remains. [Storage worker and schema compatibility milestone](../docs/long-term-memory/reports/storage-worker-and-schema-proof.md#implemented-contract).
-
-Continue the creative methodology by connecting native task and media ownership to this working host workflow; compare alternatives, measure blocker removal, retain complete regression and exact failures. [Ticketed storage task handoff](../docs/long-term-memory/reports/storage-task-handoff-proof.md#implemented-contract).
-
-Use existing owner and worker to extend product workflows. Preserve both accepted-baseline and stale read tests, do not claim physical recovery or add automatic repair; apply owner creative methodology to move actual critical dependencies. [Exact baseline revalidation](../docs/long-term-memory/reports/storage-baseline-revalidation-proof.md#implemented-contract).
-
-Reuse guarded native prepared SD and existing ticketed journal architecture; next actual SDK/physical custody dependency, not more fixture-only work. Explicit public fixture authority never extends to real private storage. [Native mounted FAT owner candidate](../docs/long-term-memory/reports/native-mounted-fat-owner-proof.md#implemented-contract).
-
-Preserve read-only claim and one-shot replacement scope, exact record checks and shared inhibition; do not add independent FAT driver. [Native journal write-window and non-truncating replacement](../docs/long-term-memory/reports/native-journal-write-window-proof.md#implemented-contract).
+- **Look first.** Read the code and run its tests before changing anything; never assume that something proposed earlier exists. Keep facts, proposals and gaps apart.
+- **The product compass is the [Totem](totem.uai).** No function of the Pager is given up for hardware that others might use one day ([strategy](../docs/long-term-memory/decisions/flagship-capabilities.md#product-principle)). Screen off and Energy Saver never stop messages or their sounds.
+- **One round is one large connected piece**, from the core to the screen, the website and the manual, with tests of each layer. Take the next useful piece when one is blocked, and say why. Keep small reversible steps inside the round, and keep time for the whole checks. No target for lines or number of tests.
+- **Work backward from what a person wants to do.** Compare ways that really differ, question what was taken over, and look for one shared mechanism where work repeats ([method](../docs/long-term-memory/research/invention-and-recursive-engineering.md#operating-practice)). No further fixtures that only run on a computer.
+- **Tests belong to the work.** Every new part has some; what did not run is named, and a pass on a computer is never called a result of a device ([test plan](test-plan.uai)).
+- **Hardware and protocols:** read the original section of the report first ([routes](../docs/long-term-memory/research/distributed-research-map.md#focused-hardware-memory-routes)), then the vendor's or the project's own source. A report is a claim.
+- **The website changes with every round**: devices, what is mature, setup, recovery, safety, the manual, terms and privacy when they are touched. It says for each part whether it was seen on a device or only tested on a computer.
+- **After the round** refresh the records instead of adding paragraphs ([rules](memory-maintenance.uai#keeping-memory-and-handoff-in-step)), keep the [routes of the reports](../docs/long-term-memory/research/distributed-research-map.md#maintenance-contract) and follow the [release procedure](operations.uai#release-procedure).
 
 ## Owner-directed public website and repository policy
 
-The intentional public repository is https://github.com/MichaelKappel/Meshable.org, with one canonical project root and `backend/` as the website application. Public collaboration includes reviewed shareable memory and reports. Exclude credentials, private data and material lacking redistribution authority. Owner deploys separately; no automatic hosting changes or publication.
-
-Every firmware continuation must review and update the public website as part of the same milestone: user manual and examples, supported devices, feature maturity, setup, recovery, safety/disclaimers, terms/privacy when affected, contributor invitation and changelog. Document host-only versus native/physical/release support accurately. Keep the canonical website in `backend/`; load it with the canonical root entry point, never duplicate website source. Use the canonical CMake project version for firmware, portal, documentation, status API and all package names; reject mismatches even when only one component changes. Run portal and export parity tests before every handoff. Keep the experimental status visible and the installer locked until approved evidence. Review legal drafts and actual hosting data practices with the owner before deployment. Use the single-root repository layout; the local canonical packaging tool now exports the single-root tree; review and test the actual diff before public integration.
-
-Owner direction for the root-layout restructuring (2026-12-07): one public GitHub repository rooted directly at the project, with canonical website in `backend/`, `.uai/` at root, and shareable project memory, research reports and sanitized evidence included for human and agent pickup. No redundant `Meshable/` or `Meshable-Web/` wrapper in the Git working tree. Separate website-only exports are superseded by the owner unified-root policy. This supersedes earlier private-repository and two-root GitHub import directions for the working tree; older evidence and legacy selected-source review format are historical/compatibility context, not authorization to recreate duplicate tracked trees. Exclude account-specific deployment records, credentials, private manuscripts, restricted third-party material, local state, SDK/build output and sensitive logs. Owner direction is not third-party rights clearance, automatic publication or live hosting permission. Review the public candidate and rights before pushing; no native/physical gate changes. The single-root public policy remains in force as software revisions advance.
+One public repository, https://github.com/MichaelKappel/Meshable.org, with the project root as its root (owner, 2026-12-07) and `backend/` as the only copy of the website. What may be in it and what not: [public project](../AGENTS.md#public-project). The owner checks in and deploys; that is no clearance of third-party rights.

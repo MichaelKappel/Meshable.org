@@ -43,17 +43,13 @@ struct Address {
     }
 };
 
-enum class Model : std::uint8_t { unknown = 0, pager = 1, tdeck_plus = 2 };
+enum class Model : std::uint8_t { unknown = 0, pager = 1, tdeck_plus = 2, t1000e = 3 };
 inline const char* model_name(Model m) noexcept {
-    switch (m) {
-        case Model::pager:
-            return "T-LoRa Pager";
-        case Model::tdeck_plus:
-            return "T-Deck Plus";
-        case Model::unknown:
-            break;
-    }
-    return "Meshable device";
+    // The last one is a tracker without a screen (v0.1.264).
+    constexpr const char* names[] = {"Meshable device", "T-LoRa Pager", "T-Deck Plus",
+                                     "SenseCAP T1000-E"};
+    const auto at = static_cast<std::size_t>(m);
+    return names[at < std::size(names) ? at : 0];
 }
 
 // 0.1.N. A card has one byte for each part, and versions before 0.1.256 show
@@ -207,7 +203,8 @@ inline std::optional<Card> decode_card(const std::uint8_t* data, std::size_t siz
     const auto* name = r.take(len);
     if (!name || !printable(name, len) || is_zero(card.id)) return std::nullopt;
     card.firmware.read(second, third);
-    card.model = model == 1 || model == 2 ? static_cast<Model>(model) : Model::unknown;
+    card.model = model <= static_cast<std::uint8_t>(Model::t1000e) ? static_cast<Model>(model)
+                                                                   : Model::unknown;
     std::memcpy(card.name.chars.data(), name, len);
     if (!detail::get_settings(r, card.settings, &card.node, &card.meshcore_key))
         return std::nullopt;

@@ -21,7 +21,13 @@ class WayPage : private Choosing<WayView> {
 public:
     using Way = places::Way;
     using Keeper = places::WayKeeper;
-    enum class After : std::uint8_t { stay, leave, map };
+    enum class After : std::uint8_t {
+        stay,
+        leave,
+        map,
+        share,  // tell a contact where it goes (v0.1.263)
+        give    // its file, to somebody nearby
+    };
 
     void open() noexcept { to(Page::main); }
     // Every loop while the page is open.
@@ -57,6 +63,10 @@ public:
                 break;
             case Do::map:
                 return After::map;
+            case Do::share:
+                return After::share;
+            case Do::give:
+                return After::give;
             case Do::stop:
                 way.stop();
                 to(Page::main);
@@ -171,6 +181,8 @@ private:
         back,
         forth,
         map,
+        share,
+        give,
         stop,
         on,
         older,
@@ -207,6 +219,7 @@ private:
             case State::recording:
                 if (two) rows.add(Do::back);
                 rows.add(Do::map);
+                rows.add(Do::share);
                 rows.add(Do::stop);
                 break;
             case State::following:
@@ -223,6 +236,8 @@ private:
                     rows.add(Do::forth);
                 }
                 rows.add(Do::map);
+                if (two) rows.add(Do::share);
+                if (ways.file().bytes) rows.add(Do::give);
                 rows.add(Do::on);
                 rows.add(Do::start);
                 if (card) rows.add(Do::older);
@@ -240,8 +255,9 @@ private:
         char far[16];
         title(p, ui::ic::steps,
               state == State::following && !g.arrived
-                  ? way.forth() ? "Along my route" : "The way back"
-                  : "My route");
+                  ? way.forth() ? way.copy() ? "Along the route" : "Along my route" : "The way back"
+              : way.copy() ? "A route"
+                           : "My route");
         if (ways.opening()) {
             p.add(Role::muted, "Reading the card...");
             return;
@@ -362,6 +378,10 @@ private:
                 return menu(p, focus, ui::mint, ui::ic::chevron, "Take me to its end");
             case Do::map:
                 return menu(p, focus, ui::sky, ui::ic::map, "Show it on the map");
+            case Do::share:
+                return menu(p, focus, ui::amber, ui::ic::send, "Share it with someone");
+            case Do::give:
+                return menu(p, focus, ui::amber, ui::ic::link, "Give its file to someone near");
             case Do::stop:
                 return menu(
                     p, focus, ui::coral, ui::ic::cross,

@@ -9,6 +9,7 @@ struct spi_transaction_t {
     std::size_t length{}, rxlength{};
     const void* tx_buffer{};
     void* rx_buffer{};
+    std::uint32_t override_freq_hz{};
 };
 struct FakeSpiDevice {
     spi_transaction_t* pending{};

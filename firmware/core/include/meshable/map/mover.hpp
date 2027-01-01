@@ -22,12 +22,14 @@ namespace meshable::map {
 // The network lives for minutes, and so does its key.
 struct Invite {
     static constexpr std::size_t size_max = 11;
-    static constexpr const char *words = "Map to get: ", *wifi = ". Wi-Fi ", *key_is = ", key ",
+    static constexpr const char *words = "Map to get: ", *route_words = "Route to get: ",
+                                *wifi = ". Wi-Fi ", *key_is = ", key ",
                                 *bluetooth_words = ". Over Bluetooth";
     static constexpr std::size_t line_max =
-        12 + title_max + 2 + size_max + 8 + Net::name_max + 6 + Net::key_max + 1;
-    Title name{};
+        14 + title_max + 2 + size_max + 8 + Net::name_max + 6 + Net::key_max + 1;
+    Title name{};  // a route's with its ending, which the line leaves out
     char size[size_max + 1]{};
+    bool route() const noexcept { return is_route(name.data()); }
     bool bluetooth{};
     char network[Net::name_max + 1]{};
     char key[Net::key_max + 1]{};
@@ -45,18 +47,22 @@ inline void size_words(std::uint64_t bytes, char* out, std::size_t room) noexcep
                             static_cast<unsigned>((bytes + (1u << 19)) >> 20) % 100000);
 }
 inline void write_invite(const Invite& i, char* out, std::size_t room) noexcept {
+    const char* words = i.route() ? Invite::route_words : Invite::words;
+    const auto n =
+        static_cast<int>(std::strlen(i.name.data()) - (i.route() ? std::strlen(ways_end) : 0));
     if (i.bluetooth)
-        (void)std::snprintf(out, room, "%s%s, %s%s", Invite::words, i.name.data(), i.size,
+        (void)std::snprintf(out, room, "%s%.*s, %s%s", words, n, i.name.data(), i.size,
                             Invite::bluetooth_words);
     else
-        (void)std::snprintf(out, room, "%s%s, %s%s%s%s%s", Invite::words, i.name.data(), i.size,
+        (void)std::snprintf(out, room, "%s%.*s, %s%s%s%s%s", words, n, i.name.data(), i.size,
                             Invite::wifi, i.network, Invite::key_is, i.key);
 }
 // False: other words. What comes out is harmless, whoever wrote the line.
 inline bool read_invite(const char* line, Invite& out) noexcept {
-    const auto n = std::strlen(Invite::words);
-    if (std::strncmp(line, Invite::words, n) != 0) return false;
-    line += n;
+    const auto n = std::strlen(Invite::words), r = std::strlen(Invite::route_words);
+    const bool route = std::strncmp(line, Invite::route_words, r) == 0;
+    if (!route && std::strncmp(line, Invite::words, n) != 0) return false;
+    line += route ? r : n;
     Invite i{};
     const auto take = [](const char* from, const char* to, char* into, std::size_t room) noexcept {
         const auto len = static_cast<std::size_t>(to - from);
@@ -79,7 +85,7 @@ inline bool read_invite(const char* line, Invite& out) noexcept {
     if (!comma || !take(line, comma, name, sizeof name) ||
         !take(comma + 2, rest, i.size, sizeof i.size))
         return false;
-    i.name = harmless(name);
+    i.name = route ? route_title(name) : harmless(name);
     if (!i.bluetooth) {
         rest += std::strlen(Invite::wifi);
         const char* key = std::strstr(rest, Invite::key_is);
@@ -163,6 +169,7 @@ public:
         not_there,
         key,
         address,
+        weak,
         lost,
         refused,
         nothing,  // the other device has no map, or not that one
@@ -456,6 +463,8 @@ private:
                 return Why::key;
             case Net::Fault::no_address:
                 return Why::address;
+            case Net::Fault::weak:
+                return Why::weak;
             default:
                 return Why::lost;
         }

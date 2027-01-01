@@ -10,6 +10,13 @@ class InstallerTests(unittest.TestCase):
         self.portal = test_http.PortalTests()
         self.portal.setUp()
 
+    def test_the_tracker_page_may_ask_its_tracker(self):
+        # Its check over the cable (v0.1.265); the other pages stay without USB.
+        _, headers, body = self.portal.request('/tracker')
+        self.assertIn('serial=(self)', headers['Permissions-Policy'])
+        self.assertIn(b'tracker-check.js', body)
+        self.assertIn('serial=()', self.portal.request('/files')[1]['Permissions-Policy'])
+
     def test_fluid_workspace_is_scoped_to_installer(self):
         for query in ('', 'device=deck'):
             page = self.portal.request('/install',query=query)[2]

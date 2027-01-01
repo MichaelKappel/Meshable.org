@@ -33,6 +33,7 @@ public:
     }
     const RestartTrail::Report& report() const noexcept { return report_; }
     const Trial& trial() const noexcept { return update_.trial(); }
+    void keep_version() noexcept { update_.keep(); }
     void step(bool visible) noexcept {
         const auto now = static_cast<std::uint64_t>(esp_timer_get_time()) / 1000;
         startup_.step(visible, now);

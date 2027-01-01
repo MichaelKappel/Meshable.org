@@ -7,6 +7,7 @@
 #include "kept_card.hpp"
 #include "mesh_air.hpp"
 #include "meshable/mesh/meshcore_node.hpp"
+#include "meshable/place/path_note.hpp"
 #include <memory>
 #include <optional>
 #include <string>
@@ -441,6 +442,42 @@ void removed_elsewhere() {
     CHECK(!p.card.holds("from nobody"));
 }
 
+// A version from before v263 took the pieces of a path for messages and kept them
+// (owner's photo of 2026-12-31). The words around them stay.
+void pieces_of_a_path() {
+    meshable::places::PathWriter w(5, 0, false);
+    CHECK(w.add({{40000000, -90000000}, 1798000000}) && w.add({{40001000, -90001000}, 1798000060}));
+    const char* piece = w.line();
+    Pair p;
+    p.say(p.b, "one");
+    const auto peer = p.a.app->state().book.at(0)->card.id;
+    const auto me = p.a.app->state().id;
+    p.a.slot->remove();
+    p.run(3);
+    {
+        CardSlot old{p.b.own};
+        old.insert(p.card);
+        old.ids.switch_identity();
+        auto log = std::make_unique<Chat>();
+        REQUIRE(old.ids.load_chats(me, *log, 0));
+        (void)log->receive(peer, frame(77, piece), 1);
+        (void)log->receive(peer, frame(78, "My path: by the river"), 2);
+        old.ids.keep_chats(me, *log, false);
+        old.step();
+    }
+    CHECK(p.card.holds("My path: A"));
+    p.a.slot->insert(p.card);
+    p.run(5);
+    CHECK(p.a.log() == Log({"one", "My path: by the river"}));
+    p.a.boot();
+    p.run(3);
+    CHECK(p.a.log().size() == 2);
+    // One that comes now is no message either, on a device without places too.
+    p.say(p.b, "two");
+    const auto before = p.a.log().size();
+    CHECK(before == 3);
+}
+
 // Starting over with a card whose record cannot be read takes the messages too.
 void starting_over() {
     Pair p;
@@ -667,6 +704,7 @@ int main() {
     swapped_cards();
     deleted_is_deleted();
     removed_elsewhere();
+    pieces_of_a_path();
     starting_over();
     channels();
     other_channel();

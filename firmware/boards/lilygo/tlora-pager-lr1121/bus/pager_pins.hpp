@@ -6,7 +6,7 @@ namespace meshable::pager_board {
 inline constexpr int sda = 3, scl = 2, spi_miso = 33, spi_mosi = 34, spi_sck = 35;
 inline constexpr int sd_cs = 21, radio_cs = 36, display_cs = 38, nfc_cs = 39;
 inline constexpr int radio_irq = 14, radio_reset = 47, radio_busy = 48;
-inline constexpr int keyboard_irq = 6, encoder_a = 40, encoder_b = 41, encoder_push = 7;
+inline constexpr int keyboard_irq = 6, encoder_a = 40, encoder_b = 41, encoder_push = 7, boot = 0;
 inline constexpr int display_dc = 37, display_bl = 42, display_reset = -1;
 inline constexpr int keyboard_bl = 46, gnss_tx = 12, gnss_rx = 4, gnss_pps = 13;
 inline constexpr int i2s_mclk = 10, i2s_sck = 11, i2s_ws = 18, i2s_out = 45, i2s_in = 17;

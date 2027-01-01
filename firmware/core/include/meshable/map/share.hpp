@@ -175,7 +175,11 @@ public:
 private:
     static constexpr unsigned rounds = 8, wait_ms = 20;
     // Small enough to come from the memory that a card can be read into directly.
-    static constexpr std::size_t piece = 12 * 1024;
+    // A tracker gives one route at a time and has no outer memory (v0.1.264).
+    static constexpr bool small = Lanes::most == 1;
+    static constexpr std::size_t piece = (small ? 2 : 12) * 1024, out_room = small ? 1024 : 3584,
+                                 answer_room = small ? 512 : 8 * 1024,
+                                 text_room = small ? 512 : 3200;
     static constexpr std::uint64_t head_ms = 8000;  // a visitor who says nothing
 
     struct Wish {
@@ -195,16 +199,17 @@ private:
         Item what{};  // as it was when it was asked for
         std::uint32_t pos{}, end{};
         char in[1024];
-        char out[3584];
+        char out[out_room];
     };
     // From the outer memory of a device: it is large, and few bytes of it are
     // touched often.
     struct Work {
         std::array<Talk, Lanes::most> talks{};
-        char answer[8 * 1024]{};  // what the other device says before a map
-        char text[3200]{};        // the list of maps, being written
+        char answer[answer_room]{};  // what the other device says before a map
+        char text[text_room]{};      // the list of maps, being written
         std::size_t answer_size{};
     };
+    static_assert(!small || sizeof(Work) + 2 * piece <= 8 * 1024);
 
     void wish(Role role, const Source& from, const Offer& what) noexcept {
         wish_ = {role, from, false, what};
@@ -395,7 +400,7 @@ private:
         if (*rest == ' ') return true;
         if (*rest++ != '/') return false;
         if (char* blank = std::strchr(rest, ' ')) *blank = 0;
-        const bool same = same_words(harmless(rest, true).data(), title_of(m.path).data());
+        const bool same = same_words(name_for(rest, true).data(), title_of(m).data());
         rest[std::strlen(rest)] = ' ';  // the lines after it are read next
         return same;
     }
@@ -407,7 +412,7 @@ private:
             char line[80];
             (void)std::snprintf(line, sizeof line, "%u %lu %s\n", static_cast<unsigned>(i),
                                 static_cast<unsigned long>(maps_.at[i].bytes),
-                                title_of(maps_.at[i].path).data());
+                                title_of(maps_.at[i]).data());
             n = put(text, sizeof text, n, line);
         }
         say(t, "200 OK", text);
@@ -422,7 +427,7 @@ private:
             // The name holds no sign that means something here (harmless).
             (void)std::snprintf(
                 line, sizeof line, "%s{\"name\":\"%s\",\"bytes\":%lu,\"zoom\":[%u,%u]}",
-                i ? "," : "", title_of(m.path).data(), static_cast<unsigned long>(m.bytes),
+                i ? "," : "", title_of(m).data(), static_cast<unsigned long>(m.bytes),
                 static_cast<unsigned>(m.about.least), static_cast<unsigned>(m.about.most));
             n = put(text, sizeof text, n, line);
         }
@@ -459,7 +464,7 @@ private:
             "Content-Disposition: attachment; filename=\"%s%s\"\r\nAccept-Ranges: bytes\r\n"
             "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
             part ? "206 Partial Content" : "200 OK", static_cast<unsigned long>(to - from), range,
-            title_of(m.path).data(), maps_end);
+            title_of(m).data(), is_route(m.path) ? "" : maps_end);
         t.out_size = n > 0 ? static_cast<std::size_t>(n) : 0;
         t.out_at = t.tail_at = t.tail_size = 0;
         t.tail = nullptr;
@@ -491,7 +496,7 @@ private:
     void show(const Item& m, std::uint32_t at) noexcept {
         if (taker_ != none) return;
         state_.phase = Phase::going;
-        state_.name = title_of(m.path);
+        state_.name = title_of(m);
         state_.of = m.bytes;
         state_.at = at;
     }
@@ -543,7 +548,7 @@ private:
         if (char* blank = std::strchr(name, ' ')) *blank = 0;
         taker_ = lane;
         state_.phase = Phase::going;
-        state_.name = harmless(name, true);
+        state_.name = name_for(name, true);
         state_.of = bytes;
         t.at = Talk::At::coming;
         t.end = bytes;
@@ -584,7 +589,7 @@ private:
             say(t,
                 why == Trouble::unsuited ? "415 Unsupported Media Type"
                                          : "500 Internal Server Error",
-                why == Trouble::unsuited ? "This is no map the device can show."
+                why == Trouble::unsuited ? "This is no map the device can show, and no route."
                                          : "The card could not be written.");
         }
         return true;
@@ -748,7 +753,7 @@ private:
             std::memcpy(name, t,
                         std::min<std::size_t>(sizeof name - 1, static_cast<std::size_t>(end - t)));
             o.number = index;
-            o.name = harmless(name);
+            o.name = name_for(name);
             offers_[offers_size_++] = o;
             t = end + 1;
         }

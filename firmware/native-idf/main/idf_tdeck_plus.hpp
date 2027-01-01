@@ -377,6 +377,12 @@ class Session final : public native_radio::RadioBoard {
                 return false;
         return true;
     }
+    bool dim() {
+        if (gpio_set_level(pin(42), 0) != ESP_OK) return false;
+        storage_.book.cancel_setup();
+        lit_ = false;
+        return true;
+    }
     void light_keys(std::int64_t now) {
         const bool wanted = settings_.value().keyboard_light;
         const bool want = lit_ && (app_ ? app_->key_light(wanted) : wanted);
@@ -579,15 +585,12 @@ public:
         } else if (!lit_)
             return true;
         else if (!pressed && now - last_input_ >= 60000000) {
-            if (gpio_set_level(pin(42), 0) != ESP_OK) return false;
-            storage_.book.cancel_setup();
-            lit_ = false;
-            return true;
+            return dim();
         }
         if (app_screen()) {
             app_input(click, ok, key, dir, now_ms);
             if (app_screen()) app_touch(gesture, now_ms);
-            return render();
+            return app_->take_dark() ? dim() : render();
         }
         if (app_ && dir == contacts::Key::back && !storage_.book.visible()) {
             app_->show();

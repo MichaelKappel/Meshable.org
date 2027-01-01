@@ -55,6 +55,7 @@ public:
         discard_ = lenient_ = true;
         return true;
     }
+    bool faulted() const noexcept { return state_ == State::fault; }
     bool lenient() const noexcept { return lenient_; }
     // One synchronous transfer at most per poll. The dispatcher supplies a
     // fresh monotonic millisecond observation before and after every transfer.
@@ -189,7 +190,8 @@ private:
     // quarantine rather than interpret it as an action or clear it.
     static bool key_only(std::uint8_t value) noexcept { return (value & 0xfeu) == 0; }
     bool read(std::uint8_t reg, std::uint8_t& value) noexcept {
-        return session_.read(handle_, reg, &value, 1);
+        // One that fails is a fault of this observation, not of the bus.
+        return session_.read_transient(handle_, reg, &value, 1);
     }
     Result fail() noexcept {
         invalidate();

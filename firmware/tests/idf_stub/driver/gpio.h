@@ -38,7 +38,29 @@ inline esp_err_t gpio_set_level(gpio_num_t pin, int value) {
     sdk_gpio_stub::levels[pin] = value;
     return ESP_OK;
 }
+// A pad that is held keeps its level, as the chip does in deep sleep.
+inline constexpr gpio_num_t GPIO_NUM_0 = 0;
+namespace sdk_gpio_stub {
+inline std::array<bool, 49> held{};
+inline bool held_in_sleep{};
+inline void (*on_read)(int) = nullptr;  // before each look at a pin
+}  // namespace sdk_gpio_stub
+inline esp_err_t gpio_hold_en(gpio_num_t pin) {
+    sdk_gpio_stub::held[pin] = true;
+    return ESP_OK;
+}
+inline esp_err_t gpio_hold_dis(gpio_num_t pin) {
+    sdk_gpio_stub::held[pin] = false;
+    return ESP_OK;
+}
+inline void gpio_deep_sleep_hold_en() {
+    sdk_gpio_stub::held_in_sleep = true;
+}
+inline void gpio_deep_sleep_hold_dis() {
+    sdk_gpio_stub::held_in_sleep = false;
+}
 inline int gpio_get_level(gpio_num_t pin) {
+    if (sdk_gpio_stub::on_read) sdk_gpio_stub::on_read(pin);
     return sdk_gpio_stub::levels[pin];
 }
 inline esp_err_t gpio_config(const gpio_config_t*) {

@@ -22,6 +22,19 @@ https://github.com/nvkelso/natural-earth-vector). Natural Earth is in the
 public domain; its terms ask for no permission and no credit. The words on the
 maps are set in the Inter font (see below).
 
+## The tracker's program, `backend/app/static/meshable-t1000e.uf2`
+
+From 0.1.264 this file for the SenseCAP T1000-E contains NimBLE with tinycrypt
+(h2zero/NimBLE-Arduino, Apache-2.0 and BSD-3-Clause), the FreeRTOS kernel (MIT),
+register definitions of nrfx (BSD-3-Clause) and CMSIS (Apache-2.0), TinyUSB (MIT)
+and the libraries of the GNU Arm toolchain. The exact commits are in
+`tools/build_tracker.py`, which fetches them; their sources are not in this
+archive. All terms go with the file as `backend/app/static/t1000e-licenses.txt`.
+Pin assignments and start values of the board's parts were compared with the
+board files of Meshtastic and MeshCore; no code of theirs is in it. The emulator
+Renode (MIT) is used for tests and not distributed; `tools/tracker_board/board.repl`
+is adapted from its description of the nRF52840.
+
 ## Map data of OpenStreetMap, loaded by the user (none distributed here)
 
 From 0.1.255 the page `/maps`, and from 0.1.259 a device, load vector tiles from
@@ -35,8 +48,9 @@ archive: the town in the tests and pictures is invented by
 
 ## LilyGoLib Pager panel initialization values
 
-The in-development `firmware/native-idf/main/pager_panel_startup.hpp` uses
-board configuration facts and adapts the ST7796 initialization values from
+The in-development `firmware/native-idf/main/pager_panel_startup.hpp` and
+`panel_commands.hpp` beside it use
+board configuration facts and adapt the ST7796 initialization values from
 [the pinned LilyGoLib Pager source](https://github.com/Xinyuan-LilyGO/LilyGoLib/blob/7d81fa3690783fb5f97ae11e1c11b052af63c486/src/LilyGo_LoRa_Pager.cpp).
 The original file identifies Lewis He as author and bears the copyright
 Copyright (c) 2024 ShenZhen XinYuan Electronic Technology Co., Ltd.

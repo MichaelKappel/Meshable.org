@@ -171,7 +171,12 @@ CURRENT_LIMITS = {'progress': 16000, 'next-actions': 16000, 'next-recursive-prom
                   'overview': 4000, 'context': 6000, 'memory': 3000}
 RETIRED_CLAIMS = ('Both SDKs absent', 'Keep repository private until review', 'No owner flash yet', 'physical boot prohibition',
                   'forbid physical boot', 'never flash current diagnostic', 'native interoperability remains unimplemented',
-                  'protocol engines and physical authorization absent', 'Actual SDK compatibility unverified')
+                  'protocol engines and physical authorization absent', 'Actual SDK compatibility unverified',
+                  'no actual cross-compile yet', 'installer locked until approved evidence',
+                  'no full shutdown command')
+# How the paragraphs began that repeated a proof in every record it touched, one per
+# round. The rules stand in architecture/device-tools-contracts.md (2026-12-30).
+REPEATED_PROOF = re.compile(r'^(?:Historical/retained evidence|Retained [a-z0-9 ,/-]*(?:milestone|evidence|boundary)\b)', re.M)
 
 
 def verify_current_records(root):
@@ -187,6 +192,8 @@ def verify_current_records(root):
         text = path.read_text(encoding='utf-8')
         for claim in RETIRED_CLAIMS:
             require(claim not in text, f'Retired claim in {path.name}: {claim}')
+        again = REPEATED_PROOF.search(text)
+        require(again is None, f'{path.name} repeats a proof that has its own document: {again and again.group()}')
 
 
 def verify(*, archival=False):

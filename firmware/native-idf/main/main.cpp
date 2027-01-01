@@ -12,6 +12,9 @@
 #include "idf_sx1262.hpp"
 MESHABLE_LIGHTS_OFF_EARLY(42);
 extern "C" void app_main() {
+    // Low while it is off: the light, and the supply of all that is not the chip.
+    const auto dark = {42, 10};
+    if (!meshable::native_off::turned_on(dark)) return meshable::native_off::rest(dark, false);
     (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
     ESP_LOGI("meshable", "Offline runtime: %s", "MESHABLE_TDECK_PLUS_915_EXPERIMENTAL_V1");
     using namespace meshable;
@@ -30,6 +33,11 @@ extern "C" void app_main() {
         while (session.step()) {
             device.step(session.visible(),
                         [&](checks::Report& r, const auto&) { session.facts(r); });
+            if (const auto what = device.leaving(session.card_service());
+                what != contacts::Off::nothing) {
+                session.dark();
+                return native_off::end(what, dark, false);
+            }
             vTaskDelay(pdMS_TO_TICKS(20) + 1);
         }
     }
@@ -176,6 +184,12 @@ bool detached_interfaces() noexcept {
 #endif
 extern "C" void app_main() {
 #ifdef MESHABLE_NATIVE_STOCK_PAGER
+    const auto lights = {meshable::pager_board::display_bl, meshable::pager_board::keyboard_bl};
+    if (!meshable::native_off::turned_on(lights)) {
+        meshable::native_pager::StockPagerCommissioning charger;
+        (void)charger.cut_again();
+        return meshable::native_off::rest(lights, true);
+    }
     (void)meshable::native_random::seed_at_start();  // before any radio or ADC use
     using namespace meshable;
     using namespace meshable::native_pager;
@@ -255,6 +269,13 @@ extern "C" void app_main() {
         device.step(announced, [&](checks::Report& r, const native_clock::IdfTime& time) {
             session.facts(r, time.chip());
         });
+        if (const auto what = device.leaving(board.card_service());
+            what != contacts::Off::nothing) {
+            (void)session.retire();
+            board.card_service().stop();
+            if (what == contacts::Off::off) (void)board.shut_down();
+            return native_off::end(what, lights, true);
+        }
         vTaskDelay(1);
     }
     report_fault(session.runtime_fault());

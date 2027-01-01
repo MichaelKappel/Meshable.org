@@ -4,6 +4,7 @@
 // stands in for ESP-IDF. Also built with ThreadSanitizer (tools/check_project.py
 // does not; the command is in docs/long-term-memory/architecture/passing-maps-on.md).
 #define MESHABLE_MAPS_PORT 48080
+#define MESHABLE_WIFI_SECOND 100
 #include "../native-idf/main/idf_wifi.hpp"
 #include "check.hpp"
 #include "map_card.hpp"
@@ -266,7 +267,7 @@ static void a_browser() {
 }
 
 static void the_website() {
-    wifi_world::routers = {{"Home", "sesame99"}, {"Cafe", ""}, {"Dead", "sesame99", -80, false}};
+    wifi_world::routers = {{"Home", "sesame99"}, {"Cafe", ""}, {"Dead", "sesame99", -50, false}};
     const int door = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in here{};
     here.sin_family = AF_INET;
@@ -321,9 +322,30 @@ static void the_website() {
             rest();
         }
         CHECK(a.pass.mover.why() == map::Mover::Why::lost);
-        a.pass.mover.get("Dead", "sesame99", true, &want);
-        REQUIRE(run({&a}, [&] { return !a.pass.mover.busy(); }, 30000));
+        const auto fetch = [&](const char* name) {
+            a.pass.mover.get(name, "sesame99", true, &want);
+            return run({&a}, [&] { return !a.pass.mover.busy(); }, 30000);
+        };
+        REQUIRE(fetch("Dead"));
         CHECK(a.pass.mover.why() == map::Mover::Why::address);
+        // The owner's log of v0.1.262: 79 dB below, put out twice, let in the third
+        // time, and an address that comes after ten seconds and more.
+        {
+            std::lock_guard<std::recursive_mutex> lock(wifi_world::air);
+            wifi_world::routers.push_back({"Far", "sesame99", -79, true, 1400, 2});
+            wifi_world::routers.push_back({"Too far", "sesame99", -84, false, 0, 1});
+            wifi_world::site_port = ntohs(here.sin_port);
+        }
+        REQUIRE(fetch("Far"));
+        CHECK(a.pass.mover.stage() == Stage::done);
+        const auto joins = [&] {
+            std::lock_guard<std::recursive_mutex> lock(wifi_world::air);
+            return wifi_world::radios[1].joins;
+        };
+        // One that never answers is asked once more, and then it is said why.
+        const auto before = joins();
+        REQUIRE(fetch("Too far"));
+        CHECK(a.pass.mover.why() == map::Mover::Why::weak && joins() == before + 3);
     }
     ::shutdown(door, SHUT_RDWR);
     ::close(door);

@@ -47,6 +47,7 @@ struct Track {
     std::array<Dot, max_dots> dots{};
     std::size_t size{};
     std::uint32_t number{};  // changes with them
+    std::uint8_t hue{violet};
 };
 
 struct Picture {
@@ -59,7 +60,8 @@ struct Picture {
     std::array<Mark, max_marks> marks{};
     std::size_t mark_count{};
     const Track* track{};
-    char scale[12]{};  // "500 m", and how wide that is
+    const Track* theirs{};  // the path of somebody else, below the own one (v0.1.263)
+    char scale[12]{};       // "500 m", and how wide that is
     std::uint16_t scale_px{};
     const char* credit{};  // who made the map
     char lead[48]{};       // what to do now, on a plate at the top (v0.1.260)
@@ -75,7 +77,8 @@ struct Picture {
         for (const auto v : {base_x, base_y, world_x, world_y})
             mix_in(static_cast<std::uint32_t>(v));
         mix_in(base_number * 2 + (base != nullptr));
-        mix_in(track && track->size ? track->number * 2 + 1 : 0);
+        for (const auto* t : {track, theirs})
+            mix_in(t && t->size ? t->number * 32 + t->hue * 2u + 1 : 0);
         mix_in(scale_px * 2u + (credit ? static_cast<unsigned char>(credit[0]) : 0u));
         for (const char* c = lead; *c; ++c)
             mix_in(static_cast<unsigned char>(*c) * 2u + warn);
@@ -170,7 +173,7 @@ struct Strips {
                 // What is left lies on what is done.
                 if (round == 1 && b.kind == Track::done) line(a.x, a.y, b.x, b.y, 1.2f, theme.text);
                 if (round == 2 && b.kind == Track::ahead)
-                    line(a.x, a.y, b.x, b.y, 1.9f, theme.hue(violet));
+                    line(a.x, a.y, b.x, b.y, 1.9f, theme.hue(t.hue));
                 if (round == 0 && b.kind == Track::unsure) {
                     const float dx = b.x - a.x, dy = b.y - a.y, l = std::sqrt(dx * dx + dy * dy);
                     for (float at = 0; at <= l; at += 12) {
@@ -178,7 +181,7 @@ struct Strips {
                         const int x = a.x + static_cast<int>(dx * part),
                                   y = a.y + static_cast<int>(dy * part);
                         disc(x, y, 3, theme.surface);
-                        disc(x, y, 2, theme.hue(violet));
+                        disc(x, y, 2, theme.hue(t.hue));
                     }
                 }
             }
@@ -271,6 +274,7 @@ inline void paint_picture(const Picture& p, const Theme& theme, const Font& font
     }
     detail::Strips s{out, static_cast<int>(width), static_cast<int>(first),
                      static_cast<int>(count)};
+    if (p.theirs) s.track(*p.theirs, theme);
     if (p.track) s.track(*p.track, theme);
     for (std::size_t i = 0; i < p.mark_count; ++i)
         detail::paint_mark(s, p.marks[i], font, theme);

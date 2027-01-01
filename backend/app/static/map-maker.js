@@ -60,16 +60,13 @@
   const place = () => ({ lat: M.yToLat(centre.y), lon: M.xToLon(centre.x) });
   const planned = () => { const p = place(); return M.plan(p.lat, p.lon, size(), 7, finest(size())); };
   function look() {
-    const ctx = view.getContext('2d'), z = zoom - 1, side = 2 ** z * M.CANVAS;
-    const left = Math.round(centre.x * side - view.width / 2), top = Math.round(centre.y * side - view.height / 2);
+    const ctx = view.getContext('2d');
     ctx.fillStyle = M.STYLES[style()].land;
     ctx.fillRect(0, 0, view.width, view.height);
-    if (source) for (let ty = Math.floor(top / M.CANVAS); ty * M.CANVAS < top + view.height; ++ty) for (let tx = Math.floor(left / M.CANVAS); tx * M.CANVAS < left + view.width; ++tx) {
-      const n = 2 ** z;
-      if (ty < 0 || ty >= n) continue;
-      const picture = tile({ z, x: ((tx % n) + n) % n, y: ty });
-      if (picture) ctx.drawImage(picture, tx * M.CANVAS - left, ty * M.CANVAS - top);
-    }
+    const { side } = M.visible(view, centre, zoom, (z, x, y, left, top) => {
+      const picture = source && tile({ z, x, y });
+      if (picture) ctx.drawImage(picture, left, top);
+    });
     // The chosen square, as wide as it is on the ground there.
     const metres = 40075016.7 * Math.cos(place().lat * Math.PI / 180) / side;
     const half = size() * 500 / metres;
@@ -104,8 +101,7 @@
       : `${p.jobs.length.toLocaleString('en-US')} pieces to download. The file will have about ${Math.max(1, Math.round(p.tiles * 0.004))} MB.`);
   }
   function move(dx, dy) {
-    const side = 2 ** (zoom - 1) * M.CANVAS;
-    centre = { x: ((centre.x + dx / side) % 1 + 1) % 1, y: Math.max(0.02, Math.min(0.98, centre.y + dy / side)) };
+    centre = M.moved(centre, zoom, dx, dy);
     look();
   }
   function nearer(by) { zoom = Math.max(2, Math.min(15, zoom + by)); look(); }
@@ -235,20 +231,5 @@
       () => say('map-status', 'Your browser did not say where you are. Move the map instead.'),
       { maximumAge: 600000, timeout: 20000 });
   });
-  let held = null;
-  view.addEventListener('pointerdown', e => { held = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
-  view.addEventListener('pointermove', e => {
-    if (!held) return;
-    const scale = view.width / view.getBoundingClientRect().width;
-    move((held[0] - e.clientX) * scale, (held[1] - e.clientY) * scale);
-    held = [e.clientX, e.clientY];
-  });
-  for (const end of ['pointerup', 'pointercancel']) view.addEventListener(end, () => { held = null; });
-  view.addEventListener('dblclick', () => nearer(1));
-  view.addEventListener('keydown', e => {
-    const step = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[e.key];
-    if (step) { e.preventDefault(); move(step[0], step[1]); }
-    if (e.key === '+' || e.key === '=') nearer(1);
-    if (e.key === '-') nearer(-1);
-  });
+  M.handle(view, move, nearer);
 })();

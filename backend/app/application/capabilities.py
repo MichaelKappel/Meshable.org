@@ -40,24 +40,30 @@ CAPABILITIES = (
                'A second person who builds the same version elsewhere and gets the same files.', '/build-readiness',
                'Build a version yourself and tell us on which system it worked, or where it stopped.'),
     Capability('updating', 'Updating without losing anything', 'host-tested',
-               'An update that kept contacts and settings has worked on the Pager. From v0.1.249 the installer looks at the device '
-               'first, refuses locked chips and the wrong board, and has the chip prove with a checksum that saved data did not change. '
-               'From v0.1.257 the new version goes beside the old one, which comes back if the new one does not run well. '
-               'That part was tested with the real start program of the chip in an emulator, pulled cables included, not on a device.',
-               'Update both devices and leave them on for half a minute: does the page say that the device keeps the new version?', '/docs/device#update',
+               'Both devices were updated to v0.1.262 with contacts and settings kept. The installer looks at the device first, '
+               'refuses the wrong board, and has the chip prove that saved data did not change. The new version goes beside the '
+               'old one, which comes back if the new one does not run well. That return was tested with the real start program '
+               'of the chip in an emulator, pulled cables included, not on a device.',
+               'With the next version, pull the cable while it is written: does the old version start again?', '/docs/device#update',
                'Send the install log of a T-Deck Plus or another board version.'),
     Capability('device-check', 'The device checks itself', 'host-tested',
                'From v0.1.254: every part with one word, a two-minute walk through what only a person can tell, and the same list on '
-               'the installer page to copy. Tested on simulated devices that hear, shake, blink, type and tap. Not tried on a device yet.',
+               'the installer page to copy. Tested on simulated devices that hear, shake, blink, type and tap. The list has come from both devices; the walk was not tried on a device yet.',
                'Go through it once on each device and copy the report.', '/docs/device#check',
                'Go through the check and send the report, also when everything works.'),
     Capability('places', 'Places, the way back, meeting points and maps', 'host-tested',
-               'You choose who sees your place, how exactly and how long; your home can stay hidden. Maps are on a memory card: '
-               'devices give them to each other (from v0.1.258), or load your continent and the streets around you with one press '
-               '(from v0.1.259). From v0.1.260 a device remembers the way you walk and leads you back along it. '
-               'Tested with simulated receivers, radios, cards and networks, and with real street data. Not tried on a device yet.',
+               'You choose who sees your place, how exactly and how long, and from v0.1.263 also the way you walk; your home can stay '
+               'hidden. Maps are on a memory card: devices give them to each other, or load them with one press. A device leads you '
+               'back the way you came. Tested with simulated receivers, radios, cards and networks. On a T-Deck Plus the GPS '
+               'receiver answered; nothing else was tried on a device yet.',
                'Under the open sky, open Places and map: does it find you within two minutes? Then Load missing maps: do the streets come? Then Track my route on a short walk, and Take me back.',
                '/docs/device#places', 'Tell us whether the receiver answers, how long the maps took, how your streets look, and whether you were led back.'),
+    Capability('trackers', 'A T1000-E as a tracker', 'host-tested',
+               'A SenseCAP T1000-E for Meshtastic tells its place, and only what is new of its path, to the devices it is paired '
+               'with; it calls when it is moved, leaves its circle or needs help. The real program started, paired and answered '
+               'on an emulated chip. Not tried on a device yet.',
+               'Copy the file onto one T1000-E, pair it, and take it for a walk.', '/tracker',
+               'Tell us which step went wrong or whether its path came, and how long the battery lasted.'),
     Capability('radio', 'Meshtastic and MeshCore over LoRa', 'unvalidated',
                'The LR1121 and SX1262 radios speak Meshtastic or MeshCore, one network at a time. Every byte is compared with the '
                'official Meshtastic classes and with MeshCore\'s own code, and whole simulated devices write to each other. It is '

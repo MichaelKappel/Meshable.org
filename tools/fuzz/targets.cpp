@@ -16,6 +16,7 @@
 #include "meshable/mesh/meshcore_node.hpp"
 #include "meshable/place/way_file.hpp"
 #include "saved_before.hpp"
+#include "tracker_sim.hpp"
 #include "walker.hpp"
 #include <memory>
 #include <optional>
@@ -831,6 +832,18 @@ void places_input(const std::uint8_t* d, std::size_t n) {
     } else {
         HOLDS(!mine.size() && mine.told({5, 5}, 32) == MyPlaces::region_bits);
     }
+    // A piece of somebody's path, and what comes of pieces that never fit together.
+    static auto paths = std::make_unique<PeoplePaths>();
+    places::PathNote note{};
+    if (places::read_path_note(text.c_str(), note)) {
+        HOLDS(note.size && note.size <= places::PathNote::points_max);
+        (void)paths->put({}, note, 1);
+        const auto& p = *paths->find({});
+        HOLDS(p.size && p.size <= TheirPath::capacity && p.steps[p.size - 1].at.valid());
+        HOLDS(std::isfinite(p.length) && p.newest >= p.complete);
+    }
+    places::PathAsk ask{};
+    if (places::read_path_ask(text.c_str(), ask)) HOLDS(ask.id <= places::PathNote::id_max);
 }
 std::vector<Bytes> places_seeds() {
     std::vector<Bytes> v;
@@ -838,7 +851,8 @@ std::vector<Bytes> places_seeds() {
          {"$GNGGA,193512.00,4152.68600,N,08737.78800,W,1,09,1.02,180.5,M,-34.0,M,,*47\r\n"
           "$GNRMC,193512.00,A,4152.68600,N,08737.78800,W,2.500,045.6,261226,,,A,V*2C\r\n",
           "$GPGSV,3,1,11,01,40,083,46*4B\r\n", "My place: 41.87810, -87.62980 (about 729 m)",
-          "Meeting point Old mill: 41.87810, -87.62980", "Meeting point Old mill: taken back"})
+          "Meeting point Old mill: 41.87810, -87.62980", "Meeting point Old mill: taken back",
+          "My path: A?nueJgAgmb~\\en{eG~|s`PO{A?M", "Path please: @S]B@gA"})
         v.push_back(bytes_of(t));
     places::Meeting m{};
     m.call("Old mill");
@@ -1103,6 +1117,86 @@ std::vector<Bytes> answer_seeds() {
     add(0, "HTTP/1.1 204 No Content\r\n\r\n");
     return v;
 }
+// ---- trackers (v0.1.264) ---------------------------------------------------------------
+// What one says to its owner and hears from them, and flash with anything in it.
+void trackers(const std::uint8_t* d, std::size_t n) {
+    namespace tk = tracker;
+    const std::string text(reinterpret_cast<const char*>(d), n);
+    tk::Line l{};
+    if (tk::read(text.c_str(), l)) {
+        HOLDS(l.size <= tk::Line::most);
+        tk::LineText out;
+        tk::Line back{};
+        if (tk::write(l, out)) HOLDS(tk::read(out, back) && back.size == l.size);
+        tk::State s{};
+        if (tk::take(l, s))
+            HOLDS(s.profile.every_s >= tk::Profile::every_min &&
+                  s.profile.every_s <= tk::Profile::every_max && valid(s.profile.radio));
+        tk::Routes r{};
+        (void)tk::take(l, r);
+        tk::Fence f{};
+        if (tk::take(l, 0, f)) HOLDS(f.radius <= tk::Fence::most && (f.at.valid() || !f.at.lat));
+        // What it says by itself becomes words on its owner's screen.
+        if (tk::News news{}; tk::take(l, news)) {
+            char words[text_max + 1];
+            news_words(news, l.size % 2, words, sizeof words);
+            HOLDS(news.number && *words && std::strlen(words) < 80);
+        }
+    }
+    static sim::TestFlash flash(3);
+    for (std::size_t i = 0; i < flash.bytes.size(); ++i)
+        flash.bytes[i] = n ? d[i % 4096 % n] : 0xff;
+    flash.wrong = 0;
+    static auto log = std::make_unique<tk::PlaceLog>();
+    if (log->open(flash)) {
+        std::size_t places = 0;
+        tk::routes_of(*log, [&](const tk::Route& one, std::size_t first, std::size_t end) noexcept {
+            HOLDS(first < end && end <= log->size() && one.places == end - first);
+            places += end - first;
+            return true;
+        });
+        HOLDS(places == log->size());
+        (void)log->add({{418781000, -876298000}, 1798301040, tk::PlaceLog::begins});
+        static auto drive = std::make_unique<tk::RouteDrive>();
+        drive->open(*log);
+        std::uint8_t sector[512];
+        for (const std::uint32_t at : {0u, 1u, 127u, 159u, 170u, 64158u, 64159u, 0xffffffffu})
+            drive->read(at, sector);
+    }
+    tk::FlashRecords records;
+    if (records.open(flash)) {
+        std::uint8_t b[64]{};
+        std::size_t size = sizeof b;
+        (void)records.get("m/contacts", b, size);
+        if (records.set("m/x", b, 8)) HOLDS(records.size("m/x") == 8);
+    }
+}
+std::vector<Bytes> tracker_seeds() {
+    namespace tk = tracker;
+    std::vector<Bytes> v;
+    tk::Routes some{};
+    some.all = 1;
+    some.at[0] = {1798301040, 3600, 4300, 70};
+    auto fence = tk::line(tk::Kind::fence);
+    tk::put(fence, tk::Fence{250, {418781000, -876298000}});
+    const tk::News help{12345, tk::What::help, 0, 1798301040, {418781000, -876298000}, true};
+    for (const auto& l : {tk::line(tk::Kind::look), tk::line(tk::State{}), tk::line(some), fence,
+                          tk::line(help)}) {
+        tk::LineText t;
+        if (tk::write(l, t)) v.push_back(bytes_of(t));
+    }
+    sim::TestFlash flash(3);
+    tk::PlaceLog log;
+    if (log.open(flash))
+        for (std::uint32_t i = 0; i < 60; ++i)
+            (void)log.add({{418781000, -876298000}, 1798301040 + i * 40, 0});
+    v.emplace_back(flash.bytes.begin(), flash.bytes.begin() + 1200);
+    sim::TestFlash kept(2);
+    tk::FlashRecords records;
+    if (records.open(kept)) (void)records.set("m/contacts", "a record", 8);
+    v.emplace_back(kept.bytes.begin(), kept.bytes.begin() + 200);
+    return v;
+}
 }  // namespace
 
 const std::vector<fuzz::Target>& fuzz::targets() {
@@ -1116,6 +1210,7 @@ const std::vector<fuzz::Target>& fuzz::targets() {
         {"streets", streets, street_seeds, 9000},
         {"web-answers", web_answers, answer_seeds, 6000},
         {"routes", routes, route_seeds, 9000},
+        {"trackers", trackers, tracker_seeds, 1500},
         {"identity-card", identity_card, identity_seeds, identity_file::payload_max + 8},
         {"channel-keys", channel_keys, channel_key_seeds, 200},
         {"links", links, link_seeds, 400},

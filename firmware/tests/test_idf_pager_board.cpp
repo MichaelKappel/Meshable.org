@@ -5,10 +5,12 @@
 #include <string>
 #include <string_view>
 #include <iostream>
+#include "esp_sleep.h"
+#include "esp_system.h"
 #include "check.hpp"
 using namespace meshable;
 using namespace native_pager;
-struct Commissioning final : BoardCommissioning {
+struct Commissioning : BoardCommissioning {
     std::uint64_t epoch = 1;
     bool qualified = true, release = true;
     unsigned faults{};
@@ -49,7 +51,9 @@ extern "C" std::int64_t esp_timer_get_time() {
     }
     return us += 10;
 }
-#ifdef MESHABLE_NATIVE_STOCK_PAGER
+#ifndef MESHABLE_NATIVE_STOCK_PAGER
+void stub_log(const char*, const char*, const char*) {}
+#else
 extern "C" void app_main();
 static std::string entry_log;
 static bool identified{};
@@ -267,6 +271,32 @@ static void speaker() {
     CHECK(s.open() == Step::failed);
 }
 // v0.1.253: the clock chip on the Pager's bus, whole registers at a time.
+// v0.1.267: what is left when the supply cannot go away: the card closed, the
+// panel asleep, and nothing that the expander feeds has power.
+static void shut_down() {
+    reset();
+    struct : Commissioning {
+        unsigned cuts{};
+        pager_power::Cut cut_power() noexcept override {
+            ++cuts;
+            return pager_power::Cut::cable;
+        }
+    } c;
+    IdfPagerBoard b(c);
+    CHECK(b.open() && b.side_button() == false);
+    sdk_gpio_stub::levels[0] = 0;
+    CHECK(b.side_button() && b.radio_power(true) && b.gps_power(true) && b.nfc_power(true));
+    static std::string told;
+    told.clear();
+    sdk_spi_stub::polling_hook = [](spi_device_handle_t, spi_transaction_t* t) {
+        told += static_cast<char>(*static_cast<const std::uint8_t*>(t->tx_buffer));
+        return ESP_OK;
+    };
+    auto& expander = sdk_i2c_alloc_stub::bus.devices[3];
+    const auto kept = expander.registers[3] & ~0x13;
+    CHECK(b.shut_down() == pager_power::Cut::cable && c.cuts == 1 && told == "\x28\x10");
+    CHECK((expander.registers[2] & 0x3f) == 0 && expander.registers[3] == kept);
+}
 static void clock_chip() {
     namespace chip = meshable::clocks::pcf85063;
     auto& device = sdk_i2c_alloc_stub::bus.devices[6];
@@ -303,6 +333,31 @@ int main() {
     reset();
     stock = true;
     entry_test = true;
+    // v0.1.267: a start that is none. The Pager is off and lies on its cable:
+    // nothing but its charger is asked, and it sleeps on. Without the cable the
+    // battery is taken away.
+    sdk_system_stub::reason = ESP_RST_DEEPSLEEP;
+    sdk_sleep_stub::cause = ESP_SLEEP_WAKEUP_TIMER;
+    for (const bool cable : {true, false}) {
+        reset();
+        stock = true;
+        static bool plugged;
+        plugged = cable;
+        sdk_i2c_alloc_stub::on_add = [](FakeI2cDevice& d, std::uint16_t address) {
+            init_peripheral(d, address);
+            d.power_words[0x0b] = plugged ? 0x20 : 0;
+        };
+        sdk_sleep_stub::sleeps = 0;
+        app_main();
+        const auto& pmic = sdk_i2c_alloc_stub::bus.devices[0];
+        CHECK(sdk_sleep_stub::sleeps == 1 && sdk_sleep_stub::timer_us == 30000000);
+        CHECK(pmic.writes == (cable ? 0u : 1u) && pmic.power_words[9] == (cable ? 0 : 0x20));
+        CHECK(!pixel_writes && sdk_i2c_alloc_stub::additions == 1 && entry_log.empty() &&
+              !sdk_gpio_stub::levels[42]);
+    }
+    sdk_system_stub::reason = ESP_RST_POWERON;
+    reset();
+    stock = true;
     sdk_random_stub::counting = true;  // the chip's noise source works
     app_main();
     CHECK(bootloader_random_stub::enabled == 1 && !bootloader_random_stub::on);
@@ -317,6 +372,7 @@ int main() {
                  "re-applied; display fault stops\n";
 #else
     speaker();
+    shut_down();
     clock_chip();
     {
         reset();
@@ -492,23 +548,33 @@ int main() {
                   std::string_view(r.measured(Part::battery).detail.data()) ==
                       "CHARGER CHECK FAILED");
         }
-        // A main-loop stall longer than the 100 ms wheel continuity window (for
-        // example a slow SD write) re-anchors the wheel instead of stopping.
-        for (unsigned g = 0; g < IdfPagerRuntime::wheel_recovery_limit; ++g) {
+        // A main loop that was away for longer than 100 ms, as with a radio that
+        // starts or a slow SD write, watches the wheel anew. Six of them in a
+        // minute stopped the device until v0.1.262; it is no trouble at all.
+        for (unsigned g = 0; g < 30; ++g) {
             us += 300000;
-            CHECK(sess->step() == IdfPagerSession::State::running);
-            for (unsigned i = 0; i < 5; ++i) {
-                us += 10000;
+            for (unsigned i = 0; i < 6; ++i) {
                 CHECK(sess->step() == IdfPagerSession::State::running);
+                us += 10000;
             }
         }
-        CHECK(std::string_view(facts(true).measured(Part::roller).detail.data()) ==
-              "5 times out of step");
-        // Repeated stalls within a minute indicate a hardware fault: stop.
-        us += 300000;
-        CHECK(sess->step() == IdfPagerSession::State::fault &&
-              sess->runtime_fault() == IdfPagerRuntime::Fault::input);
-        CHECK(sdk_gpio_stub::levels[42] == 0);
+        CHECK(sdk_gpio_stub::levels[42] == 1 && !facts(true).has(Part::roller));
+        // The keyboard's chip after a dip of the supply: everything is gone. It
+        // is set up again, from its reset.
+        k.registers = {};
+        k.registers[0x14] = 0x0f;  // no key is down: that is outside of the chip
+        for (unsigned i = 0; i < 1000 && k.registers[0x01] != 0x28; ++i) {
+            us += 10000;
+            CHECK(sess->step() == IdfPagerSession::State::running);
+        }
+        CHECK(k.registers[0x01] == 0x28 && k.registers[0x1d] == 15 && k.registers[0x1e] == 0xff &&
+              k.registers[0x1f] == 3);
+        CHECK(facts(true).result(Part::keys) == Result::look);
+        for (unsigned i = 0; i < 100; ++i) {
+            us += 10000;
+            CHECK(sess->step() == IdfPagerSession::State::running);
+        }
+        CHECK(sdk_gpio_stub::levels[42] == 1);
         sess.reset();
     }
     {
