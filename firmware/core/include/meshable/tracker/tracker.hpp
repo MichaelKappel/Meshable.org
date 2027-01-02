@@ -6,12 +6,18 @@
 //  - It belongs to whoever has paired with it, up to four people. Pairing is only
 //    possible while its owner has just switched it on new, or holds its button.
 //  - It keeps its route in the flash of its chip (log.hpp).
-//  - It tells its owners, each sealed for them, what is new about once a minute,
-//    and what they lack when they ask for it (contacts/paths.hpp).
+//  - While it moves it writes down a place every minute, however often it sends one.
+//  - It tells its owners, each sealed for them, what is new: every five minutes, or
+//    as they like it, from once a minute to never (v0.1.269). Then they get it all
+//    over Bluetooth when they are near, and by LoRa only what cannot wait and the
+//    word from its rest below, without a place: an alarm has to reach it.
+//    Who was out of reach gets everything they missed as soon as they are heard
+//    again, without asking, also after a restart (v0.1.268, contacts/paths.hpp).
+//  - It rings until it is found when an owner wants that, from wherever they reach it.
 //  - It gives whole routes as files over Bluetooth. It has no Wi-Fi.
 //  - It says by itself what cannot wait (watch.hpp, v0.1.265): somebody needs help,
 //    it is moved, it leaves its circle, it is hot, its battery is low.
-//  - Told to save its battery, it looks for satellites only now and then, and at
+//  - Told to save its battery, it looks for satellites only once a minute, and at
 //    rest its LoRa receiver sleeps too, with a word and an open ear every half hour.
 //
 // Everything runs in one loop. The board brings places, movement, the battery and
@@ -23,6 +29,8 @@
 #include "../map/mover.hpp"
 #include "route_file.hpp"
 #include "watch.hpp"
+#include <algorithm>
+#include <tuple>
 
 namespace meshable::tracker {
 
@@ -38,7 +46,9 @@ enum class Sound : std::uint8_t {
     forgotten,  // it is as new
     help,       // it is asking its owners for help
     told,       // one of them has got what it said
-    seen        // one of them has read that it needs help
+    seen,       // one of them has read that it needs help
+    alarm,      // it wants to be found, until somebody presses its button
+    quiet       // that is over
 };
 
 class Tracker {
@@ -57,9 +67,14 @@ public:
     // At rest with its battery saved: LoRa is off but for a word now and then.
     static constexpr std::uint64_t nap_after_ms = 10ull * 60 * 1000, nap_ms = 30ull * 60 * 1000,
                                    listen_ms = 25000;
-    static constexpr std::uint32_t day_s = 24 * 3600;
+    static constexpr std::uint32_t alarm_max_s = 600;
+    // How often it notes in its flash up to where its owners have everything.
+    static constexpr std::uint64_t note_ms = 10ull * 60 * 1000;
     static constexpr double smooth_m = 60;
-    static constexpr std::uint64_t head_start_ms = 45000;  // for the satellites
+    // What it writes down does not depend on what it sends (owner, 2027-01-01). To
+    // save its battery the receiver is off between two places. How long before the
+    // next one it has to start is learned from the last time.
+    static constexpr std::uint64_t record_ms = 60000, head_least_ms = 5000, head_most_ms = 45000;
 
     Tracker(contacts::Link& link, contacts::Store& store, Pages& pages, mesh::Node& node,
             mesh::CoreNode& core, contacts::Version firmware) noexcept
@@ -83,6 +98,10 @@ public:
         if (!utc || f.about_m > 40 || !f.at.valid()) return;
         const auto was = fix_at_;
         fix_at_ = now ? now : 1;
+        if (looks_since_) {
+            head_ms_ = std::clamp((now - looks_since_) * 3 / 2 + 3000, head_least_ms, head_most_ms);
+            looks_since_ = 0;
+        }
         here_ = {f.at, utc, false};
         if (const auto w = watch_.place(fence_, f.at, f.about_m); w != What{}) {
             if (w == What::left) chase(now);
@@ -94,6 +113,11 @@ public:
             if (moved_at_) moved(now);
         }
         if (saved_.profile.track) remember(was, now);
+        // Somebody wanted to know where it is now.
+        if (!wanted_at_) return;
+        wanted_at_ = 0;
+        for (std::size_t i = 0; i < owners(); ++i)
+            telling(saved_.me.book.at(i)->card.id).path.urge(now);
     }
     // Its movement sensor felt something. Without such a sensor it is never called,
     // and the receiver stays on.
@@ -118,17 +142,20 @@ public:
     // The button: a short press asks how it is, holding it opens it for pairing,
     // holding it very long makes it as new.
     void pressed(std::uint64_t now) noexcept {
+        if (found(now)) return;
         sound_ = !owners() ? Sound::alone : known(now) ? Sound::fine : Sound::searching;
         if (!owners()) open_pairing(now, pairing_new_ms);
     }
     // Pressed twice: its owners get to know that all is well, and where it is.
     void all_well(std::uint64_t now) noexcept {
+        if (found(now)) return;
         if (!owners()) return pressed(now);
         sound_ = Sound::told;
         news(What::here, now);
     }
     // Five times: it needs help, until somebody has read it. Five times again: no.
     void help(std::uint64_t now) noexcept {
+        alarm_until_ = 0;
         if (!owners()) return pressed(now);
         if (helping(now)) {
             help_until_ = 0;
@@ -145,6 +172,8 @@ public:
     // or there is no more time for it.
     void goodbye(bool empty, std::uint64_t now) noexcept {
         bye_until_ = now + 12000;
+        alarm_until_ = 0;
+        note_told();
         news(What::off, now, empty ? 1 : 0);
     }
     bool may_go(std::uint64_t now) const noexcept {
@@ -167,7 +196,8 @@ public:
         tellings_ = {};
         fence_ = {};
         watch_ = {};
-        help_until_ = chase_until_ = 0;
+        help_until_ = chase_until_ = alarm_until_ = 0;
+        noted_ = {};
         here_ = {};
         fix_at_ = 0;
         thin_.restart();
@@ -180,13 +210,17 @@ public:
     // ---- what the board asks ------------------------------------------------------------
     // Whether satellites are needed now.
     bool wants_places(std::uint64_t now) noexcept {
-        if (chased(now)) return true;
+        const bool looks = needs_places(now);
+        if (looks != looks_) looks_since_ = looks ? now : 0;
+        return looks_ = looks;
+    }
+    bool needs_places(std::uint64_t now) noexcept {
+        if (chased(now) || (wanted_at_ && now - wanted_at_ < look_for_ms)) return true;
         if (!saved_.profile.track) return false;
         const bool rests = moved_at_ && now - moved_at_ >= rest_ms;
         if (!rests) {
             look_at_ = now;
-            // One place in time for the next word, and quiet again.
-            return !saved_.profile.saver || !fix_at_ || now - fix_at_ + head_start_ms >= every_ms();
+            return !saved_.profile.saver || !fix_at_ || now - fix_at_ + head_ms_ >= record_ms;
         }
         // At rest: a look now and then, in case the sensor missed something.
         if (now - look_at_ >= (saved_.profile.saver ? 4 : 1) * look_ms) look_at_ = now;
@@ -199,9 +233,10 @@ public:
         return saved_.profile.sounds || always ? s : Sound::none;
     }
     bool calling(std::uint64_t now) const noexcept { return now < call_until_; }
+    bool alarming(std::uint64_t now) const noexcept { return now < alarm_until_; }
     bool pairing(std::uint64_t now) const noexcept { return now < pairing_until_; }
     bool known(std::uint64_t now) const noexcept {
-        return fix_at_ && now - fix_at_ < fresh_ms + (saved_.profile.saver ? every_ms() : 0);
+        return fix_at_ && now - fix_at_ < fresh_ms + (saved_.profile.saver ? record_ms : 0);
     }
     bool helping(std::uint64_t now) const noexcept { return now < help_until_; }
     bool chased(std::uint64_t now) const noexcept { return now < chase_until_; }
@@ -240,6 +275,10 @@ public:
         tell();
         files();
         if (dirty_ && now >= save_at_) keep();
+        if (now >= note_at_) {
+            note_at_ = now + note_ms;
+            if (begun_) note_told();
+        }
     }
 
 private:
@@ -253,8 +292,7 @@ private:
         contacts::DeviceId who{};
         contacts::PathTelling path{};
         std::uint32_t token{};
-        std::uint32_t from{};  // an answer reaches back to this moment
-        bool near{};
+        bool near{}, news_near{};  // over Bluetooth: its places, and its last news
         // What cannot wait, the oldest first.
         std::array<News, 4> news{};
         std::size_t size{};
@@ -262,6 +300,13 @@ private:
         std::uint32_t news_token{};
         unsigned tries{};
         bool hello{};  // a word from its nap
+        // Asked by LoRa where it is, which gets a line by LoRa; how the last one went.
+        bool asked{}, path_near{};
+    };
+    // Up to when an owner has everything, as noted in flash.
+    struct Noted {
+        contacts::DeviceId who{};
+        std::uint32_t when{};
     };
 
     // ---- its record ------------------------------------------------------------------------
@@ -280,6 +325,38 @@ private:
         }
         saved_.profile.radio = saved_.me.settings;
         named();
+        std::uint8_t b[noted_size]{};
+        n = sizeof b;
+        if (!store_.load_blob(told_record, b, n) || n != sizeof b || b[0] != 1) return;
+        for (std::size_t i = 0; i < noted_.size(); ++i) {
+            const auto* p = b + 1 + i * noted_one;
+            std::copy_n(p, noted_[i].who.size(), noted_[i].who.begin());
+            for (std::size_t k = 0; k < 4; ++k)
+                noted_[i].when |= std::uint32_t{p[noted_[i].who.size() + k]} << 8 * k;
+        }
+    }
+    static constexpr const char* told_record = "told";
+    static constexpr std::size_t noted_one = std::tuple_size<contacts::DeviceId>::value + 4,
+                                 noted_size = 1 + owners_max * noted_one;
+    // After a restart it goes on from there, and nobody misses anything.
+    void note_told() noexcept {
+        std::array<Noted, owners_max> all{};
+        for (std::size_t i = 0; i < owners() && i < all.size(); ++i) {
+            const auto& who = saved_.me.book.at(i)->card.id;
+            all[i] = {who, telling(who).path.told().when};
+        }
+        bool same = true;
+        for (std::size_t i = 0; i < all.size(); ++i)
+            same = same && all[i].who == noted_[i].who && all[i].when == noted_[i].when;
+        if (same) return;
+        std::uint8_t b[noted_size]{1};
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            auto* p = b + 1 + i * noted_one;
+            std::copy_n(all[i].who.begin(), all[i].who.size(), p);
+            for (std::size_t k = 0; k < 4; ++k)
+                p[all[i].who.size() + k] = static_cast<std::uint8_t>(all[i].when >> 8 * k);
+        }
+        if (store_.save_blob(told_record, b, sizeof b)) noted_ = all;
     }
     void keep() noexcept {
         dirty_ = false;
@@ -438,8 +515,9 @@ private:
                 telling(saved_.me.book.at(i)->card.id).hello = true;
         }
         bool busy = reply_ || reply_token_ || next_at_ || mover_.busy();
+        busy = busy || alarming(now_) || wanted_at_;
         for (const auto& t : tellings_)
-            busy = busy || t.size;
+            busy = busy || t.size || (t.path.behind() && !t.path.silent());
         return !busy && now_ >= listen_until_;
     }
 
@@ -505,6 +583,7 @@ private:
     template <class Event>
     void heard(const Event& e, bool sealed, const contacts::Contact* from) noexcept {
         using K = decltype(e.kind);
+        if (from) telling(from->card.id).path.reached(now_);
         if (e.kind == K::text) {
             if (sealed && from) said(from->card.id, e.text.chars.data(), false);
         } else if (e.kind == K::delivered || e.kind == K::failed) {
@@ -518,16 +597,16 @@ private:
     }
     void said(const contacts::DeviceId& who, const char* text, bool near) noexcept {
         listen_until_ = now_ + listen_ms;
+        telling(who).path.reached(now_);
         places::PathAsk ask{};
         if (places::read_path_ask(text, ask)) {
             auto& t = telling(who);
-            // Without a moment they get the route it is on; and of a longer time
-            // than a day the last one.
-            const auto utc = this->utc();
-            t.from = ask.id == saved_.path ? ask.since : 0;
-            if (utc > day_s && t.from && t.from < utc - day_s) t.from = utc - day_s;
-            if (!t.from && log_.size()) t.from = log_[log_.begin_of(log_.size() - 1)].when - 1;
-            t.path.asked(ask);
+            // Without a moment they get the route it is on.
+            auto from = ask.id == saved_.path || !ask.id ? ask.since : 0;
+            const bool fresh = !from;
+            if (fresh && log_.size()) from = log_[log_.begin_of(log_.size() - 1)].when - 1;
+            t.path.asked({saved_.path, from}, fresh);
+            t.asked = !near;
             return;
         }
         Line l{};
@@ -536,9 +615,14 @@ private:
     void ordered(const contacts::DeviceId& who, const Line& l, bool near) noexcept {
         Profile p{};
         bool ok = true;
+        if (near) telling(who).near = true;  // that is how they hear it, too
         switch (l.kind) {
             case Kind::look:
                 if (l.at(0)) set_time(l.at(0), now_, false);
+                // That is a question for where it is now, too.
+                if (!known(now_) || now_ - fix_at_ > record_ms) wanted_at_ = now_ ? now_ : 1;
+                telling(who).path.urge(now_);
+                telling(who).asked = !near;
                 return reply(who, state(), near);
             case Kind::set:
                 if (!take(l, 0, p)) return reply(who, no(l.kind), near);
@@ -603,6 +687,17 @@ private:
                 call_until_ = now_ + call_ms;
                 sound_ = Sound::call;
                 break;
+            case Kind::alarm:
+                // Somebody looks for it: it rings, and is followed closely.
+                if (const auto s = std::min(l.at(0), alarm_max_s)) {
+                    if (!alarming(now_)) sound_ = Sound::alarm;
+                    alarm_until_ = now_ + s * 1000ull;
+                    chase(now_);
+                } else {
+                    if (alarming(now_)) sound_ = Sound::quiet;
+                    alarm_until_ = 0;
+                }
+                return reply(who, state(), near);
             case Kind::clear:
                 // Only all of it: the places are one row.
                 ok = log_.clear();
@@ -649,6 +744,7 @@ private:
         s.used = log_.room() ? static_cast<std::uint32_t>(log_.size() * 100 / log_.room()) : 0;
         s.patch = firmware_.patch;
         s.outside = watch_.outside();
+        s.rings = alarming(now_);
         s.warm = warm_;
         s.hours = watch_.hours();
         s.fence = fence_;
@@ -728,14 +824,21 @@ private:
         for (std::size_t i = 0; i < owners(); ++i) {
             const auto& c = *saved_.me.book.at(i);
             auto& t = telling(c.card.id);
-            const bool near = !lora_reaches(c) || t.near;
-            const LogTrail trail{log_, first_for(t), known(now_) ? &here_ : nullptr};
+            // Told to send nothing by itself: over Bluetooth alone, where they get all
+            // of it. Who asks by LoRa where it is gets one line.
+            const bool quiet = !saved_.profile.sends() && !chased(now_);
+            const bool near = !lora_reaches(c) || (quiet ? !t.asked : t.near);
+            // The place before what they lack is there, too: it says how they go on.
+            const auto lacks = log_.behind(t.path.told().when);
+            const LogTrail trail{log_, lacks ? lacks - 1 : 0, known(now_) ? &here_ : nullptr};
             char text[places::PathNote::line_max + 1];
             if (!t.path.next(trail, nowhere, now_, every_ms(), level_, text)) continue;
             const auto token = fresh_token();
             if (carry(c, text, token, near)) {
                 t.path.sent(now_);
                 t.token = token;
+                t.asked = false;
+                t.path_near = near;
             } else {
                 t.path.not_now(now_);
             }
@@ -743,7 +846,8 @@ private:
     }
     std::uint64_t every_ms() const noexcept {
         const auto s = saved_.profile.every_s;
-        return (chased(now_) && s > chase_s ? chase_s : s) * 1000ull;
+        // Who is near gets what is new as often as from any other tracker.
+        return (chased(now_) ? chase_s : s == Profile::never ? Profile{}.every_s : s) * 1000ull;
     }
     void chase(std::uint64_t now) noexcept { chase_until_ = now + chase_ms; }
 
@@ -790,9 +894,10 @@ private:
             return lora && write(state(), text) && carry(c, text, fresh_token(), false);
         }
         if (!radio_on() && !up_) return false;
-        const bool near = !lora || (t.tries % 2 ? !t.near : t.near);
+        // Every try takes the other way than the one before.
+        t.news_near = !lora || (t.tries ? !t.news_near : t.near);
         const auto token = fresh_token();
-        const bool gone = write(line(t.news[0]), text) && carry(c, text, token, near);
+        const bool gone = write(line(t.news[0]), text) && carry(c, text, token, t.news_near);
         t.news_token = gone ? token : 0;
         t.next = now_ + (gone ? 45000 : 1500);
         return gone;
@@ -809,17 +914,19 @@ private:
             return;
         }
         const auto what = t.news[0].what;
-        if (t.tries % 2) t.near = !t.near;  // that is the way that reaches them
+        t.near = t.news_near;  // that is the way that reaches them
         drop(t, 0);
         t.tries = 0;
         t.next = 0;
         if (what == What::help || what == What::here) sound_ = Sound::told;
     }
-    // Nobody is told more than a day by itself; an answer begins where it was asked.
-    std::size_t first_for(const Telling& t) const noexcept {
-        const auto utc = this->utc();
-        const auto day = utc > day_s ? utc - day_s : 0;
-        return log_.behind(t.path.answering() ? t.from : day);
+    // Its button while it rings: somebody has it in their hand.
+    bool found(std::uint64_t now) noexcept {
+        if (!alarming(now)) return false;
+        alarm_until_ = 0;
+        sound_ = Sound::quiet;
+        news(What::found, now);
+        return true;
     }
     Telling& telling(const contacts::DeviceId& who) noexcept {
         Telling* to = &tellings_[0];
@@ -829,7 +936,16 @@ private:
         }
         *to = {};
         to->who = who;
-        to->path.begin(saved_.path, false);
+        // They have what was noted. A new owner begins with what comes now; older
+        // routes are there to be fetched.
+        std::uint32_t from = log_.size() ? log_[log_.size() - 1].when : 0;
+        bool fresh = true;
+        for (const auto& n : noted_)
+            if (n.who == who) {
+                from = n.when;
+                fresh = !from;
+            }
+        to->path.begin_all(saved_.path, from, fresh);
         return *to;
     }
     void sent(std::uint32_t token, bool ok) noexcept {
@@ -849,16 +965,14 @@ private:
                 news_sent(t, ok);
             } else if (token && t.token == token) {
                 t.token = 0;
-                const bool near = t.near;
-                t.path.answered(ok, now_, near);
+                t.path.answered(ok, now_, ok ? t.path_near : t.near);
                 // LoRa first, which reaches farther. When nobody hears it, they may
                 // be near with their LoRa off.
-                if (!ok) t.near = !near;
+                if (!ok) t.near = !t.near;
             }
     }
 
-    // ---- the way
-    // ---------------------------------------------------------------------------------
+    // ---- the way -------------------------------------------------------------------------
     std::uint32_t utc() const noexcept {
         return utc_ ? utc_ + static_cast<std::uint32_t>((now_ - utc_at_) / 1000) : 0;
     }
@@ -888,10 +1002,8 @@ private:
     void keep_step(const contacts::PathStep& s, bool begins) noexcept {
         const auto n = log_.size();
         if (n && s.when <= log_[n - 1].when) return;
-        // Places that are rare on purpose are no gap.
-        const auto rare = saved_.profile.saver ? 2 * saved_.profile.every_s : 0;
-        const bool gap = n && s.when - log_[n - 1].when > 300 + rare &&
-                         places::metres(log_[n - 1].at, s.at) > 200;
+        const bool gap =
+            n && s.when - log_[n - 1].when > 300 && places::metres(log_[n - 1].at, s.at) > 200;
         (void)log_.add({s.at, s.when,
                         static_cast<std::uint8_t>((begins ? PlaceLog::begins : 0) |
                                                   (gap || begins ? PlaceLog::broken : 0))});
@@ -967,7 +1079,9 @@ private:
 
     std::uint64_t now_{}, fix_at_{}, moved_at_{}, look_at_{}, utc_at_{}, save_at_{}, next_at_{},
         pairing_until_{}, call_until_{}, reply_until_{}, reply_next_{}, help_until_{}, help_next_{},
-        chase_until_{}, bye_until_{}, hello_at_{}, listen_until_{};
+        looks_since_{}, head_ms_{head_most_ms}, chase_until_{}, bye_until_{}, hello_at_{},
+        listen_until_{}, alarm_until_{}, wanted_at_{}, note_at_{note_ms};
+    std::array<Noted, owners_max> noted_{};
     Watch watch_{};
     Fence fence_{};
     contacts::PathStep here_{};
@@ -979,7 +1093,7 @@ private:
         epoch_{}, reply_token_{}, reply_tries_{};
     Sound sound_{};
     bool begun_{}, up_{}, discovering_{}, keys_ready_{}, again_{}, dirty_{}, charging_{}, reply_{},
-        reply_near_{}, settled_{true}, kept_here_{}, napping_{};
+        reply_near_{}, settled_{true}, kept_here_{}, napping_{}, looks_{};
 };
 
 }  // namespace meshable::tracker

@@ -658,6 +658,8 @@ private:
     }
 
     // ---- drawing --------------------------------------------------------------------
+    static constexpr const char* on_computer =
+        "Quicker: put the card into a computer and open meshable.org/maps";
     static constexpr const char* no_wifi = "Wi-Fi is not there on this device.";
     // Why it did not work. "web": it was over the owner's own Wi-Fi, so no other
     // device is out of reach.
@@ -883,6 +885,17 @@ private:
                     p.add(Role::text, "Connecting over Bluetooth...");
                 else
                     ui::addf(p, Role::text, "Joining %s...", m.network());
+                if (m.rejoins()) ui::addf(p, Role::muted, "Try %u", m.rejoins() + 1);
+                break;
+            case Stage::pausing:
+                if (m.before() == Stage::getting) {
+                    p.add(Role::strong, m.taken().name.data());
+                    progress(p, m);
+                } else if (m.before() == Stage::streets) {
+                    draw_streets(p, m);
+                }
+                ui::para(p, Role::warn, why_words(m.why(), true), 38);
+                ui::addf(p, Role::text, "It goes on by itself in %u s.", m.soon() ? m.soon() : 1);
                 break;
             case Stage::asking:
                 p.add(Role::text, "Asking what there is...");
@@ -895,7 +908,7 @@ private:
                 progress(p, m);
                 break;
             case Stage::streets:
-                draw_streets(p, m.streets());
+                draw_streets(p, m);
                 break;
             case Stage::done:
                 if (m.goal() == Goal::missing) {
@@ -908,6 +921,8 @@ private:
             case Stage::failed:
                 if (m.goal() == Goal::missing) came_words(p, m);
                 ui::para(p, Role::warn, why_words(m.why(), over_home(m)), 38);
+                if (over_home(m) && m.why() == map::Mover::Why::lost)
+                    ui::para(p, Role::text, "What came is kept. Try again goes on from there.", 38);
                 // For whoever helps: 403 is a refusal, 503 a service that is busy.
                 if (over_home(m) && (m.why() == map::Mover::Why::refused || m.answered() >= 400))
                     ui::addf(p, Role::muted, "Its last answer: %u", m.answered());
@@ -919,12 +934,18 @@ private:
         (void)host;
         p.gap();
     }
-    void draw_streets(ui::Page& p, const map::StreetLoader::Report& s) const noexcept {
-        char size[16];
+    void draw_streets(ui::Page& p, const map::Mover& m) const noexcept {
+        const auto& s = m.streets();
+        char size[16], left[16];
         p.add(Role::strong, "Streets");
         bar(p, s.at, s.of);
         map::size_words(s.bytes, size, sizeof size);
-        ui::addf(p, Role::text, "%u of %u pieces, %s", s.at, s.of, size);
+        if (m.speed() && s.at > 9) {
+            minutes(left, sizeof left, std::uint64_t{s.bytes} / s.at * (s.of - s.at) / m.speed());
+            ui::addf(p, Role::text, "%u of %u pieces, %s more", s.at, s.of, left);
+        } else {
+            ui::addf(p, Role::text, "%u of %u pieces, %s", s.at, s.of, size);
+        }
         if (s.maps) ui::addf(p, Role::text, "%c %s", ui::ic::check, s.name.data());
     }
     // What is on the card now, of all that was missing.
@@ -1168,7 +1189,14 @@ private:
                              "Countries, towns, rivers and main roads. Made with Natural Earth.",
                              38);
                 else if (m.stage() == Stage::getting || m.stage() == Stage::streets)
-                    ui::para(p, Role::muted, "You can leave this page; it goes on.", 38);
+                    ui::para(p, Role::muted,
+                             m.faint()
+                                 ? "Your Wi-Fi is weak here: closer to the router is quicker. "
+                                   "You can leave this page; it goes on."
+                                 : "You can leave this page; it goes on.",
+                             38);
+                else if (m.stage() == Stage::failed && over_home(m))
+                    ui::para(p, Role::muted, on_computer, 38);
                 break;
             default:
                 break;
@@ -1185,6 +1213,7 @@ private:
         for (std::size_t i = 0; i < wishes_size_; ++i)
             ui::addf(p, Role::text, "%c Streets around %s", ui::ic::pin, wishes_[i].whose.data());
         p.gap();
+        ui::para(p, Role::text, on_computer, 38);
         ui::para(p, Role::muted,
                  wishes_size_ ? "About 12 miles or 20 km around each place, over your Wi-Fi. "
                                 "OpenFreeMap, which gives the streets, sees which areas you ask "

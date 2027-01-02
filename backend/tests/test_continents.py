@@ -2,6 +2,7 @@
 import io
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -68,6 +69,17 @@ class ContinentTests(unittest.TestCase):
         status, headers, data = self.ask(path, 'HEAD')
         self.assertEqual((status, headers['Content-Length'], data), ('200 OK', size, b''))
         self.assertEqual(self.ask(path + '.pmtiles')[2], whole)
+
+    def test_a_zip_puts_it_into_its_folders(self):
+        with zipfile.ZipFile(io.BytesIO(self.ask('/maps/world/card/6/Antarctica.zip')[2])) as z:
+            self.assertEqual(z.namelist(), ['MESHABLE/MAPS/Antarctica.pmtiles'])
+            self.assertIsNone(z.testzip())
+            self.assertEqual(z.read(z.namelist()[0]), (continents.FOLDER / 'antarctica.pmtiles').read_bytes())
+        status, headers, data = self.ask('/maps/world/card/0/North%20America.zip', 'HEAD')
+        self.assertEqual((status, data), ('200 OK', b''))
+        self.assertIn('North America for the card.zip', headers['Content-Disposition'])
+        self.assertEqual(int(headers['Content-Length']), len(self.ask('/maps/world/card/0/North%20America.zip')[2]))
+        self.assertEqual(self.ask('/maps/world/card/6/Europe.zip')[0], '404 Not Found')
 
     def test_nothing_else_is_given_out(self):
         for path in ('/maps/world/map/6/Europe', '/maps/world/map/7/x', '/maps/world/map/6', '/maps/world/map/6/', '/maps/world/',

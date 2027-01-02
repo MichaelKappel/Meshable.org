@@ -10,7 +10,9 @@
 #include "../place/way.hpp"
 #include "card.hpp"
 #include "my_places.hpp"
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace meshable::contacts {
 
@@ -48,6 +50,12 @@ struct PlaceTrail {
 // One person who is told a path (v0.1.264): by itself only what is new, about once
 // a minute, and what they lack when they ask for it. So nothing goes over the air
 // twice, and nobody gets a whole path who has most of it.
+//
+// A tracker owes its owners everything (v0.1.268; owner: "if they can't reach the
+// receiver radio for a while they should send all the missing location data from the
+// missing time"): begin_all(). It remembers up to which moment they have it all.
+// While nobody answers it only tries now and then, with its newest place; as soon as
+// somebody does, that place comes first and then what is missing, the oldest first.
 class PathTelling {
 public:
     static constexpr std::uint64_t gap_ms = 60000, still_ms = 15ull * 60 * 1000, near_ms = 500,
@@ -62,6 +70,29 @@ public:
         id_ = id & places::PathNote::id_max;
         once_ = once;
     }
+    // `from`: they have everything up to this moment; `fresh`: or it begins there
+    // for them, and nothing before it is missing.
+    void begin_all(std::uint32_t id, std::uint32_t from, bool fresh) noexcept {
+        begin(id, false);
+        all_ = true;
+        fresh_ = fresh;
+        told_ = {{}, from};
+    }
+    // Something older than the newest place has not reached them yet.
+    bool behind() const noexcept { return behind_; }
+    // Nobody has answered for a while.
+    bool silent() const noexcept { return fails_ >= silent_after; }
+    // They were heard: now is the time for what they lack.
+    void reached(std::uint64_t now) noexcept {
+        if (!all_ || !fails_) return;
+        fails_ = 0;
+        next_ = now + near_ms;
+    }
+    // Whatever is newest, now.
+    void urge(std::uint64_t now) noexcept {
+        fresh_at_ = 0;
+        if (next_ > now + far_ms) next_ = now;
+    }
     std::uint32_t id() const noexcept { return id_; }
     bool once() const noexcept { return once_; }
     bool begun() const noexcept { return told_.when != 0; }
@@ -72,9 +103,18 @@ public:
     bool far() const noexcept { return far_ != 0; }
     const places::PathPoint& told() const noexcept { return told_; }
 
-    // They ask for what they lack.
-    void asked(const places::PathAsk& a) noexcept {
+    // They ask for what they lack. `fresh`: for them it begins there.
+    void asked(const places::PathAsk& a, bool fresh = false) noexcept {
         if (once_) return;  // they get all of it anyway
+        if (all_) {         // that is where they are
+            told_ = {{}, a.since};
+            fresh_ = fresh;
+            live_ = {};
+            behind_ = true;
+            fresh_at_ = next_ = 0;
+            fails_ = 0;
+            return;
+        }
         answer_ = {{}, a.id == id_ ? a.since : 0};
         answering_ = true;
         tries_ = 0;
@@ -91,6 +131,7 @@ public:
         }
         if (ended_ || now < next_ || !trail.size()) return false;
         sent_ = {};
+        if (all_) return next_of_all(trail, mine, now, gap, level, line);
         if (once_ || answering_) {
             const auto& from = once_ ? told_ : answer_;
             Piece p{};
@@ -107,7 +148,7 @@ public:
         }
         const auto last = trail[trail.size() - 1];
         const auto since = now - fresh_at_;
-        const bool still = since >= still_ms && last.when > told_.when;
+        const bool still = since >= std::max(still_ms, gap) && last.when > told_.when;
         if (fresh_at_ && !still &&
             (since < gap || last.when <= told_.when || places::metres(last.at, told_.at) < moved_m))
             return false;
@@ -134,7 +175,7 @@ public:
     void sent(std::uint64_t now) noexcept {
         sent_ = making_;
         since_ = now;
-        if (sent_.kind == Kind::news) fresh_at_ = now ? now : 1;
+        if (sent_.kind == Kind::news || sent_.kind == Kind::live) fresh_at_ = now ? now : 1;
     }
     void not_now(std::uint64_t now) noexcept { next_ = now + retry_ms; }
     // What became of it. `near`: over Bluetooth, where nobody has to wait.
@@ -147,9 +188,10 @@ public:
         far_ = near_failed_ ? 5 : ok && far_ ? far_ - 1 : 0;
         if (again) {  // at once the other way
             next_ = now + near_ms;
-            if (was.kind == Kind::news) fresh_at_ = 0;
+            if (was.kind == Kind::news || was.kind == Kind::live) fresh_at_ = 0;
             return;
         }
+        if (all_) return answered_all(was, ok, now, near);
         next_ = now + (near ? near_ms : far_ms);
         if (was.kind == Kind::news) {
             // Not there: the next one tells of this minute, too.
@@ -176,12 +218,77 @@ public:
     }
 
 private:
-    enum class Kind : std::uint8_t { none, news, answer };
+    enum class Kind : std::uint8_t {
+        none,
+        news,    // what is new, and nothing is missing before it
+        answer,  // a part of what they lack
+        live     // the newest place alone, while more is missing
+    };
     struct Piece {
         Kind kind{};
         places::PathPoint to{};  // its last place
         bool all{};              // there is nothing behind it
+        std::uint32_t from{};    // what they should have before it
     };
+    template <class Trail>
+    bool next_of_all(const Trail& trail, const MyPlaces& mine, std::uint64_t now, std::uint64_t gap,
+                     std::uint32_t level, Line line) noexcept {
+        const auto size = trail.size();
+        const auto last = trail[size - 1];
+        if (last.when <= told_.when) {
+            behind_ = false;
+            return false;
+        }
+        const auto& known = live_.when > told_.when ? live_ : told_;
+        const auto since = now - fresh_at_;
+        const bool newer = last.when > known.when;
+        const bool due =
+            newer &&
+            (!fresh_at_ || since >= std::max(still_ms, gap) ||
+             (since >= gap && (!known.at.valid() || places::metres(last.at, known.at) >= moved_m)));
+        if (!behind_ && !due && !fails_) return false;
+        Piece p{};
+        const auto take = [&](const places::PathPoint& from, Kind kind) noexcept {
+            p = {};
+            if (!piece(trail, mine, from, false, level, p, line)) return false;
+            p.kind = kind;
+            making_ = p;
+            return true;
+        };
+        // All that they lack fits into one line, as it does nearly always.
+        if (!behind_ && !fails_) {
+            if (take(told_, Kind::news) && p.all) return true;
+            behind_ = p.to.when != 0;
+        }
+        // Where it is now comes before where it was. While nobody answers it is
+        // all there is to say.
+        if (newer && (due || silent())) {
+            const auto before = size > 1 ? trail[size - 2].point() : told_;
+            if (take(before.when > told_.when ? before : told_, Kind::live)) return true;
+        }
+        if (take(told_, Kind::answer)) return true;
+        behind_ = false;
+        next_ = now + retry_ms / 3;  // near the home there is nothing to say
+        return false;
+    }
+    void answered_all(const Piece& was, bool ok, std::uint64_t now, bool near) noexcept {
+        if (!ok) {
+            constexpr std::uint16_t pauses[] = {10, 30, 60, 120, 180, 300};
+            next_ = now + pauses[std::min<std::size_t>(fails_, std::size(pauses) - 1)] * 1000ull;
+            ++fails_;
+            return;
+        }
+        fails_ = 0;
+        next_ = now + (near ? near_ms : far_ms);
+        if (was.to.when > live_.when) live_ = was.to;
+        if (was.kind == Kind::live && was.from > told_.when) {
+            behind_ = true;
+            return;
+        }
+        if (was.to.when > told_.when) told_ = was.to;
+        fresh_ = false;
+        behind_ = !was.all;
+    }
     // What comes behind `from`, as much as one line holds. False: nothing.
     template <class Trail>
     bool piece(const Trail& trail, const MyPlaces& mine, const places::PathPoint& from, bool end,
@@ -213,7 +320,8 @@ private:
             base::copy_text(line, w.line());
             return true;
         }
-        places::PathWriter w(id_, from.when, from.when && (gap || trail[i].gap), level);
+        const auto after = fresh_ && from.when == told_.when ? 0 : from.when;
+        places::PathWriter w(id_, after, after && (gap || trail[i].gap), level);
         const auto add = [&](std::size_t k) noexcept {
             const auto s = trail[k];
             if (!w.add(s.point())) return false;
@@ -242,6 +350,7 @@ private:
             i = to;
         }
         out.all = i + 1 == size;
+        out.from = from.when;
         if (end && out.all) w.end();
         base::copy_text(line, w.line());
         return true;
@@ -260,6 +369,11 @@ private:
     std::uint64_t since_{}, next_{}, fresh_at_{};
     unsigned tries_{}, far_{};
     bool near_failed_{};
+    // For those who get everything.
+    static constexpr unsigned silent_after = 2;
+    places::PathPoint live_{};  // the newest place they have
+    unsigned fails_{};          // one after the other
+    bool all_{}, behind_{}, fresh_{};
 };
 
 // ---- being told -------------------------------------------------------------------------
@@ -324,7 +438,11 @@ public:
     News put(const DeviceId& who, const places::PathNote& n, std::uint64_t now) noexcept {
         auto& p = of(who);
         const bool fresh = !p.used() || p.id != n.id || !(p.who == who);
-        if (fresh) begin(p, who, n.id);
+        if (fresh) {
+            begin(p, who, n.id);
+            if (wanted_.who == who) p.complete = wanted_.since;
+            wanted_ = {};
+        }
         const auto last = n.points[n.size - 1].when;
         p.heard = now;
         p.level = n.level;
@@ -358,12 +476,16 @@ public:
         return p.used() && p.id && !p.ended && now - p.heard >= silent_ms &&
                (!p.asked || now - p.asked >= silent_ms);
     }
-    void asked(const DeviceId& who, std::uint64_t now) noexcept {
+    // `since`: older things are not wanted, and so they are not missing.
+    void asked(const DeviceId& who, std::uint32_t since, std::uint64_t now) noexcept {
         for (auto& p : paths_)
             if (p.used() && p.who == who) {
                 p.asked = now ? now : 1;
                 ++p.asks;
+                if (!p.complete) p.complete = since;
+                return;
             }
+        wanted_ = {who, since};
     }
     // A place somebody told in the usual way: a path comes of it, too.
     void put(const DeviceId& who, places::Point at, std::uint32_t when,
@@ -476,6 +598,10 @@ private:
         p.steps[0].gap = false;
     }
     std::array<TheirPath, capacity> paths_{};
+    struct {
+        DeviceId who{};
+        std::uint32_t since{};
+    } wanted_{};
 };
 
 }  // namespace meshable::contacts

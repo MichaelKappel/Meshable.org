@@ -30,6 +30,8 @@ inline void news_words(const tracker::News& n, bool miles, char* out, std::size_
             return fit(out, size,
                        n.value ? "My battery is empty. This was my last word."
                                : "I am being switched off.");
+        case What::found:
+            return fit(out, size, "Somebody has found me and pressed my button.");
     }
     fit(out, size, "I have news that this version does not know.");
 }
@@ -45,10 +47,15 @@ public:
     DeviceId who{};
     std::uint32_t number{};
     std::uint64_t since{}, next{};
+    bool mine{};  // this device itself is looked for (v0.1.268)
     bool on() const noexcept { return number != 0; }
+    bool rings_here(std::uint64_t now) const noexcept {
+        return on() && mine && now - since <= rings_for_ms;
+    }
     void begin(const DeviceId& from, std::uint32_t n, std::uint64_t now) noexcept {
         who = from;
         number = n;
+        mine = false;
         since = now;
         next = now + ring_ms;
     }
@@ -61,6 +68,15 @@ public:
               const KeyLabels& keys) const noexcept {
         char t[48];
         p.tone = ui::coral;
+        if (mine) {
+            title(p, ui::ic::bell, "Here I am");
+            p.gap();
+            ui::addf(p, Role::strong, "%s looks for this device", name);
+            p.gap();
+            fit(t, sizeof t, "%s: found", keys.select);
+            hint(p, t);
+            return;
+        }
         title(p, ui::ic::bell, "Help is needed");
         p.gap();
         ui::addf(p, Role::strong, "%s calls for help", name);

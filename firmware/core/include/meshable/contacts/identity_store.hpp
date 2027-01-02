@@ -46,7 +46,8 @@ inline constexpr std::size_t payload_max =
     record_room(records::core_places, records::core_places_max) +
     record_room(records::channels, records::channels_max) +
     record_room(records::channel_keys, records::channel_keys_max) +
-    record_room(records::my_places, records::my_places_max) + 256;
+    record_room(records::my_places, records::my_places_max) +
+    record_room(records::place_news, records::place_news_max) + 256;
 static_assert(saved_max <= 0xffff && records::mesh_peers_max <= 0xffff &&
                   records::core_peers_max <= 0xffff,
               "a record's length is 16 bits");

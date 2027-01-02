@@ -2,7 +2,7 @@
 record: dualmesh.long-term-memory
 review_state: inspected; human review pending
 
-Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.267 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
+Pointer ledger only. Durable target: [docs index](../docs/long-term-memory/index.md). Current ledger: Meshable OS 0.1.269 local continuation, checked in by the owner when it suits; stable legacy record IDs retained. Recompute hashes after reviewing changed bodies. Prior reports retained as historical evidence.
 
 stable_id: dualmesh.distribution
 path: docs/long-term-memory/decisions/distribution.md
@@ -54,14 +54,14 @@ supersedes: prior body in 0.1.2 archive
 
 stable_id: dualmesh.version-record
 path: docs/long-term-memory/implementation-history/version-record.md
-sha256: 475fb0534405d3ef845aef087e5073f08d5d8a7d7f9b3d06f65801f9c9e1c25f
+sha256: ce2fbbcb2da745fc33a621b202b8e47d7d00358a0fae4d80cfed3b4358615e42
 label: [Version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 routing_summary: What each round did, with the owner's words and the evidence of that day
 authority: agent record of owner directions and checks run; evidence, not current state
 review_evidence: [code quality review](../docs/long-term-memory/reports/code-quality-review.md#14-follow-up-in-01245-owner-2026-12-23-restarts-with-a-half-drawn-screen-dark-keyboard)
 truth_boundary: statements hold for the version and day they name
 review_status: pending human review
-source_identity: v267 workspace
+source_identity: v269 workspace
 supersedes: none
 
 stable_id: dualmesh.foundation
@@ -2538,36 +2538,36 @@ supersedes: one-tone PCM generator of the I/O integration checkpoint
 
 stable_id: dualmesh.places-and-maps
 path: docs/long-term-memory/architecture/places-and-maps.md
-sha256: 7ab12d5840b27aaa2f214332602929eda4b6940e5db528c791e7954a7dad3853
+sha256: 20cddaefd4dd3ef1eab13cdf556f1c483984ae80837c8b13adc57e4f50ad324b
 label: [Places, sharing and maps](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract)
-routing_summary: The own place from GPS and when the receiver runs, who is told and how exactly, sealed positions on Meshtastic, places as messages on MeshCore, maps from the card (PMTiles, loose tiles), the website's map maker, numbers and limits
+routing_summary: The own place from GPS and when the receiver runs, who is told and how exactly, sealed positions on Meshtastic, places as messages on MeshCore, when a place is news, maps from the card (PMTiles, loose tiles), the website's map maker, numbers and limits
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: the T-Deck Plus receiver answered (v262), no place was found yet; the rest host tests, target builds and a browser
 review_status: pending human review
-source_identity: v260 workspace
+source_identity: v268 workspace
 
 stable_id: dualmesh.passing-maps-on
 path: docs/long-term-memory/architecture/passing-maps-on.md
-sha256: bb181e5851c5940290dab2ea1f270f3e20484ef42ccb38a4589dc845f6ee7f55
+sha256: 7372c08bfff56b636a991751b7140fbf3448ebf10007341c97e2750d2a8b71c0
 label: [Passing maps on](../docs/long-term-memory/architecture/passing-maps-on.md#implemented-contract)
 routing_summary: Maps from device to device over their own Wi-Fi or a Bluetooth channel, to phones and computers, from card to card, and continents from the website; invitations, guest cards, the outer memory, how the continents are drawn
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and a browser only; not tried on a device
 review_status: pending human review
-source_identity: v259 workspace
+source_identity: v269 workspace
 
 stable_id: dualmesh.streets-on-the-device
 path: docs/long-term-memory/architecture/streets-on-the-device.md
-sha256: df678fa5d7d8773296727494533518072fe047ad39bec9bdc452da38f1d7613e
+sha256: 3fe2f1861e95acbc812eb1159da72da0f1a7149368f6faa1fda206911e470c05
 label: [Streets on the device](../docs/long-term-memory/architecture/streets-on-the-device.md#implemented-contract)
 routing_summary: Which maps are missing and how one press loads them, the map service's terms and habits, the reader of vector tiles, the painter, letters and names, one file for each town, numbers from real data, how to make such data for a look
 authority: agent design under the owner's direction of 2026-12-27
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host, target builds and an emulated chip only; the real map service was never asked by the program, no device has run it
 review_status: pending human review
-source_identity: v263 workspace
+source_identity: v269 workspace
 
 stable_id: dualmesh.way-back
 path: docs/long-term-memory/architecture/way-back.md
@@ -2582,14 +2582,14 @@ source_identity: v263 workspace
 
 stable_id: dualmesh.sharing-paths
 path: docs/long-term-memory/architecture/sharing-paths.md
-sha256: d27033a561ca57e37bcb4dbd58d91fe4ad7d0b33ea49d600638a9b4869429659
+sha256: 9a2fe5975933fb1614c5b4ebeaafb530872df7b021d60a958a6df74a7291dd7f
 label: [Sharing a path](../docs/long-term-memory/architecture/sharing-paths.md#implemented-contract)
 routing_summary: A chosen contact sees the owner's way on their own map, live or afterwards: the line of places and times that LoRa and Bluetooth carry, never a map; pieces, gaps, the hidden home; following and keeping a path; giving a route's file nearby
 authority: owner request of 2026-12-30; agent design
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: host and target builds only; simulated walkers and radios, no device has run it
 review_status: pending human review
-source_identity: v264 workspace
+source_identity: v268 workspace
 
 stable_id: dualmesh.device-tools-contracts
 path: docs/long-term-memory/architecture/device-tools-contracts.md
@@ -2604,14 +2604,14 @@ source_identity: v200 workspace
 
 stable_id: dualmesh.trackers
 path: docs/long-term-memory/architecture/trackers.md
-sha256: 9513f9c101a7db5084ba4c6436ef1003489aa28bb5db71196287db1c0aeee68e
+sha256: 10d476dd446e0bb031f01214a136ae1c8a239178fcfb2d5884c067c69b9828b9
 label: [Trackers without a screen](../docs/long-term-memory/architecture/trackers.md#implemented-contract)
-routing_summary: The SenseCAP T1000-E as a contact: pairing by button, settings from other devices, what it sends and keeps, its own nRF52840 program, flash layout, UF2 file and its build, the emulated chip and the faults it found, what to ask when the first one runs
+routing_summary: The SenseCAP T1000-E as a contact: pairing by button, settings from other devices, what it sends, owes and keeps, its alarm, its page, any device as a tracker, its own nRF52840 program, flash layout, UF2 file and its build, the emulated chip and the faults it found, what to ask when the first one runs
 authority: owner request of 2026-12-30; agent design
 review_evidence: [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211)
 truth_boundary: started, paired, found its place and told its path on two real T1000-E (owner's photos, 2026-12-31); all else host tests, target build and an emulated nRF52840
 review_status: pending human review
-source_identity: v266 workspace
+source_identity: v269 workspace
 
 stable_id: dualmesh.places-reports-intake
 path: docs/long-term-memory/research/places-reports-intake.md

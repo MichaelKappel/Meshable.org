@@ -1114,7 +1114,7 @@ void tracker_tour(Model model, KeyLabels keys) {
         home(a);
         return a.d.choose("T1000-E") || a.d.choose("Rex");
     };
-    if (!open() || !a.d.choose("Set it up")) return;
+    if (!open() || !a.d.choose("Its settings")) return;
     walk(6, 0);
     if (!a.d.choose("Give it a name")) return;
     for (int i = 0; i < 20; ++i) a.key(Key::erase);
@@ -1122,28 +1122,59 @@ void tracker_tour(Model model, KeyLabels keys) {
     a.key(Key::select);
     walk(8, 0);
     shot(a, "127-tracker-setup");
+    if (!a.d.choose("Tells me when...")) return;
+    shot(a, "148-tracker-when");
+    a.key(Key::back);
     dog.it->warm(24, dog.now);
     if (!a.d.choose("Its circle") || !a.d.choose("Around where it is now")) return;
     walk(6, 0);
     if (!a.d.choose("How far")) return;
     walk(6, 0);
     shot(a, "135-tracker-circle");
+    // It runs off: that is news about its place, and opens the map there.
+    if (!open() || !a.d.choose("Place alert after")) return;
+    shot(a, "147-tracker-news");
+    if (!a.d.choose("1,000 feet")) return;
+    walk(2, 0);
+    home(a);
+    walk(300);
+    walk(400, 0);
     while (!who.there()) walk(1);
+    dog.it->battery(12, false, dog.now);
+    walk(20, 0);
+    shot(a, "144-home-news");
     if (!open()) return;
     walk(60, 0);
     around(a, walk, "128-tracker", "129-tracker-map", "Routes on it", "130-tracker-routes");
-    if (!open() || !a.d.choose("What it told")) return;
+    if (!open() || !a.d.choose("Where it was")) return;
+    walk(2, 0);
+    shot(a, "146-tracker-day");
+    if (!open() || !a.d.choose("Its messages")) return;
     shot(a, "136-tracker-told");
-    if (!open() || !a.d.choose("Find it")) return;
+    if (!open() || !a.d.choose("Ring its alarm")) return;
+    walk(6, 0);
+    shot(a, "145-tracker-alarm");
+    dog.it->pressed(dog.now);
+    walk(6, 0);
+    if (!open() || !a.d.choose("Find it close by")) return;
     a.d.link.dbm = -71;
     walk(4, 0);
     a.d.link.dbm = -62;
     walk(1, 0);
     shot(a, "137-tracker-find");
+    if (!open() || !a.d.choose("Its settings")) return;
+    for (int i = 0; i < 3; ++i) {
+        if (!a.d.choose("Sends its place every")) return;
+        walk(6, 0);
+    }
+    shot(a, "150-tracker-never");
     home(a);
     dog.it->help(dog.now);
     walk(5, 0);
     shot(a, "138-tracker-help");
+    home(a);
+    if (!a.d.choose("Places") || !a.d.choose("This device as a tracker")) return;
+    shot(a, "149-tracker-this-one");
 }
 void continent_tour(Model model, KeyLabels keys) {
     std::ifstream file(MESHABLE_CONTINENT, std::ios::binary);
@@ -1434,10 +1465,10 @@ int main(int argc, char** argv) {
     tracker_tour(Model::pager, pager_keys);
     tracker_tour(Model::tdeck_plus, deck_keys);
     std::cout << written.size() << " screens\n";
-    // Every scripted screen must have rendered (281: the compact device tools
+    // Every scripted screen must have rendered (295: the compact device tools
     // frame, legible Home, ten legible tool screens, and for each device the
     // tour, the MeshCore tour, the private network tour, the way to a person,
     // the question about unreadable data, the join code, the time, the places, the maps, the
     // streets, asking for a map, the way back, the path of a friend, a tracker and switching off).
-    return written.size() == 281 ? 0 : 1;
+    return written.size() == 295 ? 0 : 1;
 }

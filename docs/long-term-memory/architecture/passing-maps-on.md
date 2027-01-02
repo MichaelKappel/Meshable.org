@@ -1,6 +1,6 @@
 # Passing maps on
 
-Status: current for v0.1.259 (2026-12-28). Everything here was tested on a computer: with simulated devices, with real threads and sockets, against the shipped website code, and as builds for both devices. No device has run it.
+Status: current for v0.1.269 (2027-01-01); what comes from the website is waited for and kept, see [streets on the device](streets-on-the-device.md#implemented-contract). Everything here was tested on a computer: with simulated devices, with real threads and sockets, against the shipped website code, and as builds for both devices. No device has run it.
 
 The owner, 2026-12-27: "Devices should be able to share maps overlocal wifi, in fact that should be the preferred method over a web call. It should also be easy to copy maps onto or between SD cards" (19:12); "Bluetooth, local Wifi, or SD card copy should be a quick way to share maps" (19:13); "By default we should download 50 mb of high level tiles for the the continent first. So everyone at lease has a top level. Then the closer areas should download in high detail automaticly for areas near where you and your contacts are" (19:24); "can Mashable.org host some level of tiles directly ... THe default for each contenent?" (19:26); "when user selects their continent we give them a certain amount of tiles automatically so they get some basic major roads and landmarks" (21:03).
 

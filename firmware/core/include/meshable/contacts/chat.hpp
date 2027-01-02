@@ -252,6 +252,20 @@ public:
             n += items_[(head_ + i) % capacity].unread;
         return n;
     }
+    // Of everybody: the one that came last.
+    const Entry* newest_unread() const noexcept {
+        for (std::size_t i = size_; i-- > 0;)
+            if (const auto& e = items_[(head_ + i) % capacity]; e.unread) return &e;
+        return nullptr;
+    }
+    // A place that came as a message: it is news on the map, not one to read here.
+    void read_one(const DeviceId& peer, std::uint64_t id) noexcept {
+        for (auto& e : items_)
+            if (e.unread && e.peer == peer && e.id == id) {
+                e.unread = false;
+                ++epoch_;
+            }
+    }
     void read(const DeviceId& peer) noexcept {
         for (auto& e : items_)
             if (e.peer == peer && e.unread) {

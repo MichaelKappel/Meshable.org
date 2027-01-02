@@ -350,6 +350,10 @@ inline esp_err_t esp_wifi_stop() {
     me.started = me.joined = false;
     return ESP_OK;
 }
+enum wifi_bandwidth_t { WIFI_BW_HT20 = 1, WIFI_BW_HT40 };
+inline esp_err_t esp_wifi_set_bandwidth(wifi_interface_t, wifi_bandwidth_t) {
+    return ESP_OK;
+}
 inline esp_err_t esp_wifi_set_max_tx_power(std::int8_t p) {
     std::lock_guard<std::recursive_mutex> lock(wifi_world::air);
     wifi_world::radios[wifi_world::device].power = p;

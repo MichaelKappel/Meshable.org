@@ -5,6 +5,7 @@
 // Everything here is called by one task, the card's (native-idf/main has the
 // two kinds: idf_wifi.hpp and idf_bluetooth.cpp).
 #include <cstddef>
+#include <cstdint>
 
 namespace meshable::map {
 
@@ -36,5 +37,12 @@ public:
 protected:
     ~Lanes() = default;
 };
+
+// A break on the way from a website is waited out for this long, with pauses that grow.
+// One that never said a word is waited for less.
+inline constexpr std::uint64_t patient_ms = 10ull * 60 * 1000, unheard_ms = 90000;
+constexpr std::uint64_t pause_after(unsigned tries) noexcept {
+    return tries > 5 ? 30000 : 500ull << tries;
+}
 
 }  // namespace meshable::map

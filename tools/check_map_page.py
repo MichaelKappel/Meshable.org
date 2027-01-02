@@ -67,9 +67,12 @@ class Service:
         zxy = tuple(map(int, tile.groups()))
         self.asked.append(zxy)
         time.sleep(self.slow)
+        return route.fulfill(status=200, headers=cors, body=self.tile(zxy))
+
+    def tile(self, zxy):
         self.node.stdin.write(json.dumps(zxy) + "\n")
         self.node.stdin.flush()
-        return route.fulfill(status=200, headers=cors, body=base64.b64decode(self.node.stdout.readline()))
+        return base64.b64decode(self.node.stdout.readline())
 
 
 def number(z, x, y):
@@ -201,9 +204,7 @@ def write_fixture(page, service):
             for dy in (0, 1) if z == 13 else (0,):
                 for dx in (0, 1):
                     tile = (z, round(x) - 1 + dx, round(y) - 1 + dy) if z == 13 else (z, round(x) - 1 + dx, int(y))
-                    service.node.stdin.write(json.dumps(tile) + "\n")
-                    service.node.stdin.flush()
-                    raw.append([*tile, service.node.stdout.readline().strip()])
+                    raw.append([*tile, base64.b64encode(service.tile(tile)).decode()])
         data = base64.b64decode(page.evaluate(FEW, [raw, style]))
         Archive(data)
         text = base64.b64encode(data).decode()
@@ -252,6 +253,8 @@ def check(page, service, url, pictures):
     page.fill("#map-place", "44.4321, -89.1234")
     page.press("#map-place", "Enter")
     page.select_option("#map-size", "10")
+    expect(page.input_value("#map-kind") == "streets", "the device's own kind of map is not the first")
+    page.select_option("#map-kind", "pictures")
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(300)
     expect(page.inner_text("#map-where") == "44.4321, -89.1234", "the middle is not where it was typed")
@@ -308,6 +311,25 @@ def check(page, service, url, pictures):
             for row in rows:
                 colours.update(palette[3 * i:3 * i + 3].hex() for i in set(row))
     expect({"8fc4e8", "ffffff", "d3ccc0", "f0b429"} <= colours, "the finest tiles lack water, streets or houses")
+    if pictures:
+        (pictures / name).write_bytes(raw)
+
+    # Streets as the device saves them: the tiles as they came, packed, with the town's name.
+    service.asked.clear()
+    page.select_option("#map-kind", "streets")
+    plan = int(re.search(r"([\d,]+) pieces", page.inner_text("#map-plan"))[1].replace(",", ""))
+    page.click("#map-make")
+    page.wait_for_selector("#map-result:not([hidden])", timeout=240000)
+    with page.expect_download() as got:
+        page.click("#map-save")
+    name, raw = got.value.suggested_filename, Path(got.value.path()).read_bytes()
+    a = Archive(raw)
+    expect(name == "Ferrybank.pmtiles", f"the streets are called {name}")
+    expect(a.packing == (0, 2, 2, 1) and a.zooms == (8, 14), f"the head of the streets says {a.packing} {a.zooms}")
+    expect(len(service.asked) == plan == len(set(service.asked)) and len(a.tiles) <= plan, "other streets were asked for")
+    expect({"transportation", "place"} <= {layer["id"] for layer in a.about["vector_layers"]}, "the streets name no layers")
+    expect(all(service.tile(zxy) == gzip.decompress(a.tiles[number(*zxy)]) for zxy in service.asked[::7]
+               if number(*zxy) in a.tiles), "the streets are not what the service gave")
     if pictures:
         (pictures / name).write_bytes(raw)
 
@@ -386,9 +408,9 @@ def check_cards(context, url, pictures):
     told("1 map written", "the other card")
     expect(on_card("SECOND") == {"Antarctica.pmtiles": size}, f"the second card holds {on_card('SECOND')}")
     if pictures:
-        page.locator("#card").screenshot(path=pictures / "maps-card.png")
+        page.locator("#computer").screenshot(path=pictures / "maps-card.png")
+        page.locator("#hand").screenshot(path=pictures / "maps-hand.png")
         page.locator("#pass").screenshot(path=pictures / "maps-pass.png")
-        page.locator("#world").screenshot(path=pictures / "maps-world.png")
     page.close()
     return found
 

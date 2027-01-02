@@ -8,7 +8,9 @@
 #include "choosing.hpp"
 #include "keys.hpp"
 #include "map_page.hpp"
+#include "place_news.hpp"
 #include "shelf_pages.hpp"
+#include "tracker_day.hpp"
 #include "tracker_pages.hpp"
 #include "way_page.hpp"
 
@@ -23,6 +25,7 @@ public:
         bool once{};   // as a message
         bool group{};  // everyone on a private network
         bool path{};   // their device can show the way we take (v0.1.263)
+        bool met{};    // paired with
     };
     virtual std::size_t place_people() const noexcept = 0;
     virtual Person place_person(std::size_t i) const noexcept = 0;
@@ -63,6 +66,9 @@ public:
     virtual void open_news(const DeviceId& who) noexcept = 0;
     // The route a tracker announced is being fetched.
     virtual void route_taken(const DeviceId& who) noexcept = 0;
+    // This device as somebody's tracker (v0.1.268); nobody: not any more.
+    virtual bool lend(const DeviceId& who) noexcept = 0;
+    virtual DeviceId lent_to() const noexcept = 0;
 
 protected:
     ~PlaceHost() = default;
@@ -72,6 +78,7 @@ protected:
 struct PlaceData {
     places::Finder finder{};
     PeoplePlaces people{};
+    PlaceNews news{};     // which of them are worth a word (v0.1.268)
     PeoplePaths paths{};  // and how they came there (v0.1.263)
     DeviceId followed{};  // whose path the owner is led along
     static constexpr std::uint32_t way_id(std::uint32_t path) noexcept {
@@ -100,11 +107,14 @@ enum class PlacePage : std::uint8_t {
     time,
     sharing,
     map,
-    point,   // a meeting point: `at_`
-    name,    // of a new one
-    shelf,   // the maps on the card: shelf_pages.hpp
-    way,     // where the owner walks: way_page.hpp
-    tracker  // one without a screen: tracker_pages.hpp
+    point,    // a meeting point: `at_`
+    name,     // of a new one
+    shelf,    // the maps on the card: shelf_pages.hpp
+    way,      // where the owner walks: way_page.hpp
+    tracker,  // one without a screen: tracker_pages.hpp
+    day,      // where somebody was, and how long (v0.1.268)
+    lend,     // this device as a tracker
+    apart     // how far somebody goes before that is news
 };
 
 class PlacePages : private Choosing<PlacePage> {
@@ -118,6 +128,16 @@ public:
         if (who) who_ = *who;
         known_size_ = spots_size_ = 0;
         look_next_ = 0;
+    }
+    // Straight to where they are (v0.1.268), and back to where its owner came from.
+    void open_there(const DeviceId& who, bool from_person, PlaceData& d, std::size_t screen_rows,
+                    std::uint64_t now) noexcept {
+        open(from_person ? &who : nullptr);
+        who_ = chosen_ = who;
+        picked_ = {};
+        const auto* there = d.people.find(who);
+        open_map(d, screen_rows, now, there ? std::optional(there->at) : std::nullopt);
+        straight_ = true;
     }
     // A new tracker: what is it on? (v0.1.265)
     void open_use(const DeviceId& who) noexcept {
@@ -151,12 +171,13 @@ public:
     bool map_open() const noexcept { return page_ == Page::map; }
     MapPage& map() noexcept { return map_; }
     const MapPage& map() const noexcept { return map_; }
-    void touch(int x, int y, std::uint64_t now) noexcept {
-        if (y >= 0) return map_.touch(x, y);
-        if (note_ == back_note)
-            leave_map();
+    bool touch(int x, int y, std::uint64_t now) noexcept {  // false: the pages are left
+        if (y < 0 && note_ == back_note) return leave_map();
+        if (y >= 0)
+            map_.touch(x, y);
         else
             say(back_note, now);
+        return true;
     }
 
     // Every loop while the pages are open.
@@ -182,14 +203,36 @@ public:
             card_next_ = now + 3000;
         }
         d.finder.need(now);
+        if (page_ == Page::day) day_.look(d.paths.find(who_), host.utc_now());
         map_.service(d.finder.here(now));
         if (now >= look_next_) look_around(d, host, now);
         (void)forget_note(now);
+        note_looks(d, host);
         const auto seen = page_ == Page::person ? who_ : page_ == Page::map ? on_map_ : DeviceId{};
         if (seen != watched_) {
             watched_ = seen;
             if (!is_zero(seen)) host.path_opened(seen);
         }
+    }
+    unsigned alert_level(const PlaceData& d, const PlaceHost& host) const noexcept {
+        const auto who = person(host, who_);
+        return d.news.level(who_, who && who->met);
+    }
+    // Whose place is on the screen: what comes now is news from there on.
+    void note_looks(PlaceData& d, const PlaceHost& host) const noexcept {
+        const auto on_screen = [this](const Known& k) noexcept {
+            if (page_ == Page::person || page_ == Page::day) return k.who == who_;
+            if (page_ != Page::map) return false;
+            const auto& v = map_.view();
+            const auto there = map::view_of(k.spot, v.zoom);
+            return std::abs(there.x - v.x) <= 160 && std::abs(there.y - v.y) <= 90;
+        };
+        for (std::size_t i = 0; i < known_size_; ++i)
+            if (on_screen(known_[i]))
+                if (const auto* s = d.people.find(known_[i].who)) {
+                    const auto* t = host.tracker(s->who);
+                    d.news.looked(s->who, s->at, t && !t->state.lent);
+                }
     }
     // Their path is on the screen.
     bool looks_at(const DeviceId& who) const noexcept { return watched_ == who; }
@@ -282,7 +325,15 @@ private:
         news,       // what it told by itself
         routes,     // the ones it has kept
         setup,      // how it is set
-        time,       // value: minutes, 0 for once
+        alarm,      // it rings until it is found
+        day,        // where it was, and how long
+        part,       // index into that
+        lend,       // the page about this device as a tracker
+        lend_to,    // index into the people
+        lend_off,
+        apart,     // how far before it is news
+        apart_to,  // value: PlaceNews::metres
+        time,      // value: minutes, 0 for once
         stop,
         point,    // index into the meeting points
         name_it,  // the place where we are
@@ -329,6 +380,10 @@ private:
                 return true;
             case Page::time:
                 to(path_only_ ? Page::who : Page::exact);
+                return true;
+            case Page::day:
+            case Page::apart:
+                to(Page::person);
                 return true;
             case Page::who:
                 if (!telling_ && !path_only_) break;
@@ -451,8 +506,9 @@ private:
                 rows.add(Do::here);
                 if (shelf_.missing(d.viewer, d.passing, host)) rows.add(Do::missing);
                 if (d.passing) rows.add(Do::shelf);
+                rows.add(Do::lend);
                 for (std::size_t i = 0; i < d.shares.size(); ++i)
-                    rows.add(Do::sharing, i);
+                    if (!d.shares.at(i)->lent) rows.add(Do::sharing, i);
                 for (std::size_t i = 0; i < known_size_; ++i)
                     rows.add(Do::person, i);
                 for (std::size_t i = 0; i < spots_size_; ++i)
@@ -486,14 +542,24 @@ private:
             case Page::person: {
                 const auto who = person(host, who_);
                 if (d.people.find(who_)) rows.add(Do::find);
-                if (host.tracker(who_)) {
-                    for (const auto what : {Do::seek, Do::look, Do::news, Do::routes, Do::setup})
-                        rows.add(what);
-                    if (const auto* p = d.paths.find(who_); p && p->size >= 2 && d.ways)
-                        rows.add(Do::follow);
+                if (const auto* t = host.tracker(who_)) {
+                    const auto* p = d.paths.find(who_);
+                    const bool path = p && p->size >= 2;
+                    rows.add(Do::alarm);
+                    rows.add(Do::apart);
+                    if (!t->state.lent) rows.add(Do::seek);
+                    rows.add(Do::look);
+                    if (path) rows.add(Do::day);
+                    if (path && d.ways) rows.add(Do::follow);
+                    rows.add(Do::news);
+                    if (t->state.lent) break;
+                    rows.add(Do::routes);
+                    rows.add(Do::setup);
                     break;
                 }
-                if (d.shares.of(who_))
+                if (const auto* s = d.shares.of(who_); s && s->lent)
+                    rows.add(Do::lend);
+                else if (s)
                     rows.add(Do::sharing, shares_index(d));
                 else if (who && (who->live || who->once))
                     rows.add(Do::share_to);
@@ -502,9 +568,26 @@ private:
                     if (d.ways->card() != places::WayKeeper::Card::none) rows.add(Do::keep_path);
                 }
                 if (who && who->live) rows.add(Do::ask);
+                if (d.people.find(who_)) rows.add(Do::apart);
                 if (rows.empty()) rows.add(Do::map);
                 break;
             }
+            case Page::day:
+                for (std::size_t i = 0; i < day_.size(); ++i)
+                    rows.add(Do::part, i);
+                break;
+            case Page::apart:
+                for (std::size_t i = 0; i < PlaceNews::levels; ++i)
+                    rows.add(Do::apart_to, i);
+                break;
+            case Page::lend:
+                if (!is_zero(host.lent_to())) {
+                    rows.add(Do::lend_off);
+                    break;
+                }
+                for (std::size_t i = 0; i < host.place_people(); ++i)
+                    if (host.place_person(i).path) rows.add(Do::lend_to, i);
+                break;
             case Page::who:
                 for (std::size_t i = 0; i < host.place_people(); ++i) {
                     const auto who = host.place_person(i);
@@ -628,9 +711,45 @@ private:
                 return to(Page::time);
             case Do::follow:
                 return follow_path(d, host, now);
-            case Do::look:
-                host.path_asked(who_);
-                return say("Asked. It answers when it hears you.", now);
+            case Do::look: {
+                auto l = tracker::line(tracker::Kind::look);
+                (void)l.add(host.utc_now());
+                host.order(who_, l);
+                return say("Asked. It looks at the sky and tells you.", now);
+            }
+            case Do::alarm: {
+                const auto* t = host.tracker(who_);
+                using A = TrackerView::Alarm;
+                const bool on = t && (t->alarm == A::wanted || t->alarm == A::rings);
+                host.ring_tracker(who_, !on);
+                return;
+            }
+            case Do::day:
+                day_.look(d.paths.find(who_), host.utc_now());
+                return to(Page::day);
+            case Do::part:
+                if (row.index >= day_.size()) return;
+                chosen_ = who_;
+                picked_ = {};
+                return open_map(d, screen_rows, now, day_[row.index].at);
+            case Do::apart:
+                to(Page::apart);
+                cursor_ = alert_level(d, host);
+                return;
+            case Do::apart_to:
+                d.news.choose(who_, static_cast<unsigned>(row.index));
+                to(Page::person);
+                return say("Kept. Only this device knows it.", now);
+            case Do::lend:
+                return to(Page::lend);
+            case Do::lend_to:
+                return say(host.lend(host.place_person(row.index).id)
+                               ? "On. It tells them where it is."
+                               : "Four sharings run already. Stop one first.",
+                           now);
+            case Do::lend_off:
+                (void)host.lend({});
+                return say("Off. What they already got stays with them.", now);
             case Do::seek:
                 tracker_.open_find(who_, host);
                 return to(Page::tracker);
@@ -848,15 +967,15 @@ private:
     // ---- the map -------------------------------------------------------------------
     // Letters move and zoom, so that both devices work the same; the wheel zooms
     // on the Pager, the trackball moves on the T-Deck Plus (App::map_keys).
-    void leave_map() noexcept {
+    bool leave_map() noexcept {  // false: back to where it was opened straight from
         map_.close();
         page_ = map_from_;
         note_ = nullptr;
+        return !std::exchange(straight_, false);
     }
     bool map_input(Key key, char c, PlaceData& d, PlaceHost& host, std::uint64_t now) noexcept {
         if (key == Key::back || key == Key::erase || (key == Key::character && c == 'q')) {
-            leave_map();
-            return true;
+            return leave_map();
         }
         if (key == Key::up || key == Key::down || key == Key::select) {
             map_.zoom(key != Key::down);
@@ -907,7 +1026,7 @@ private:
                     }
                     map_.close();
                 } else {
-                    leave_map();
+                    (void)leave_map();
                     way_.open();
                     to(Page::way);
                 }
@@ -917,7 +1036,7 @@ private:
                 break;
             case 'n': {  // a point of our own in the middle
                 const auto at = map::point_of(map_.view());
-                leave_map();
+                (void)leave_map();
                 name_place(at);
                 break;
             }
@@ -936,7 +1055,7 @@ private:
         if (!d.passing || !d.passing->mover.has_streets()) return;
         const auto at = map::point_of(map_.view());
         if (d.viewer && d.viewer->streets_at(at, 0)) return say("The streets are here.", now);
-        leave_map();
+        (void)leave_map();
         map_middle_ = at;
         look_for_streets(d);
         shelf_.open_missing();
@@ -1033,24 +1152,60 @@ private:
             case Page::way:
             case Page::tracker:
                 break;
+            case Page::apart:
+                p.tone = ui::hue_of(name);
+                fit(text, sizeof text, "%s: place alert", name);
+                title(p, ui::ic::pin, text);
+                ui::para(p, Role::text,
+                         "This far from where you looked last is news. Every place is on the "
+                         "map anyway.",
+                         38);
+                break;
+            case Page::day:
+                p.tone = ui::hue_of(name);
+                fit(text, sizeof text, "%s: its day", name);
+                title(p, ui::ic::clock, text);
+                if (!day_.size()) p.add(Role::text, "Nothing is known yet.");
+                break;
+            case Page::lend: {
+                title(p, ui::ic::pin, "This device as a tracker");
+                const auto to = person(host, host.lent_to());
+                if (to) {
+                    ui::addf(p, Role::strong, "%s follows this device", to->name);
+                    ui::para(p, Role::text,
+                             "Exactly and all the time, also what was missed while out of reach. "
+                             "They can let it ring.",
+                             38);
+                } else {
+                    ui::para(p, Role::text,
+                             "One contact sees where it is, all the time, until you switch it off. "
+                             "Who?",
+                             38);
+                    bool any = false;
+                    for (std::size_t i = 0; i < host.place_people(); ++i)
+                        any = any || host.place_person(i).path;
+                    if (!any) p.add(Role::muted, "Pair with somebody first.");
+                }
+                p.gap();
+                break;
+            }
             case Page::person: {
+                if (const auto* tag = host.tracker(who_)) {
+                    draw_tracker(p, d, host, *tag, name, now);
+                    break;
+                }
                 p.tone = ui::hue_of(name);
                 title(p, ui::ic::person, name);
                 const auto* there = d.people.find(who_);
                 if (!there) {
-                    ui::para(p, Role::text,
-                             host.tracker(who_) ? "It has not told its place yet. Outside it "
-                                                  "finds it within some minutes."
-                                                : "You do not know where they are.",
-                             38);
+                    ui::para(p, Role::text, "You do not know where they are.", 38);
                     p.gap();
                     break;
                 }
                 if (const auto* k = known(who_))
                     way_words(p, d, k->metres, k->turn, std::max<std::uint32_t>(there->about_m, 30),
                               now);
-                if (const auto* path = d.paths.find(who_))
-                    draw_path(p, d, *path, host.tracker(who_), now);
+                if (const auto* path = d.paths.find(who_)) draw_path(p, d, *path, now);
                 ago_words(now - there->when, t, sizeof t);
                 const char* seen = there->told ? "Told you" : "Seen there";
                 if (there->about_m > 30) {
@@ -1089,8 +1244,93 @@ private:
                 break;
         }
     }
+    // A tracker (v0.1.268): where it is and what it does, how long ago, and whether
+    // something is missing. Three lines, so that the alarm is on the same screen.
+    void draw_tracker(ui::Page& p, const PlaceData& d, const PlaceHost& host, const TrackerView& t,
+                      const char* name, std::uint64_t now) const noexcept {
+        p.tone = ui::hue_of(name);
+        title(p, ui::ic::pin, name);
+        char text[48], more[24] = "", ago[24];
+        const auto* there = d.people.find(who_);
+        const auto* path = d.paths.find(who_);
+        float speed = 0;
+        unsigned to = 0;
+        if (path && now - path->heard < 5ull * 60 * 1000 && path->moving(speed, to))
+            fit(more, sizeof more, "moving %u %s",
+                static_cast<unsigned>(std::lround(speed * (d.miles ? 2.23694f : 3.6f))),
+                d.miles ? "mph" : "km/h");
+        else if (t.heard && !t.state.moving)
+            fit(more, sizeof more, "at rest");
+        const auto* k = known(who_);
+        if (!there) {
+            p.add(Role::text, "No place yet. It needs the open sky.");
+        } else if (k && here_ && k->metres < std::max<double>(there->about_m, 30)) {
+            ui::addf(p, Role::strong, "Close to you%s%s", *more ? ", " : "", more);
+        } else if (k && here_) {
+            places::distance_words(k->metres, d.miles, text, sizeof text);
+            ui::addf(p, Role::strong, "%s %s%s%s", text, places::direction(k->turn),
+                     *more ? ", " : "", more);
+        } else {
+            ui::addf(p, Role::strong, "%s", *more ? more : "Its place is on the map");
+        }
+        if (there || t.heard) {
+            const auto level = path && path->level ? path->level : t.state.level;
+            ago_words(now - (there ? there->when : t.heard), ago, sizeof ago);
+            if (level)
+                ui::addf(p, level <= 20 ? Role::warn : Role::text, "%s, battery %u%%", ago,
+                         static_cast<unsigned>(level - 1));
+            else
+                p.add(Role::text, ago);
+        }
+        draw_missing(p, host, t, path, now);
+        p.gap();
+    }
+    void draw_missing(ui::Page& p, const PlaceHost& host, const TrackerView& t,
+                      const TheirPath* path, std::uint64_t now) const noexcept {
+        using A = TrackerView::Alarm;
+        char when[32] = "";
+        if (t.alarm == A::rings) {
+            const auto left = static_cast<unsigned>((t.alarm_until - now) / 1000);
+            ui::addf(p, Role::warn, "It is ringing, %u:%02u more", left / 60, left % 60);
+        } else if (t.alarm == A::wanted && t.alarm_tries >= Trackers::tries_max) {
+            p.add(Role::warn, "It rings as soon as it hears this.");
+        } else if (t.alarm == A::wanted) {
+            p.add(Role::warn, "Calling it...");
+        } else if (t.alarm == A::old) {
+            p.add(Role::warn, "It needs its new program for that.");
+        } else if (path && path->lacks()) {
+            if (path->complete) host.when_words(path->complete, when, sizeof when);
+            if (now - path->heard < 3ull * 60 * 1000)
+                ui::addf(p, Role::muted, "Getting what was missed%s%s", *when ? " since " : "",
+                         when);
+            else
+                ui::addf(p, Role::muted, "Places are missing%s%s", *when ? " since " : "", when);
+        } else if (t.lost) {
+            p.add(Role::warn, "Out of reach. It sends what you miss.");
+        }
+    }
+    std::size_t draw_part(ui::Page& p, bool focus, const DayPart& part, const PlaceData& d,
+                          const PlaceHost& host) const noexcept {
+        char text[40], far[20], from[32];
+        host.when_words(part.from, from, sizeof from);
+        const auto minutes = static_cast<unsigned>((part.to - part.from) / 60);
+        if (part.stay) {
+            if (minutes < 60)
+                fit(far, sizeof far, "%u min", minutes);
+            else
+                fit(far, sizeof far, "%u h %02u", minutes / 60, minutes % 60);
+        } else {
+            places::distance_words(part.metres, d.miles, far, sizeof far);
+        }
+        fit(text, sizeof text, "%s %s", from,
+            part.open   ? "here since"
+            : part.stay ? "stayed"
+                        : "went");
+        return menu(p, focus, part.stay ? ui::green : ui::violet,
+                    part.stay ? ui::ic::pin : ui::ic::steps, text, far);
+    }
     // How they move, and how long the path is that they have told.
-    static void draw_path(ui::Page& p, const PlaceData& d, const TheirPath& path, bool thing,
+    static void draw_path(ui::Page& p, const PlaceData& d, const TheirPath& path,
                           std::uint64_t now) noexcept {
         float speed = 0;
         unsigned to = 0;
@@ -1099,13 +1339,13 @@ private:
                      static_cast<unsigned>(std::lround(speed * (d.miles ? 2.23694f : 3.6f))),
                      d.miles ? "mph" : "km/h");
         if (path.level)
-            ui::addf(p, path.level <= 20 ? Role::warn : Role::text, "%s battery %u%%",
-                     thing ? "Its" : "Their", static_cast<unsigned>(path.level - 1));
+            ui::addf(p, path.level <= 20 ? Role::warn : Role::text, "Their battery %u%%",
+                     static_cast<unsigned>(path.level - 1));
         if (path.size < 2) return;
         char far[16];
         places::distance_words(path.length, d.miles, far, sizeof far);
-        ui::addf(p, Role::text, "%s path%s: %s%s", thing ? "Its" : "Their",
-                 path.ended ? "" : " so far", far, path.lacks() ? ", with a gap" : "");
+        ui::addf(p, Role::text, "Their path%s: %s%s", path.ended ? "" : " so far", far,
+                 path.lacks() ? ", with a gap" : "");
     }
     // "1.2 km to the north", and what that is while one walks.
     void way_words(ui::Page& p, const PlaceData& d, double metres, unsigned turn, double close,
@@ -1326,21 +1566,46 @@ private:
                 return menu(p, focus, ui::violet, ui::ic::steps, path_words);
             case Do::follow:
                 return menu(p, focus, ui::violet, ui::ic::steps,
-                            host.tracker(who_) ? "Follow its path" : "Follow their path");
+                            host.tracker(who_) ? "Lead me along its path" : "Follow their path");
             case Do::look:
-                return menu(p, focus, ui::sky, ui::ic::link, "Ask where it is now");
+                return menu(p, focus, ui::sky, ui::ic::link, "Where is it now?");
+            case Do::alarm: {
+                const auto* t = host.tracker(who_);
+                using A = TrackerView::Alarm;
+                const bool on = t && (t->alarm == A::wanted || t->alarm == A::rings);
+                return menu(p, focus, ui::coral, ui::ic::bell,
+                            on ? "Stop the alarm" : "Ring its alarm");
+            }
+            case Do::apart:
+                return menu(p, focus, ui::green, ui::ic::pin, "Place alert after",
+                            PlaceNews::words(alert_level(d, host), d.miles));
+            case Do::apart_to:
+                return menu(p, focus, ui::green,
+                            r.index == alert_level(d, host) ? ui::ic::check : ui::ic::pin,
+                            PlaceNews::words(static_cast<unsigned>(r.index), d.miles));
+            case Do::day:
+                return menu(p, focus, ui::violet, ui::ic::clock, "Where it was");
+            case Do::part:
+                return draw_part(p, focus, day_[r.index], d, host);
+            case Do::lend:
+                return menu(p, focus, ui::coral, ui::ic::pin, "This device as a tracker",
+                            person(host, host.lent_to()) ? "on" : nullptr);
+            case Do::lend_to:
+                return menu(p, focus, ui::mint, ui::ic::person, host.place_person(r.index).name);
+            case Do::lend_off:
+                return menu(p, focus, ui::coral, ui::ic::cross, "Stop being a tracker");
             case Do::seek:
-                return menu(p, focus, ui::amber, ui::ic::bell, "Find it: beep, warmer, colder");
+                return menu(p, focus, ui::amber, ui::ic::bell, "Find it close by");
             case Do::news:
                 if (const auto n = host.news_of(who_))
                     fit(text, sizeof text, "%u new", static_cast<unsigned>(n));
                 else
                     *text = 0;
-                return menu(p, focus, ui::coral, ui::ic::chat, "What it told", text);
+                return menu(p, focus, ui::coral, ui::ic::chat, "Its messages", text);
             case Do::routes:
                 return menu(p, focus, ui::violet, ui::ic::note, "Routes on it");
             case Do::setup:
-                return menu(p, focus, ui::sky, ui::ic::gear, "Set it up");
+                return menu(p, focus, ui::sky, ui::ic::gear, "Its settings");
             case Do::keep_path:
                 return menu(p, focus, ui::sky, ui::ic::note, "Keep it on my card");
             case Do::time:
@@ -1482,6 +1747,7 @@ private:
     Page map_from_{};
     DeviceId who_{}, chosen_{};
     std::uint8_t bits_{32};
+    bool straight_{};  // the map was opened from outside these pages
     bool from_person_{}, asked_from_person_{}, map_seen_{}, telling_{}, at_home_{};
     DeviceId watched_{};              // whose path is on the screen
     mutable DeviceId on_map_{};       // and on the map that was drawn last
@@ -1500,6 +1766,7 @@ private:
     ShelfPages shelf_{};
     WayPage way_{};
     TrackerPages tracker_{};
+    TrackerDay day_{};
 };
 
 }  // namespace meshable::contacts

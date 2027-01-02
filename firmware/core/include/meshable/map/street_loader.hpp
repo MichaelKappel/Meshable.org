@@ -169,15 +169,15 @@ public:
         if (!lanes_) return;
         if (!work_ || !write_) return fail(files, Trouble::no_memory);
         if (!state_.moved) state_.moved = now_;
-        bool waited = false;
+        unsigned waited = 0;
         for (unsigned round = 0; round < rounds && !over() && now_ >= pause_; ++round) {
             lanes_->attend();
             if (go_on(files)) {
                 state_.moved = now_;
                 continue;
             }
-            if (waited || over()) break;
-            waited = true;
+            if (waited == waits || over()) break;
+            ++waited;
             lanes_->wait(wait_ms);
         }
         if (!over() && now_ >= pause_ && now_ - state_.moved > quiet_ms) again(files);
@@ -185,7 +185,7 @@ public:
     }
 
 private:
-    static constexpr unsigned rounds = 8, wait_ms = 20, tries_max = 6;
+    static constexpr unsigned rounds = 16, wait_ms = 20, waits = 3;
     static constexpr std::uint64_t quiet_ms = 15000;
     // As in Share: a piece the card can be written from directly.
     static constexpr std::size_t piece = 12 * 1024;
@@ -229,7 +229,8 @@ private:
         part_ = change_ = false;
         step_ = Step::dial;
         tries_ = 0;
-        pause_ = 0;
+        pause_ = went_ = 0;
+        heard_ = false;
         area_ = 0;
         way_[0] = 0;
         in_at_ = in_size_ = write_size_ = body_size_ = body_room_ = 0;
@@ -261,7 +262,10 @@ private:
         lanes_->close(0);
         step_ = Step::dial;
         state_.moved = now_;
-        if (++tries_ >= tries_max) fail(files, Trouble::lost);
+        if (!went_) went_ = now_;
+        // As for a continent: a break is waited out (Share).
+        pause_ = now_ + pause_after(++tries_);
+        if (now_ - went_ > (heard_ ? patient_ms : unheard_ms)) fail(files, Trouble::lost);
         return false;
     }
 
@@ -357,8 +361,9 @@ private:
             // Busy: later, as late as it says.
             const auto tried = tries_;
             (void)again(files);
-            pause_ = now_ + 1000ull * std::max(1u, std::min(60u, answer_.wait() ? answer_.wait()
-                                                                                : 1u << tried));
+            pause_ = now_ + 1000ull * std::max(1u, std::min(60u, answer_.wait()
+                                                                     ? answer_.wait()
+                                                                     : 1u << std::min(tried, 6u)));
             return true;
         }
         const bool nothing = status == 204 || status == 404;
@@ -368,6 +373,8 @@ private:
         }
         if (nothing) body_size_ = 0;
         tries_ = 0;
+        went_ = now_;
+        heard_ = true;
         const bool last = answer_.last();
         if (last) lanes_->close(0);
         const bool ok = *way_ ? tile_done(files) : found_way(files);
@@ -735,8 +742,8 @@ private:
     Lanes* lanes_{};
     std::array<places::Point, places_max> places_{};
     std::size_t places_size_{};
-    bool part_{}, drop_{}, change_{}, too_much_{};
-    std::uint64_t now_{}, pause_{};
+    bool part_{}, drop_{}, change_{}, too_much_{}, heard_{};
+    std::uint64_t now_{}, pause_{}, went_{};
     Report state_{};
     Step step_{};
     unsigned tries_{};

@@ -53,6 +53,9 @@ public:
         Lanes* lanes{};
         const char* host = "map";
         const char* path = "";
+        // Far away and large: a break is waited out, and what is there is kept
+        // (v0.1.269; the first real one broke off and began anew each time).
+        bool patient{};
     };
     static constexpr std::uint64_t quiet_ms = 15000;
     static constexpr unsigned tries_max = 6;
@@ -122,7 +125,7 @@ public:
         } else {
             const bool over = shown_.phase == Phase::failed ||
                               (role_ != Role::give && shown_.phase == Phase::done);
-            if (over) return false;
+            if ((over || now < pause_) && !sweep_) return false;
         }
         busy_ = true;
         return true;
@@ -143,14 +146,16 @@ public:
     void work(Files& files) noexcept {
         if (sweep_) {  // what a pulled card or an empty battery left
             sweep_ = false;
-            files.drop_part();
+            put_aside(files);
         }
-        if (role_ == Role::none || !lanes_) return;
+        if (role_ == Role::none || !lanes_ || over() || now_ < pause_) return;
         if (!work_) return fail(Trouble::no_memory);
         if (!state_.moved) state_.moved = now_;
         open_lane_ = none;  // the map on the screen may have had the file since
-        bool waited = false;
-        for (unsigned round = 0; round < rounds; ++round) {
+        // A map that comes from far away comes in small parts with pauses between.
+        const unsigned most = from_.patient ? 2 * rounds : rounds, waits = from_.patient ? 3 : 1;
+        unsigned waited = 0;
+        for (unsigned round = 0; round < most; ++round) {
             lanes_->attend();
             bool went = false;
             if (role_ == Role::give)
@@ -162,14 +167,18 @@ public:
                 state_.moved = now_;
                 continue;
             }
-            if (waited || over()) break;
-            waited = true;
+            if (waited == waits || over() || now_ < pause_) break;
+            ++waited;
             lanes_->wait(wait_ms);
         }
         // The other side is quiet for too long: try anew, then give up.
         if (role_ != Role::give && !over() && now_ - state_.moved > quiet_ms) again();
         files.close();
-        if (state_.phase == Phase::failed) files.drop_part();
+        if (state_.phase != Phase::failed) return;
+        if (state_.trouble == Trouble::lost)
+            put_aside(files);
+        else
+            drop(files);
     }
 
 private:
@@ -234,6 +243,8 @@ private:
         offers_size_ = 0;
         step_ = Step::dial;
         tries_ = 0;
+        pause_ = went_ = 0;
+        heard_ = false;
         taker_ = cached_lane_ = none;
         part_ = false;
         sweep_ = true;  // a map that was coming is not wanted any more
@@ -618,11 +629,16 @@ private:
             case Step::dial:
                 if (role_ == Role::fetch && !part_) {
                     std::uint64_t free = 0;
-                    if (files.room(free) && free < std::uint64_t{what_.bytes} + spare) {
+                    const bool more = take_up(files);
+                    const bool room =
+                        !files.room(free) || free >= std::uint64_t{what_.bytes - state_.at} + spare;
+                    if ((room || more) && from_.patient) note(files);
+                    if (!room) {
+                        put_aside(files);
                         fail(Trouble::no_room);
                         return false;
                     }
-                    if (!files.begin_part()) {
+                    if (!more && !files.begin_part()) {
                         fail(Trouble::card_error);
                         return false;
                     }
@@ -681,7 +697,13 @@ private:
         lanes_->close(0);
         step_ = Step::dial;
         state_.moved = now_;
-        if (++tries_ >= tries_max) fail(Trouble::lost);
+        ++tries_;
+        if (from_.patient) {
+            if (!went_) went_ = now_;
+            pause_ = now_ + pause_after(tries_);
+        }
+        if (from_.patient ? now_ - went_ > (heard_ ? patient_ms : unheard_ms) : tries_ >= tries_max)
+            fail(Trouble::lost);
         return false;
     }
     bool read_answer() noexcept {
@@ -690,6 +712,8 @@ private:
             lanes_->read(0, w.answer + w.answer_size, sizeof w.answer - 1 - w.answer_size);
         if (n < 0) return again();
         if (n == 0) return false;
+        went_ = now_;
+        heard_ = true;
         w.answer_size += static_cast<std::size_t>(n);
         w.answer[w.answer_size] = 0;
         char* end = std::strstr(w.answer, "\r\n\r\n");
@@ -775,10 +799,11 @@ private:
             if (n < 0) return again();  // what is in write_ stays and is written later
             if (n == 0) return false;
             tries_ = 0;
+            went_ = now_;
         }
         const bool all = state_.at == state_.of;
         if (write_size_ == piece || all) {
-            if (!flush(files)) {
+            if (!flush(files) || !(all || make_sure(files))) {
                 fail(Trouble::card_error);
                 return true;
             }
@@ -787,6 +812,7 @@ private:
         part_ = false;
         lanes_->close(0);
         const auto why = settle(files, what_.name, what_.bytes);
+        if (from_.patient) (void)files.remove(note_file);
         if (why != Trouble::none) {
             fail(why);
             return true;
@@ -795,6 +821,86 @@ private:
         ++state_.came;
         state_.phase = Phase::done;
         return true;
+    }
+
+    // ---- what is there of a map that did not come whole (v0.1.269) -------------------
+    // While it comes, a note beside the part says what it will be. When that ends, or
+    // the card comes back after the power went, the part is put aside under a name of
+    // its own, and the same map goes on from there, days later, too. It always ends at
+    // a whole piece.
+    static constexpr const char *note_file = "MESHABLE/MAPS/COMING.TXT", *rest_start = "REST ";
+    static constexpr std::uint32_t sure = (small ? 1 : 64) * piece;
+    static void rest_path(const Offer& o, char (&out)[path_max]) noexcept {
+        (void)std::snprintf(out, sizeof out, "%s/%s%lu %s.PRT", maps_folder, rest_start,
+                            static_cast<unsigned long>(o.bytes), o.name.data());
+    }
+    static std::uint32_t length_of(Files& files, const char* path) noexcept {
+        const auto n = files.open(path) ? files.size() : 0;
+        files.close();
+        return n;
+    }
+    void note(Files& files) noexcept {
+        char line[sizeof(Title) + 16];
+        const int n = std::snprintf(line, sizeof line, "%lu %s",
+                                    static_cast<unsigned long>(what_.bytes), what_.name.data());
+        (void)files.make(note_file, line, static_cast<std::size_t>(n));
+    }
+    void drop(Files& files) noexcept {
+        files.drop_part();
+        if (from_.patient) (void)files.remove(note_file);
+    }
+    void put_aside(Files& files) noexcept {
+        char line[sizeof(Title) + 16]{}, path[path_max];
+        Offer o{};
+        (void)files.end_part();
+        const auto n = files.open(note_file) ? files.size() : 0;
+        const bool noted = n > 2 && n < sizeof line && files.read(0, line, n);
+        files.close();
+        const char* t = line;
+        const auto there =
+            noted && number(t, o.bytes) && *t++ == ' ' ? length_of(files, part_file) : 0;
+        if (there && there % piece == 0 && there < o.bytes) {
+            o.name = name_for(t);
+            rest_path(o, path);
+            (void)files.remove(path);
+            (void)files.rename(part_file, path);
+        }
+        files.drop_part();
+        if (n) (void)files.remove(note_file);
+    }
+    // Goes on with it, and clears away what is left of others.
+    bool take_up(Files& files) noexcept {
+        if (!from_.patient) return false;
+        char path[path_max], name[file_name_max];
+        rest_path(what_, path);
+        const char* own = path + std::strlen(maps_folder) + 1;
+        bool folder = false;
+        for (unsigned i = 0; files.entry(maps_folder, i, name, sizeof name, folder);) {
+            if (folder || !starts(name, rest_start) || same_words(name, own)) {
+                ++i;
+                continue;
+            }
+            char other[path_max];
+            (void)std::snprintf(other, sizeof other, "%s/%s", maps_folder, name);
+            files.close();
+            if (!files.remove(other)) break;
+            i = 0;
+        }
+        files.close();
+        const auto there = length_of(files, path);
+        if (!there || there % piece || there >= what_.bytes) {
+            if (there) (void)files.remove(path);
+            return false;
+        }
+        files.drop_part();
+        if (!files.rename(path, part_file) || !files.resume_part(there)) return false;
+        state_.at = there;
+        return true;
+    }
+    // Written down for good now and then: a card pulled out keeps what was made sure of.
+    bool make_sure(Files& files) noexcept {
+        if (!from_.patient || state_.at % sure) return true;
+        return files.end_part() && files.resume_part(state_.at);
     }
 
     static constexpr unsigned none = Lanes::most;
@@ -811,8 +917,8 @@ private:
     Role role_{};
     Source from_{};
     Lanes* lanes_{};
-    bool uploads_{}, sweep_{}, change_{}, part_{};
-    std::uint64_t now_{};
+    bool uploads_{}, sweep_{}, change_{}, part_{}, heard_{};
+    std::uint64_t now_{}, pause_{}, went_{};  // again at; when something came last
     Report state_{};
     Shelf maps_{};
     Offer what_{};

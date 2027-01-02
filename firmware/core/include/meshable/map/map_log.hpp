@@ -27,14 +27,18 @@ public:
         char line[120];
         if (stage_ == Stage::waiting || before == Stage::idle) began_ = now;
         // What has just ended, with how much came and how long it took.
-        if (before == Stage::joining && stage_ != Stage::failed) {
+        if (stage_ == Stage::pausing) {
+            (void)std::snprintf(line, sizeof line, "Maps: a break while %s: %s, goes on by itself",
+                                word(before), word(m.why()));
+            say_(line);
+        } else if (before == Stage::joining && stage_ != Stage::failed) {
             tell(line, "on the network", now);
             say_(line);
         } else if (before == Stage::getting && m.continent_came()) {
             tell(line, "a map", now, m.taken().bytes);
             say_(line);
         }
-        if (before == Stage::streets && stage_ != Stage::idle) {
+        if (before == Stage::streets && stage_ != Stage::idle && stage_ != Stage::pausing) {
             const auto& s = m.streets();
             char what[48];
             (void)std::snprintf(what, sizeof what, "%u of %u pieces of streets", s.at, s.of);

@@ -117,7 +117,7 @@
       say(`${done} map${done === 1 ? '' : 's'} written${there ? `, ${there} there already` : ''}. Eject the card before you take it out. For one more card, tick and copy again.`);
     } else {
       const n = (await show()).length;
-      say(n ? `${n} map${n === 1 ? '' : 's'} on it.` : 'No map on it yet. Choose a continent above, or make a map below: it goes straight onto the card.');
+      say(n ? `${n} map${n === 1 ? '' : 's'} on it.` : 'No map on it yet. Now choose your continent, then the streets near you: both go straight onto the card.');
       return;
     }
     await show();
@@ -144,7 +144,7 @@
   // A map from this website or from the map maker, straight onto the card.
   async function save(name, size, body) {
     const r = await put(folder, name, size, body, bar);
-    say(r.there ? `${r.name} is on the card already.` : `${r.name} is on the card. Eject it before you take it out.`);
+    say(r.there ? `${r.name} is on the card already.` : `${r.name} is on the card. Add another map, or eject the card.`);
     await show();
   }
   for (const link of document.querySelectorAll('[data-continent]'))

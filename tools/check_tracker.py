@@ -138,7 +138,7 @@ SCENES = {
               ('started by Bluetooth:1',)),
     'empty': ('sysbus.adc Millivolts 3000\nemulation RunFor "44"\n', ('MESHABLE off',)),
 }
-PAIRED = ('paired with T1000-E', 'model 3', 'battery ', 'warm 8', 'every 30 s, region 1', 'route of ',
+PAIRED = ('paired with T1000-E', 'model 3', 'battery ', 'warm 8', 'every 60 s, region 1', 'rings 1', 'route of ',
           'goes for it: 1', 'file begins HTTP/1.1 200 OK', 'file of ',
           'news 1, place 1')
 # Its button, five times in a second: help.

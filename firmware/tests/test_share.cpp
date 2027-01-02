@@ -190,6 +190,120 @@ static void broken_streams() {
     }
 }
 
+// From the website (v0.1.269): what is on the card already is never asked for again,
+// whatever ended it: a line that stays away, the owner, a card pulled out, no power.
+static void nothing_comes_twice() {
+    constexpr std::size_t piece = 12 * 1024;
+    const auto map = large(3000000);
+    constexpr const char *note = "MESHABLE/MAPS/COMING.TXT",
+                         *rest = "MESHABLE/MAPS/REST 3000000 Old town.PRT";
+    struct Far {
+        sim::LaneAir air;
+        sim::Giver out{air};
+        sim::Getter in{air};
+        Device site;
+        Share::Offer offer;
+        explicit Far(const Bytes& b)
+            : offer{0, static_cast<std::uint32_t>(b.size()), harmless("Old town")} {
+            site.card.files[town_path] = b;
+            site.share.give(out, site.shelf(), false);
+        }
+        void fetch(Device& d) {
+            air.reachable = true;
+            d.share.fetch(Share::Source{&in, "map", "", true}, offer);
+        }
+        // Until so many bytes are there, or it has ended.
+        void go(Device& d, std::uint32_t bytes = 0xffffffff) {
+            for (unsigned i = 0; i < 60000 && d.share.report().at < bytes; ++i) {
+                run(site, d, 1);
+                if (d.share.report().phase == Phase::failed ||
+                    d.share.report().phase == Phase::done)
+                    return;
+            }
+        }
+    };
+    const auto whole = [&](Device& d) {
+        d.step();
+        d.step();
+        CHECK(d.card.files.size() == 1 && d.card.files[town_path] == map && !d.card.has_part());
+    };
+    for (const int how : {0, 1, 2, 3}) {
+        Far f(map);
+        Device d;
+        f.fetch(d);
+        f.go(d, 1700000);
+        CHECK(d.card.has_part() && d.card.files.count(note));
+        std::size_t kept = 0;
+        Device after;
+        Device* then = &d;
+        if (how == 0) {  // the line stays away: it waits for minutes, then says so
+            const auto began = d.now;
+            f.air.reachable = false;
+            f.air.cut();
+            f.go(d);
+            CHECK(d.share.report().phase == Phase::failed &&
+                  d.share.report().trouble == Trouble::lost);
+            CHECK(d.now - began > 9 * 60000 && d.now - began < 12 * 60000);
+        } else if (how == 1) {  // stopped by hand
+            d.share.stop();
+            d.step();
+        } else if (how == 2) {  // pulled out, and put in again
+            d.share.card_out();
+            d.share.card_in();
+            d.step();
+        } else {  // no power: another start finds what was made sure of
+            after.card.files = d.card.files;
+            auto& part = after.card.files[meshable::map::part_file];
+            part.resize(part.size() / (64 * piece) * (64 * piece));
+            then = &after;
+            after.step();
+        }
+        REQUIRE(then->card.files.size() == 1 && then->card.files.count(rest));
+        kept = then->card.files[rest].size();
+        CHECK(kept % piece == 0 && kept > (how == 3 ? 700000u : 1600000u));
+        Far again(map);
+        again.fetch(*then);
+        again.go(*then, 1);
+        CHECK(then->share.report().at >= kept);
+        again.go(*then);
+        REQUIRE(then->share.report().phase == Phase::done);
+        whole(*then);
+    }
+    // The map there has changed, or it is another one: what is left of it goes.
+    Far f(map);
+    Device d;
+    d.card.files["MESHABLE/MAPS/REST 2999999 Old town.PRT"] = Bytes(piece);
+    d.card.files["MESHABLE/MAPS/REST 88 Elsewhere.PRT"] = Bytes(piece);
+    d.card.files[rest] = Bytes(piece + 1);  // not as we write it
+    f.fetch(d);
+    f.go(d);
+    REQUIRE(d.share.report().phase == Phase::done);
+    whole(d);
+    // No room for what is missing: what is there stays.
+    Device full;
+    full.card.files[rest] = Bytes(map.begin(), map.begin() + 50 * piece);
+    full.card.free = 100000;
+    Far g(map);
+    g.fetch(full);
+    g.go(full);
+    CHECK(full.share.report().trouble == Trouble::no_room);
+    full.step();
+    CHECK(full.card.files.size() == 1 && full.card.files[rest].size() == 50 * piece);
+    full.card.free = std::uint64_t{1} << 30;
+    g.fetch(full);
+    g.go(full);
+    whole(full);
+    // A server that never says a word is waited for a minute and a half.
+    Far h(map);
+    Device e;
+    h.fetch(e);
+    h.air.reachable = false;
+    h.go(e);
+    CHECK(e.share.report().trouble == Trouble::lost && e.now > 80000 && e.now < 130000);
+    e.step();
+    CHECK(e.card.files.empty());
+}
+
 static void cards_in_trouble() {
     const auto map = large(100000);
     const auto attempt = [&](Device& b, std::uint32_t bytes = 0) {
@@ -729,6 +843,7 @@ int main() {
     names();
     from_device_to_device();
     broken_streams();
+    nothing_comes_twice();
     cards_in_trouble();
     a_browser();
     put_on_the_card();

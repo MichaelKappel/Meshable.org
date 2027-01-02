@@ -32,7 +32,7 @@
 <ul>
 <li>The device looks for satellites <strong>only while a page about places is open, you share your place, or you <a href="#way-back">track your route</a></strong>. A Pager’s receiver has no power otherwise. A T-Deck Plus also listens for the time, and keeps no place from that.</li>
 <li><strong>Nobody gets your place unless you choose them</strong>, one by one. If somebody asks, the device tells you and answers nothing by itself. On the public channel you cannot share it with everyone; with a <a href="/docs/private-networks#start">private network</a> of your own you can share it with the people in it.</li>
-<li><strong>Every sharing ends</strong>: once, or after 1, 4 or 8 hours, or with a restart. As long as it runs, a red sign with a pin stands at the top left of every page.</li>
+<li><strong>Every sharing ends</strong>: once, or after 1, 4 or 8 hours, or with a restart. Only <a href="#as-tracker">a device used as a tracker</a> goes on until you stop it. As long as it runs, a red sign with a pin stands at the top left of every page.</li>
 <li>Where you have been is not written down, unless you choose <strong>Track my route</strong>. Your place is forgotten after half an hour, others’ after a day. Only places you <a href="#points">keep by name</a>, and your hidden home, stay with your contacts.</li>
 <li><strong>Your home can stay hidden.</strong> See <a href="#home">Hide your home</a>.</li>
 </ul>
@@ -72,14 +72,20 @@
 <p>In a shared path, the part near a <a href="#home">hidden home</a> is left out: they see a gap. Devices with a version before v0.1.264, and other apps, show the pieces as messages that begin with <strong>My path:</strong>, which nobody can read; so share your path only with people who have v0.1.264 or later.</p>
 <p class="notice"><strong>New, and not yet tried on a device.</strong> Try it with somebody on a short walk first.</p>
 <h3 id="trackers">A tracker without a screen</h3>
-<p>A <a href="/tracker">SenseCAP T1000-E</a> can be one of your contacts (v0.1.265 or later on both). Select it: its page says where it is, how it moves and how full its battery is.</p>
+<p>A <a href="/tracker">SenseCAP T1000-E</a> can be one of your contacts. Select it: its page says where it is, how it moves and how full its battery is. What it could not send while out of reach comes by itself as soon as it is back (v0.1.268 or later on both).</p>
 <ul>
-<li><strong>Find it</strong>: warmer or colder by its Bluetooth, and it beeps. <strong>Ask where it is now</strong> asks over any distance.</li>
-<li><strong>What it told</strong>: what it said by itself, such as that somebody moves it or that it has left its circle. Its circle is dotted on the map.</li>
+<li><strong>Ring its alarm</strong>: it rings for five minutes, over any distance your radio reaches, or as soon as it hears you within 12 hours. Its button stops it and tells you that somebody has found it.</li>
+<li><strong>Place alert after</strong>: how far it goes from where you looked last before your device says so. One mile, unless you choose from 500 feet to 10 miles, or never.</li>
+<li><strong>Find it close by</strong>: warmer or colder by its Bluetooth, and it beeps. <strong>Where is it now?</strong> asks over any distance. <strong>Where it was</strong> lists its day.</li>
+<li><strong>Its messages</strong>: what it said by itself, such as that somebody moves it or that it has left its circle. Its circle is dotted on the map.</li>
 <li><strong>Routes on it</strong> gets a route onto your card over Bluetooth.</li>
-<li><strong>Set it up</strong>: what it is on, how often it tells its place, whether it saves its battery, tells you when it is moved or hot, its circle, sounds, name and radio. A tracker that saves its battery hears you within half an hour, or at once when you are near.</li>
+<li><strong>Its settings</strong>: what it is on, how often it sends its place, from every minute to never (it writes one down every minute in any case), when it speaks up, its circle, sounds and name. A tracker that saves its battery hears you within half an hour, or at once when you are near.</li>
 </ul>
 <p><strong>Help is needed</strong> covers whatever is on your screen when its button was pressed five times. <strong>I have seen it</strong> lets the tracker play a tune, so that whoever wears it knows.</p>
+<h3 id="place-alerts">New places and new messages</h3>
+<p>From v0.1.268 the contacts list keeps the two apart. <strong>New message</strong> and a name opens that conversation. <strong>New place</strong> and a name opens the map there. A place is news when somebody you have paired with, a person or a tracker, is a mile or more from where you looked at them last, or when they sent you their place on purpose. Everything else goes onto the map without a word. On the page of a person who shares their place, and on that of a tracker, <strong>Place alert after</strong> changes the distance.</p>
+<h3 id="as-tracker">This device as a tracker</h3>
+<p>Lend your Pager or T-Deck Plus to a child, or leave it in the car: <strong>Places and map</strong>, <strong>This device as a tracker</strong>, and choose one contact you have paired with. They follow it like a tracker and can let it ring, until you choose <strong>Stop being a tracker</strong>, also over a restart. Both need v0.1.268.</p>
 <h3 id="share-place">Share your place</h3>
 <ol>
 <li>Open <strong>Places and map</strong>, then <strong>Share my place</strong>, and choose who gets it. Or open a contact and choose <strong>Places</strong>.</li>
@@ -104,7 +110,7 @@
 <p>This is about your place only. A meeting point you tell at your home says exactly where it is.</p>
 <h3 id="map">The map</h3>
 <div class="screen-grid"><figure class="screen-shot"><img src="/static/screen-deck-streets.png" alt="Map on a T-Deck Plus in light colours: streets with their names, houses, a park, a main road in yellow, and your place as a ring" width="320" height="240" loading="lazy"><figcaption>T-Deck Plus, bright</figcaption></figure><figure class="screen-shot"><img src="/static/screen-pager-streets.png" alt="The same place on the Pager in dark colours" width="480" height="222" loading="lazy"><figcaption>Pager, dark</figcaption></figure></div>
-<p>The map comes from a memory card. <a href="#pass-maps">Another device gives you one</a> in seconds, or your device <a href="#load-maps">loads what is missing</a> over your Wi-Fi. A map made <a href="/maps#make">on a computer</a> or a card made for Meshtastic works, too. Without a map you see the same people on a plain grid with a scale.</p>
+<p>The map comes from a memory card. <a href="#pass-maps">Another device gives you one</a> in seconds, or your device <a href="#load-maps">loads what is missing</a> over your Wi-Fi. Quickest of all is <a href="/maps">a computer</a>, which puts maps straight onto the card. A card made for Meshtastic works, too. Without a map you see the same people on a plain grid with a scale.</p>
 <div class="table-scroll"><table class="fits"><thead><tr><th scope="col">To</th><th scope="col">T-Deck Plus</th><th scope="col">Pager</th></tr></thead><tbody>
 <tr><td>Move the map</td><td>Roll the trackball, or push the map with a finger</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr>
 <tr><td>Closer, farther</td><td>Click or <kbd>I</kbd>, <kbd>O</kbd></td><td>Turn the wheel, or <kbd>I</kbd>, <kbd>O</kbd></td></tr>
@@ -118,12 +124,15 @@
 </tbody></table></div>
 <p><strong>No satellites?</strong> Go where you see much sky and wait a minute. Indoors they are often not heard at all. The page says how many it hears. <kbd>U</kbd> on a page about places changes between miles and kilometres.</p>
 <p><kbd>B</kbd> and <kbd>L</kbd> are there from v0.1.259, for maps your device loaded itself. Maps made on a computer keep the colours they were made in.</p>
+<h3 id="maps-on-computer">Maps from a computer: the quickest way</h3>
+<p>Put the memory card into a computer and open <a href="/maps">Maps for your device</a> in Chrome or Edge. Choose the card, your continent, and the streets where you go: all of it goes straight onto the card, in a minute or two. With another browser or a phone, <a href="/maps#hand">copy the files by hand</a>.</p>
 <h3 id="load-maps">Load what is missing</h3>
-<div class="screen-grid"><figure class="screen-shot"><img src="/static/screen-pager-map-missing.png" alt="Pager page Missing maps: Load them now; Ask a contact; From a device nearby; North America; Streets around you; Streets around Alex; about 12 miles or 20 km around each" width="480" height="222" loading="lazy"><figcaption>Your continent, and the streets where you and your people are</figcaption></figure><figure class="screen-shot"><img src="/static/screen-deck-streets-coming.png" alt="T-Deck Plus page Getting a map: Streets, 250 of 395 pieces, 105 kB, Ferrybank has come, Stop" width="320" height="240" loading="lazy"><figcaption>One town has come, the next is on its way</figcaption></figure></div>
+<div class="screen-grid"><figure class="screen-shot"><img src="/static/screen-pager-map-missing.png" alt="Pager page Missing maps: Load them now; Ask a contact; From a device nearby; North America; Streets around you; Streets around Alex; about 12 miles or 20 km around each" width="480" height="222" loading="lazy"><figcaption>Your continent, and the streets where you and your people are</figcaption></figure><figure class="screen-shot"><img src="/static/screen-deck-streets-coming.png" alt="T-Deck Plus page Getting a map: Streets, 250 of 395 pieces, 2 s more, Ferrybank has come, Stop" width="320" height="240" loading="lazy"><figcaption>One town has come, the next is on its way</figcaption></figure></div>
 <p>From v0.1.259 your device finds out by itself which maps you need. If any are missing, <strong>Places and map</strong> has the row <strong>Load missing maps</strong>.</p>
 <ol>
 <li>Open it. The page lists them: your continent, and streets around you, around contacts whose place you know, and around your meeting points and your hidden home.</li>
 <li>Choose <strong>Load them now</strong>. The first time you choose your Wi-Fi and type its password; it needs 2.4 GHz, which nearly every network has. The password stays in the device, never on the card, until you choose <strong>Forget the Wi-Fi</strong>.</li>
+<li><strong>Stay near the router.</strong> The antenna is small: near it the streets take some minutes, far from it all takes half an hour or more. From v0.1.269 the streets come before the continent, the page says how long it takes and when your Wi-Fi is weak, and a lost connection is taken up again by itself. What is on the card already is not loaded twice, even if you stop or switch off.</li>
 <li>Go on with something else. The device says when it is done. Bluetooth pauses meanwhile and comes back; LoRa goes on. If something stops it, the page says what, and has <strong>Try again</strong>.</li>
 </ol>
 <p>Around each place come about 12 miles or 20 km, with street names, houses, paths and water. Close up, dots mark hospitals, police, drinking water, shelters, fuel and stations. <strong>For a place you will travel to,</strong> move the map there and press <kbd>L</kbd>.</p>

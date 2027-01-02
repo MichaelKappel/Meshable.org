@@ -56,9 +56,10 @@
 
   // ---- the preview -------------------------------------------------------------------
   const size = () => Number(find('map-size').value), style = () => find('map-style').value;
+  const streets = () => find('map-kind').value === 'streets';
   const finest = km => km <= 25 ? 16 : 15;
   const place = () => ({ lat: M.yToLat(centre.y), lon: M.xToLon(centre.x) });
-  const planned = () => { const p = place(); return M.plan(p.lat, p.lon, size(), 7, finest(size())); };
+  const planned = () => { const p = place(); return streets() ? M.plan(p.lat, p.lon, size(), M.STREETS.from + 1, M.DEEPEST + 1) : M.plan(p.lat, p.lon, size(), 7, finest(size())); };
   function look() {
     const ctx = view.getContext('2d');
     ctx.fillStyle = M.STYLES[style()].land;
@@ -98,7 +99,7 @@
     find('map-make').disabled = !source || many || !usable;
     say('map-plan', many
       ? 'This far north or south that square is more than the map service gives in one download. Choose a smaller one.'
-      : `${p.jobs.length.toLocaleString('en-US')} pieces to download. The file will have about ${Math.max(1, Math.round(p.tiles * 0.004))} MB.`);
+      : `${p.jobs.length.toLocaleString('en-US')} pieces to download. The file will have about ${Math.max(1, Math.round(streets() ? p.jobs.length * 0.025 : p.tiles * 0.004))} MB.`);
   }
   function move(dx, dy) {
     centre = M.moved(centre, zoom, dx, dy);
@@ -130,11 +131,12 @@
     return tiles;
   }
   async function make() {
-    const p = planned(), look_ = style(), colours = M.palette(look_), nearest = M.indexer(colours);
-    const archive = new M.Archive(p.bounds, {
+    const p = planned(), vector = streets(), here = place(), look_ = style(), colours = M.palette(look_), nearest = M.indexer(colours);
+    const archive = vector ? new M.Archive(p.bounds, M.STREETS.about('Streets'), M.STREETS.kinds) : new M.Archive(p.bounds, {
       name: 'Meshable map', type: 'baselayer', format: 'png',
       attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
     });
+    let town = null;
     const abort = new AbortController(), started = Date.now();
     making = { stop: () => abort.abort() };
     let next = 0, done = 0, bytes = 0;
@@ -143,14 +145,20 @@
         const job = p.jobs[next++], raw = await data(job, abort.signal);
         bytes += raw.length;
         if (bytes > LIMITS.bytes) throw new Error('That square holds more than the map service gives in one download. Choose a smaller one.');
-        const layers = M.readTile(raw), cuts = [];
-        M.drawTile(ink, layers, job.z, look_);
-        for (const [dx, dy, px] of cut(nearest)) cuts.push([job.z + 1, job.x * 2 + dx, job.y * 2 + dy, px]);
-        if (p.finer && job.z === M.DEEPEST) for (const [qx, qy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-          M.drawTile(ink, layers, job.z, look_, 2, qx, qy);
-          for (const [dx, dy, px] of cut(nearest)) cuts.push([job.z + 2, job.x * 4 + qx * 2 + dx, job.y * 4 + qy * 2 + dy, px]);
+        if (vector) {
+          // Nothing but open sea has no tile.
+          if (raw.length) archive.add(job.z, job.x, job.y, await M.pack(raw, 'gzip'));
+          if (raw.length && job.z >= 10 && job.z <= 12) town = M.nearest(M.readTile(raw), job, here.lat, here.lon, town);
+        } else {
+          const layers = M.readTile(raw), cuts = [];
+          M.drawTile(ink, layers, job.z, look_);
+          for (const [dx, dy, px] of cut(nearest)) cuts.push([job.z + 1, job.x * 2 + dx, job.y * 2 + dy, px]);
+          if (p.finer && job.z === M.DEEPEST) for (const [qx, qy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+            M.drawTile(ink, layers, job.z, look_, 2, qx, qy);
+            for (const [dx, dy, px] of cut(nearest)) cuts.push([job.z + 2, job.x * 4 + qx * 2 + dx, job.y * 4 + qy * 2 + dy, px]);
+          }
+          for (const [z, x, y, px] of cuts) archive.add(z, x, y, await M.png(px, colours));
         }
-        for (const [z, x, y, px] of cuts) archive.add(z, x, y, await M.png(px, colours));
         ++done;
         find('map-progress').value = done / p.jobs.length;
         const left = Math.ceil((Date.now() - started) / done * (p.jobs.length - done) / 1000);
@@ -162,7 +170,8 @@
     } finally {
       abort.abort();  // when one fails the others end, too
     }
-    return { blob: new Blob(await archive.finish(), { type: 'application/octet-stream' }), tiles: archive.tiles.size };
+    if (!archive.tiles.size) throw new Error('The map service has nothing there.');
+    return { blob: new Blob(await archive.finish(), { type: 'application/octet-stream' }), town: town && M.spelled(town.name) };
   }
   async function start() {
     if (making) return;
@@ -175,7 +184,7 @@
       const made = await make();
       if (link) URL.revokeObjectURL(link);
       link = URL.createObjectURL(made.blob);
-      const file = `map_${p.lat.toFixed(2)}_${p.lon.toFixed(2)}_${km}km.pmtiles`;
+      const file = made.town ? `${made.town}${km > 25 ? ` ${km} km` : ''}.pmtiles` : `map_${p.lat.toFixed(2)}_${p.lon.toFixed(2)}_${km}km.pmtiles`;
       const a = find('map-save');
       a.href = link;
       a.download = file;
@@ -184,7 +193,7 @@
       // Straight onto the card if one is chosen on this page (card-maps.js).
       const event = new CustomEvent('meshable-map', { cancelable: true, detail: { name: file, blob: made.blob } });
       say('map-status', document.dispatchEvent(event) ? 'Your map is ready. Save it, then put it on the card as shown below.'
-        : 'Your map is ready and goes onto the card now. See below.');
+        : 'Your map is ready and goes onto the card now. See step 1.');
     } catch (e) {
       say('map-status', e && e.name === 'AbortError' ? 'Stopped. Nothing was saved.' : e.message);
     } finally {
@@ -221,6 +230,7 @@
   find('map-place').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); typed(); } });
   find('map-size').addEventListener('change', () => zoom > 7 ? fit() : look());
   find('map-style').addEventListener('change', look);
+  find('map-kind').addEventListener('change', () => { find('map-look').hidden = streets(); look(); });
   find('map-make').addEventListener('click', start);
   find('map-stop').addEventListener('click', () => making && making.stop());
   find('map-here').addEventListener('click', () => {

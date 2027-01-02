@@ -5,14 +5,21 @@ Where the device is, where people are, who is told, and the map under it. Eviden
 ## Implemented contract
 
 - **The receiver works only for a reason.** `places::Finder` is wanted while a page about places is open or a sharing runs, plus two minutes. The Pager's receiver has no power otherwise (expander P0.4). The T-Deck Plus's listens for the time as before and keeps no place from that.
-- **Nothing is written down.** The own place is forgotten 30 minutes after the last fix, others' after 24 hours, all at a restart, a change of identity or when a contact is removed.
+- **Nothing is written down.** The own place is forgotten 30 minutes after the last fix, others' after 24 hours, all at a restart, a change of identity or when a contact is removed. One exception since v0.1.268: where a *tracker* was looked at last, for the distance rule below.
 - **Nobody is told unless chosen.** One person, or everyone on a private network. Never everyone on a public channel. A question for our place is shown to the owner and not answered.
-- **Every sharing ends:** once, or 1, 4 or 8 hours; also with a restart. While one runs a red pin stands before every title.
+- **Every sharing ends:** once, or 1, 4 or 8 hours; also with a restart. Only a device its owner uses [as a tracker](trackers.md#implemented-contract) goes on until it is switched off. While one runs a red pin stands before every title.
 - **How exact is chosen:** exact, 15 bits (729 m) or 13 bits (2.9 km), cut before anything is packed. The height goes only with an exact place.
 - **On Meshtastic** the place is a Position sealed with the person's key, never with the channel's. On a private network it goes on the channel. A network that stops being private gets nothing more. The message says source 0, so that nobody sets a clock by it.
 - **On MeshCore and Bluetooth** it goes once, as the message `My place: LAT, LON (about N m)`. That line is read back into a place. Its page says "Told you", since a message may have waited; after 15 minutes it is given up, even if no radio was on, and it is not sent again by an empty line, because an old place would look like a new one.
 - **Maps are only read.** One tile for each job of the card's task, after everything that has to be saved.
 - **Without a map** the same people stand on a grid with a scale.
+
+## News about a place (v0.1.268)
+
+- **A place and a message are two things.** The contacts list has up to two lines above everything: "New message: NAME" opens that conversation, "New place: NAME" the map there; Back returns to the list. The choice stays on its line when one of them comes or goes.
+- **A place is news** when somebody, a person or a tracker, is as far from where they were looked at last as the owner of the receiving device chose: 500 feet, 1,000 feet, half a mile, **1 mile unless changed**, 3, 10 miles, or never (150 m to 15 km where metres are used). One chime, once, until somebody looks. Everything goes onto the map and into the path all the same. The first place ever known is shown without a sound; one sent on purpose (`My place:`) is always news, and is not counted as a message. Somebody never paired with is none until their distance was chosen: a busy mesh tells the places of many strangers.
+- **Looked at** is who is in the picture of the map, or whose page is open.
+- `contacts/place_news.hpp` has the rule; **Place alert after** on the page of a tracker or person sets it. Kept with the identity in the record `placenews` (at most 210 bytes, in the 256 that older versions leave free on a card): four bytes of the ID, the distance, and for trackers only the place. The other side never learns of it.
 
 ## Meeting points and the home zone (v0.1.256)
 

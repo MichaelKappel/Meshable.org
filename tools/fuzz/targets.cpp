@@ -832,6 +832,27 @@ void places_input(const std::uint8_t* d, std::size_t n) {
     } else {
         HOLDS(!mine.size() && mine.told({5, 5}, 32) == MyPlaces::region_bits);
     }
+    // Which moves are news: only who is in the contacts, and distances there are.
+    static const auto book = [] {
+        ContactBook people;
+        for (std::uint8_t i = 1; i <= ContactBook::capacity; ++i) {
+            Card c{};
+            c.id[0] = i;
+            c.name.assign("Ann");
+            (void)people.put_remote(c);
+        }
+        return people;
+    }();
+    PlaceNews news;
+    news.decode(d, n, book);
+    std::uint8_t kept[records::place_news_max];
+    const auto size = news.encode(kept, sizeof kept);
+    HOLDS(size >= 2 && size <= sizeof kept);
+    PlaceNews same;
+    same.decode(kept, size, book);
+    for (std::size_t i = 0; i < book.size(); ++i)
+        HOLDS(same.level(book.at(i)->card.id) == news.level(book.at(i)->card.id) &&
+              news.level(book.at(i)->card.id) < PlaceNews::levels);
     // A piece of somebody's path, and what comes of pieces that never fit together.
     static auto paths = std::make_unique<PeoplePaths>();
     places::PathNote note{};
@@ -866,6 +887,14 @@ std::vector<Bytes> places_seeds() {
     Bytes kept(records::my_places_max);
     kept.resize(mine.encode(kept.data(), kept.size()));
     v.push_back(kept);
+    DeviceId first{};
+    first[0] = 1;
+    PlaceNews news;
+    news.choose(first, 0);
+    news.looked(first, m.at, true);
+    Bytes looked(records::place_news_max);
+    looked.resize(news.encode(looked.data(), looked.size()));
+    v.push_back(looked);
     for (const unsigned bits : {32u, 15u}) {
         mt::Position p{};
         p.at = {418781000, -876298000};
@@ -1131,7 +1160,7 @@ void trackers(const std::uint8_t* d, std::size_t n) {
         tk::State s{};
         if (tk::take(l, s))
             HOLDS(s.profile.every_s >= tk::Profile::every_min &&
-                  s.profile.every_s <= tk::Profile::every_max && valid(s.profile.radio));
+                  s.profile.every_s <= tk::Profile::never && valid(s.profile.radio));
         tk::Routes r{};
         (void)tk::take(l, r);
         tk::Fence f{};

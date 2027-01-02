@@ -193,13 +193,15 @@ void run(void*) {
         if (leaving && tracker.may_go(now)) switch_off();
         if (const auto s = tracker.take_sound(); s != tracker::Sound::none) player.play(s);
         if (tracker.calling(now) && !player.playing()) player.play(tracker::Sound::call);
+        if (tracker.alarming(now) && !player.playing()) player.play(tracker::Sound::alarm);
         player.service(now);
         // Quick: it can be paired with. A short light every three seconds: it runs.
         // Every ten: it does not know its place.
-        const auto beat = tracker.pairing(now)                           ? now % 400 < 200
-                          : tracker.calling(now) || tracker.helping(now) ? now % 200 < 100
-                          : tracker.known(now)                           ? now % 3000 < 30
-                                                                         : now % 10000 < 30;
+        const auto beat = tracker.pairing(now) ? now % 400 < 200
+                          : tracker.calling(now) || tracker.helping(now) || tracker.alarming(now)
+                              ? now % 200 < 100
+                          : tracker.known(now) ? now % 3000 < 30
+                                               : now % 10000 < 30;
         chip::set(pin::light, beat);
 
         if (!well && now > 20000) {

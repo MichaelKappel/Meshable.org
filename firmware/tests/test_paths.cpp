@@ -132,7 +132,7 @@ struct Told {
         const auto* p = there.find(id(1));
         if (p && there.ask_due(*p, looking, now)) {
             ++asks;
-            there.asked(id(1), now);
+            there.asked(id(1), 0, now);
             if (!lost()) told.asked({p->id, p->complete});
         }
     }
@@ -146,7 +146,7 @@ struct Told {
         const auto* p = there.find(id(1));
         if (!p || !there.ask_on_open(*p, now)) return;
         ++asks;
-        there.asked(id(1), now);
+        there.asked(id(1), 0, now);
         if (!lost()) told.asked({p->id, p->complete});
     }
     const TheirPath& path() { return *there.find(id(1)); }
@@ -394,7 +394,7 @@ void being_told() {
     CHECK(all.put(id(1), piece(9, 30, 3), 4000) == News::more);
     CHECK(p->lacks() && p->complete == morning + 12 * 80 && p->steps[13].gap && gaps(*p) == 1);
     CHECK(all.ask_due(*p, false, 4000));
-    all.asked(id(1), 4000);
+    all.asked(id(1), 0, 4000);
     CHECK(!all.ask_due(*p, true, 60000) && all.ask_due(*p, true, 4000 + 180000));
     float speed = 0;
     unsigned to = 0;
@@ -410,7 +410,7 @@ void being_told() {
     unsigned asks = 0;
     for (std::uint64_t t = 8000; t < 3600000; t += 1000)
         if (all.ask_due(*p, false, t)) {
-            all.asked(id(1), t);
+            all.asked(id(1), 0, t);
             ++asks;
         }
     CHECK(asks == 3);

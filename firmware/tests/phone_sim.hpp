@@ -59,6 +59,12 @@ struct Ether {
     std::vector<AirRadio*> radios;
     // Pairs out of each other's range, both directions.
     std::vector<std::pair<const AirRadio*, const AirRadio*>> apart;
+    unsigned lost_percent{};  // packets that arrive nowhere, as at the edge of the range
+    std::uint32_t luck{1};
+    bool loses() {
+        luck = luck * 1103515245u + 12345u;
+        return (luck >> 16) % 100 < lost_percent;
+    }
     bool hears(const AirRadio* a, const AirRadio* b) const {
         for (const auto& [x, y] : apart)
             if ((x == a && y == b) || (x == b && y == a)) return false;
@@ -69,6 +75,7 @@ inline bool AirRadio::transmit(const std::uint8_t* d, std::size_t n) noexcept {
     if (!on) return false;
     ++done;
     if (mute) return true;
+    if (ether->lost_percent && ether->loses()) return true;
     for (auto* r : ether->radios)
         if (r != this && r->on && in_range && r->in_range && r->p.frequency_hz == p.frequency_hz &&
             r->p.sync_word == p.sync_word && ether->hears(this, r) && r->inbox.size() < 32) {

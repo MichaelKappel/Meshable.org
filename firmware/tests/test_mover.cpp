@@ -248,7 +248,7 @@ static void from_the_website() {
         if (i % 7 == 0 && b.m().stage() == Stage::getting && i < 60) web.air.cut();
     }
     REQUIRE(b.m().stage() == Stage::done);
-    CHECK(b.card.files["MESHABLE/MAPS/Africa.pmtiles"] == old_town() && web.asked > 4);
+    CHECK(b.card.files["MESHABLE/MAPS/Africa.pmtiles"] == old_town() && web.asked > 3);
     // A network that leads nowhere.
     b.m().get("Hotel", "sesame99", true, nullptr);
     for (int i = 0; i < 4000 && b.m().stage() != Stage::failed; ++i)

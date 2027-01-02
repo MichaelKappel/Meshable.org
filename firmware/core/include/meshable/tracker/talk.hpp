@@ -12,21 +12,23 @@
 // to it. Whoever does not know a kind leaves it alone.
 #include "../contacts/card.hpp"
 #include "../place/path_note.hpp"
+#include <algorithm>
 
 namespace meshable::tracker {
 
 enum class Kind : std::uint8_t {
     // From the owner.
-    look = 1,   // how are you?
-    set = 2,    // Profile
-    name = 3,   // its letters
-    list = 4,   // the routes, from this number on
-    give = 5,   // Route::id: over Bluetooth, now; behind it the letters of its name
-    call = 6,   // make yourself heard
-    clear = 7,  // Route::id, or 0 for all of them
-    leave = 8,  // I am no owner any more
-    fence = 9,  // Fence (v0.1.265)
-    seen = 10,  // News::number: somebody has read that it needs help
+    look = 1,    // how are you?
+    set = 2,     // Profile
+    name = 3,    // its letters
+    list = 4,    // the routes, from this number on
+    give = 5,    // Route::id: over Bluetooth, now; behind it the letters of its name
+    call = 6,    // make yourself heard
+    clear = 7,   // Route::id, or 0 for all of them
+    leave = 8,   // I am no owner any more
+    fence = 9,   // Fence (v0.1.265)
+    seen = 10,   // News::number: somebody has read that it needs help
+    alarm = 11,  // seconds to ring for, until it is found; 0: be quiet (v0.1.268)
     // From the tracker.
     state = 20,   // State
     routes = 21,  // Routes
@@ -93,9 +95,13 @@ enum class Use : std::uint8_t { none, pet, bike, bag, person };
 inline constexpr std::size_t uses = 5;
 
 struct Profile {
-    static constexpr std::uint32_t every_min = 30, every_max = 3600, hot_max = 60;
-    std::uint32_t every_s{60};  // how often a new place is told
-    bool track{true};           // remembers and tells where it is
+    // How often it sends its place, from once a minute to never (owner, 2027-01-01). It
+    // writes one down every minute whatever this says. A version that does not know
+    // `never` takes it for once an hour, the rarest it has.
+    static constexpr std::uint32_t every_min = 60, never = 3600, hot_max = 60, away_bit = 512;
+    static constexpr std::uint32_t oldest_min = 30;  // until v0.1.268
+    std::uint32_t every_s{300};
+    bool track{true};  // remembers and tells where it is
     bool sounds{true};
     bool relay{};         // passes on what others send; costs battery
     bool meshcore{};      // which of the two networks its radio uses
@@ -103,13 +109,16 @@ struct Profile {
     bool guard{};         // says so when somebody moves it
     std::uint32_t hot{};  // says so from this warmth on, in degrees Celsius; 0: not
     Use use{};
+    bool away{};  // its owners want to know when it is out of reach (v0.1.268)
     contacts::RadioSettings radio{};
+    bool sends() const noexcept { return every_s != never; }
     bool operator==(const Profile& o) const noexcept {
         return every_s == o.every_s && marks() == o.marks() && hot == o.hot && radio == o.radio;
     }
     std::uint32_t marks() const noexcept {
         return flag(track, 1) | flag(sounds, 2) | flag(relay, 4) | flag(meshcore, 8) |
-               flag(saver, 16) | flag(guard, 32) | static_cast<std::uint32_t>(use) << 6;
+               flag(saver, 16) | flag(guard, 32) | static_cast<std::uint32_t>(use) << 6 |
+               flag(away, away_bit);
     }
     bool operator!=(const Profile& o) const noexcept { return !(*this == o); }
 };
@@ -128,17 +137,20 @@ inline bool take(const Line& l, std::size_t at, Profile& out) noexcept {
     if (l.size < at + profile_size) return false;
     Profile p{};
     const auto n = [&](std::size_t i) noexcept { return l.v[at + i]; };
-    if (n(0) < Profile::every_min || n(0) > Profile::every_max || n(1) >> 6 >= uses || n(2) > 255 ||
-        n(3) > 255 || n(4) > 65535 || n(7) > 255 || n(8) > 255 || n(9) > Profile::hot_max)
+    const auto use = n(1) >> 6 & 7;
+    if (n(0) < Profile::oldest_min || n(0) > Profile::never || use >= uses ||
+        n(1) >= 2 * Profile::away_bit || n(2) > 255 || n(3) > 255 || n(4) > 65535 || n(7) > 255 ||
+        n(8) > 255 || n(9) > Profile::hot_max)
         return false;
-    p.every_s = n(0);
+    p.every_s = std::max(n(0), Profile::every_min);
     p.track = n(1) & 1;
     p.sounds = n(1) & 2;
     p.relay = n(1) & 4;
     p.meshcore = n(1) & 8;
     p.saver = n(1) & 16;
     p.guard = n(1) & 32;
-    p.use = static_cast<Use>(n(1) >> 6);
+    p.use = static_cast<Use>(use);
+    p.away = n(1) & Profile::away_bit;
     p.hot = n(9);
     p.radio.meshtastic.region = static_cast<std::uint8_t>(n(2));
     p.radio.meshtastic.preset = static_cast<std::uint8_t>(n(3));
@@ -208,7 +220,8 @@ enum class What : std::uint8_t {
     back,      // it is in there again
     low,       // value: the battery, percent
     hot,       // value: degrees Celsius
-    off        // it is switched off; value: 1 when its battery is empty
+    off,       // it is switched off; value: 1 when its battery is empty
+    found      // it rang, and somebody pressed its button (v0.1.268)
 };
 struct News {
     std::uint32_t number{};  // each has its own: one that comes twice is told once
@@ -242,6 +255,8 @@ struct State {
     std::uint32_t level{};  // of the battery: percent and one; 0: not known
     bool charging{}, moving{};
     bool outside{};         // its circle
+    bool rings{};           // its alarm is on (v0.1.268)
+    bool lent{};            // no tracker, but a device that is used as one for now
     std::uint32_t warm{};   // degrees Celsius and 41; 0: not known
     std::uint32_t hours{};  // that the battery still lasts, and one; 0: not known
     Fence fence{};
@@ -256,8 +271,10 @@ inline Line line(const State& s) noexcept {
     auto l = line(Kind::state);
     put(l, s.profile);
     for (const std::uint32_t n :
-         {s.level, flag(s.charging, 1) | flag(s.moving, 2) | flag(s.outside, 4), s.fix_age_s,
-          s.satellites, s.routes, s.used, s.patch, s.warm, s.hours})
+         {s.level,
+          flag(s.charging, 1) | flag(s.moving, 2) | flag(s.outside, 4) | flag(s.rings, 8) |
+              flag(s.lent, 16),
+          s.fix_age_s, s.satellites, s.routes, s.used, s.patch, s.warm, s.hours})
         (void)l.add(n);
     put(l, s.fence);
     put(l, s.name.view());
@@ -275,6 +292,8 @@ inline bool take(const Line& l, State& out) noexcept {
     s.routes = n(4);
     s.used = n(5) <= 100 ? n(5) : 100;
     s.outside = n(1) & 4;
+    s.rings = n(1) & 8;
+    s.lent = n(1) & 16;
     s.patch = n(6);
     s.warm = n(7) <= 141 ? n(7) : 0;
     s.hours = n(8);

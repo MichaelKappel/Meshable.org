@@ -102,6 +102,8 @@ public:
     State state() const noexcept override { return left_ ? State::busy : state_; }
     Fault fault() const noexcept override { return fault_; }
     unsigned guests() const noexcept override { return guests_; }
+    int loud{};  // how the joined network is heard
+    int signal() const noexcept override { return loud; }
     std::size_t found(Found* out, std::size_t room) const noexcept override {
         const auto n = std::min(room, found_.size());
         std::copy_n(found_.begin(), n, out);

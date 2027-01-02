@@ -119,16 +119,20 @@ public:
                               told[] = {{3000, 70}, {1, 70}, {3000, 70}, {0, 0}},
                               seen[] = {{1800, 120}, {2400, 120}, {3000, 120}, {1, 80},
                                         {2400, 120}, {3000, 300}, {0, 0}},
+                              // Up and down, the loudest this buzzer can.
+            alarm[] = {{2400, 120}, {2700, 120}, {3000, 120}, {3300, 120}, {2700, 120},
+                       {3300, 120}, {2700, 120}, {3300, 240}, {1, 120},    {0, 0}},
+                              quiet[] = {{3000, 80}, {1800, 160}, {0, 0}},
                               step[] = {{2700, 40}, {0, 0}},
                               off[] = {{2400, 80}, {1800, 160}, {0, 0}};
-        static constexpr const Tone* all[] = {nullptr,   started, pairing, paired,    fine,
-                                              searching, alone,   call,    forgotten, help,
-                                              told,      seen,    step,    off};
+        static constexpr const Tone* all[] = {nullptr, started, pairing,   paired, fine, searching,
+                                              alone,   call,    forgotten, help,   told, seen,
+                                              alarm,   quiet,   step,      off};
         next_ = all[static_cast<std::size_t>(s)];
         until_ = 0;
     }
-    void step() noexcept { play(static_cast<tracker::Sound>(12)); }
-    void off() noexcept { play(static_cast<tracker::Sound>(13)); }
+    void step() noexcept { play(static_cast<tracker::Sound>(14)); }
+    void off() noexcept { play(static_cast<tracker::Sound>(15)); }
     bool playing() const noexcept { return next_ != nullptr; }
     void service(std::uint64_t now) noexcept {
         if (!next_ || now < until_) return;

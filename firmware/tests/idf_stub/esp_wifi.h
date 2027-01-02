@@ -25,6 +25,10 @@ inline esp_err_t esp_wifi_start() {
 inline esp_err_t esp_wifi_stop() {
     return ESP_OK;
 }
+enum wifi_bandwidth_t { WIFI_BW_HT20 = 1, WIFI_BW_HT40 };
+inline esp_err_t esp_wifi_set_bandwidth(wifi_interface_t, wifi_bandwidth_t) {
+    return ESP_OK;
+}
 inline esp_err_t esp_wifi_set_max_tx_power(std::int8_t) {
     return ESP_FAIL;
 }

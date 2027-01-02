@@ -22,6 +22,7 @@ SCREEN_ASSETS = tuple(f'app/static/screen-{name}.png' for name in '''
     pager-route-map deck-route-astray pager-map-asked deck-map-for-them
     pager-path-choose deck-path-person pager-path-map
     pager-tracker-found pager-tracker-setup deck-tracker deck-tracker-map pager-tracker-find pager-tracker-help
+    pager-tracker-alarm pager-tracker-day pager-home-news
     pager-off pager-off-cable deck-off
 '''.split())
 BRAND_ASSETS = frozenset(('app/static/esptool-js-licenses.txt', 'app/static/meshable-logo.png', 'app/static/favicon-16.png', 'app/static/favicon-32.png',

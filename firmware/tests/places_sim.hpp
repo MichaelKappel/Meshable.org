@@ -122,6 +122,10 @@ struct Crowd final : contacts::PlaceHost {
     void moment_words(std::uint32_t, bool, char* out, std::size_t) const noexcept override {
         *out = 0;
     }
+    void ring_tracker(const DeviceId&, bool) noexcept override {}
+    void when_words(std::uint32_t, char* out, std::size_t) const noexcept override { *out = 0; }
+    bool lend(const DeviceId&) noexcept override { return false; }
+    DeviceId lent_to() const noexcept override { return {}; }
     bool bluetooth_on() const noexcept override { return true; }
     void give_up(const contacts::DeviceId&) noexcept override {}
 };

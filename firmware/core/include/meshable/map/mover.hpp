@@ -3,7 +3,11 @@
 // a computer, or here from a device nearby or from the website.
 //
 // Since v0.1.259 also everything that is missing around somebody in one go: the
-// big picture of the continent, then the streets around their places.
+// streets around their places first, which are smaller and wanted more (v0.1.269),
+// then the big picture of the continent.
+//
+// What comes over somebody's Wi-Fi is taken up again by itself after a break, for
+// as long as ten minutes without a word (v0.1.269).
 //
 // The pages (contacts/shelf_pages.hpp) say what is wanted and show how far it
 // is; this goes on while other pages are open, and switches Wi-Fi off again:
@@ -155,6 +159,7 @@ public:
         starting,
         open,      // giving: somebody can come
         joining,   // the other network
+        pausing,   // it broke off, or did not let us in: again soon, by itself
         asking,    // what is there?
         choosing,  // offers()
         getting,
@@ -284,7 +289,11 @@ public:
         looking_ = look_next_ = false;
         quiet_ = 0;
         last_streets_ = {};
-        came_ = false;
+        came_ = been_in_ = false;
+        later_ = Why::none;
+        rejoins_ = 0;
+        next_ = went_ = went_at_ = 0;
+        before_ = Stage::joining;
     }
 
     // ---- what there is to show --------------------------------------------------------
@@ -300,7 +309,8 @@ public:
     }
     // The streets, and whether the continent before them is on the card now.
     const StreetLoader::Report& streets() const noexcept {
-        return stage_ == Stage::streets ? streets_->report() : last_streets_;
+        const auto now = stage_ == Stage::pausing ? before_ : stage_;
+        return now == Stage::streets ? streets_->report() : last_streets_;
     }
     bool continent_came() const noexcept { return came_; }
     // The number a server said last, such as 403; 0: none, or nobody answered.
@@ -323,6 +333,16 @@ public:
                (stage_ != Stage::idle && stage_ != Stage::done && stage_ != Stage::failed);
     }
     bool over_bluetooth() const noexcept { return direct_ != nullptr; }
+    // Pausing: seconds until it tries again. And how often it had to, in a row.
+    unsigned soon() const noexcept { return soon_; }
+    unsigned rejoins() const noexcept { return rejoins_; }
+    // What was going on when the line broke.
+    Stage before() const noexcept { return before_; }
+    // The owner's Wi-Fi is hard to hear here, so everything is slow.
+    bool faint() const noexcept {
+        const int s = net_ && !direct_ && far() && busy() ? net_->signal() : 0;
+        return s && s <= faint_dbm;
+    }
     // Bytes a second, 0 while that is not known.
     std::uint32_t speed() const noexcept { return speed_; }
 
@@ -343,6 +363,11 @@ public:
         const auto& r = share_->report();
         if (!quiet_ || moved(r)) quiet_ = now ? now : 1;
         measure(r, now);
+        if (!went_ || bytes(r) != went_at_) {
+            went_ = now ? now : 1;
+            if (went_at_ != bytes(r)) rejoins_ = 0;
+            went_at_ = bytes(r);
+        }
         switch (stage_) {
             case Stage::waiting:
                 if (!free) return;
@@ -376,13 +401,24 @@ public:
                 return;
             case Stage::joining:
                 if (net == Net::State::busy) return;
-                if (net != Net::State::joined) return fail(of(net_->fault()));
-                if (goal_ == Goal::missing && !*want_.data()) return begin_streets();
+                if (net != Net::State::joined) return broke(of(net_->fault()), now);
+                been_in_ = true;
+                if (before_ != Stage::joining) {
+                    stage_ = before_;
+                    return;
+                }
+                if (goal_ == Goal::missing && places_size_) return begin_streets();
                 share_->ask(source());
                 stage_ = Stage::asking;
                 return;
+            case Stage::pausing:
+                soon_ = now < next_ ? static_cast<unsigned>((next_ - now + 999) / 1000) : 0;
+                if (soon_) return;
+                (void)net_->join(name_, key_, true);
+                stage_ = Stage::joining;
+                return;
             case Stage::asking:
-                if (!direct_ && net == Net::State::failed) return fail(of(net_->fault()));
+                if (!direct_ && net == Net::State::failed) return broke(of(net_->fault()), now);
                 if (r.phase == Share::Phase::failed) return fail(of(r.trouble));
                 if (r.phase != Share::Phase::done) return;
                 asked();
@@ -391,19 +427,22 @@ public:
                 if (now - quiet_ > quiet_ms) fail(Why::nobody);
                 return;
             case Stage::getting:
-                if (!direct_ && net == Net::State::failed) return fail(of(net_->fault()));
+                if (!direct_ && net == Net::State::failed) return broke(of(net_->fault()), now);
                 if (r.phase == Share::Phase::failed) return fail(of(r.trouble));
                 if (r.phase != Share::Phase::done) return;
                 came_ = true;
-                if (goal_ == Goal::missing && places_size_) return begin_streets();
                 finish();
                 return;
             case Stage::streets: {
                 using Phase = StreetLoader::Phase;
                 const auto& s = streets_->report();
-                if (net == Net::State::failed) return fail(of(net_->fault()));
-                if (s.phase == Phase::failed) return fail(of(s.trouble));
-                if (s.phase == Phase::done) finish();
+                if (net == Net::State::failed) return broke(of(net_->fault()), now);
+                // A service that says no, or nothing, leaves the other one to be asked.
+                if (s.phase == Phase::failed && s.trouble != Trouble::refused &&
+                    s.trouble != Trouble::lost)
+                    return fail(of(s.trouble));
+                if (s.phase == Phase::failed) later_ = of(s.trouble);
+                if (s.phase == Phase::failed || s.phase == Phase::done) after_streets();
                 return;
             }
             default:
@@ -412,24 +451,44 @@ public:
     }
 
 private:
+    static constexpr unsigned joins_max = 3;  // before it was ever let in
+    static constexpr int faint_dbm = -70;
+    bool far() const noexcept { return goal_ == Goal::site || goal_ == Goal::missing; }
     bool gives() const noexcept { return goal_ == Goal::give || goal_ == Goal::give_page; }
     template <std::size_t N>
     static void copy(char (&out)[N], const char* in) noexcept {
         (void)std::snprintf(out, N, "%s", in ? in : "");
     }
     Share::Source source() const noexcept {
-        if (goal_ == Goal::site || goal_ == Goal::missing)
-            return {&net_->site(site_host), site_host, site_path};
+        if (far()) return {&net_->site(site_host), site_host, site_path, true};
         return {direct_ ? direct_ : &net_->nearby()};
     }
     void asked() noexcept {
-        if (!share_->offers_size() && goal_ != Goal::missing) return fail(Why::nothing);
+        if (!share_->offers_size()) return last_streets_.maps ? finish() : fail(Why::nothing);
         stage_ = Stage::choosing;
         if (*want_.data())
             for (std::size_t i = 0; i < share_->offers_size(); ++i)
                 if (same_words(share_->offers()[i].name.data(), want_.data())) return choose(i);
-        // Without the continent the streets are still worth having.
-        if (goal_ == Goal::missing) begin_streets();
+        // Without the continent the streets were still worth having.
+        if (goal_ == Goal::missing) last_streets_.maps ? finish() : fail(Why::nothing);
+    }
+    void after_streets() noexcept {
+        if (!*want_.data()) return finish();
+        last_streets_ = streets_->report();
+        streets_->stop();
+        share_->ask(source());
+        stage_ = Stage::asking;
+    }
+    // The line is gone, or the way in is not open. A key that was good before is good.
+    void broke(Why why, std::uint64_t now) noexcept {
+        const bool for_good = why == Why::memory || (why == Why::key && !been_in_) ||
+                              (!been_in_ && rejoins_ >= joins_max) || now - went_ > patient_ms;
+        if (!far() || for_good) return fail(why);
+        if (stage_ != Stage::joining) before_ = stage_;
+        net_->off();
+        next_ = now + pause_after(++rejoins_ + 1);
+        why_ = why;
+        stage_ = Stage::pausing;
     }
     void begin_streets() noexcept {
         if (!streets_ || !places_size_) return fail(Why::nothing);
@@ -442,13 +501,13 @@ private:
         last_ = share_->report();
         if (share_->active()) share_->stop();
         if (streets_) {
-            last_streets_ = streets_->report();
+            if (stage_ == Stage::streets) last_streets_ = streets_->report();
             if (streets_->active()) streets_->stop();
         }
         if (net_) net_->off();
         stage_ = how;
     }
-    void finish() noexcept { end(Stage::done); }
+    void finish() noexcept { later_ == Why::none ? end(Stage::done) : fail(later_); }
     void fail(Why why) noexcept {
         end(Stage::failed);
         why_ = why;
@@ -487,9 +546,12 @@ private:
                 return Why::lost;
         }
     }
+    std::uint32_t bytes(const Share::Report& r) const noexcept {
+        const auto now = stage_ == Stage::pausing || stage_ == Stage::joining ? before_ : stage_;
+        return now == Stage::streets ? streets_->report().bytes : r.at;
+    }
     bool moved(const Share::Report& r) noexcept {
-        const auto bytes = stage_ == Stage::streets ? streets_->report().bytes : r.at;
-        const auto now_at = std::uint64_t{bytes} + (std::uint64_t{r.given + r.came} << 32) +
+        const auto now_at = std::uint64_t{bytes(r)} + (std::uint64_t{r.given + r.came} << 32) +
                             (std::uint64_t{guests()} << 48);
         const bool did = now_at != at_ || stage_ != stage_seen_;
         at_ = now_at;
@@ -498,17 +560,19 @@ private:
     }
     // Over the last few seconds, so that a slow start does not count for ever.
     void measure(const Share::Report& r, std::uint64_t now) noexcept {
-        if (r.phase != Share::Phase::going || r.at < speed_at_) {
+        const bool going = r.phase == Share::Phase::going || stage_ == Stage::streets;
+        const auto at = bytes(r);
+        if (!going || at < speed_at_) {
             speed_ = 0;
-            speed_at_ = r.phase == Share::Phase::going ? r.at : 0;
+            speed_at_ = going ? at : 0;
             speed_from_ = now;
             return;
         }
         if (now - speed_from_ < 3000) return;
-        const auto fresh = static_cast<std::uint32_t>(std::uint64_t{r.at - speed_at_} * 1000 /
-                                                      (now - speed_from_));
+        const auto fresh =
+            static_cast<std::uint32_t>(std::uint64_t{at - speed_at_} * 1000 / (now - speed_from_));
         speed_ = speed_ ? static_cast<std::uint32_t>((speed_ * 3ull + fresh) / 4) : fresh;
-        speed_at_ = r.at;
+        speed_at_ = at;
         speed_from_ = now;
     }
 
@@ -528,7 +592,11 @@ private:
     std::array<places::Point, StreetLoader::places_max> places_{};
     std::size_t places_size_{};
     const char* agent_ = "Meshable";
-    bool came_{};
+    bool came_{}, been_in_{};
+    Why later_{};  // of the first half, said when the second is over
+    Stage before_{Stage::joining};
+    unsigned rejoins_{}, soon_{};
+    std::uint64_t next_{}, went_{}, went_at_{};  // joins again at; when bytes came last
     bool looking_{}, look_next_{}, looked_{};
     std::uint64_t quiet_{}, at_{}, speed_from_{};
     std::uint32_t speed_at_{}, speed_{};

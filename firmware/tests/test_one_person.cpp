@@ -65,7 +65,8 @@ void open(Phone& p, std::size_t i) {
     const std::size_t channels = app.channel_count() + 1;
     for (int k = 0; k < 40; ++k)
         p.key(Key::up);
-    for (std::size_t k = 0; k < channels + i; ++k)
+    const std::size_t news = p.shows("New message:");  // a line of its own on top
+    for (std::size_t k = 0; k < news + channels + i; ++k)
         p.key(Key::down);
     p.key(Key::select);
     if (app.view() == App::View::contact) CHECK(p.choose("Message"));

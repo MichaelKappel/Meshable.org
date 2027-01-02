@@ -26,10 +26,6 @@ UAIX ingest-report-results, action integrate-accepted. Three attached reports re
 
 Attached by the owner and used the same day for v0.1.255. Originals P01 to P03 in `docs/long-term-memory/research/raw-places/`; inventory, primary-source checks and dispositions: [intake](../docs/long-term-memory/research/places-reports-intake.md#finding-dispositions).
 
-## December 24 memory maintenance
+## Memory maintenance with the UAIX text
 
-2026-12-24: both intake buckets hold only `.gitkeep`. The owner supplied the UAIX text "Reinforce and Clean for Pre-Handoff" (contract 1.4.0) as the guide for this round; it was followed within the owner's request, and it is not project memory, so no copy is kept. The pages it links to could not be opened from the workspace and were not compared. No new research, no changed route or disposition.
-
-## December 30 memory maintenance
-
-2026-12-30: both intake buckets hold only `.gitkeep`. The owner supplied the same UAIX text again (contract 1.4.0) and asked for the cleaning, not for a handoff ([decision](decisions.uai#current-owner-approved-build-direction)). The text itself was followed; its web pages could not be opened from the workspace and were not compared. No new research, no changed route or disposition.
+2026-12-24, 2026-12-30, 2026-12-31 and 2027-01-01 (17:48): the owner supplied the UAIX text "Reinforce and Clean for Pre-Handoff" (contract 1.4.0) as the guide. It was followed within the owner's request; it is not project memory, so no copy is kept. Its web pages could not be opened from the workspace when that was tried, and were not compared. Both intake buckets held only `.gitkeep` each time. No new research, no changed route or disposition.

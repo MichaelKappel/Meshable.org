@@ -345,7 +345,9 @@
 
   // Collects tiles and puts them into one PMTiles file (version 3).
   class Archive {
-    constructor(bounds, about = {}) { this.bounds = bounds; this.about = about; this.tiles = new Map(); this.kept = new Map(); this.data = []; this.size = 0; }
+    // `kinds`: not in the order of the curve; lists packed with gzip; tiles as they
+    // are (1) or packed (2); pictures (2) or street data (1).
+    constructor(bounds, about = {}, kinds = [0, 2, 1, 2]) { this.bounds = bounds; this.about = about; this.kinds = kinds; this.tiles = new Map(); this.kept = new Map(); this.data = []; this.size = 0; }
     // The same picture, open water say, is kept once.
     add(z, x, y, bytes) {
       const key = bytes.length + ':' + crc(bytes);
@@ -392,8 +394,7 @@
       const at = [127, first.length, 127 + first.length, meta.length, 127 + first.length + meta.length, leafSize,
         127 + first.length + meta.length + leafSize, this.size, this.tiles.size, entries.length, this.data.length];
       at.forEach((v, i) => view.setBigUint64(8 + 8 * i, BigInt(v), true));
-      // Not in the order of the curve; packed with gzip, tiles as they are, PNG.
-      head.set([0, 2, 1, 2, least, most], 96);
+      head.set([...this.kinds, least, most], 96);
       const [west, south, east, north] = this.bounds;
       [west, south, east, north].forEach((v, i) => view.setInt32(102 + 4 * i, Math.round(v * 1e7), true));
       head[118] = Math.min(most, Math.max(least, 12));
@@ -402,6 +403,31 @@
       return [head, first, meta, ...leaves, ...this.data];
     }
   }
+
+  // ---- street data as the device itself saves it (v0.1.269) -----------------------------
+  // Firmware: map/street_loader.hpp. The tiles stay as they came; the device draws them.
+  const STREETS = {
+    kinds: [0, 2, 2, 1], from: 8,
+    about: name => ({
+      name, type: 'baselayer', format: 'pbf', attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+      vector_layers: ['landcover', 'landuse', 'park', 'water', 'waterway', 'building', 'transportation', 'boundary', 'place', 'transportation_name', 'poi']
+        .map(id => ({ id, fields: {} })),
+    }),
+  };
+  // The town that gives a map its name: the nearest, where a large one may be farther away.
+  const LARGE = { city: 5, town: 2.5, village: 1, hamlet: 0.4 };
+  function nearest(layers, job, lat, lon, best) {
+    const places = layers.place, n = 2 ** job.z;
+    for (const f of places ? places.features : []) {
+      const name = f.tags['name:latin'] || f.tags.name, large = LARGE[f.tags.class], p = large && name && f.parts()[0];
+      if (!p) continue;
+      const off = Math.hypot((job.x + p[0] / places.extent) / n - lonToX(lon), (job.y + p[1] / places.extent) / n - latToY(lat)) / large;
+      if (!best || off < best.off) best = { name, off };
+    }
+    return best;
+  }
+  // As plain letters, for a file's name.
+  const spelled = name => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[øØ]/g, 'o').replace(/[^A-Za-z0-9 .()-]/g, '').trim();
 
   // ---- how much an area is -----------------------------------------------------------
   // A square of `km` around a place, and the tiles for the device's zoom steps
@@ -453,5 +479,5 @@
     });
   }
 
-  globalThis.MeshableMap = { visible, moved, handle, TILE, CANVAS, DEEPEST, STYLES, lonToX, latToY, xToLon, yToLat, tileNumber, readTile, palette, indexer, drawTile, png, Archive, plan, join };
+  globalThis.MeshableMap = { visible, moved, handle, TILE, CANVAS, DEEPEST, STYLES, lonToX, latToY, xToLon, yToLat, tileNumber, readTile, palette, indexer, drawTile, png, Archive, plan, join, pack, STREETS, nearest, spelled };
 })();

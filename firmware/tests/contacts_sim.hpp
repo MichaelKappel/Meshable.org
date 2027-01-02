@@ -382,7 +382,7 @@ struct Hands {
         for (int i = 0; i < 40; ++i) {
             const auto rows = screen();
             for (const auto& row : rows)
-                if (row[0] == '>' && std::strstr(row.data(), label)) {
+                if (row[0] == '>' && std::strstr(row.data(), label) && !other_news(row, label)) {
                     key(Key::select);
                     return true;
                 }
@@ -392,6 +392,13 @@ struct Hands {
     }
 
 private:
+    // The lines about what is new have a contact's name, too (v0.1.268). Who wants one
+    // of them says "New".
+    template <class Row>
+    static bool other_news(const Row& row, const char* label) {
+        return std::strstr(row.data(), "New ") && std::strchr(row.data(), ':') &&
+               !std::strstr(label, "New ");
+    }
     D& self() { return static_cast<D&>(*this); }
     const D& self() const { return static_cast<const D&>(*this); }
 };

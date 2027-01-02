@@ -3,7 +3,9 @@
 //
 // Both lists live in memory only: a restart, a change of identity or a removed
 // contact ends every sharing and forgets every place. A sharing always has an
-// end; there is none "until I say so", because that is the one people forget.
+// end; there is none "until I say so", because that is the one people forget. The
+// one exception is a device that its owner uses as a tracker (v0.1.268): that is
+// switched on by itself, for one person, and is shown wherever places are.
 #include "../place/finder.hpp"
 #include "card.hpp"
 #include "my_places.hpp"
@@ -28,20 +30,21 @@ public:
     static constexpr std::uint64_t keep_ms = 24ull * 3600 * 1000;
 
     // `age`: how long ago they were there. An older one never replaces a newer.
-    void put(const DeviceId& who, places::Point at, std::uint32_t about_m, std::uint64_t age,
+    bool put(const DeviceId& who, places::Point at, std::uint32_t about_m, std::uint64_t age,
              std::uint64_t now, bool told = false) noexcept {
-        if (!at.valid() || age > keep_ms) return;
+        if (!at.valid() || age > keep_ms) return false;
         const std::uint64_t when = now > age ? now - age : 0;
         Seen* to = &seen_[0];
         for (auto& s : seen_) {
             if (s.used() && s.who == who) {
-                if (when < s.when) return;
+                if (when < s.when) return false;
                 to = &s;
                 break;
             }
             if (to->used() && (!s.used() || s.when < to->when)) to = &s;
         }
         *to = {who, at, about_m, when, told};
+        return true;
     }
     const Seen* find(const DeviceId& who) const noexcept {
         for (const auto& s : seen_)
@@ -81,6 +84,7 @@ struct Share {
     std::uint32_t token{};
     // With the way they walk (v0.1.263).
     bool path{};
+    bool lent{};  // for good: this device is their tracker
     PathTelling telling{};
     bool used() const noexcept { return bits != 0; }
 };
@@ -194,6 +198,22 @@ public:
         s->path = true;
         s->telling.begin(id, s->once);
         if (s->once) s->until += path_once_ms;
+    }
+    // This device is used as a tracker by them (v0.1.268): until that is switched off
+    // they get everything since `from`, whatever was out of reach in between.
+    static constexpr std::uint64_t for_good_ms = 10ull * 365 * 24 * 3600 * 1000;
+    bool lend(const DeviceId& who, std::uint32_t id, std::uint32_t from, bool fresh,
+              std::uint64_t now) noexcept {
+        if (!start(who, false, 32, for_good_ms, now)) return false;
+        with_path(who, id);
+        auto* s = find(who);
+        s->lent = true;
+        s->telling.begin_all(id, from, fresh);
+        return true;
+    }
+    Share* lent(const DeviceId& who) noexcept {
+        auto* s = find(who);
+        return s && s->lent ? s : nullptr;
     }
     // Everybody who may be told of the path; `tell` finds out whether now.
     template <class Tell>

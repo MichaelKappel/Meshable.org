@@ -198,6 +198,8 @@ private:
 class Thinner {
 public:
     static constexpr float off_m = 8, far_m = 150;
+    // However straight or slow the way is: a place for every minute (v0.1.269).
+    static constexpr std::uint32_t long_s = 60;
     void restart() noexcept { size_ = 0; }
     // A new place. The one to keep now, if there is one: the last before the way
     // left the straight line.
@@ -207,7 +209,8 @@ public:
             return s;
         }
         const auto& from = at_[0];
-        bool bent = size_ == at_.size() || places::metres(from.at, s.at) > far_m;
+        bool bent = size_ == at_.size() || s.when - from.when > long_s ||
+                    places::metres(from.at, s.at) > far_m;
         for (std::size_t i = 1; !bent && i < size_; ++i)
             bent = places::beside(at_[i].at, from.at, s.at) > off_m;
         if (!bent || size_ == 1) {

@@ -4,7 +4,7 @@ review_state: inspected; human review pending
 
 Shared knowledge: see [constraints](constraints.uai), [intake-outcome-ledger](intake-outcome-ledger.uai), [operations](operations.uai). Retrieve scoped evidence through [durable ledger](long-term-memory.uai).
 
-Source, diagnostic and portal 0.1.267. This record says what is true now. What each round did, with the owner's words and the evidence of that day, is in the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211); add new rounds there and only refresh this page.
+Source, diagnostic and portal 0.1.269. This record says what is true now. What each round did, with the owner's words and the evidence of that day, is in the [version record](../docs/long-term-memory/implementation-history/version-record.md#rounds-since-v211); add new rounds there and only refresh this page.
 
 ## Current root milestone
 
@@ -26,11 +26,11 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 - **Check this device** ([design](../docs/long-term-memory/architecture/device-check.md#implemented-contract)): every part with one word, a walk of two minutes through what only a person can tell, and the same report in the boot log, which the installer page shows as a card to copy; seen with v262.
 - **Places and maps** ([design](../docs/long-term-memory/architecture/places-and-maps.md#implemented-contract)): the own place from GPS, only while needed; shared with chosen people, sealed, as exact as wanted, always with an end; how far and which way others are; maps from the card (PMTiles, loose tiles); since v256 named meeting points told as messages, and a home around which others get only the region. Not tried on a device yet.
 - **Maps for others** ([design](../docs/long-term-memory/architecture/passing-maps-on.md#implemented-contract)): a device gives a map to another one over its own Wi-Fi or over Bluetooth, to a phone, or to another card. Not tried on a device yet.
-- **Streets by themselves** ([design](../docs/long-term-memory/architecture/streets-on-the-device.md#implemented-contract)): the device finds out which maps are missing, its continent and the streets around its owner, contacts and points, and loads them with one press over the owner's Wi-Fi; it draws street data itself, bright or dark. Since v260 a contact can be asked for them. Not tried on a device yet.
+- **Streets by themselves** ([design](../docs/long-term-memory/architecture/streets-on-the-device.md#implemented-contract)): the device finds out which maps are missing, its continent and the streets around its owner, contacts and points, and loads them with one press over the owner's Wi-Fi; it draws street data itself. A contact can be asked for them. Quickest from a computer: `/maps` writes onto the card (v269). On a device only a broken download was seen.
 - **The way back** ([design](../docs/long-term-memory/architecture/way-back.md#implemented-contract)): the device remembers the way its owner walks, once told to, and leads them back along it, over a restart, too. Not tried on a device yet.
 - **Paths of others** ([design](../docs/long-term-memory/architecture/sharing-paths.md#implemented-contract)): a paired contact who chooses you is a line on your map while they walk, which can be followed and kept; only what is new is sent, the rest when asked (v264). Not tried on a device yet.
-- **Trackers** ([design](../docs/long-term-memory/architecture/trackers.md#implemented-contract)): a T1000-E without a screen, set up from the other devices, tells its path, keeps its routes, and speaks up by itself: help, moved, outside its circle, hot, battery. Its own program, one UF2 file on `/tracker`; `/files` opens routes, maps and conversations in the browser. Runs on two T1000-E.
-- **Not there yet:** motion sensor, processor sleep, simultaneous networks.
+- **Trackers** ([design](../docs/long-term-memory/architecture/trackers.md#implemented-contract)): a T1000-E without a screen, set up from the other devices, tells its path, later what it could not send, keeps its routes, rings from afar, and speaks up by itself: help, moved, outside its circle, hot, battery. Its own program, one UF2 file on `/tracker`; `/files` opens what devices wrote. Runs on two T1000-E. Since v268 a Pager or T-Deck Plus can be one, too, and a place is news [only past a distance](../docs/long-term-memory/architecture/places-and-maps.md#news-about-a-place-v01268).
+- **Not there yet:** motion sensor, processor sleep. Two networks at once: declined by the owner (2027-01-01).
 
 ### Seen on real devices (owner)
 
@@ -42,13 +42,14 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 | 2026-12-21 | v230, T-Deck Plus | Runs; taps did nothing. |
 | 2026-12-22 | v234, Pager LR1121 | "Pager stopped: keyboard or encoder" four seconds after boot, twice (fixed in v235). |
 | 2026-12-22 | v236, both | A private message each way, both shown Delivered, over Bluetooth (concluded on 2026-12-24: LoRa only ran as its fallback). Touch works on the T-Deck Plus. A tap meant for US chose EU (two-step touch since v237). |
-| 2026-12-23 | v236, T-Deck Plus 915 MHz | GitHub issue 2, by the owner: "Started and works"; none of the single checks ticked, no log. |
-| 2026-12-23 | v243, Pager LR1121 on Meshtastic | Installed and started; restarted twice by itself at 8% battery, once with a half-drawn screen; keys dark. Most likely the supply voltage dropped (inference). Answered by v245. |
-| 2026-12-28 | v260 page, Pager LR1121 | The installer stopped twice in its device check, nothing written; the device started again (LoRa radio and display ready). Fault of the page since v249, fixed in v261. |
+| 2026-12-23 | v243, Pager LR1121 on Meshtastic | Installed and started; restarted twice by itself at 8% battery, once with a half-drawn screen; keys dark. Most likely the supply voltage dropped (inference; v245). |
+| 2026-12-28 | v260 page, Pager LR1121 | The installer stopped twice in its device check, nothing written; the device started again (LoRa radio and display ready). Fixed in v261. |
 | 2026-12-30 | v262, Pager LR1121 | Installed over a version from before v249: contacts and settings kept, second program place made, "runs well and is kept", time taken over USB, LR1121 on. The picture stopped half drawn after the radio's start, 2-3% battery on USB; the program ran on and took keys. Answered by v263. |
 | 2026-12-30 | v262, T-Deck Plus 915 MHz | The same installation; identity and messages from the card, touch, GPS receiver answers, one LoRa packet sent. Wi-Fi joined on the third try at -79 dBm, no address in the ten seconds left; no map. Answered by v263. |
-| 2026-12-31 | tracker program of v264 or v265 on both T1000-E, with the Pager LR1121 on an older version | Started, paired, a place found, pieces of a path received at 16:22 and 16:26. The Pager, older than v264, showed them as people and the path as signs in the chat. Its picture was on. Answered by v266. |
+| 2026-12-31 | tracker program of v264 or v265 on both T1000-E, with the Pager LR1121 on an older version | Started, paired, a place found, pieces of a path received. The older Pager took them for people (v266). |
 | 2026-12-31 | the Pager, same version | It cannot be turned off; held POWER "just turns back on". Answered by v267. |
+| 2027-01-01 | the Pager, v265 or later | Shows a T1000-E as a tracker, with a place; clock right; picture fine at 6% battery, CHG. |
+| 2027-01-01 | T-Deck Plus, v267 | Wi-Fi joined after a few tries; a map began to come, then "The connection was lost." Answered by v269. |
 
 **Not reported from a device yet:** most of what is new since v244 (sound, vibration, symbols in v246; LoRa with Bluetooth off, private networks and invitations in v247; passing on by default in v248; the QR code in v249; Show the way and private MeshCore channels in v250; a place found and maps in v255; meeting points and the home zone in v256; an update that fails in v257; maps for others in v258; streets in v259; tracking a route and asking for a map in v260), LoRa between two devices as proven LoRa, any stock Meshtastic or MeshCore node, relaying, NFC, the CHARGING change, any SX1262 Pager.
 
@@ -57,20 +58,21 @@ Experimental firmware that people can use without help on the LILYGO T-LoRa Page
 - **Deliveries:** one root ZIP per round. Its SHA-256 is recorded by the next round in the [version evidence](../docs/long-term-memory/research/version-transition.txt).
 - **Public repository** (read 2026-12-28, 14:58): v258, complete and unchanged. Three unused files of older versions are left there.
 - **Nothing runs on GitHub**, by the owner's rule in [taboo](taboo.uai) (2026-12-26); nothing in the repository could start a run any more.
-- **Live site** (owner's logs of 2026-12-30, 10:08): v262, both devices built and installed from it.
+- **Live site** (2027-01-01): v267.
 
 ### Last rounds
 
-- **v0.1.267** (2026-12-31, owner request): the devices can be turned off, and say what their buttons do.
-- **v266** (2026-12-31, owner: "Go deeper on quality", and photos): no code for a tracker, old pairings become trackers; it restarts itself when its Bluetooth is stuck; unused file connections close; every record read.
-- **v265** (2026-12-30, not deployed): the tracker calls for help, says when it is moved, leaves its circle, is hot or low; finding it; saving its battery; its check over the cable.
-- **v264** (2026-12-30, owner request, not deployed): [the T1000-E as a tracker](../docs/long-term-memory/architecture/trackers.md#implemented-contract), with a program of its own; paths send only what is new; the page `/files`.
-- **v263** (2026-12-30, owner's logs and request): the Pager's picture heals itself and its keys never switch it off; Wi-Fi with a weak signal gets time for an address; [a path shared with a contact](../docs/long-term-memory/architecture/sharing-paths.md#implemented-contract), live over LoRa as places and times, or as a file nearby; the home page's news in one line.
+- **v269** (2027-01-01, owner request): maps straight onto the card from a computer; a download on the device survives a break. Trackers write a place down every minute and send every five, or never.
+- **v268** (2027-01-01, owner request): trackers send what was missed by themselves, ring from afar, have a page of their own; places and messages apart.
+- **v267** (2026-12-31): the devices can be turned off.
+- **v266** (2026-12-31): no code for a tracker.
+- **v264 and v265** (2026-12-30): [the T1000-E as a tracker](../docs/long-term-memory/architecture/trackers.md#implemented-contract) with a program of its own, which speaks up; paths send only what is new; the page `/files`.
+- **v263** (2026-12-30): the Pager's picture heals itself; weak Wi-Fi gets time for an address; [a path shared with a contact](../docs/long-term-memory/architecture/sharing-paths.md#implemented-contract).
 - **v232 to v262**: MeshCore, SD identities, two-step touch, sounds; LoRa without Bluetooth (it never worked before v247), private networks, passing on; conversations on the card, the time, the device check; places and maps, two program places, maps from device to device, streets by themselves, the way back, [everything said once](../docs/long-term-memory/reports/code-quality-review.md#15-follow-up-in-01262-owner-2026-12-29-once-and-only-once).
 
 ## Verification
 
-v0.1.267 (2026-12-31) was delivered with the short checks only (owner, 2026-12-27). What ran, all on a computer: 140 host tests with GCC, Clang and the memory and undefined-behaviour checks, the new and changed ones also under Valgrind; 281 device pictures; short bad-input searches of all 19 targets; 15 emulator checks and three installations with the real loader; 23 installer scenarios, 37 pages at three sizes, the map and file pages; 257 website tests, the script tests and 333 tool tests, as root and as an ordinary user; both device builds, accepted by the inspection the website's server uses; the tracker's published file on an emulated nRF52840 in nine scenes, among them twelve pairings anew; the project check on the unpacked ZIP. **Not run:** the whole rehearsal, the host-style build as an ordinary user (refused by a safety check in v256; only on the owner's written word), anything on a device, a request of the program to the real map service.
+v269 (2027-01-01) was delivered with the short checks only (owner, 2026-12-27). What ran, all on a computer: 141 host tests with GCC, Clang and the memory and undefined-behaviour checks, the changed ones also under Valgrind, not `streets_fetched` and `tracker_owed` (slow); 295 device pictures; short bad-input searches of all 19 targets; 15 emulator checks and three installations with the real loader; 23 installer scenarios, 37 pages at three sizes, the map and file pages; 258 website tests, the script tests and 333 tool tests, as root and as an ordinary user; both device builds, accepted by the inspection the website's server uses; the tracker's file on an emulated nRF52840, nine scenes, twelve pairings anew; the project check on the unpacked ZIP. **Not run:** the whole rehearsal, the host-style build as an ordinary user (refused by a safety check in v256; only on the owner's written word), anything on a device, a request of the program to the real map service.
 
 Test inventory and rules: [test plan](test-plan.uai).
 

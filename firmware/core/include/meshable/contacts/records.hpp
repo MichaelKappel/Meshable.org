@@ -62,4 +62,11 @@ inline constexpr std::size_t my_points = 8;
 inline constexpr std::size_t my_places_max = 1 + 1 + 8 + 1 + my_points * (8 + 1 + 20);
 static_assert(3 + 8 + my_places_max <= 256);
 
+// How far somebody has to go before that is news, and where trackers were looked at
+// last (v0.1.268), place_news.hpp. In the 256 bytes that v0.1.256 and later leave.
+inline constexpr const char* place_news = "placenews";
+inline constexpr std::size_t place_news_people = 16;  // as many as there are contacts
+inline constexpr std::size_t place_news_max = 2 + place_news_people * (4 + 1 + 8);
+static_assert(3 + 9 + place_news_max <= 256);
+
 }  // namespace meshable::contacts::records

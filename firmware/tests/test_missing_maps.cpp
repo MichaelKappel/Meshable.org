@@ -59,10 +59,14 @@ void both() {
         h.web.step();
         h.service.step();
         h.device.step(30);
-        saw_continent = saw_continent || m.stage() == Stage::getting;
+        // The streets first: they are smaller, and wanted more.
+        if (m.stage() == Stage::getting) {
+            saw_continent = true;
+            CHECK(m.streets().maps == 1 && h.files().count(ferrybank));
+        }
         if (m.stage() == Stage::streets) {
             saw_streets = true;
-            CHECK(m.continent_came() && h.files().count(america));
+            CHECK(!m.continent_came() && !h.files().count(america));
             CHECK(m.streets().of > 190 && m.streets().at <= m.streets().of);
         }
     }
@@ -119,7 +123,7 @@ void troubles() {
     CHECK(after([](House& h) { h.street.routers[0].online = false; }) == Why::lost);
     CHECK(after([](House& h) { h.service.facts = "<html>"; }) == Why::refused);
     CHECK(after([](House& h) { h.device.card.free = 40000; }) == Why::room);
-    // The continent came before it went wrong: it stays, and it is said.
+    // The continent comes all the same, and then it is said what went wrong.
     CHECK(after([](House& h) { h.service.air.reachable = false; }, true) == Why::lost);
     // The network goes away in the middle; the card is pulled; Stop is pressed.
     for (const int what : {0, 1, 2}) {
@@ -137,11 +141,13 @@ void troubles() {
         if (what == 2) m.stop();
         h.run();
         CHECK(!m.busy() && h.device.net.state() == Net::State::off);
-        CHECK(what == 2 ? m.stage() == Stage::idle : m.stage() == Stage::failed);
+        // A network that comes back is joined again, and it goes on where it was.
+        CHECK(m.stage() == (what == 0 ? Stage::done : what == 1 ? Stage::failed : Stage::idle));
+        CHECK(what != 0 || (h.device.net.joins == 2 && h.service.asked.size() < 200));
         CHECK(what != 1 || m.why() == Why::no_card);
         for (int i = 0; i < 20; ++i)
             h.device.step(30);
-        if (what != 1) CHECK(h.files().size() == 1 && !h.device.card.has_part());
+        if (what != 1) CHECK(h.files().size() == (what ? 0u : 2u) && !h.device.card.has_part());
     }
 }
 
@@ -173,9 +179,9 @@ void in_the_log() {
     run(h, log);
     CHECK(lines.size() == 4 && begins(0, "Maps: on the network after "));
     const auto size = std::to_string(picture().size() / 1000);
-    CHECK(begins(1, ("Maps: a map, " + size + " kB in ").c_str()));
+    CHECK(begins(2, ("Maps: a map, " + size + " kB in ").c_str()));
     const auto all = std::to_string(map::StreetArea{town::middle}.size());
-    CHECK(begins(2, ("Maps: " + all + " of " + all + " pieces of streets, ").c_str()));
+    CHECK(begins(1, ("Maps: " + all + " of " + all + " pieces of streets, ").c_str()));
     CHECK(begins(3, "Maps: done after "));
     // Refused by the service, with its number; a sign-in page says 200.
     h.service.later = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
@@ -191,8 +197,10 @@ void in_the_log() {
     h.street.routers.clear();
     h.device.m().get_missing(home, key, nullptr, &town::middle, 1, "Test/1");
     run(h, log);
-    CHECK(lines.size() == 1 &&
-          lines[0] == "Maps: stopped while joining the network: network not found, last answer 0");
+    CHECK(lines.size() == 4 &&
+          lines[0] ==
+              "Maps: a break while joining the network: network not found, goes on by itself");
+    CHECK(lines[3] == "Maps: stopped while joining the network: network not found, last answer 0");
     // Stopped by the owner.
     h.street.routers.push_back({home, key, true});
     h.device.m().get_missing(home, key, nullptr, &town::middle, 1, "Test/1");
@@ -430,6 +438,7 @@ void in_plain_words() {
     REQUIRE(h.a.choose("Try again"));
     REQUIRE(h.done(h.da));
     CHECK(h.a.shows("North America") && h.a.shows("The connection was lost.") &&
+          h.a.shows("Try again goes on") && h.a.shows("meshable.org/maps") &&
           !h.a.shows("Its last answer"));
     h.service.air.reachable = true;
     const auto facts = h.service.facts;
@@ -439,7 +448,17 @@ void in_plain_words() {
     CHECK(h.a.shows("The service did not give it.") && h.a.shows("Its last answer: 200"));
     h.service.facts = facts;
     REQUIRE(h.a.choose("Try again"));
+    // The Wi-Fi is hard to hear, and goes away in the middle: it says so, and goes on.
+    auto& net = h.da.maps.net;
+    net.loud = -81;
+    REQUIRE(h.until([&] { return h.da.maps.pass.mover.streets().at > 60; }));
+    CHECK(h.a.shows("Your Wi-Fi is weak here"));
+    const auto joined = net.joins;
+    net.lose();
+    REQUIRE(h.until([&] { return h.a.shows("It goes on by itself in"); }));
+    CHECK(h.a.shows("The connection was lost.") && h.a.shows("Stop") && h.a.shows("pieces"));
     REQUIRE(h.done(h.da));
+    CHECK(net.joins == joined + 1);
     CHECK(h.a.shows("Ferrybank") && h.a.shows("It is on the card.") && !h.a.shows("Try again"));
     CHECK(h.da.maps.card.files.size() == 2);
 }

@@ -89,11 +89,11 @@ void run(void*) {
                         ESP_LOGI(tag, "path of %u places", static_cast<unsigned>(path.size));
                     if (!tracker::read(e.frame.text.chars.data(), l)) break;
                     if (tracker::take(l, st))
-                        ESP_LOGI(tag, "battery %lu, warm %lu, every %lu s, region %u",
+                        ESP_LOGI(tag, "battery %lu, warm %lu, every %lu s, region %u, rings %d",
                                  static_cast<unsigned long>(st.level),
                                  static_cast<unsigned long>(st.warm),
                                  static_cast<unsigned long>(st.profile.every_s),
-                                 static_cast<unsigned>(st.profile.radio.meshtastic.region));
+                                 static_cast<unsigned>(st.profile.radio.meshtastic.region), st.rings);
                     if (tracker::News n{}; tracker::take(l, n))
                         ESP_LOGI(tag, "news %u, place %d", static_cast<unsigned>(n.what), n.placed);
                     if (tracker::take(l, r) && r.at[0].id) {
@@ -119,7 +119,7 @@ void run(void*) {
         if (paired && now >= next) {
             next = now + (step < 4 ? 5000 : 15000);
             tracker::Profile p{};
-            p.every_s = 30;
+            p.every_s = 60;
             p.radio = me.settings;
             if (step == 0) {
                 auto l = tracker::line(tracker::Kind::set);
@@ -127,6 +127,10 @@ void run(void*) {
                 send(link, other, l);
             } else if (step == 1) {
                 send(link, other, tracker::line(tracker::Kind::look));
+            } else if (step == 2) {  // somebody looks for it, for eight seconds
+                auto l = tracker::line(tracker::Kind::alarm);
+                (void)l.add(8);
+                send(link, other, l);
             } else if (step >= 4 && !route) {
                 send(link, other, tracker::line(tracker::Kind::list));
             } else if (route && !asked_route) {

@@ -10,8 +10,14 @@ Devices ask for them in the words they also use among themselves
 
     GET /maps/world/list            MESHABLE-MAPS 1, then: number bytes name
     GET /maps/world/map/N/Name      the file; Range: bytes=from- goes on there
+
+And for people who put the card into a computer (v0.1.269):
+
+    GET /maps/world/card/N/Name.zip the file in the folders it belongs in
 """
 import re
+import struct
+import zlib
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -52,11 +58,12 @@ def file_of(entry):
         if about.st_size != size:
             return None
         if _checked.get(file, (None, False))[0] != key:
-            summed = sha256()
+            summed, crc = sha256(), 0
             with path.open('rb') as f:
                 while piece := f.read(1 << 20):
                     summed.update(piece)
-            _checked[file] = (key, summed.hexdigest() == digest)
+                    crc = zlib.crc32(piece, crc)
+            _checked[file] = (key, summed.hexdigest() == digest, crc)
         return path if _checked[file][1] else None
     except OSError:
         return None
@@ -71,18 +78,38 @@ def listing():
     return ('MESHABLE-MAPS 1\n' + ''.join(f'{i} {size} {name}\n' for i, name, size, _ in available())).encode('ascii')
 
 
+def folders(entry):
+    """What stands before and behind the file in a ZIP that is opened on a card.
+
+    A map is packed already, so it is put in as it is.
+    """
+    name = f'MESHABLE/MAPS/{entry[0]}.pmtiles'.encode('ascii')
+    size, crc = entry[2], _checked[entry[1]][2]
+    about = (20, 0, 0, 0, 0x21, crc, size, size, len(name), 0)  # January 1, 1980
+    before = struct.pack('<4s5H3I2H', b'PK\3\4', *about) + name
+    listed = struct.pack('<4s6H3I5H2I', b'PK\1\2', 20, *about, 0, 0, 0, 0, 0) + name
+    return before, listed + struct.pack('<4s4H2IH', b'PK\5\6', 0, 0, 1, 1, len(listed), len(before) + size, 0)
+
+
 class Part:
     """`size` bytes of a file from `start`, a piece at a time."""
 
-    def __init__(self, path, start, size):
+    def __init__(self, path, start, size, before=b'', after=b''):
         self.file, self.left = path.open('rb'), size
+        self.before, self.after = before, after
         self.file.seek(start)
 
     def __iter__(self):
         return self
 
     def __next__(self):
+        if self.before:
+            piece, self.before = self.before, b''
+            return piece
         piece = self.file.read(min(PIECE, self.left)) if self.left else b''
+        if not piece and not self.left and self.after:
+            piece, self.after = self.after, b''
+            return piece
         if not piece:
             self.close()
             raise StopIteration
@@ -98,16 +125,21 @@ def respond(path, asked_range='', *, head=False):
     if path == PATH + '/list':
         data = listing()
         return '200 OK', [('Content-Type', 'text/plain; charset=utf-8'), ('Content-Length', str(len(data)))], [b'' if head else data]
-    found = re.fullmatch(re.escape(PATH) + r'/map/([0-9]{1,2})/([^/]{1,80})', path)
-    if not found or int(found[1]) >= len(CONTINENTS):
+    found = re.fullmatch(re.escape(PATH) + r'/(?:map|(card))/([0-9]{1,2})/([^/]{1,80})', path)
+    if not found or int(found[2]) >= len(CONTINENTS):
         return None
-    entry = CONTINENTS[int(found[1])]
+    entry = CONTINENTS[int(found[2])]
     # A number alone could mean another map after a change; both have to fit.
-    if unquote(found[2]).removesuffix('.pmtiles').casefold() != entry[0].casefold():
+    if unquote(found[3]).removesuffix('.zip' if found[1] else '.pmtiles').casefold() != entry[0].casefold():
         return None
     file = file_of(entry)
     if not file:
         return None
+    if found[1]:
+        before, after = folders(entry)
+        return '200 OK', [('Content-Type', 'application/zip'), ('Content-Length', str(len(before) + entry[2] + len(after))),
+                          ('Content-Disposition', f'attachment; filename="{entry[0]} for the card.zip"')], \
+            [b''] if head else Part(file, 0, entry[2], before, after)
     size, start, end = entry[2], 0, entry[2] - 1
     headers = [('Content-Type', 'application/octet-stream'), ('Accept-Ranges', 'bytes'),
                ('Content-Disposition', f'attachment; filename="{entry[0]}.pmtiles"'), ('ETag', f'"{entry[3][:32]}"')]
@@ -129,5 +161,6 @@ def respond(path, asked_range='', *, head=False):
 def cards(escape):
     """For the page about maps: what there is to save."""
     rows = [f'<li><a class="button" href="{escape(link)}" data-continent="{escape(name)}" data-bytes="{size}">{escape(name)}</a> '
-            f'<span class="small">{size / 1048576:.0f} MB</span></li>' for _, name, size, link in sorted(available(), key=lambda a: a[1])]
+            f'<span class="small">{size / 1048576:.0f} MB · <a href="{PATH}/card/{i}/{quote(name)}.zip">ZIP for the card</a></span></li>'
+            for i, name, size, link in sorted(available(), key=lambda a: a[1])]
     return '<ul class="continents">' + ''.join(rows) + '</ul>' if rows else '<p class="notice">The files are not on this server yet.</p>'

@@ -1,8 +1,7 @@
 // The tracker without a screen (v0.1.264): its words, its log in flash, and whole
 // ones beside whole Pagers: paired and set up from there, telling its places on
 // both networks and over Bluetooth, asked for what was missed, and giving routes.
-#include "meshable/tracker/check.hpp"
-#include "tracker_sim.hpp"
+#include "tracker_field.hpp"
 #include <map>
 #include <cstdlib>
 #include <random>
@@ -17,7 +16,6 @@ using tk::PlaceLog;
 using tk::Profile;
 
 namespace {
-constexpr std::uint32_t morning = 1798646400;  // 2026-12-30 16:00 UTC
 
 void words() {
     std::mt19937 dice{4};
@@ -26,7 +24,7 @@ void words() {
     };
     for (int round = 0; round < 5000; ++round) {
         tk::State s{};
-        s.profile.every_s = Profile::every_min + any(Profile::every_max - Profile::every_min);
+        s.profile.every_s = Profile::every_min + any(Profile::never - Profile::every_min);
         s.profile.track = any(1);
         s.profile.sounds = any(1);
         s.profile.relay = any(1);
@@ -354,77 +352,6 @@ void thinned() {
     }
 }
 
-// ---- whole devices --------------------------------------------------------------------
-enum class By { meshtastic, meshcore, bluetooth };
-struct Field : Pair {
-    Walker who;
-    Tag tag{air, ether, 0x33};
-    clocks::Clock time;
-    unsigned level = 77;
-    explicit Field(By by) {
-        who.way = {{0, 0}, {900, 0}, {900, 700}, {1800, 700}, {1800, 2400}};
-        who.noise = 1.5;
-        b.link.in_range = false;  // nobody but the two of them
-        a.provision(by == By::meshcore);
-        a.app->attach_clock(&time);
-        CHECK(time.set(clocks::Source::computer, morning, a.now));
-        time.restore({{-360, clocks::Summer::america}, true, false, false});
-        da.attach();
-        tag.link.in_range = tag.radio.in_range = true;
-        sim::home(a);
-        walk(1, 0);
-    }
-    // Seconds; the tracker is what moves.
-    void walk(int seconds, double moving = 1) {
-        for (int i = 0; i < seconds; ++i) {
-            const auto f = who.step(moving);
-            if (moving > 0 && tag.feels) tag.it->moved(tag.now);
-            if (tag.sees_sky && tag.it->wants_places(tag.now))
-                tag.it->fix(f, morning + static_cast<std::uint32_t>(tag.now / 1000), tag.now);
-            tag.it->battery(level, false, tag.now);
-            for (int k = 0; k < 10; ++k) {
-                da.tick(100);
-                tag.tick(100);
-            }
-        }
-    }
-    bool until(const std::function<bool()>& what, int seconds) {
-        for (int i = 0; i < seconds && !what(); ++i)
-            walk(1, 0);
-        return what();
-    }
-    void meet() {
-        if (a.app->power() == App::Power::off) REQUIRE(a.choose("Turn Bluetooth on"));
-        walk(2, 0);
-        REQUIRE(a.choose("Pair a nearby device"));
-        walk(3, 0);
-        walk(3, 0);
-        // No code and no question: it has nothing to answer with (owner, 2026-12-31).
-        CHECK(a.shows("Paired with T1000-E ") && a.shows("It obeys this device from now on"));
-        CHECK(tag.it->owners() == 1 && tag.heard(tk::Sound::paired) == 1);
-        walk(4, 0);
-        sim::home(a);
-    }
-    const contacts::Card& card() { return a.app->state().book.at(0)->card; }
-    const contacts::TheirPath* path() { return a.app->place_data().paths.find(card().id); }
-    void open_it() {
-        sim::home(a);
-        REQUIRE(a.choose(card().name.chars.data()));
-    }
-};
-float farthest(const PlaceLog& log, const contacts::TheirPath& p, std::uint32_t since = 0) {
-    float worst = 0;
-    for (std::size_t i = 0; i < log.size(); ++i) {
-        const auto s = log[i];
-        if (s.when < since) continue;
-        float best = 1e9f;
-        for (std::size_t k = 1; k < p.size; ++k)
-            best = std::min(best, places::beside(s.at, p.steps[k - 1].at, p.steps[k].at));
-        worst = std::max(worst, best);
-    }
-    return worst;
-}
-
 void followed(By by) {
     Field f(by);
     CHECK(f.tag.it->pairing(f.tag.now) && !f.tag.it->owners());
@@ -433,7 +360,7 @@ void followed(By by) {
     CHECK(f.tag.it->profile().radio == f.a.app->state().settings);
     CHECK(f.tag.it->profile().meshcore == (by == By::meshcore) && f.tag.it->radio_on());
     CHECK(f.card().settings == f.a.app->state().settings);
-    if (by != By::bluetooth) f.a.link.in_range = f.tag.link.in_range = false;
+    if (by != By::bluetooth) f.bluetooth(false);
     if (by == By::bluetooth) f.tag.radio.in_range = false;
 
     const auto sent = [&] {
@@ -454,10 +381,9 @@ void followed(By by) {
     // On the Pager: where it is, how it moves, its battery, and the map.
     f.open_it();
     f.walk(2);
-    CHECK(f.a.shows("On the move north") && f.a.shows("Its path so far") &&
-          f.a.shows("Its battery 77%"));
-    CHECK(f.a.shows("Ask where it is now") && f.a.shows("Routes on it") &&
-          !f.a.shows("Share my place"));
+    CHECK(f.a.shows("moving ") && f.a.shows("battery 77%") && f.a.shows("Ring its alarm"));
+    CHECK(f.a.shows("Where is it now?") && f.a.shows("Routes on it") &&
+          !f.a.shows("Share my place") && !f.a.shows("satellites"));
     REQUIRE(f.a.choose("Show it on the map"));
     CHECK(f.a.shows("Map"));
     f.a.key(Key::back);
@@ -487,9 +413,7 @@ void followed(By by) {
     CHECK(f.a.now - f.path()->heard < 20 * 60 * 1000);
 
     // Its owner's device was off and knows nothing any more: asked for, it comes.
-    f.a.boot();
-    f.a.app->attach_clock(&f.time);
-    f.da.attach();
+    f.restart_owner();
     f.walk(3, 0);
     CHECK(!f.path());
     f.open_it();
@@ -501,7 +425,7 @@ void answers_arrive() {
     Field f(By::meshtastic);
     f.meet();
     f.walk(60);
-    f.a.link.in_range = f.tag.link.in_range = false;
+    f.bluetooth(false);
     f.walk(30, 0);
     contacts::Event e{};
     e.kind = contacts::EventKind::received;
@@ -529,17 +453,17 @@ void set_up() {
     f.meet();
     f.walk(300);
     f.open_it();
-    REQUIRE(f.a.choose("Find it"));
+    REQUIRE(f.a.choose("Find it close by"));
     REQUIRE(f.a.choose("Let it beep"));
     f.walk(3, 0);
     CHECK(f.tag.heard(tk::Sound::call) == 1 && f.tag.it->calling(f.tag.now));
     f.a.key(Key::back);
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     CHECK(f.a.shows("Asking it..."));
     f.walk(3, 0);
     CHECK(f.a.shows("Battery 77%") && f.a.shows("Place found") && f.a.shows("v0.1.265") &&
           !f.a.shows("Set its radio like mine"));
-    REQUIRE(f.a.choose("Tells its place every"));
+    REQUIRE(f.a.choose("Sends its place every"));
     f.walk(4, 0);
     CHECK(f.tag.it->profile().every_s == 120 && f.a.shows("2 min") && !f.a.shows("Asking"));
     REQUIRE(f.a.choose("Sounds"));
@@ -574,8 +498,8 @@ void set_up() {
               s.book.at(0)->card.model == contacts::Model::t1000e);
         f.open_it();
         f.walk(3, 0);
-        CHECK(f.a.shows("Ask where it is now"));
-        REQUIRE(f.a.choose("Set it up"));
+        CHECK(f.a.shows("Where is it now?"));
+        REQUIRE(f.a.choose("Its settings"));
         f.walk(4, 0);
     }
     // It keeps all of it over a restart.
@@ -601,8 +525,9 @@ void set_up() {
     CHECK(f.tag.it->pairing(f.tag.now) && !f.tag.it->pairing(f.tag.now + 121000));
     // Given up: it is no contact any more, on both sides.
     f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     f.walk(2, 0);
+    REQUIRE(f.a.choose("More"));
     REQUIRE(f.a.choose("Remove this tracker"));
     REQUIRE(f.a.choose("Yes, remove it"));
     f.walk(5, 0);
@@ -614,7 +539,7 @@ void a_second_device() {
     Field f(By::bluetooth);
     f.meet();
     f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     f.walk(3, 0);
     REQUIRE(f.a.choose("Sounds"));
     f.walk(4, 0);
@@ -723,8 +648,9 @@ void routes() {
     REQUIRE(f.a.choose("Track my route"));
     // Deleting asks first.
     f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     f.walk(3, 0);
+    REQUIRE(f.a.choose("More"));
     REQUIRE(f.a.choose("Delete its routes"));
     CHECK(f.a.shows("All its routes are deleted"));
     REQUIRE(f.a.choose("Yes, delete them"));
@@ -864,19 +790,12 @@ void new_words() {
           back.hours == s.hours && back.name == s.name && back.profile.use == tk::Use::person &&
           back.profile.saver && back.profile.guard && back.profile.hot == 60);
 }
-unsigned lines_with(Field& f, const char* words) {
-    unsigned n = 0;
-    const auto& chat = f.a.app->chat();
-    for (std::size_t i = 0; i < chat.size(); ++i)
-        n += std::strstr(chat.at(i)->text.chars.data(), words) != nullptr;
-    return n;
-}
 // Five presses, and somebody comes.
 void help() {
     for (const auto by : {By::meshtastic, By::meshcore, By::bluetooth}) {
         Field f(by);
         f.meet();
-        if (by != By::bluetooth) f.a.link.in_range = f.tag.link.in_range = false;
+        if (by != By::bluetooth) f.bluetooth(false);
         if (by == By::bluetooth) f.tag.radio.in_range = false;
         REQUIRE(f.until([&] { return f.path() != nullptr; }, 300));
         while (f.a.app->take_chime()) {
@@ -923,18 +842,14 @@ void help() {
 void a_bike() {
     Field f(By::meshtastic);
     f.meet();
-    f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
-    f.walk(4, 0);
-    REQUIRE(f.a.choose("It is on"));
-    CHECK(f.a.shows("What is it on?"));
-    REQUIRE(f.a.choose("A bike or vehicle"));
-    f.walk(4, 0);
+    f.on("A bike or vehicle");
     const auto& p = f.tag.it->profile();
     CHECK(p.guard && p.saver && !p.sounds && p.every_s == 300 && p.use == tk::Use::bike);
-    CHECK(f.a.shows("Tells me when moved") && f.a.shows("Saves its battery"));
+    CHECK(f.a.shows("Sends its place every") && f.a.shows("1 on"));
+    REQUIRE(f.a.choose("Tells me when..."));
+    CHECK(f.a.shows("Somebody moves it") && f.a.shows("always calls for help"));
     sim::home(f.a);
-    f.a.link.in_range = f.tag.link.in_range = false;
+    f.bluetooth(false);
     f.walk(60);
     // Left alone at the station: no satellites, and after a while no LoRa either.
     f.walk(1000, 0);
@@ -954,7 +869,7 @@ void a_bike() {
     CHECK(f.a.now - t->heard < 35 * 60 * 1000);
     // An order waits until it wakes.
     f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     REQUIRE(f.until([&] { return f.a.shows("It saves its battery and gets this"); }, 200));
     sim::home(f.a);
     REQUIRE(f.until([&] { return !f.a.app->trackers().find(f.card().id)->waiting; }, 2500));
@@ -974,7 +889,7 @@ void its_circle() {
     f.meet();
     f.walk(40, 0);
     f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     f.walk(4, 0);
     REQUIRE(f.a.choose("Its circle"));
     CHECK(f.a.shows("Draw a circle"));
@@ -1000,14 +915,18 @@ void its_circle() {
     f.walk(60, 0);
     CHECK(lines_with(f, "I am back") == 1);
     f.open_it();
-    CHECK(f.a.shows("What it told"));
-    REQUIRE(f.a.choose("What it told"));
+    CHECK(f.a.shows("Its messages"));
+    REQUIRE(f.a.choose("Its messages"));
     CHECK(f.a.shows("I am back in my circle"));
+    // Nobody can write to it: a press shows where it is instead.
     f.a.type("x");
-    f.a.key(Key::select);
-    CHECK(f.a.shows("no screen to read"));
+    CHECK(!f.a.shows("send") && !f.a.shows("> x") && f.a.shows(": map"));
     f.a.key(Key::back);
     CHECK(f.a.shows("Find it"));
+    REQUIRE(f.a.choose("Its messages"));
+    f.a.key(Key::select);
+    f.walk(1, 0);
+    CHECK(f.a.app->map_open() && f.a.app->chat().size() == lines_with(f, ""));
 }
 void found_again() {
     Field f(By::meshtastic);
@@ -1047,9 +966,10 @@ void last_words() {
     f.walk(30);
     CHECK(lines_with(f, "My battery is low: 20%") == 1);
     f.open_it();
-    REQUIRE(f.a.choose("Set it up"));
+    REQUIRE(f.a.choose("Its settings"));
     f.walk(4, 0);
-    REQUIRE(f.a.choose("Tells me when hot"));
+    REQUIRE(f.a.choose("Tells me when..."));
+    REQUIRE(f.a.choose("It gets hot"));
     f.walk(4, 0);
     CHECK(f.tag.it->profile().hot == 30 && f.a.shows("86 F"));
     f.tag.it->warm(33, f.tag.now);

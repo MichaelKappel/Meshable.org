@@ -707,6 +707,7 @@ void end_to_end() {
     a.app.input(Key::up, 0, now);
     a.app.input(Key::up, 0, now);
     a.app.input(Key::up, 0, now);
+    if (has(a.screen(), "New message:")) a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);
     CHECK(a.app.view() == App::View::chat && has(a.screen(), "LongFast - everyone nearby"));
     CHECK(has(a.screen(), "Public: anyone nearby can read this"));
@@ -747,7 +748,7 @@ void end_to_end() {
           a.app.state().settings.meshtastic.slot == 20);
     CHECK(a.app.match(*a.app.state().book.at(0), Network::meshtastic) == Match::same ||
           a.app.match(*a.app.state().book.at(0), Network::meshtastic) == Match::heard);
-    CHECK(a.app.view() == App::View::list && a.app.cursor() == 1);  // on Bob, to invite him
+    CHECK(a.app.view() == App::View::list && has(a.screen(), "> BO Bob"));  // on Bob, to invite him
     a.app.input(Key::down, 0, now);
     a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);  // My network
@@ -802,6 +803,7 @@ void end_to_end() {
     a.app.input(Key::up, 0, now);
     a.app.input(Key::up, 0, now);
     a.app.input(Key::up, 0, now);
+    if (has(a.screen(), "New message:")) a.app.input(Key::down, 0, now);
     a.app.input(Key::select, 0, now);
     a.type("secret", now);
     a.app.input(Key::select, 0, now);

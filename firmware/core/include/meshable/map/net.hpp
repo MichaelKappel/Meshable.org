@@ -47,6 +47,8 @@ public:
     virtual State state() const noexcept = 0;
     virtual Fault fault() const noexcept = 0;
     virtual unsigned guests() const noexcept = 0;
+    // How well the joined network is heard, in dBm; 0: not known.
+    virtual int signal() const noexcept { return 0; }
     virtual std::size_t found(Found* out, std::size_t room) const noexcept = 0;
 
     // To and from a device nearby, whoever of the two has the network.

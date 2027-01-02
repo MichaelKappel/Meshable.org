@@ -52,17 +52,17 @@ CAPABILITIES = (
                'Go through it once on each device and copy the report.', '/docs/device#check',
                'Go through the check and send the report, also when everything works.'),
     Capability('places', 'Places, the way back, meeting points and maps', 'host-tested',
-               'You choose who sees your place, how exactly and how long, and from v0.1.263 also the way you walk; your home can stay '
-               'hidden. Maps are on a memory card: devices give them to each other, or load them with one press. A device leads you '
-               'back the way you came. Tested with simulated receivers, radios, cards and networks. On a T-Deck Plus the GPS '
-               'receiver answered; nothing else was tried on a device yet.',
+               'You choose who sees your place, how exactly and how long, and the way you walk; your home can stay hidden. Maps are on '
+               'a memory card: from a computer, from another device, or loaded with one press. A device leads you back the way '
+               'you came. Tested with simulated receivers, cards and networks. On a T-Deck Plus the receiver answered, and '
+               'loading a map broke off (v0.1.267); nothing else was tried on a device yet.',
                'Under the open sky, open Places and map: does it find you within two minutes? Then Load missing maps: do the streets come? Then Track my route on a short walk, and Take me back.',
                '/docs/device#places', 'Tell us whether the receiver answers, how long the maps took, how your streets look, and whether you were led back.'),
     Capability('trackers', 'A T1000-E as a tracker', 'host-tested',
                'A SenseCAP T1000-E for Meshtastic tells its place, and only what is new of its path, to the devices it is paired '
-               'with; it calls when it is moved, leaves its circle or needs help. The real program started, paired and answered '
-               'on an emulated chip. Not tried on a device yet.',
-               'Copy the file onto one T1000-E, pair it, and take it for a walk.', '/tracker',
+               'with; it sends later what it could not send, rings when you want, and calls when it is moved, leaves its circle or '
+               'needs help. Two real ones were paired and sent their path; nothing else of it was seen on a device yet.',
+               'Copy the file onto one T1000-E, pair it, take it out of reach and back, and let it ring.', '/tracker',
                'Tell us which step went wrong or whether its path came, and how long the battery lasted.'),
     Capability('radio', 'Meshtastic and MeshCore over LoRa', 'unvalidated',
                'The LR1121 and SX1262 radios speak Meshtastic or MeshCore, one network at a time. Every byte is compared with the '

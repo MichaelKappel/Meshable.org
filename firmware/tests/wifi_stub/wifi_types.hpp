@@ -73,6 +73,7 @@ union wifi_config_t {
             bool capable;
         } pmf_cfg;
         int sae_pwe_h2e, scan_method, sort_method;
+        std::uint8_t failure_retry_cnt;
     } sta;
 };
 struct wifi_scan_config_t {

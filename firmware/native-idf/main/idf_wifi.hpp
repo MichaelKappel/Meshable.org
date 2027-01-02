@@ -56,6 +56,7 @@ public:
     }
     Fault fault() const noexcept override { return fault_.load(); }
     unsigned guests() const noexcept override { return guests_.load(); }
+    int signal() const noexcept override { return heard_.load(); }
     std::size_t found(Found* out, std::size_t room) const noexcept override {
         if (state() == State::busy) return 0;
         const auto n = found_size_ < room ? found_size_ : room;
@@ -156,6 +157,10 @@ private:
                 fault_ = Fault::lost;
             }
             if (state_ == State::joined && site_.wanted()) site_.connect();
+            if (state_ == State::joined && xTaskGetTickCount() - heard_at_ > pdMS_TO_TICKS(3000)) {
+                heard_at_ = xTaskGetTickCount();
+                (void)how_loud();
+            }
             if (up_) continue;
             Lock gate(gate_);
             if (uxQueueMessagesWaiting(queue_)) continue;
@@ -245,11 +250,16 @@ private:
             w.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
             w.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
             w.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+            // A weak signal loses a word now and then: asked again at once, without
+            // looking for the network anew.
+            w.sta.failure_retry_cnt = 3;
         }
         if (!fine(esp_wifi_set_config(own ? WIFI_IF_AP : WIFI_IF_STA, &w), "settings") ||
             !fine(esp_wifi_start(), "radio"))
             return false;
         if (!c.far) (void)esp_wifi_set_max_tx_power(near_power);
+        // Half the width is heard farther, and is more than the card can write.
+        if (!own) (void)esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
         (void)esp_wifi_set_ps(WIFI_PS_NONE);  // on for minutes only, so quickly done
         ESP_LOGI(tag, "%s", own ? "own network" : c.op == Op::look ? "looking" : "joining");
         return true;
@@ -272,6 +282,7 @@ private:
         if (netif_) esp_netif_destroy_default_wifi(netif_);
         netif_ = nullptr;
         guests_ = 0;
+        heard_ = 0;
     }
     // Until there is an address, or it is clear that there will be none. Being
     // let in and getting an address take their time each: over a weak signal the
@@ -288,7 +299,7 @@ private:
                 const auto b = xEventGroupWaitBits(bits_, got_address | let_in | left, pdTRUE,
                                                    pdFALSE, pdMS_TO_TICKS(100));
                 if (b & got_address) {
-                    ESP_LOGI(tag, "joined after %u tries, signal %d", i + 1, signal());
+                    ESP_LOGI(tag, "joined after %u tries, signal %d", i + 1, how_loud());
                     dropped_ = false;
                     fault_ = Fault::none;
                     return true;
@@ -297,13 +308,13 @@ private:
                     in = true;
                     ms = 0;
                     most = address_ms;
-                    ESP_LOGI(tag, "let in, signal %d; waiting for an address", signal());
+                    ESP_LOGI(tag, "let in, signal %d; waiting for an address", how_loud());
                 }
                 if (b & left) break;
                 if (uxQueueMessagesWaiting(queue_)) return false;  // not wanted any more
                 if (ms + 100 < most) continue;
                 fault_ = Fault::no_address;
-                ESP_LOGW(tag, "no %s, signal %d", in ? "address" : "answer", signal());
+                ESP_LOGW(tag, "no %s, signal %d", in ? "address" : "answer", how_loud());
                 if (++unanswered == 2) return tell_weak();
                 (void)esp_wifi_disconnect();
                 (void)xEventGroupWaitBits(bits_, left, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
@@ -319,9 +330,10 @@ private:
         return tell_weak();
     }
     // What the network's signal was the last time it was heard, in dBm.
-    int signal() noexcept {
+    int how_loud() noexcept {
         wifi_ap_record_t r{};
         if (esp_wifi_sta_get_ap_info(&r) == ESP_OK) strength_ = r.rssi;
+        heard_ = strength_;
         return strength_;
     }
     // Too far away is what there is to be done about, whatever failed because of it.
@@ -684,13 +696,14 @@ private:
     std::atomic<Fault> fault_{Fault::none};
     std::atomic<std::uint32_t> finished_{};
     std::atomic<unsigned> guests_{};
-    std::atomic<int> reason_{};
+    std::atomic<int> reason_{}, heard_{};
     std::atomic<bool> dropped_{};
     std::array<Found, found_max> found_{};  // the Wi-Fi task's until it has finished
     std::size_t found_size_{};
     // The Wi-Fi task's.
     bool begun_{}, up_{};
     int strength_{};
+    TickType_t heard_at_{};
     esp_netif_t* netif_{};
     esp_event_handler_instance_t wifi_events_{}, ip_events_{};
 };

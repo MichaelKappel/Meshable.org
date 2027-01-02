@@ -217,7 +217,7 @@ public:
     void attach_passing(map::Passing* passing, Store* device) noexcept {
         places_.passing = passing;
         device_store_ = device;
-        home_known_ = false;  // read when it is needed: the store may open later
+        home_known_ = lent_.known = false;  // read when needed: the store may open later
     }
     // The route its owner walks (v0.1.260), which outlives a change of identity
     // like the maps: somebody may have to find the way back.
@@ -240,7 +240,9 @@ public:
     }
     void map_pan(int dx, int dy) noexcept { place_pages_.map().pan(dx, dy); }
     // A finger at x, y of the picture; above it: the title, which leads back.
-    void map_touch(int x, int y) noexcept { place_pages_.touch(x, y, now_); }
+    void map_touch(int x, int y) noexcept {
+        if (!place_pages_.touch(x, y, now_)) places_left();
+    }
     // What picture rows of the last drawn screen show.
     const ui::Picture* picture() const noexcept {
         return map_open() ? place_pages_.map().painted() : nullptr;
@@ -406,6 +408,11 @@ public:
             if (!channels_[i].card.name.empty() && k-- == 0) return i + 1;
         return 0;
     }
+    // A person or a channel of ours; never null.
+    const char* name_of(const DeviceId& id) const noexcept {
+        const auto* c = is_channel(id) ? channel_contact(id) : saved_.book.find(id);
+        return c ? c->card.name.chars.data() : "";
+    }
     const Contact* channel_contact(const DeviceId& id) const noexcept {
         const auto slot = channel_slot(id);
         if (slot == 0) return &everyone_;
@@ -546,6 +553,8 @@ public:
         service_places();
         if ((power_ == Power::on && !in_flight_) || lora_running()) send_next();
         if (view_ == View::chat && active_) chat_.read(selected_);
+        keep_place_news();
+        look_for_news();
         keep_chats();
         const unsigned radios = (lora_running() ? 1u : 0u) | (power_ == Power::on ? 2u : 0u) |
                                 (places_.passing && places_.passing->mover.on_wifi() ? 4u : 0u) |
@@ -759,6 +768,8 @@ private:
         Name name{};
     };
     enum class Item : std::uint8_t {
+        new_message,
+        new_place,
         contact,
         pair,
         settings,
@@ -1240,10 +1251,14 @@ private:
         if (path_in_message(id, e.frame.text)) return;
         const auto time = e.frame.meshcore_time;
         const auto on_meshcore = time ? core_number(time, e.frame.text) : 0;
-        if (chat_.receive(id, e.frame, now_, on_meshcore) == Chat::Arrival::added) {
-            arrived(Chime::message);
-            place_in_message(id, e.frame.text);
-        }
+        keep_message(id, e.frame, on_meshcore);
+    }
+    // Into the chat with them. A place that came as a message is on the map, and is
+    // news about a place: nothing that waits to be read.
+    void keep_message(const DeviceId& id, const Frame& f, std::uint32_t on_meshcore = 0) noexcept {
+        if (chat_.receive(id, f, now_, on_meshcore) != Chat::Arrival::added) return;
+        arrived(Chime::message);
+        if (place_in_message(id, f.text)) chat_.read_one(id, f.id);
     }
 
     struct Route {
@@ -1643,7 +1658,7 @@ private:
     bool network_item() const noexcept { return lora_ || nfc_; }
     // The channels come first in the list, then the people.
     std::size_t first_person_row() const noexcept {
-        return (everyone_item() ? 1 : 0) + channel_count();
+        return news_rows() + (everyone_item() ? 1 : 0) + channel_count();
     }
     std::size_t items() const noexcept {
         return first_person_row() + saved_.book.size() + 3 + (clock_ ? 1 : 0) + (checks_ ? 1 : 0) +
@@ -1651,7 +1666,31 @@ private:
                (vibration_ != Toggle::absent ? 1 : 0) + (key_light_ != KeyLight::absent ? 1 : 0) +
                (off_offered_ ? 1 : 0);
     }
+    // Above them what is new (owner, 2027-01-01): a message, which opens the chat with
+    // who wrote last, and apart from it a place, which opens the map there.
+    std::size_t news_rows() const noexcept {
+        return std::size_t{news_.message} + std::size_t{news_.place};
+    }
+    struct NewRows {
+        bool message{}, place{};
+    };
+    // The choice stays on its line when one comes or goes above it. At the very top it
+    // stays there, so that a press opens what has just come.
+    void look_for_news() noexcept {
+        const NewRows now{chat_.newest_unread() != nullptr,
+                          places_on_ && places_.news.newest(places_.people) != nullptr};
+        if (now.message == news_.message && now.place == news_.place) return;
+        const auto before = news_rows();
+        const bool on_place = news_.place && cursor_ + 1 == before;
+        news_ = now;
+        if (cursor_ >= before && cursor_)
+            cursor_ = cursor_ - before + news_rows();
+        else
+            cursor_ = on_place && news_rows() ? news_rows() - 1 : 0;
+    }
     Item item(std::size_t i, std::size_t& contact) const noexcept {
+        if (i < news_rows()) return i == 0 && news_.message ? Item::new_message : Item::new_place;
+        i -= news_rows();
         if (everyone_item()) {
             if (i == 0) return Item::everyone;
             --i;
@@ -1714,6 +1753,16 @@ private:
         if (key != Key::select) return;
         std::size_t index = 0;
         switch (item(cursor_, index)) {
+            case Item::new_message:
+                if (const auto* e = chat_.newest_unread()) {
+                    selected_ = e->peer;
+                    open_chat();
+                    chat_straight_ = true;
+                }
+                break;
+            case Item::new_place:
+                if (const auto* s = places_.news.newest(places_.people)) open_there(s->who, false);
+                break;
             case Item::contact:
                 selected_ = saved_.book.at(index)->card.id;
                 view_ = View::contact;
@@ -1858,9 +1907,10 @@ private:
         settings,
         clear,
         remove,
-        place
+        place,
+        on_map
     };
-    static constexpr std::size_t actions_max = 10;
+    static constexpr std::size_t actions_max = 11;
     std::size_t actions(const Contact& c, std::array<Action, actions_max>& out) const noexcept {
         std::size_t n = 0;
         out[n++] = Action::message;
@@ -1869,6 +1919,7 @@ private:
         if (channel_from(c.card.id)) out[n++] = Action::channel;
         if (can_invite(c)) out[n++] = Action::invite;
         if (lora_reaches(c)) out[n++] = Action::way;
+        if (places_.people.find(c.card.id)) out[n++] = Action::on_map;
         if (places_on_) out[n++] = Action::place;
         out[n++] = Action::settings;
         if (chat_.count(c.card.id)) out[n++] = Action::clear;
@@ -1914,6 +1965,9 @@ private:
                 break;
             case Action::way:
                 open_way();
+                break;
+            case Action::on_map:
+                open_there(selected_, true);
                 break;
             case Action::place:
                 view_ = View::places;
@@ -1999,12 +2053,14 @@ private:
             return {everyone_id(), channel_label(), true, true, true, false};
         const auto* c = saved_.book.at(i);
         if (!c) return {};
+        // A tracker has nobody who could be told anything.
+        const char* name = c->card.name.chars.data();
+        if (is_tracker(c->card.id)) return {c->card.id, name, false, false, false, false, true};
         const bool mt = mt_running() && lora_->pki() && lora_reaches(*c),
                    any = mt || lora_reaches(*c) || (power_ == Power::on && c->paired());
         // A path only for a device we have met: others would show it as strange
         // signs in their chat.
-        return {c->card.id, c->card.name.chars.data(),         mt, any,
-                false,      any && c->paired() && places_.ways};
+        return {c->card.id, name, mt, any, false, any && c->paired() && places_.ways, c->paired()};
     }
     bool ask_place(const DeviceId& who) noexcept override {
         const auto* c = saved_.book.find(who);
@@ -2130,6 +2186,8 @@ private:
         std::uint8_t b[records::my_places_max];
         std::size_t n = sizeof b;
         if (store_->load_blob(records::my_places, b, n)) places_.mine.decode(b, n);
+        n = sizeof b;
+        if (store_->load_blob(records::place_news, b, n)) places_.news.decode(b, n, saved_.book);
     }
     // "Ann 2026-12-30 1005", the time they set out.
     void path_name(const TheirPath& p, char* out, std::size_t size) const noexcept override {
@@ -2392,21 +2450,43 @@ private:
         if (battery_low_ && m.busy()) m.stop();
     }
 
-    void place_in_message(const DeviceId& who, const MessageText& text) noexcept {
+    bool place_in_message(const DeviceId& who, const MessageText& text) noexcept {
         const char* words = text.chars.data();
         places::Point at{};
         if (!tells_place(text) || !places::read_point(words + std::strlen(place_prefix), at))
-            return;
+            return false;
         unsigned about = 0;
         if (const char* t = std::strstr(words, "(about "))
             about =
                 static_cast<unsigned>(std::min<std::uint64_t>(base::read_number(t += 7), 999999));
         seen_at(who, at, about, 0, true);
+        return places_on_;
+    }
+    // Onto the map, and a word when that is worth one (place_news.hpp).
+    void seen_there(const DeviceId& who, places::Point at, std::uint32_t about, std::uint64_t age,
+                    bool told = false) noexcept {
+        if (places_.people.put(who, at, about, age, now_, told) &&
+            places_.news.put(who, at, about, told, places_.miles, met(who)))
+            arrived(Chime::message);
+    }
+    bool met(const DeviceId& who) const noexcept {
+        const auto* c = saved_.book.find(who);
+        return c && c->paired();
+    }
+    // The same, when it was heard of with the time of day.
+    void seen_there_at(const DeviceId& who, places::Point at, std::uint32_t when) noexcept {
+        const auto utc = utc_now();
+        seen_there(who, at, 0, utc && when && utc > when ? std::uint64_t{utc - when} * 1000 : 0);
+    }
+    void keep_place_news() noexcept {
+        if (view_ == View::places || !places_.news.take_unsaved()) return;
+        std::uint8_t b[records::place_news_max];
+        save_blob(records::place_news, b, places_.news.encode(b, sizeof b));
     }
     // Where they are now, and so a bit more of the way they take.
     void seen_at(const DeviceId& who, places::Point at, std::uint32_t about, std::uint64_t age,
                  bool told) noexcept {
-        places_.people.put(who, at, about, age, now_, told);
+        seen_there(who, at, about, age, told);
         const auto utc = clock_ ? clock_->at(now_) : 0;
         if (about <= 100 && !told)
             places_.paths.put(who, at, utc ? utc - static_cast<std::uint32_t>(age / 1000) : 0,
@@ -2417,11 +2497,13 @@ private:
     // come. It is no message: it goes to the map, not into the chat.
     bool path_in_message(const DeviceId& who, const MessageText& text) noexcept {
         if (!places_on_) return for_devices(text.chars.data());
-        if (tracker::Line l{}; is_tracker(who) && tracker::read(text.chars.data(), l)) {
-            (void)trackers_.said(who, l, now_);
-            if (tracker::News n{}; tracker::take(l, n)) tracker_news(who, n);
-            if (const auto* t = trackers_.find(who); t && l.kind == tracker::Kind::state)
-                learn_tracker(who, t->state);
+        if (auto* s = places_.shares.lent(who)) s->telling.reached(now_);
+        if (tracker::Line l{}; tracker::read(text.chars.data(), l)) {
+            // What owners say has small numbers, what trackers say has large ones.
+            if (l.kind < tracker::Kind::state)
+                lent_order(who, l);
+            else
+                tracker_said(who, l);
             return true;
         }
         places::PathAsk ask{};
@@ -2431,14 +2513,12 @@ private:
         }
         places::PathNote n{};
         if (!places::read_path_note(text.chars.data(), n)) return false;
+        if (tracker(who)) trackers_.word(who, now_);
         const auto news = places_.paths.put(who, n, now_);
         if (news == PeoplePaths::News::none) return true;
         const auto& last = n.points[n.size - 1];
-        const auto utc = clock_ ? clock_->at(now_) : 0;
-        places_.people.put(
-            who, last.at, 0,
-            utc && last.when && utc > last.when ? std::uint64_t{utc - last.when} * 1000 : 0, now_);
-        if (news == PeoplePaths::News::begun) {
+        seen_there_at(who, last.at, last.when);
+        if (news == PeoplePaths::News::begun && !tracker(who)) {
             const auto* c = saved_.book.find(who);
             char line[64];
             fit(line, sizeof line, "%s shows you a path. See Places.",
@@ -2463,6 +2543,7 @@ private:
     bool share_answered(std::uint32_t token, bool ok, bool near = false) noexcept {
         if (!Shares::ours(token)) return false;
         places_.shares.answered(token, ok, now_, near);
+        lent_answered(token, ok);
         trackers_.answered(token, ok, now_);
         if (asking_.on() && asking_.token == token) {
             asking_.token = 0;
@@ -2478,8 +2559,16 @@ private:
         places_.shares.paths([&](Share& s) noexcept { tell_path(s, here); });
         for (std::size_t i = 0; i < PeoplePaths::capacity; ++i)
             if (const auto& p = places_.paths[i];
-                places_.paths.ask_due(p, looks_at_path(p.who), now_))
-                ask_path(p.who, p.id, p.complete);
+                places_.paths.ask_due(p, looks_at_path(p.who), now_) &&
+                // A tracker sends what is missing by itself, one piece after the other.
+                !(tracker(p.who) && now_ - p.heard < fills_ms))
+                ask_path(p.who, p.id, p.complete, quiet(p.who) && !looks_at_path(p.who));
+    }
+    // A tracker told to send nothing by itself (v0.1.269): it is not missed, and
+    // asked by Bluetooth alone unless somebody looks at its page.
+    bool quiet(const DeviceId& who) const noexcept {
+        const auto* t = tracker(who);
+        return t && t->heard && !t->state.profile.sends();
     }
     bool looks_at_path(const DeviceId& who) const noexcept {
         return active_ && view_ == View::places && place_pages_.looks_at(who);
@@ -2489,10 +2578,15 @@ private:
         const auto* p = places_.paths.find(who);
         if (p ? places_.paths.ask_on_open(*p, now_) : is_tracker(who)) path_asked(who);
     }
-    void path_asked(const DeviceId& who) noexcept override {
+    void path_asked(const DeviceId& who) noexcept override { ask_path(who, false); }
+    void ask_path(const DeviceId& who, bool near) noexcept {
         const auto* p = places_.paths.find(who);
-        ask_path(who, p ? p->id : 0, p ? p->complete : 0);
+        // This device was off and knows nothing any more: the last day.
+        const auto utc = utc_now();
+        const auto day = tracker(who) && utc > 86400 ? utc - 86400 : 0;
+        ask_path(who, p ? p->id : 0, p && p->complete ? p->complete : day, near);
     }
+    static constexpr std::uint64_t fills_ms = 3ull * 60 * 1000;
 
     // ---- trackers without a screen (v0.1.264) --------------------------------------
     bool is_tracker(const DeviceId& who) const noexcept {
@@ -2523,8 +2617,9 @@ private:
     }
     const TrackerView* tracker(const DeviceId& who) const noexcept override {
         static constexpr TrackerView none{};
-        const auto* t = is_tracker(who) ? trackers_.find(who) : nullptr;
-        return t ? t : is_tracker(who) ? &none : nullptr;
+        const bool made = is_tracker(who);
+        const auto* t = trackers_.find(who);
+        return t && (made || (t->state.lent && t->tracks())) ? t : made ? &none : nullptr;
     }
     void order(const DeviceId& who, const tracker::Line& what) noexcept override {
         trackers_.order(who, what);
@@ -2543,6 +2638,20 @@ private:
         if (m)
             fit(out, size, file ? "%04d-%02u-%02u %02u%02u" : "%04d-%02u-%02u %02u:%02u",
                 static_cast<int>(m->date.year), m->date.month, m->date.day, m->hour, m->minute);
+    }
+    void when_words(std::uint32_t utc, char* out, std::size_t size) const noexcept override {
+        *out = 0;
+        const auto m = clock_ ? clock_->here_at(utc) : std::nullopt;
+        const auto today = clock_ ? clock_->here(now_) : std::nullopt;
+        if (!m || !today) return;
+        char day[24] = "", time[12];
+        const bool hours24 = clock_->look().hours24;
+        if (m->days != today->days) clocks::day_words(*m, *today, hours24, day, sizeof day);
+        clocks::time_words(*m, hours24, time, sizeof time);
+        fit(out, size, "%s%s%s", day, *day ? " " : "", time);
+    }
+    void ring_tracker(const DeviceId& who, bool on) noexcept override {
+        trackers_.ring(who, on, now_);
     }
     bool bluetooth_on() const noexcept override { return power_ == Power::on; }
     void give_up(const DeviceId& who) noexcept override {
@@ -2564,22 +2673,239 @@ private:
         selected_ = who;
         open_chat();
     }
+    // In the list of contacts: where it is rather than how to write to it.
+    template <std::size_t L, std::size_t R>
+    void tracker_row(const Contact& c, const char* face, char (&left)[L],
+                     char (&right)[R]) const noexcept {
+        fit(left, L, "%s %s %c%c%c", face, c.card.name.chars.data(), ui::mk::ink_muted, ui::ic::pin,
+            ui::mk::end);
+        const auto* t = trackers_.find(c.card.id);
+        const auto* there = places_.people.find(c.card.id);
+        if (*right) return;  // what it told comes first
+        if (t && t->alarm == TrackerView::Alarm::rings)
+            fit(right, R, "ringing");
+        else if (t && t->lost)
+            fit(right, R, "out of reach");
+        else if (there)
+            clocks::age_words((now_ - there->when) / 1000, right, R);
+    }
+    // Anything of them was heard, over either network.
+    void follows_word(const DeviceId& who) noexcept {
+        if (tracker(who)) trackers_.word(who, now_);
+        if (auto* s = places_.shares.lent(who)) s->telling.reached(now_);
+    }
+    void tracker_said(const DeviceId& who, const tracker::Line& l) noexcept {
+        tracker::State s{};
+        const bool lent = tracker::take(l, s) && s.lent && saved_.book.find(who);
+        if (!lent && !tracker(who)) return;  // nobody we follow
+        trackers_.word(who, now_);
+        (void)trackers_.said(who, l, now_);
+        if (tracker::News n{}; tracker::take(l, n)) tracker_news(who, n);
+        if (l.kind == tracker::Kind::state && !lent && is_tracker(who)) learn_tracker(who, s);
+        // One from before v0.1.268 can only beep.
+        if (l.kind == tracker::Kind::sorry &&
+            static_cast<tracker::Kind>(l.at(0)) == tracker::Kind::alarm)
+            trackers_.order(who, tracker::line(tracker::Kind::call));
+    }
+    // What is not heard of a tracker (v0.1.268). Its owner is told when they want to
+    // know. Whoever is silent is called now and then, with what is missing of its
+    // places: that is what it answers as soon as it is back.
+    static constexpr std::uint64_t lost_ms = 35ull * 60 * 1000, lost_saver_ms = 95ull * 60 * 1000;
+    void watch_trackers() noexcept {
+        for (std::size_t i = 0; i < saved_.book.size(); ++i) {
+            const auto& c = *saved_.book.at(i);
+            if (!is_tracker(c.card.id)) continue;
+            auto& t = trackers_.of(c.card.id);
+            const auto& p = t.state.profile;
+            const auto limit =
+                p.saver ? lost_saver_ms : std::max<std::uint64_t>(lost_ms, p.every_s * 3000ull);
+            char line[64];
+            if (t.word && now_ - t.word < limit) {
+                if (t.lost) {
+                    t.lost = false;
+                    fit(line, sizeof line, "%s is back in reach.", c.card.name.chars.data());
+                    note_copy(line, View::list);
+                    arrived(Chime::message);
+                }
+                continue;
+            }
+            const bool silent = quiet(c.card.id);
+            if (t.word && !t.lost && p.away && !silent) {
+                t.lost = true;
+                fit(line, sizeof line, "%s is out of reach.", c.card.name.chars.data());
+                note_copy(line, View::list);
+                arrived(Chime::astray);
+            }
+            if (!t.call_at) t.call_at = now_ + (t.word ? 0 : 20000 + 15000 * i);
+            if (now_ < t.call_at || asking_.on()) continue;
+            if (power_ != Power::on && (silent || !lora_reaches(c))) continue;
+            constexpr std::uint8_t minutes[] = {5, 5, 10, 15};
+            t.call_at =
+                now_ + minutes[std::min<std::size_t>(t.called, std::size(minutes) - 1)] * 60000ull;
+            // Silent, and since this device is on it has not said how it is set.
+            const bool unknown = !t.heard && t.called % 2 == (t.word ? 0 : 1);
+            ++t.called;
+            if (unknown)
+                trackers_.order(c.card.id, tracker::line(tracker::Kind::look));
+            else
+                ask_path(c.card.id, silent);
+        }
+    }
+
+    // ---- this device as a tracker (v0.1.268) -------------------------------------------
+    // Trackers are always in this mode; any other device is while its owner wants it.
+    // One contact follows it. It tells them its places as a tracker does, answers how
+    // it is, and rings when they look for it. Kept on the device, over a restart.
+    struct Lent {
+        DeviceId who{};
+        std::uint32_t id{};  // the number of its path
+        bool known{};        // the record was read
+        tracker::LineText text{};
+        std::uint32_t token{};
+        unsigned tries{};
+        std::uint64_t next{}, state_at{};
+        bool on() const noexcept { return !is_zero(who); }
+    };
+    static constexpr const char* lent_record = "lent";
+    static constexpr std::size_t id_size = std::tuple_size<DeviceId>::value,
+                                 lent_size = 1 + 2 * id_size + 4;
+    DeviceId lent_to() const noexcept override { return lent_.who; }
+    bool lend(const DeviceId& who) noexcept override {
+        if (is_zero(who)) {
+            if (!lent_.on()) return true;
+            places_.shares.stop(lent_.who);
+            lent_tell(lent_state(false));
+            lent_leaves_ = lent_.who;
+            lent_.who = {};
+            keep_lent();
+            return true;
+        }
+        lent_.id = (dice() & places::PathNote::id_max) | 1u;
+        if (!places_.shares.lend(who, lent_.id, utc_now(), true, now_)) return false;
+        lent_leaves_ = {};
+        lent_.who = who;
+        lent_.state_at = 0;
+        keep_lent();
+        return true;
+    }
+    void keep_lent() const noexcept {
+        if (!device_store_) return;
+        std::uint8_t b[lent_size]{1};
+        std::copy_n(saved_.id.begin(), id_size, b + 1);
+        std::copy_n(lent_.who.begin(), id_size, b + 1 + id_size);
+        for (std::size_t i = 0; i < 4; ++i)
+            b[1 + 2 * id_size + i] = static_cast<std::uint8_t>(lent_.id >> 8 * i);
+        (void)device_store_->save_blob(lent_record, b, sizeof b);
+    }
+    // After a start, for the identity that switched it on.
+    void load_lent() noexcept {
+        lent_.known = true;
+        std::uint8_t b[lent_size]{};
+        std::size_t n = sizeof b;
+        if (!device_store_ || !device_store_->load_blob(lent_record, b, n) || n != sizeof b ||
+            b[0] != 1 || !std::equal(saved_.id.begin(), saved_.id.end(), b + 1))
+            return;
+        DeviceId who{};
+        std::copy_n(b + 1 + id_size, id_size, who.begin());
+        if (is_zero(who) || !saved_.book.find(who)) return;
+        std::uint32_t id = 0;
+        for (std::size_t i = 0; i < 4; ++i)
+            id |= std::uint32_t{b[1 + 2 * id_size + i]} << 8 * i;
+        if (!places_.shares.lend(who, id, 0, false, now_)) return;
+        lent_.who = who;
+        lent_.id = id;
+    }
+    tracker::Line lent_state(bool on) const noexcept {
+        tracker::State s{};
+        s.profile = own_radio({});
+        s.profile.track = on;
+        s.lent = true;
+        s.rings = help_.rings_here(now_);
+        s.level = battery_ ? battery_->percent + 1u : 0;
+        s.charging = battery_ && battery_->external;
+        s.moving = true;  // nothing here feels whether it is
+        if (places_.finder.here(now_))
+            s.fix_age_s = static_cast<std::uint32_t>(places_.finder.age(now_) / 1000) + 1;
+        s.patch = firmware_.patch;
+        return tracker::line(s);
+    }
+    void lent_tell(const tracker::Line& l) noexcept {
+        if (!tracker::write(l, lent_.text)) return;
+        lent_.tries = 1;
+        lent_.token = 0;
+        lent_.next = now_;
+    }
+    void lent_order(const DeviceId& who, const tracker::Line& l) noexcept {
+        if (!lent_.on() || who != lent_.who) return;
+        using tracker::Kind;
+        if (l.kind == Kind::alarm || l.kind == Kind::call) {
+            const bool on = l.kind == Kind::call || l.at(0);
+            if (on && !help_.rings_here(now_)) {
+                help_.begin(who, 1, now_);
+                help_.mine = true;
+                view_ = View::help;
+                active_ = true;
+                arrived(Chime::alarm);
+            } else if (!on && help_.on() && help_.mine) {
+                help_ = {};
+                view_ = View::list;
+            }
+        } else if (l.kind != Kind::look) {
+            return;
+        }
+        if (auto* s = places_.shares.lent(who)) s->telling.urge(now_);
+        lent_tell(lent_state(true));
+    }
+    void service_lent() noexcept {
+        if (!lent_.known) load_lent();
+        if (lent_.on()) {
+            if (!saved_.book.find(lent_.who) || !places_.shares.lent(lent_.who)) {
+                lent_.who = {};
+                keep_lent();
+                return;
+            }
+            // The way they get is tracked from now on, unless another one is open.
+            if (places_.ways && places_.ways->way()->state() == places::Way::State::none)
+                places_.ways->way()->start(dice(), now_);
+            if (now_ >= lent_.state_at) {
+                lent_.state_at = now_ + 15ull * 60 * 1000;
+                if (!lent_.tries) lent_tell(lent_state(true));
+            }
+        }
+        if (!lent_.tries || lent_.token || now_ < lent_.next) return;
+        const auto* c = saved_.book.find(lent_.on() ? lent_.who : lent_leaves_);
+        if (!c || lent_.tries > 6) {
+            lent_.tries = 0;
+            return;
+        }
+        const bool near = power_ == Power::on && !(lent_.tries % 2 == 0 && lora_reaches(*c));
+        const auto token = places_.shares.next_token();
+        if (carry_path(*c, lent_.text, token, near))
+            lent_.token = token;
+        else
+            ++lent_.tries;
+        lent_.next = now_ + 2000;
+    }
+    void lent_answered(std::uint32_t token, bool ok) noexcept {
+        if (!token || lent_.token != token) return;
+        lent_.token = 0;
+        lent_.tries = ok ? 0 : lent_.tries + 1;
+        lent_.next = now_ + 3000;
+    }
     void tracker_news(const DeviceId& who, const tracker::News& n) noexcept {
         using tracker::What;
         const auto* c = saved_.book.find(who);
         auto& t = trackers_.of(who);
-        const auto utc = utc_now();
-        if (n.placed)
-            places_.people.put(
-                who, n.at, 0,
-                utc && n.when && utc > n.when ? std::uint64_t{utc - n.when} * 1000 : 0, now_);
+        if (n.placed) seen_there_at(who, n.at, n.when);
         const bool again = t.news == n.number;
         if (!c || (again && n.what != What::help)) return;
         t.news = n.number;
         if (!again) {
             char words[text_max + 1], at[40];
             news_words(n, places_.miles, words, sizeof words);
-            if (n.placed) {
+            // Where that was is news about a place, and on the map. Who needs help has it
+            // in the words, too: they can be read to somebody.
+            if (n.placed && n.what == What::help) {
                 places::point_words(n.at, at, sizeof at);
                 const auto size = std::strlen(words);
                 fit(words + size, sizeof words - size, " %s", at);
@@ -2611,6 +2937,12 @@ private:
     void help_input(Key key) noexcept {
         if (key != Key::select && key != Key::back) return;
         const auto who = help_.who;
+        if (help_.mine) {  // this device was looked for, and somebody has it
+            help_ = {};
+            view_ = View::list;
+            tracker::News n{dice() | 1u, tracker::What::found, 0, utc_now(), {}, false};
+            return lent_tell(tracker::line(n));
+        }
         tell_seen(who, help_.number);
         help_ = {};
         selected_ = who;
@@ -2666,9 +2998,10 @@ private:
             if (remove_person(who)) note("The tracker is removed.", View::list);
         }
     }
-    void ask_path(const DeviceId& who, std::uint32_t id, std::uint32_t since) noexcept {
-        places_.paths.asked(who, now_);
-        asking_ = {who, {id, since}, 0, 0, now_, now_ + 60000};
+    void ask_path(const DeviceId& who, std::uint32_t id, std::uint32_t since,
+                  bool near = false) noexcept {
+        places_.paths.asked(who, since, now_);
+        asking_ = {who, {id, since}, 0, 0, now_, now_ + 60000, near};
     }
     // The question goes out, the other way when one does not reach them.
     void service_ask() noexcept {
@@ -2677,7 +3010,7 @@ private:
         if (!c) return;
         char line[places::PathAsk::line_max + 1];
         places::write_path_ask(a.what, line);
-        const bool near = route_for(*c).bluetooth && !(a.tries % 2 && lora_reaches(*c));
+        const bool near = a.near || (route_for(*c).bluetooth && !(a.tries % 2 && lora_reaches(*c)));
         const auto token = places_.shares.next_token();
         if (carry_path(*c, line, token, near))
             a.token = token;
@@ -2691,6 +3024,7 @@ private:
         std::uint32_t token{};
         unsigned tries{};
         std::uint64_t next{}, until{};
+        bool near{};  // by Bluetooth or not at all
         bool on() const noexcept { return !is_zero(who); }
     };
     void tell_path(Share& s, const clocks::Fix* here) noexcept {
@@ -2702,7 +3036,10 @@ private:
         const bool near = route_for(*c).bluetooth && !(s.telling.far() && lora_reaches(*c));
         char line[places::PathNote::line_max + 1];
         const auto next = [&](const auto& trail) noexcept {
-            return s.telling.next(trail, places_.mine, now_, PathTelling::gap_ms, 0, line);
+            return s.telling.next(
+                trail, places_.mine, now_,
+                s.lent ? tracker::Profile{}.every_s * 1000ull : PathTelling::gap_ms,
+                s.lent && battery_ ? battery_->percent + 1u : 0, line);
         };
         const bool any =
             walks || (s.once && way && way->state() != State::none) ? next(WayTrail{*way})
@@ -2774,6 +3111,8 @@ private:
         service_paths(here);
         service_ask();
         service_trackers();
+        watch_trackers();
+        service_lent();
         if (!here || !shares.running()) return;
         if (auto* s = shares.due(here->at, now_, places_.mine)) send_place(*s, *here);
     }
@@ -2842,9 +3181,15 @@ private:
             clock_->change(look);
             return;
         }
-        if (!place_pages_.input(key, c, places_, *this, rows_, now_))
-            view_ =
-                place_pages_.from_person() && !is_tracker(selected_) ? View::contact : View::list;
+        if (!place_pages_.input(key, c, places_, *this, rows_, now_)) places_left();
+    }
+    void open_there(const DeviceId& who, bool from_person) noexcept {
+        selected_ = who;
+        view_ = View::places;
+        place_pages_.open_there(who, from_person, places_, rows_, now_);
+    }
+    void places_left() noexcept {
+        view_ = place_pages_.from_person() && !is_tracker(selected_) ? View::contact : View::list;
     }
     // In front of every page's title: a pin while the place is being shared,
     // footsteps while the route is tracked.
@@ -3310,6 +3655,7 @@ private:
         if (!index) return false;
         const auto address = saved_.book.at(*index)->address;
         places_.people.forget(id);
+        places_.news.forget(id);
         places_.paths.forget(id);
         places_.shares.stop(id);
         trackers_.forget(id);
@@ -3348,6 +3694,7 @@ private:
             draft_peer_ = selected_;
         }
         view_ = View::chat;
+        chat_straight_ = false;
         scroll_ = 0;
         chat_.read(selected_);
     }
@@ -3361,12 +3708,16 @@ private:
             view_ = View::list;
             return;
         }
+        if (is_tracker(selected_) && key != Key::back && key != Key::up && key != Key::down) {
+            if (key == Key::select && places_on_) open_there(selected_, false);
+            return;
+        }
         const auto limit = text_limit(*to);
         switch (key) {
             case Key::back:
-                view_ = is_channel(selected_)   ? View::list
-                        : is_tracker(selected_) ? View::places
-                                                : View::contact;
+                view_ = is_channel(selected_) || chat_straight_ ? View::list
+                        : is_tracker(selected_)                 ? View::places
+                                                                : View::contact;
                 if (view_ == View::places) place_pages_.open(&selected_);
                 return;
             case Key::up:
@@ -3391,7 +3742,6 @@ private:
                 break;
         }
         scroll_ = 0;
-        if (is_tracker(selected_)) return note("It has no screen to read messages on.");
         if (draft_.empty()) {
             if (const auto j = invitation_waiting()) return offer(*j, true);
             if (const auto offered = channel_waiting()) return join_private(*offered);
@@ -3675,6 +4025,20 @@ private:
             std::size_t index = 0, at = ui::Page::none;
             char left[ui::line_bytes + 1], right[24];
             switch (item(i, index)) {
+                case Item::new_message: {
+                    const auto* e = chat_.newest_unread();
+                    fit(left, sizeof left, "New message: %s", e ? name_of(e->peer) : "");
+                    unread_chip(right, sizeof right, chat_.unread());
+                    at = menu(p, focus, ui::coral, ui::ic::chat, left, right);
+                    break;
+                }
+                case Item::new_place: {
+                    const auto* s = places_.news.newest(places_.people);
+                    fit(left, sizeof left, "New place: %s", s ? name_of(s->who) : "");
+                    clocks::age_words(s ? (now_ - s->when) / 1000 : 0, right, sizeof right);
+                    at = menu(p, focus, ui::green, ui::ic::pin, left, right);
+                    break;
+                }
                 case Item::contact: {
                     // Initials in their colour, name, how they can be reached, unread count.
                     const auto& c = *saved_.book.at(index);
@@ -3685,6 +4049,7 @@ private:
                     fit(left, sizeof left, "%s %s%s%s", face, c.card.name.chars.data(), via,
                         any_mismatch(c) ? " !" : "");
                     unread_chip(right, sizeof right, chat_.unread(c.card.id));
+                    if (is_tracker(c.card.id)) tracker_row(c, face, left, right);
                     at = row(p, focus, left, right);
                     break;
                 }
@@ -3980,8 +4345,15 @@ private:
             char words[40];
             switch (list[i]) {
                 case Action::message:
-                    at = menu(p, focus, p.tone, ui::ic::chat, "Message");
+                    unread_chip(words, sizeof words, chat_.unread(c->card.id));
+                    at = menu(p, focus, p.tone, ui::ic::chat, "Messages", words);
                     break;
+                case Action::on_map: {
+                    const auto* s = places_.people.find(c->card.id);
+                    clocks::age_words(s ? (now_ - s->when) / 1000 : 0, words, sizeof words);
+                    at = menu(p, focus, ui::sky, ui::ic::map, "Show them on the map", words);
+                    break;
+                }
                 case Action::send_by:
                     fit(words, sizeof words, "Send by: %s", via_name(c->via));
                     at = menu(p, focus, ui::violet, ui::ic::send, words);
@@ -4066,15 +4438,7 @@ private:
                       private_to(*c) ? "Private: only they can read messages"
                                      : "Private once their device answers");
         }
-        if (const auto* text = notice())
-            notice_lines(p, text);
-        else if (const auto u = chat_.unread(c->card.id)) {
-            char unread[40], words[24];
-            fit(words, sizeof words, "%u new message%s", static_cast<unsigned>(u),
-                u == 1 ? "" : "s");
-            chip(unread, sizeof unread, ui::mk::danger, ui::ic::chat, words);
-            p.add_footer(Role::text, unread);
-        }
+        if (const auto* text = notice()) notice_lines(p, text);
         keys_hint(p, "choose");
     }
 
@@ -4162,7 +4526,9 @@ private:
             const auto* e = chat_.at(i);
             if (e->peer == c->card.id && e->direction == Direction::outgoing) latest_out = e;
         }
-        if (chat_.count(c->card.id) == 0) p.add(Role::muted, "No messages yet. Say hello.");
+        const bool tag = is_tracker(c->card.id);
+        if (chat_.count(c->card.id) == 0)
+            p.add(Role::muted, tag ? "It has told nothing yet." : "No messages yet. Say hello.");
         for (std::size_t i = first; first != none && i <= last; ++i) {
             if (chat_.at(i)->peer != c->card.id) continue;
             message_lines(i, channel, w);
@@ -4171,8 +4537,15 @@ private:
         }
         p.bottom = true;
         p.pack_bottom = true;
-        if (const auto* n = notice()) {
-            notice_lines(p, n);
+        const auto* said = notice();
+        if (tag) {  // it tells, and has no screen to read anything on
+            if (said) notice_lines(p, said);
+            fit(text, sizeof text, "%s: map  %s: back  %s: older", keys_.send, keys_.back,
+                keys_.older);
+            return hint(p, text);
+        }
+        if (said) {
+            notice_lines(p, said);
         } else if (invitation_waiting()) {
             fit(text, sizeof text, "%s: see their invitation", keys_.send);
             p.add_footer(Role::strong, text);
@@ -4673,7 +5046,8 @@ private:
                         persist();
                     }
                     heard(c->card.id, Network::meshcore);
-                    places_.people.put(c->card.id, e.at, 0, 0, now_);
+                    follows_word(c->card.id);
+                    seen_there(c->card.id, e.at, 0, 0);
                     chat_.reachable(c->card.id, now_);  // what waits for them goes now
                 } else if (e.is_new &&
                            saved_.book.size() + core_free_places <= ContactBook::capacity) {
@@ -4710,10 +5084,7 @@ private:
                        core_number(e.timestamp, f.text);
                 chat_.reachable(id, now_);
                 if (path_in_message(id, f.text)) break;
-                if (chat_.receive(id, f, now_) == Chat::Arrival::added) {
-                    arrived(Chime::message);
-                    place_in_message(id, f.text);
-                }
+                keep_message(id, f);
                 break;
             }
         }
@@ -5392,8 +5763,10 @@ private:
                 lora_passed_on(e.token);
                 break;
             case K::heard:
-                if (const auto* c = saved_.book.find_node(e.from))
+                if (const auto* c = saved_.book.find_node(e.from)) {
                     heard(c->card.id, Network::meshtastic);
+                    follows_word(c->card.id);
+                }
                 break;
             case K::user: {
                 remember_name(e.from, e.user);
@@ -5446,10 +5819,7 @@ private:
         f.text = e.text;
         chat_.reachable(id, now_);
         if (path_in_message(id, f.text)) return;
-        if (chat_.receive(id, f, now_) == Chat::Arrival::added) {
-            arrived(Chime::message);
-            place_in_message(id, f.text);
-        }
+        keep_message(id, f);
     }
 
     // ---- join tags -------------------------------------------------------------
@@ -5693,7 +6063,7 @@ private:
         // The next step is inviting someone: to the list, on the first contact.
         view_ = View::list;
         const bool alone = !saved_.book.size();
-        cursor_ = alone ? 0 : 1;  // row 0 is the channel
+        cursor_ = alone ? 0 : first_person_row();
         note(alone ? "Private network made. Pair with someone, then invite them."
                    : "Private network made. Open a contact to invite them.",
              View::list);
@@ -6458,6 +6828,8 @@ private:
     Power power_{Power::off};
     Address self_{};
     View view_{View::list};
+    NewRows news_{};
+    bool chat_straight_{};  // opened from the line about a new message: back to the list
     std::size_t cursor_{}, action_{}, scroll_{}, setting_{}, pick_{}, cursor_pair_{};
     DeviceId selected_{};
     Stage stage_{Stage::idle};
@@ -6555,6 +6927,8 @@ private:
     bool off_offered_{}, dark_requested_{}, left_{};
     PlaceData places_{};
     Trackers trackers_{};
+    Lent lent_{};
+    DeviceId lent_leaves_{};  // who is still to hear that it is over
     HelpCall help_{};
     PathQuestion asking_{};
     PlacePages place_pages_{};

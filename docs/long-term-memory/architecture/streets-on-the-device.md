@@ -1,13 +1,20 @@
 # Streets on the device
 
-Status: current for v0.1.260 (2026-12-28); asking a contact is new in it. Everything here was tested on a computer: against simulated devices, a simulated map service, damaged data, the website's own drawing, real street data of three towns, and as builds for both devices. No device has run it, and no device has asked the real map service yet.
+Status: current for v0.1.269 (2027-01-01). Everything here was tested on a computer: against simulated devices, a simulated map service, damaged data, the website's own drawing, real street data of three towns, and as builds for both devices. **First seen on a device on 2027-01-01** (photo, T-Deck Plus with v267): a map began to come over Wi-Fi, after "a few tries" to join it, and ended with "The connection was lost." Which map, how far and how fast is not known. Nothing of it was seen to succeed yet.
 
 The owner, 2026-12-27: "Then the closer areas should download in high detail automaticly for areas near where you and your contacts are" (19:24), after "local wifi ... should be the preferred method over a web call" (19:12) and before "continue improvments" (23:12), with which this round began.
 
+And on 2027-01-01, 12:24: "Map download is slow. Instructions and download for direct to SD card and stuff like that should be explained and available on website."
+
 ## Implemented contract
 
+- **A computer is the quick way, and the website says so first** (v0.1.269): `/maps` leads through four steps, card, continent, streets, back into the device, and Chrome or Edge write onto the card themselves. Each continent is also there as a ZIP with its folders, for any browser or phone. The streets it saves are the service's own tiles, as the device would save them, up to 50 miles across (`MeshableMap.STREETS`, `map-maker.js`); pictures only for older versions and other programs. The device's pages about missing maps and failures name `meshable.org/maps`.
+- **A break is waited out** (v0.1.269, `patient_ms`): no byte for ten minutes, or 90 seconds when nothing ever came, and it gives up. Until then it dials again after 1, 2, 4 ... 30 seconds, and `Mover` joins the Wi-Fi again by itself (`Stage::pausing`; three more times if it was never let in, and not after a refused password). The page says so and counts down.
+- **Nothing large comes twice** (`map/share.hpp`, `put_aside`, `take_up`): a continent that ends early for any reason, Stop and a card pulled out included, is put aside as `MESHABLE/MAPS/REST SIZE NAME.PRT`, in whole pieces of 12 KB. The same map goes on from there, after a restart, too: a note `COMING.TXT` beside the part says what it is, and every 768 KB are made sure of. Up to v268 all of it was thrown away, each time.
+- **The streets come first, then the continent** (since v0.1.269): 5 MB that are wanted more, before up to 18.
+
 - **The device finds out what is missing** (`contacts/place_pages.hpp`, `look_for_streets`): the continent, and streets around its owner, contacts whose place it knows to 5 km or better, meeting points and the hidden home. A place counts as covered when a map with streets on the card reaches 1.5 km around it. Then **Places and map** has the row **Load missing maps**, and the list of maps **Missing maps N**.
-- **Nothing is loaded without a press.** The page names what is missing and says that the map service sees the areas. **Load them now** fetches the continent from meshable.org and the streets from OpenFreeMap over the owner's own Wi-Fi, one after the other. **From a device nearby** and **Ask a contact** stand beside it and need no internet.
+- **Nothing is loaded without a press.** The page names what is missing and says that the map service sees the areas. **Load them now** fetches the streets from OpenFreeMap and the continent from meshable.org over the owner's own Wi-Fi, one after the other. **From a device nearby** and **Ask a contact** stand beside it and need no internet.
 - **Asking a contact** (v0.1.260) sends a line everybody can read: "Can you give me a map? Missing: Europe, streets" (`map::Request` in `map/mover.hpp`). It never says where somebody is. In their conversation **Enter** opens their maps, the continent that was asked for first, then maps of the place the asker has told them anyway; a second press gives it, with the usual message "Map to get: ...". **Enter** in the asker's conversation gets it. The same rows are under **Maps on the card**, which then says "new". A question counts for an hour, until a map was given, and only from a contact.
 - **What comes around a place:** the tile of step 12 it is on and the eight around it, steps 8 to 14: 196 to 205 tiles, about 20 km. Everybody in the same middle square asks for the same.
 - **One file for each place,** `MESHABLE/MAPS/TOWN.pmtiles`, PMTiles v3 with the tiles exactly as they came. Its name is the nearest town in the data, else `Map LAT LON`. Until it is whole it is `COMING.PRT`. It is given to others like any map; a device with v0.1.258 says after the transfer that it cannot show it.
@@ -27,6 +34,7 @@ The owner, 2026-12-27: "Then the closer areas should download in high detail aut
 | `Maps: 198 of 198 pieces of streets, 4719 kB in 71.3 s` | All places together |
 | `Maps: stopped while joining the network: no address` | The router let the device in and gave no address in 25 s, twice; on 2026-12-30 the owner's T-Deck Plus gave up after ten seconds at -79 dBm, because the way in had taken three tries. Since v0.1.263: 15 s to be let in, then 25 s of their own for the address, up to four joins; lines `meshable_wifi` with signal and reason; below -75 dBm the page and the log say "weak signal" |
 | `Maps: stopped while getting streets: refused, last answer 403` | Where and why. 403: the service refuses us. 503 or 429: busy. 200 with "refused": a sign-in page of the Wi-Fi. 0: nobody answered |
+| `Maps: a break while getting streets: connection lost, goes on by itself` | The Wi-Fi went away or did not let us in; the next line says when it is back (v0.1.269) |
 | `Maps: done after 135.2 s` | From the press to the end |
 | `Map: a picture in 812 ms, 5 pieces, 640 ms of work, 240 ms at most` | The slowest picture of the last ten seconds: until it was there, its jobs, their time, the longest |
 
@@ -83,7 +91,8 @@ Found on the way: the right edge of a tile lost part of its lines; farmland hid 
 
 ## Not done
 
-- The website's map maker still draws pictures. It could save the street data itself for v0.1.259 and later: smaller, quicker, and sharp at every step.
+- Streets that broke off for good begin anew with the next press: only whole areas are kept.
+- How fast it is on a device: not measured. Since v0.1.269 the window of a connection is 46 KB instead of 17, a job of the card's task waits for data up to three times, and the Wi-Fi uses the narrow channel, which is heard farther; each is reasoned, none was measured on a device.
 - Names in other than Latin letters: the data has a Latin name for most places, which is used; what has none is left out.
 - One-way streets, house numbers, contour lines, a search for a street.
 

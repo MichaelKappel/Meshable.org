@@ -23,6 +23,10 @@ public:
     virtual int nearness(const DeviceId& who) const noexcept = 0;
     // Where this device is, for a circle around its owner.
     virtual places::Point owner_at() const noexcept = 0;
+    // Its alarm (v0.1.268): on until it is found, or off.
+    virtual void ring_tracker(const DeviceId& who, bool on) noexcept = 0;
+    // "2:05 PM", with the day before it when that is not today.
+    virtual void when_words(std::uint32_t utc, char* out, std::size_t size) const noexcept = 0;
     // It is no contact any more, here and there.
     virtual void give_up(const DeviceId& who) noexcept = 0;
 
@@ -32,9 +36,11 @@ protected:
 
 enum class TrackerPage : std::uint8_t {
     setup,
-    use,    // what is it on? (v0.1.265)
-    fence,  // the circle it should not leave
-    find,   // warmer, colder
+    use,     // what is it on? (v0.1.265)
+    alerts,  // what its owner is told (v0.1.268)
+    more,    // what is rarely changed
+    fence,   // the circle it should not leave
+    find,    // warmer, colder
     routes,
     route,
     name,
@@ -50,7 +56,14 @@ public:
         leave,  // back to where it is
         gone    // it is no contact any more
     };
-    static constexpr std::array<std::uint32_t, 6> every{30, 60, 120, 300, 600, 1800};
+    static constexpr std::array<std::uint32_t, 6> every{60,  120,  300,
+                                                        600, 1800, tracker::Profile::never};
+    // From here on it rests between two words: at rest its LoRa is off then. A bike
+    // or a bag does so anyway.
+    static constexpr std::uint32_t saves_from = 600;
+    static bool saves(const tracker::Profile& p) noexcept {
+        return p.every_s >= saves_from || p.use == tracker::Use::bike || p.use == tracker::Use::bag;
+    }
 
     void open_setup(const DeviceId& who, TrackerHost& host) noexcept {
         who_ = who;
@@ -107,7 +120,9 @@ public:
                              (page_ == Page::use && fresh_);
             fresh_ = false;
             if (top) return After::leave;
-            to(page_ == Page::route ? Page::routes : Page::setup);
+            to(page_ == Page::route                           ? Page::routes
+               : page_ == Page::clear || page_ == Page::leave ? Page::more
+                                                              : Page::setup);
             return After::stay;
         }
         if (key != Key::select || rows.empty()) return After::stay;
@@ -119,16 +134,23 @@ public:
                 while (i < every.size() && every[i] <= p.every_s)
                     ++i;
                 p.every_s = every[i % every.size()];
+                p.saver = saves(p);
                 return set(p, host);
             }
+            case Do::ask_alerts:
+                to(Page::alerts);
+                break;
+            case Do::ask_more:
+                to(Page::more);
+                break;
+            case Do::away:
+                p.away = !p.away;
+                return set(p, host);
             case Do::track:
                 p.track = !p.track;
                 return set(p, host);
             case Do::sounds:
                 p.sounds = !p.sounds;
-                return set(p, host);
-            case Do::saver:
-                p.saver = !p.saver;
                 return set(p, host);
             case Do::guard:
                 p.guard = !p.guard;
@@ -197,13 +219,13 @@ public:
                 break;
             case Do::clear:
                 host.order(who_, tracker::line(tracker::Kind::clear));
-                to(Page::setup);
+                to(Page::more);
                 break;
             case Do::leave:
                 host.give_up(who_);
                 return After::gone;
             case Do::no:
-                to(Page::setup);
+                to(Page::more);
                 break;
             case Do::route:
                 route_ = t->routes.at[row.index];
@@ -240,8 +262,10 @@ public:
         p.use = use;
         p.track = true;
         const bool thing = use == Use::bike || use == Use::bag;
-        p.every_s = use == Use::bag ? 600 : use == Use::bike ? 300 : 60;
-        p.saver = p.guard = thing;
+        p.every_s = tracker::Profile{}.every_s;
+        p.guard = thing;
+        p.saver = saves(p);
+        p.away = use == Use::pet;
         p.sounds = !thing;
         p.hot = use == Use::pet ? 40 : 0;
         return p;
@@ -263,6 +287,11 @@ public:
                 break;
             case Page::use:
                 ui::para(p, Role::text, "What is it on? This sets how it behaves.", 38);
+                break;
+            case Page::alerts:
+                ui::para(p, Role::text, "It always calls for help and tells of a low battery.", 38);
+                break;
+            case Page::more:
                 break;
             case Page::fence:
                 draw_fence(p, t, miles);
@@ -304,7 +333,9 @@ private:
 
     enum class Do : std::uint8_t {
         often,
-        saver,
+        ask_alerts,
+        ask_more,
+        away,
         guard,
         hot,
         ask_use,
@@ -355,13 +386,24 @@ private:
             case Page::setup:
                 if (t && t->heard) {
                     if (host.own_radio(t->state.profile) != t->state.profile) rows.add(Do::radio);
-                    for (const auto what :
-                         {Do::ask_use, Do::often, Do::saver, Do::guard, Do::ask_fence, Do::hot,
-                          Do::sounds, Do::track, Do::relay, Do::name})
+                    for (const auto what : {Do::ask_use, Do::often, Do::ask_alerts, Do::ask_fence,
+                                            Do::sounds, Do::name})
                         rows.add(what);
-                    if (t->state.routes) rows.add(Do::ask_clear);
                 } else if (t && t->failed) {
                     rows.add(Do::again);
+                }
+                rows.add(Do::ask_more);
+                break;
+            case Page::alerts:
+                for (const auto what : {Do::guard, Do::away, Do::hot})
+                    // Nothing is missed of one that sends nothing by itself.
+                    if (what != Do::away || (t && t->state.profile.sends())) rows.add(what);
+                break;
+            case Page::more:
+                if (t && t->heard) {
+                    rows.add(Do::track);
+                    rows.add(Do::relay);
+                    if (t->state.routes) rows.add(Do::ask_clear);
                 }
                 rows.add(Do::ask_leave);
                 break;
@@ -472,6 +514,16 @@ private:
             heat_words(static_cast<int>(s.warm) - 41, miles, t, sizeof t);
             ui::addf(p, Role::text, "%s in its case", t);
         }
+        if (!s.profile.sends())
+            ui::para(p, Role::muted,
+                     "You get its route when you are near with Bluetooth on. By LoRa come alerts, "
+                     "and at rest a sign of life every half hour.",
+                     38);
+        else if (s.profile.saver)
+            ui::para(p, Role::muted,
+                     "At rest it saves its battery: it hears you every half hour, and near you at "
+                     "once.",
+                     38);
         ago_words(ago, t, sizeof t);
         ui::addf(p, Role::muted, "It said so %s. v0.1.%u", t, static_cast<unsigned>(s.patch));
     }
@@ -560,20 +612,25 @@ private:
         const auto s = t ? t->state.profile : tracker::Profile{};
         switch (r.what) {
             case Do::often:
-                if (s.every_s < 60)
-                    fit(text, sizeof text, "%u s", static_cast<unsigned>(s.every_s));
-                else
-                    fit(text, sizeof text, "%u min", static_cast<unsigned>(s.every_s / 60));
-                return menu(p, focus, ui::sky, ui::ic::clock, "Tells its place every", text);
-            case Do::saver:
-                return menu(p, focus, ui::green, ui::ic::check, "Saves its battery", on(s.saver));
+                if (!s.sends())
+                    return menu(p, focus, ui::sky, ui::ic::clock, "Sends its place by LoRa",
+                                "never");
+                fit(text, sizeof text, "%u min", static_cast<unsigned>(s.every_s / 60));
+                return menu(p, focus, ui::sky, ui::ic::clock, "Sends its place every", text);
+            case Do::ask_alerts:
+                fit(text, sizeof text, "%u on",
+                    static_cast<unsigned>(s.guard) + (s.away && s.sends()) + (s.hot ? 1 : 0));
+                return menu(p, focus, ui::coral, ui::ic::bell, "Tells me when...", text);
+            case Do::ask_more:
+                return menu(p, focus, ui::sky, ui::ic::gear, "More");
+            case Do::away:
+                return menu(p, focus, ui::violet, ui::ic::link, "It is out of reach", on(s.away));
             case Do::guard:
-                return menu(p, focus, ui::coral, ui::ic::lock, "Tells me when moved", on(s.guard));
+                return menu(p, focus, ui::coral, ui::ic::lock, "Somebody moves it", on(s.guard));
             case Do::hot:
-                if (!s.hot)
-                    return menu(p, focus, ui::amber, ui::ic::flag, "Tells me when hot", "off");
+                if (!s.hot) return menu(p, focus, ui::amber, ui::ic::flag, "It gets hot", "off");
                 heat_words(s.hot, miles, text, sizeof text);
-                return menu(p, focus, ui::amber, ui::ic::flag, "Tells me when hot", text);
+                return menu(p, focus, ui::amber, ui::ic::flag, "It gets hot", text);
             case Do::ask_use:
                 return menu(p, focus, ui::mint, ui::ic::person, "It is on", use_word(s.use));
             case Do::use:

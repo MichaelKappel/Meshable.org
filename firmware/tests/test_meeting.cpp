@@ -489,7 +489,7 @@ void pages_alone() {
         CHECK(t.shows(n));
     }
     t.key(Key::back);
-    t.choose(4);  // the hut
+    t.choose(5);  // the hut
     CHECK(t.pages.page() == Page::point && t.shows("From Ann, 2 h ago") &&
           t.shows("1.0 km to the north") && !t.shows("Hide my place"));
     t.choose(2);
@@ -509,7 +509,7 @@ void pages_alone() {
     t.pages.open();
     t.look();
     t.people.known = 2;
-    t.choose(3);
+    t.choose(4);
     CHECK(t.shows("Remove it and tell them"));
     t.choose(2);
     CHECK(t.people.done.back().compare(0, 4, "off ") == 0 && t.people.kept.size() == 7 &&
